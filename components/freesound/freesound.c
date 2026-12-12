@@ -12,6 +12,7 @@
 #include "esp_vfs_fat.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
+#include "esp_timer.h"
 #include "freesound.h"
 #include <stdint.h>
 
@@ -316,14 +317,20 @@ static void instance_request(void *pvParameters)
             .url = url,
             .method = HTTP_METHOD_GET,
             .crt_bundle_attach = esp_crt_bundle_attach, // verify the server certificate
+            // IDF v5 counts the whole TLS handshake against this timeout (v4.1 only the TCP
+            // connect); with the audio tasks busy the handshake can take well over the 5 s default
+            .timeout_ms = 20000,
     };
+    int64_t t_start = esp_timer_get_time();
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if(client == NULL) goto done;
 
     if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
-        ESP_LOGE("FREESOUND", "Failed to open HTTP connection: %s", esp_err_to_name(err));
+        ESP_LOGE("FREESOUND", "Connecting to freesound.org for sound info failed after %lld ms: %s",
+                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(err));
         goto done;
     }
+    ESP_LOGI("FREESOUND", "Connected to freesound.org in %lld ms", (esp_timer_get_time() - t_start) / 1000);
 
     int64_t content_length = esp_http_client_fetch_headers(client);
     status = esp_http_client_get_status_code(client);
@@ -374,10 +381,13 @@ static void instance_request(void *pvParameters)
 
     // fetch the preview
     esp_http_client_set_url(client, mp3_url);
+    t_start = esp_timer_get_time();
     if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
-        ESP_LOGE("FREESOUND", "Failed to open HTTP connection: %s", esp_err_to_name(err));
+        ESP_LOGE("FREESOUND", "Connecting for the mp3 preview failed after %lld ms: %s",
+                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(err));
         goto done;
     }
+    ESP_LOGI("FREESOUND", "Connected for the mp3 preview in %lld ms, downloading", (esp_timer_get_time() - t_start) / 1000);
     content_length = esp_http_client_fetch_headers(client);
     status = esp_http_client_get_status_code(client);
     if (status != 200 || content_length <= 0) {

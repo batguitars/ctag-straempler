@@ -13,6 +13,8 @@
 #include "esp_sntp.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "mdns.h"
 #include "esp_log.h"
 #include "wifi.h"
@@ -94,32 +96,62 @@ static const char *wifi_reason_str(uint8_t reason)
     }
 }
 
+// Reconnect handling. Retrying only from the disconnect event is fragile: if a single
+// esp_wifi_connect() call fails, no further disconnect event arrives and retries stop for
+// good. So a failed call, and every attempt after the first few, goes through a timer.
+#define WIFI_FAST_RETRIES      10        // immediate retries before backing off
+#define WIFI_RETRY_DELAY_US    (10 * 1000 * 1000)
+
+static esp_timer_handle_t reconnect_timer = NULL;
+static int attempts = 0;
+static uint8_t last_reason = 0;
+
+static void wifi_try_connect(void)
+{
+    esp_err_t err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_wifi_connect failed: %s, retrying in %d s", esp_err_to_name(err), WIFI_RETRY_DELAY_US / 1000000);
+        esp_timer_stop(reconnect_timer);   // harmless if not running
+        esp_timer_start_once(reconnect_timer, WIFI_RETRY_DELAY_US);
+    }
+}
+
+static void reconnect_timer_cb(void *arg)
+{
+    wifi_try_connect();
+}
+
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data)
 {
-    static int attempts = 0;
-    static uint8_t last_reason = 0;
-
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        wifi_try_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
         ESP_LOGI(TAG, "Associated with %.*s (channel %d), waiting for IP", ev->ssid_len, (const char *)ev->ssid, ev->channel);
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *ev = (wifi_event_sta_disconnected_t *)event_data;
         attempts++;
-        // retries happen every few seconds: log when the reason changes and every 10th attempt
+        // log when the reason changes and every 10th attempt, with free heap to spot leaks
         if (ev->reason != last_reason || attempts % 10 == 1) {
-            ESP_LOGW(TAG, "Disconnected from %.*s: reason %d (%s), rssi %d, attempt %d",
-                     ev->ssid_len, (const char *)ev->ssid, ev->reason, wifi_reason_str(ev->reason), ev->rssi, attempts);
+            ESP_LOGW(TAG, "Disconnected from %.*s: reason %d (%s), rssi %d, attempt %d, free heap %u (internal %u)",
+                     ev->ssid_len, (const char *)ev->ssid, ev->reason, wifi_reason_str(ev->reason), ev->rssi, attempts,
+                     (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         }
         last_reason = ev->reason;
-        /* reconnect after losing the AP */
         xEventGroupClearBits(wifi_event_group, CONNECTED_BIT);
-        esp_wifi_connect();
+        if (attempts <= WIFI_FAST_RETRIES) {
+            wifi_try_connect();
+        } else {
+            if (attempts == WIFI_FAST_RETRIES + 1)
+                ESP_LOGW(TAG, "Still not connected, retrying every %d s", WIFI_RETRY_DELAY_US / 1000000);
+            esp_timer_stop(reconnect_timer);
+            esp_timer_start_once(reconnect_timer, WIFI_RETRY_DELAY_US);
+        }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "Got IP " IPSTR " after %d failed attempt(s)", IP2STR(&ev->ip_info.ip), attempts);
+        esp_timer_stop(reconnect_timer);
         attempts = 0;
         last_reason = 0;
         xEventGroupSetBits(wifi_event_group, CONNECTED_BIT);
@@ -206,6 +238,8 @@ void initWifi(void)
     wifi_event_group = xEventGroupCreate();
     ESP_ERROR_CHECK( esp_event_loop_create_default() );
     esp_netif_create_default_wifi_sta();
+    const esp_timer_create_args_t timer_args = { .callback = reconnect_timer_cb, .name = "wifi_reconnect" };
+    ESP_ERROR_CHECK( esp_timer_create(&timer_args, &reconnect_timer) );
     ESP_ERROR_CHECK( esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL) );
     ESP_ERROR_CHECK( esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL) );
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -225,6 +259,9 @@ void initWifi(void)
 
 void restartWifi(wifi_config_t *cfg){
     ESP_LOGI(TAG, "Applying new WiFi settings, SSID %.32s", (const char*)cfg->sta.ssid);
+    esp_timer_stop(reconnect_timer);   // STA_START below triggers a fresh connect
+    attempts = 0;
+    last_reason = 0;
     // log, don't abort: disconnect fails harmlessly e.g. while a connection attempt is in progress
     ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_disconnect() );
     ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_stop() );
