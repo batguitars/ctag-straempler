@@ -11,7 +11,7 @@
 
 #define ESP_INTR_FLAG_DEFAULT 0
 
-static xQueueHandle ui_event_queue = NULL;
+static QueueHandle_t ui_event_queue = NULL;
 
 static void IRAM_ATTR gpio_isr_handler_encoder1(void* arg)
 {
@@ -59,14 +59,14 @@ static void IRAM_ATTR gpio_isr_handler_encoder1_btn1(void* arg)
     xQueueSendFromISR(ui_event_queue, &ev, NULL);
 }
 
-void initGPIO(xQueueHandle queueui){
+void initGPIO(QueueHandle_t queueui){
     // set queues
     ui_event_queue = queueui;
     
     gpio_config_t io_conf;
 
     //interrupt of rising edge
-    io_conf.intr_type = GPIO_PIN_INTR_NEGEDGE;
+    io_conf.intr_type = GPIO_INTR_NEGEDGE;
     //bit mask of the pins
     io_conf.pin_bit_mask = ((1ULL<<ENC_A_PIN) | (1ULL<<ENC_B_PIN) | (1ULL<<ENC_BTN_PIN));
     //set as input mode    
@@ -88,7 +88,7 @@ void initGPIO(xQueueHandle queueui){
     //hook isr handler for encoder 1 button
     gpio_isr_handler_add(ENC_BTN_PIN, gpio_isr_handler_encoder1_btn1, (void*) ENC_BTN_PIN);
 
-    io_conf.intr_type = GPIO_PIN_INTR_DISABLE;
+    io_conf.intr_type = GPIO_INTR_DISABLE;
     //set as output mode
     io_conf.mode = GPIO_MODE_INPUT;
     io_conf.pin_bit_mask = ((1ULL<<TRIG0_PIN)| (1ULL<<TRIG1_PIN));
@@ -100,7 +100,7 @@ void initGPIO(xQueueHandle queueui){
     gpio_config(&io_conf);
 
     /* debug pin
-    io_conf.intr_type = GPIO_PIN_INTR_DISABLE;
+    io_conf.intr_type = GPIO_INTR_DISABLE;
     //set as output mode
     io_conf.mode = GPIO_MODE_OUTPUT;
     //bit mask of the pins that you want to set,e.g.GPIO18/19

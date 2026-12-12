@@ -16,7 +16,7 @@
 
 #define MAX_FRAME_SIZE 4096
 
-static xQueueHandle ui_ev_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
 
 typedef struct{
     char fin[64];
@@ -28,7 +28,7 @@ typedef struct{
 unsigned char *input;
 unsigned char *readPtr;
     
-void initMP3Engine(xQueueHandle queueui){
+void initMP3Engine(QueueHandle_t queueui){
     ui_ev_queue = queueui;
 }
 

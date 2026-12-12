@@ -33,6 +33,6 @@ typedef struct{
 } ui_ev_ts_t;
 
 typedef struct {
-    xQueueHandle ui_evt_queue;
+    QueueHandle_t ui_evt_queue;
     void *user_data;
 } ui_handler_param_t;

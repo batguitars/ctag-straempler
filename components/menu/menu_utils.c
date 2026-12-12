@@ -1,6 +1,6 @@
 #include "menu_utils.h"
 
-void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, xQueueHandle handle){
+void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle){
     switch (index)
     {
         case SID_TRIG_TYPE:
@@ -88,7 +88,7 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
     }
 }
 
-void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, xQueueHandle handle){
+void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle){
     switch (index)
     {
         case SID_TRIG_TYPE:
@@ -339,7 +339,7 @@ void decFilterValue(filter_data_t* data, int index){
     }
 }
 
-void incPlaymodeValue(play_state_data_t* data, int index, xQueueHandle mode_handle){
+void incPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle){
     switch (index)
     {
         case SID_MODE:
@@ -430,7 +430,7 @@ void incPlaymodeValue(play_state_data_t* data, int index, xQueueHandle mode_hand
     // xQueueSend(mode_handle, data, 0);
 }
 
-void decPlaymodeValue(play_state_data_t* data, int index, xQueueHandle mode_handle){
+void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle){
     switch (index)
     {
         case SID_MODE:

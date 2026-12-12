@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
@@ -715,12 +716,12 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
     switch (r)
     {
         case SID_ATTACK:
-            sprintf(tmp,"%d ms", data->attack);
+            sprintf(tmp,"%" PRIu32 " ms", data->attack);
             menuTFTFlushValue(data->attack, 0, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
             break;
         case SID_DECAY:
-            sprintf(tmp,"%d ms", data->decay);
+            sprintf(tmp,"%" PRIu32 " ms", data->decay);
             menuTFTFlushValue(data->decay, 1, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             break;
@@ -730,16 +731,16 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_RELEASE:
-            sprintf(tmp,"%d ms", data->release);      
+            sprintf(tmp,"%" PRIu32 " ms", data->release);      
             menuTFTFlushValue(data->release, 3, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case PRINT_ALL:
-            sprintf(tmp,"%d ms", data->attack);
+            sprintf(tmp,"%" PRIu32 " ms", data->attack);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d ms", data->decay);          
+            sprintf(tmp,"%" PRIu32 " ms", data->decay);          
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
@@ -747,7 +748,7 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d ms", data->release);               
+            sprintf(tmp,"%" PRIu32 " ms", data->release);               
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);            
         default:
             break;

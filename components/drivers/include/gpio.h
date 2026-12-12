@@ -1,4 +1,4 @@
 #pragma once
 
-void initGPIO(xQueueHandle);
+void initGPIO(QueueHandle_t);
 

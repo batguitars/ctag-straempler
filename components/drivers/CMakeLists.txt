@@ -2,7 +2,7 @@ file(GLOB SRC_FILES *.c)
 
 idf_component_register(SRCS ${SRC_FILES}
         INCLUDE_DIRS "./include"
-        REQUIRES ulp ui)
+        REQUIRES ulp ui driver esp_driver_gpio esp_driver_i2s esp_driver_sdmmc esp_driver_sdspi sdmmc fatfs vfs esp_timer)
 
 set(ulp_app_name ulp_${COMPONENT_NAME})
 

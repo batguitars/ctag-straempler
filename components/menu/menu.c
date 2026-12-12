@@ -48,15 +48,15 @@ static int tz_shift = 0;
 static menu_fb_state_t fb_state;
 
 menusys_t *_ms = NULL;
-static xQueueHandle v0_queue = NULL;
-static xQueueHandle v1_queue = NULL;
-static xQueueHandle eff_queue = NULL;
-static xQueueHandle playbackspeed_state_queue_v0 = NULL;
-static xQueueHandle playbackspeed_state_queue_v1 = NULL;
-static xQueueHandle mode_queue_v0 = NULL;
-static xQueueHandle mode_queue_v1 = NULL;
-static xQueueHandle m_event_queue = NULL;
-static xQueueHandle ui_ev_queue = NULL;
+static QueueHandle_t v0_queue = NULL;
+static QueueHandle_t v1_queue = NULL;
+static QueueHandle_t eff_queue = NULL;
+static QueueHandle_t playbackspeed_state_queue_v0 = NULL;
+static QueueHandle_t playbackspeed_state_queue_v1 = NULL;
+static QueueHandle_t mode_queue_v0 = NULL;
+static QueueHandle_t mode_queue_v1 = NULL;
+static QueueHandle_t m_event_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
 static voice_play_state_t play_state_v0 = SINGLE, play_state_v1 = SINGLE;
 
 // data which needs to be passed from one menu state to another
@@ -2461,7 +2461,7 @@ static void initParamsFromPreset(char* presetName, char* bankName){
 
 
 
-void initMenu(xQueueHandle ui_queue_v0, xQueueHandle ui_queue_v1, xQueueHandle effect_queue, xQueueHandle cv_queue_v0, xQueueHandle cv_queue_v1, xQueueHandle _mode_queue_v0, xQueueHandle _mode_queue_v1, xQueueHandle matrix_event_queue, xQueueHandle ev_queue){
+void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t effect_queue, QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_queue_v0, QueueHandle_t _mode_queue_v1, QueueHandle_t matrix_event_queue, QueueHandle_t ev_queue){
     v0_queue = ui_queue_v0;
     v1_queue = ui_queue_v1;
     eff_queue = effect_queue;

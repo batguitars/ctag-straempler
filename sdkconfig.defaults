@@ -1174,3 +1174,13 @@ CONFIG_SPI_FLASH_WRITING_DANGEROUS_REGIONS_ABORTS=y
 CONFIG_SUPPRESS_SELECT_DEBUG_OUTPUT=y
 CONFIG_SUPPORT_TERMIOS=y
 # End of deprecated options
+
+#
+# ESP-IDF v5.x additions
+#
+# ULP: v5 supports both FSM and RISC-V ULP types; ESP32 has the FSM one
+CONFIG_ULP_COPROC_ENABLED=y
+CONFIG_ULP_COPROC_TYPE_FSM=y
+CONFIG_ULP_COPROC_RESERVE_MEM=4096
+# audio.c builds a FatFS cluster link map (fil.cltbl / CREATE_LINKMAP) for fast seeking while streaming
+CONFIG_FATFS_USE_FASTSEEK=y

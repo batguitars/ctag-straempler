@@ -6,7 +6,7 @@
 #include "ui_events.h"
 #include "timer_utils.h"
 
-xQueueHandle ui_ev_queue = NULL;
+QueueHandle_t ui_ev_queue = NULL;
 TimerHandle_t xSingleShotTimerHandle = NULL;
 TimerHandle_t xTopmenuFeedbackTimerHandle = NULL;
 void *_timer_data = NULL;
@@ -38,7 +38,7 @@ void stopTimerSingleShot(){
     if(xSingleShotTimerHandle != NULL) xTimerStop(xSingleShotTimerHandle, 0);
 }
 
-void setTimerSingleShot(int delay, xQueueHandle queueui){
+void setTimerSingleShot(int delay, QueueHandle_t queueui){
     ui_ev_queue = queueui;
     
     if(xSingleShotTimerHandle == NULL) xSingleShotTimerHandle = xTimerCreate("timer", delay / portTICK_PERIOD_MS, pdFALSE, (void*) 0, timer_callback);
@@ -59,7 +59,7 @@ void setTimerSingleShot(int delay, xQueueHandle queueui){
     }
 }
 
-void setTimerTopmenuFeedback(int delay, xQueueHandle queueui){
+void setTimerTopmenuFeedback(int delay, QueueHandle_t queueui){
     ui_ev_queue = queueui;
     if(xTopmenuFeedbackTimerHandle == NULL) xTopmenuFeedbackTimerHandle = xTimerCreate("timer_fb", delay / portTICK_PERIOD_MS, pdTRUE, (void*) 1, feedback_timer_callback);
     

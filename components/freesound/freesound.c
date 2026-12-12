@@ -13,7 +13,7 @@
 #include "esp_http_client.h"
 #include <stdint.h>
 
-static xQueueHandle ui_ev_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
 static char freesound_token[48];
 
 static int print_list_elements(list_item_t* it){
@@ -465,7 +465,7 @@ void freesoundGetInstance(const char *id){
 }
 
 
-void freesoundInit(xQueueHandle queueui){
+void freesoundInit(QueueHandle_t queueui){
     ui_ev_queue = queueui;
     init_token();
 }

@@ -1,0 +1,3 @@
+dependencies:
+  # mDNS moved out of ESP-IDF into the component registry in v5.0
+  espressif/mdns: "^1.8"

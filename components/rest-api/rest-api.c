@@ -12,7 +12,7 @@
 
 static const char *TAG="REST-API";
 static httpd_handle_t server = NULL;
-static xQueueHandle ui_ev_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
 
 // increasing max header size in make menuconfig to 2048
 
@@ -216,7 +216,7 @@ static httpd_handle_t start_webserver(void){
     return NULL;
 }
 
-void startRestAPI(xQueueHandle queueui){
+void startRestAPI(QueueHandle_t queueui){
     ui_ev_queue = queueui;
     start_webserver();
 }

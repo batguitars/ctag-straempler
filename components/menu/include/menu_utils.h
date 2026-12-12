@@ -16,8 +16,8 @@
  * @param pbs_state pointer to array that holds current playback speed state 
  * @param handle    QueueHandle to playback speed queue
  */
-void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state , matrix_ui_row_t* matrix, xQueueHandle handle);
-void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, xQueueHandle handle);
+void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state , matrix_ui_row_t* matrix, QueueHandle_t handle);
+void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle);
 
 /**
  * @brief increments/decrements ui - adsr parameters at certain index
@@ -44,8 +44,8 @@ void decFilterValue(filter_data_t* data, int index);
  * @param data      pointer to playmode data
  * @param index     index of submenu parameter
  */
-void incPlaymodeValue(play_state_data_t* data, int index, xQueueHandle mode_handle);
-void decPlaymodeValue(play_state_data_t* data, int index, xQueueHandle mode_handle);
+void incPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle);
+void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle);
 
 /**
  * @brief increments/decrements amount value of matrix destination

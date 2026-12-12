@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -26,20 +27,20 @@
 #define SPI_BUS TFT_HSPI_HOST
 
 static TaskHandle_t *ui_task;
-static xQueueHandle ui_ev_queue = NULL;
-static xQueueHandle ui_param_queue_v1 = NULL;
-static xQueueHandle ui_param_queue_v0 = NULL;
-static xQueueHandle effect_param_queue = NULL;
-static xQueueHandle pbs_state_queue_v0 = NULL;
-static xQueueHandle pbs_state_queue_v1 = NULL;
-static xQueueHandle mode_queue_v0 = NULL;
-static xQueueHandle mode_queue_v1 = NULL;
-static xQueueHandle matrix_event_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
+static QueueHandle_t ui_param_queue_v1 = NULL;
+static QueueHandle_t ui_param_queue_v0 = NULL;
+static QueueHandle_t effect_param_queue = NULL;
+static QueueHandle_t pbs_state_queue_v0 = NULL;
+static QueueHandle_t pbs_state_queue_v1 = NULL;
+static QueueHandle_t mode_queue_v0 = NULL;
+static QueueHandle_t mode_queue_v1 = NULL;
+static QueueHandle_t matrix_event_queue = NULL;
 
 static void ui_ev_loop(void* pvParams)
 {
     ui_handler_param_t *params = pvParams;
-    xQueueHandle ui_evt_queue = params->ui_evt_queue;
+    QueueHandle_t ui_evt_queue = params->ui_evt_queue;
     ui_ev_ts_t ev;
     struct timeval lastBtnEv;
     uint32_t last = 0;  
@@ -117,7 +118,7 @@ void configDisplay(){
         .spics_ext_io_num=SPI_TFT_CS_PIN,           // external CS pin
         .flags=LB_SPI_DEVICE_HALFDUPLEX,           // ALWAYS SET  to HALF DUPLEX MODE!! for display spi
     };
-    vTaskDelay(500 / portTICK_RATE_MS);
+    vTaskDelay(500 / portTICK_PERIOD_MS);
     // ==== Initialize the SPI bus and attach the LCD to the SPI bus ====
 
 	ret=spi_lobo_bus_add_device(SPI_BUS, &buscfg, &devcfg, &spi);
@@ -131,7 +132,7 @@ void configDisplay(){
 	ret = spi_lobo_device_deselect(spi);
     assert(ret==ESP_OK);
 
-	printf("SPI: attached display device, speed=%u\r\n", spi_lobo_get_speed(spi));
+	printf("SPI: attached display device, speed=%" PRIu32 "\r\n", spi_lobo_get_speed(spi));
     printf("SPI: bus uses native pins: %s\r\n", spi_lobo_uses_native_pins(spi) ? "true" : "false");
     
     printf("SPI: display init...\r\n");
@@ -140,11 +141,11 @@ void configDisplay(){
 	
 	// ---- Detect maximum read speed ----
 	max_rdclock = find_rd_speed();
-	printf("SPI: Max rd speed = %u\r\n", max_rdclock);
+	printf("SPI: Max rd speed = %" PRIu32 "\r\n", max_rdclock);
 
     // ==== Set SPI clock used for display operations ====
 	spi_lobo_set_speed(spi, DEFAULT_SPI_CLOCK);
-    printf("SPI: Changed speed to %u\r\n", spi_lobo_get_speed(spi));
+    printf("SPI: Changed speed to %" PRIu32 "\r\n", spi_lobo_get_speed(spi));
     TFT_setGammaCurve(DEFAULT_GAMMA_CURVE);
 	TFT_setRotation(LANDSCAPE_FLIP);
 	TFT_setFont(DEFAULT_FONT, NULL);
@@ -155,7 +156,7 @@ void configDisplay(){
     if (stat("/sdcard/bootlogo.bmp", &st) != -1) {
         //ESP_LOGE("Boot", "logo file %s", "/sdcard/bootlogo.bmp");
         TFT_bmp_image(CENTER, CENTER, 0, "/sdcard/bootlogo.bmp", NULL, 0);
-        vTaskDelay(3000 / portTICK_RATE_MS);
+        vTaskDelay(3000 / portTICK_PERIOD_MS);
     }
     
 }
@@ -166,7 +167,7 @@ static void timerRepeatSlow(){
         //ESP_LOGI("", "Tick");
         ev.event = EV_TIMER_REPEATING_SLOW;
         xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        vTaskDelay(1000 / portTICK_RATE_MS);
+        vTaskDelay(1000 / portTICK_PERIOD_MS);
     }
     vTaskDelete(NULL);
 }
@@ -177,7 +178,7 @@ static void timerRepeatFast(){
         //ESP_LOGI("", "Tick");
         ev.event = EV_TIMER_REPEATING_FAST;
         xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        vTaskDelay(300 / portTICK_RATE_MS);
+        vTaskDelay(300 / portTICK_PERIOD_MS);
     }
     vTaskDelete(NULL);
 }

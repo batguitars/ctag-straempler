@@ -51,16 +51,16 @@ static void (*play_modes[])(void *, void *, void *) = {fill_buffer_one_shot, fil
 
 int controlData[3][8];
 
-static xQueueHandle control_queue = NULL;
-static xQueueHandle ui_parameter_queue_v0 = NULL;
-static xQueueHandle ui_parameter_queue_v1 = NULL;
-static xQueueHandle effect_parameter_queue = NULL;
-static xQueueHandle playbackspeed_state_queue_v0 = NULL;
-static xQueueHandle playbackspeed_state_queue_v1 = NULL;
-static xQueueHandle mode_handle_v0 = NULL;
-static xQueueHandle mode_handle_v1 = NULL;
-static xQueueHandle m_event_queue = NULL;
-static xQueueHandle ui_ev_queue = NULL;
+static QueueHandle_t control_queue = NULL;
+static QueueHandle_t ui_parameter_queue_v0 = NULL;
+static QueueHandle_t ui_parameter_queue_v1 = NULL;
+static QueueHandle_t effect_parameter_queue = NULL;
+static QueueHandle_t playbackspeed_state_queue_v0 = NULL;
+static QueueHandle_t playbackspeed_state_queue_v1 = NULL;
+static QueueHandle_t mode_handle_v0 = NULL;
+static QueueHandle_t mode_handle_v1 = NULL;
+static QueueHandle_t m_event_queue = NULL;
+static QueueHandle_t ui_ev_queue = NULL;
 
 // reload task handles
 static TaskHandle_t file_reader_task_1_handle = NULL;
@@ -346,13 +346,13 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
             {
                 voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
             }
-            trigger_buffer_reload(vid, file_manipulation_task_handle);
+            trigger_buffer_reload(vid, &file_manipulation_task_handle);
         }
         else if (input_value >= 0.0 && !voice[vid].playback_engine.is_playback_direction_forward)
         {
             voice[vid].playback_engine.is_playback_direction_forward = 1;
             voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
-            trigger_buffer_reload(vid, file_manipulation_task_handle);
+            trigger_buffer_reload(vid, &file_manipulation_task_handle);
         }
 
         input_value = fabs(input_value);
@@ -452,7 +452,7 @@ static void float_to_int(int32_t *out, float *in, int32_t len)
     }
 }
 
-static void parse_matrix_params(xQueueHandle event_queue, matrix_event_t *m_ev)
+static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
     //Fetch matrix events
     if (xQueueReceive(m_event_queue, m_ev, 0))
@@ -1285,9 +1285,9 @@ static void initAudioStructs()
     bzero(controlData, sizeof(unsigned int) * 8);
 }
 
-void initAudio(xQueueHandle ui_queue_v0, xQueueHandle ui_queue_v1, xQueueHandle eff_queue, 
-    xQueueHandle cv_queue_v0, xQueueHandle cv_queue_v1, xQueueHandle _mode_handle_v0, xQueueHandle _mode_handle_v1, 
-    xQueueHandle matrix_event_queue, xQueueHandle ui_ev_q)
+void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t eff_queue, 
+    QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_handle_v0, QueueHandle_t _mode_handle_v1, 
+    QueueHandle_t matrix_event_queue, QueueHandle_t ui_ev_q)
 {
     // create and start audio task
     ui_parameter_queue_v0 = ui_queue_v0;        //get ui parameter queueHandle

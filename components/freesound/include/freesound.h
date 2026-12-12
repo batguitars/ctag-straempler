@@ -1,6 +1,6 @@
 #pragma once
 
-void freesoundInit(xQueueHandle);
+void freesoundInit(QueueHandle_t);
 void freesoundGetTags(const char *path);
 void freesoundSearch(const char *query);
 void freesoundGetInstance(const char *id);

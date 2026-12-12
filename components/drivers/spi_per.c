@@ -2,7 +2,7 @@
 #include "soc/rtc_io_reg.h"
 #include "soc/rtc.h"
 #include "driver/rtc_io.h"
-#include "driver/rtc_cntl.h"
+#include "esp_private/rtc_ctrl.h"   // rtc_isr_register
 #include "esp32/ulp.h"
 #include "ulp_drivers.h"
 #include "freertos/FreeRTOS.h"
@@ -50,6 +50,11 @@ static void init_ulp_program()
     
 }
 
+// adc_data is a 16-word double buffer in the ULP program (ulp/spi-bb.S), but the
+// generated ulp_drivers.h declares ulp_adc_data as a single uint32_t. Declare the
+// same linker symbol with its real array type so indexing it is well defined.
+extern volatile uint32_t ulp_adc_data_buf[16] __asm__("ulp_adc_data");
+
 static void IRAM_ATTR ulp_isr(void* arg)
 {
     uint16_t data[8];
@@ -57,17 +62,18 @@ static void IRAM_ATTR ulp_isr(void* arg)
     /* hardware debugging 
     gpio_set_level(SPI_TFT_MISO_PIN, 1);
     */
-    offs = (uint16_t)*((&ulp_adc_data_offset));
-    data[0] = (uint16_t)*((&ulp_adc_data) + 0 + offs);
-    data[1] = (uint16_t)*((&ulp_adc_data) + 1 + offs);
-    data[2] = (uint16_t)*((&ulp_adc_data) + 2 + offs);
-    data[3] = (uint16_t)*((&ulp_adc_data) + 3 + offs);
-    data[4] = (uint16_t)*((&ulp_adc_data) + 4 + offs);
+    const volatile uint32_t *adc = ulp_adc_data_buf;
+    offs = (uint16_t)ulp_adc_data_offset;
+    data[0] = (uint16_t)adc[0 + offs];
+    data[1] = (uint16_t)adc[1 + offs];
+    data[2] = (uint16_t)adc[2 + offs];
+    data[3] = (uint16_t)adc[3 + offs];
+    data[4] = (uint16_t)adc[4 + offs];
     // swap these due to logic on PCB / UI layout
-    data[6] = (uint16_t)*((&ulp_adc_data) + 5 + offs);
-    data[5] = (uint16_t)*((&ulp_adc_data) + 6 + offs);
+    data[6] = (uint16_t)adc[5 + offs];
+    data[5] = (uint16_t)adc[6 + offs];
     // end swap
-    data[7] = (uint16_t)*((&ulp_adc_data) + 7 + offs);
+    data[7] = (uint16_t)adc[7 + offs];
     
     xQueueSendFromISR( adcDataQueue, data, NULL );
     /* hardware debugging 
@@ -86,12 +92,12 @@ void blink_task(void *pvParameter)
 }
 
 
-void initSpiPer(xQueueHandle queue)
+void initSpiPer(QueueHandle_t queue)
 {
     esp_err_t err;
     adcDataQueue = queue;
     //adcDataQueue = xQueueCreate(1, sizeof(uint16_t)*8);
-    err = rtc_isr_register(&ulp_isr, 0, RTC_CNTL_SAR_INT_ST_M);
+    err = rtc_isr_register(&ulp_isr, 0, RTC_CNTL_SAR_INT_ST_M, 0);
     ESP_ERROR_CHECK(err);
     REG_SET_BIT(RTC_CNTL_INT_ENA_REG, RTC_CNTL_ULP_CP_INT_ENA_M);
     //xTaskCreate(&blink_task, "blink_task", 4096, NULL, 5, NULL);

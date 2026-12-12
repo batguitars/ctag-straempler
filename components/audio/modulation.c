@@ -22,7 +22,7 @@ void init_ui_params(ui_param_holder_t* params){
     params->mode = SINGLE;
 }
 
-void parse_play_direction(xQueueHandle* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
+void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
     bool dir;
 
     if(xQueueReceive(*queue, &dir, 0)){
@@ -38,7 +38,7 @@ void parse_play_direction(xQueueHandle* queue, TaskHandle_t* task_handle, voice_
 }
 
 
-void parse_voice_param_data(xQueueHandle* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
+void parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
     if(xQueueReceive(*queue ,params, 0)){
             
             //Scale fixed params appropriately
@@ -77,7 +77,7 @@ void parse_voice_param_data(xQueueHandle* queue, voice_t* voice, ui_param_holder
      }
 }
 
-void parse_play_state_data(xQueueHandle* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
+void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
     
     if(xQueueReceive(*queue, play_state_data, 0))
     {

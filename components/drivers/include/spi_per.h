@@ -1,3 +1,3 @@
 #pragma once
 
-void initSpiPer(xQueueHandle queueui);
+void initSpiPer(QueueHandle_t queueui);
