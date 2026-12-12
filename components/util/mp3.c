@@ -109,7 +109,7 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
     // Decode a MP3 frame. It is assumed that the MP3FindSyncWord() function was used
     // to find a start of frame.
     short output[2 * 1152]; // stereo
-    int err;
+    int err, formatLogged = 0;
     int bytesLeft = MAX_FRAME_SIZE;
     readPtr = input;
     do{
@@ -144,9 +144,27 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
             MP3GetLastFrameInfo(decoder, &mp3frameInfo);
             // Get the size of the output raw audio frame.
             //ESP_LOGI("MP3", "Decoded samples %d", mp3frameInfo.outputSamps );
-            if(mp3frameInfo.outputSamps != 0)
+            if(!formatLogged){
+                formatLogged = 1;
+                ESP_LOGI("MP3", "%d channel(s), %d Hz", mp3frameInfo.nChans, mp3frameInfo.samprate);
+                if(mp3frameInfo.samprate != 44100)
+                    ESP_LOGW("MP3", "Sample rate %d Hz is not converted: the sample will play at the wrong pitch",
+                             mp3frameInfo.samprate);
+            }
+            int nSamps = mp3frameInfo.outputSamps;
+            if(mp3frameInfo.nChans == 1 && nSamps <= 1152)
             {
-                f_write(rawOut, output, mp3frameInfo.outputSamps*2, &nWrite);
+                // the player reads 16 bit stereo frames: duplicate mono samples into left and
+                // right (from the end, in place), or a mono sample plays an octave too high
+                for(int i = nSamps - 1; i >= 0; i--){
+                    output[2 * i + 1] = output[i];
+                    output[2 * i] = output[i];
+                }
+                nSamps *= 2;
+            }
+            if(nSamps != 0)
+            {
+                f_write(rawOut, output, nSamps*2, &nWrite);
                 //ESP_LOGI("MP3", "Number of output samples decoded %d", mp3frameInfo.outputSamps)
             }
         }else{
