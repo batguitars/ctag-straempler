@@ -1,0 +1,250 @@
+/*
+ * CTAG Strämpler simulator: runs the firmware's UI (menus, display, SD card) on the desktop.
+ *
+ * The firmware starts exactly as on the module: app_main() -> initUI(). This file only
+ * provides the window (the TFT framebuffer, scaled up), turns keyboard and mouse input into
+ * the encoder events the module's GPIO driver would send, and can play a script of such
+ * events (with screenshots) for testing.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <getopt.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <SDL.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "tft_sim.h"
+#include "sdcard_sim.h"
+#include "sim_input.h"
+#include "png_write.h"
+
+void app_main(void);
+extern int sim_wifi_connected;
+
+static atomic_int running = 1;
+
+static void usage(const char *prog)
+{
+    printf("usage: %s [options]\n"
+           "  --sd FILE        SD card image (default: straempler-sd.img; created if missing)\n"
+           "  --sd-size MB     size of a newly created image (default: 256)\n"
+           "  --import DIR     copy DIR's contents into the card's root, then start\n"
+           "  --export DIR     copy the card's contents to DIR and exit\n"
+           "  --scale N        window scale (default: 3)\n"
+           "  --no-wifi        simulate a module that is not connected to WiFi\n"
+           "  --headless       no window (use with --script)\n"
+           "  --script CMDS    play encoder actions, e.g. \"wait:4000 fwd:2 press shot:a.png long quit\"\n"
+           "                   fwd[:N] bwd[:N] press long wait:MS shot:FILE.png quit\n"
+           "\n"
+           "controls (encoder):\n"
+           "  Right / Down / mouse wheel down   turn clockwise\n"
+           "  Left / Up / mouse wheel up        turn anticlockwise\n"
+           "  Enter / Space / left click        press (hold 0.5 s for a long press)\n"
+           "  F12                               save a screenshot (PNG)\n"
+           "  Esc                               quit\n", prog);
+}
+
+static void app_task(void *arg)
+{
+    (void)arg;
+    app_main();
+    vTaskDelete(NULL);
+}
+
+static int save_screenshot(const char *name)
+{
+    int w, h;
+    sim_display_size(&w, &h);
+    uint8_t *rgb = malloc((size_t)w * h * 3);
+    sim_display_copy_rgb(rgb, w, h);
+    int rc = png_write_rgb(name, rgb, w, h);
+    free(rgb);
+    if (rc == 0) ESP_LOGI("SIM", "Saved %s", name);
+    else ESP_LOGE("SIM", "Could not write %s", name);
+    return rc;
+}
+
+static void msleep(int ms) { usleep((useconds_t)ms * 1000); }
+
+/* the encoder actions the module's UI loop expects: it debounces button edges < 120 ms apart */
+static void press(int hold_ms)
+{
+    sim_input_post(EV_ENC1_BT_DWN);
+    msleep(hold_ms);
+    sim_input_post(EV_ENC1_BT_UP);
+    msleep(200);
+}
+
+static void *script_thread(void *arg)
+{
+    char *s = strdup((const char *)arg), *save = NULL;
+    for (char *tok = strtok_r(s, " ,;\n", &save); tok && running; tok = strtok_r(NULL, " ,;\n", &save)) {
+        char *val = strchr(tok, ':');
+        if (val) *val++ = '\0';
+        int n = val ? atoi(val) : 1;
+        if (strcmp(tok, "fwd") == 0 || strcmp(tok, "bwd") == 0) {
+            for (int i = 0; i < n; i++) {
+                sim_input_post(tok[0] == 'f' ? EV_ENC1_FWD : EV_ENC1_BWD);
+                msleep(60);
+            }
+            msleep(150);
+        } else if (strcmp(tok, "press") == 0) {
+            press(100);
+        } else if (strcmp(tok, "long") == 0) {
+            press(800);
+        } else if (strcmp(tok, "wait") == 0) {
+            msleep(n);
+        } else if (strcmp(tok, "shot") == 0 && val) {
+            msleep(300);   /* let the screen settle */
+            save_screenshot(val);
+        } else if (strcmp(tok, "quit") == 0) {
+            running = 0;
+        } else {
+            fprintf(stderr, "script: unknown command '%s'\n", tok);
+        }
+    }
+    free(s);
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    const char *sd_image = "straempler-sd.img", *import_dir = NULL, *export_dir = NULL, *script = NULL;
+    unsigned sd_size = 256;
+    int scale = 3, headless = 0;
+    static const struct option opts[] = {
+        { "sd", required_argument, 0, 's' },     { "sd-size", required_argument, 0, 'z' },
+        { "import", required_argument, 0, 'i' }, { "export", required_argument, 0, 'e' },
+        { "scale", required_argument, 0, 'x' },  { "headless", no_argument, 0, 'H' },
+        { "script", required_argument, 0, 'S' }, { "no-wifi", no_argument, 0, 'W' },
+        { "help", no_argument, 0, 'h' },
+        { 0, 0, 0, 0 },
+    };
+    int c;
+    while ((c = getopt_long(argc, argv, "h", opts, NULL)) != -1) {
+        switch (c) {
+        case 's': sd_image = optarg; break;
+        case 'z': sd_size = (unsigned)atoi(optarg); break;
+        case 'i': import_dir = optarg; break;
+        case 'e': export_dir = optarg; break;
+        case 'x': scale = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
+        case 'H': headless = 1; break;
+        case 'S': script = optarg; break;
+        case 'W': sim_wifi_connected = 0; break;
+        default: usage(argv[0]); return c == 'h' ? 0 : 2;
+        }
+    }
+
+    if (sim_sd_open(sd_image, sd_size) != 0) return 1;
+    if (export_dir) return sim_sd_export(export_dir) == 0 ? 0 : 1;
+    if (import_dir && sim_sd_import(import_dir) != 0) fprintf(stderr, "import had errors\n");
+
+    SDL_Window *win = NULL;
+    SDL_Renderer *ren = NULL;
+    SDL_Texture *tex = NULL;
+    if (!headless) {
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+            fprintf(stderr, "SDL_Init: %s (use --headless without a display)\n", SDL_GetError());
+            return 1;
+        }
+        /* the panel is used in landscape: 320x240 */
+        win = SDL_CreateWindow("CTAG Strämpler simulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                               320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE);
+        ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
+        if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+        if (!ren) {
+            fprintf(stderr, "SDL window: %s\n", SDL_GetError());
+            return 1;
+        }
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, SIM_FB_MAX, SIM_FB_MAX);
+    }
+    uint8_t *rgb = malloc(SIM_FB_MAX * SIM_FB_MAX * 3);
+
+    /* start the firmware */
+    xTaskCreate(app_task, "main", 8192, NULL, 1, NULL);
+    if (script) {
+        pthread_t th;
+        pthread_create(&th, NULL, script_thread, (void *)script);
+        pthread_detach(th);
+    }
+
+    unsigned shown_gen = ~0u;
+    int button = 0;
+    while (running) {
+        if (headless) {
+            msleep(20);
+            continue;
+        }
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_QUIT: running = 0; break;
+            case SDL_KEYDOWN:
+                switch (e.key.keysym.sym) {
+                case SDLK_ESCAPE: running = 0; break;
+                case SDLK_RIGHT: case SDLK_DOWN: sim_input_post(EV_ENC1_FWD); break;
+                case SDLK_LEFT: case SDLK_UP: sim_input_post(EV_ENC1_BWD); break;
+                case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE:
+                    if (!e.key.repeat && !button) { button = 1; sim_input_post(EV_ENC1_BT_DWN); }
+                    break;
+                case SDLK_F12: {
+                    char name[64];
+                    time_t t = time(NULL);
+                    strftime(name, sizeof(name), "screenshot-%Y%m%d-%H%M%S.png", localtime(&t));
+                    save_screenshot(name);
+                    break;
+                }
+                default: break;
+                }
+                break;
+            case SDL_KEYUP:
+                switch (e.key.keysym.sym) {
+                case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE:
+                    if (button) { button = 0; sim_input_post(EV_ENC1_BT_UP); }
+                    break;
+                default: break;
+                }
+                break;
+            case SDL_MOUSEWHEEL:
+                for (int i = 0; i < abs(e.wheel.y); i++) sim_input_post(e.wheel.y < 0 ? EV_ENC1_FWD : EV_ENC1_BWD);
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (e.button.button == SDL_BUTTON_LEFT && !button) { button = 1; sim_input_post(EV_ENC1_BT_DWN); }
+                break;
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button == SDL_BUTTON_LEFT && button) { button = 0; sim_input_post(EV_ENC1_BT_UP); }
+                break;
+            case SDL_WINDOWEVENT:
+                if (e.window.event == SDL_WINDOWEVENT_EXPOSED) shown_gen = ~0u;
+                break;
+            }
+        }
+
+        unsigned gen = sim_display_generation();
+        if (gen != shown_gen) {
+            shown_gen = gen;
+            int w, h;
+            sim_display_size(&w, &h);
+            sim_display_copy_rgb(rgb, w, h);
+            SDL_Rect r = { 0, 0, w, h };
+            SDL_UpdateTexture(tex, &r, rgb, w * 3);
+            SDL_RenderSetLogicalSize(ren, w, h);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, &r, NULL);
+            SDL_RenderPresent(ren);
+        } else {
+            SDL_Delay(10);
+        }
+    }
+
+    if (!headless) SDL_Quit();
+    /* the firmware's tasks never end: leave without waiting for them */
+    fflush(stdout);
+    _exit(0);
+}

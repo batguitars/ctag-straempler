@@ -1,0 +1,108 @@
+# CTAG Strämpler simulator: the firmware's UI built for the desktop (Linux, SDL2).
+#
+#   cmake -S sim -B sim/build && cmake --build sim/build -j
+#   sim/build/straempler-sim
+#
+# FatFS and cJSON are taken from ESP-IDF (IDF_PATH), so the simulator uses the same
+# versions as the firmware. See sim/README.md.
+cmake_minimum_required(VERSION 3.16)
+project(straempler_sim C)
+
+set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(IDF_PATH "$ENV{IDF_PATH}" CACHE PATH "ESP-IDF v5.5 (FatFS and cJSON are taken from it)")
+if(NOT EXISTS "${IDF_PATH}/components/fatfs/src/ff.c")
+    message(FATAL_ERROR "ESP-IDF not found: set IDF_PATH (environment or -DIDF_PATH=...) to ESP-IDF v5.5")
+endif()
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug)
+endif()
+option(SIM_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" ON)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+find_package(Threads REQUIRED)
+
+# ---- the firmware's configuration: sdkconfig (or sdkconfig.defaults) -> sdkconfig_gen.h
+set(GEN ${CMAKE_BINARY_DIR}/gen)
+if(EXISTS ${FW}/sdkconfig)
+    set(SDKCONFIG ${FW}/sdkconfig)
+else()
+    set(SDKCONFIG ${FW}/sdkconfig.defaults)
+endif()
+add_custom_command(OUTPUT ${GEN}/sdkconfig_gen.h
+    COMMAND ${CMAKE_COMMAND} -DIN=${SDKCONFIG} -DOUT=${GEN}/sdkconfig_gen.h
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdkconfig_to_header.cmake
+    DEPENDS ${SDKCONFIG} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdkconfig_to_header.cmake
+    COMMENT "Generating sdkconfig_gen.h from ${SDKCONFIG}")
+add_custom_target(sdkconfig_gen DEPENDS ${GEN}/sdkconfig_gen.h)
+
+execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${FW}
+                OUTPUT_VARIABLE STRAMPLER_FW OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+set(STRAMPLER_FW "${STRAMPLER_FW}-sim")
+configure_file(${FW}/strampler_version.h.in ${GEN}/strampler_version.h @ONLY)
+
+# ---- firmware sources, compiled unchanged
+set(TFTLIB ${FW}/components/tft/ESP32_TFT_library/components/tft)
+file(GLOB FW_SRCS
+    ${FW}/main/main.c
+    ${FW}/components/ui/ui.c
+    ${FW}/components/menu/*.c
+    ${FW}/components/util/*.c
+    ${FW}/components/helix/*.c
+    ${FW}/components/audio/audio_luts.c      # lookup tables the menu displays
+    ${TFTLIB}/*.c)
+list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
+
+set(IDF_SRCS
+    ${IDF_PATH}/components/fatfs/src/ff.c
+    ${IDF_PATH}/components/fatfs/src/ffunicode.c
+    ${IDF_PATH}/components/json/cJSON/cJSON.c)
+
+file(GLOB SIM_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+
+add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS})
+add_dependencies(straempler-sim sdkconfig_gen)
+set_property(TARGET straempler-sim PROPERTY C_STANDARD 11)
+set_property(TARGET straempler-sim PROPERTY C_EXTENSIONS ON)
+
+target_include_directories(straempler-sim PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include      # FreeRTOS / ESP-IDF stand-ins come first
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${GEN}
+    ${FW}/main
+    ${FW}/components/ui/include
+    ${FW}/components/menu/include
+    ${FW}/components/util/include
+    ${FW}/components/audio/include
+    ${FW}/components/drivers/include
+    ${FW}/components/freesound/include
+    ${FW}/components/rest-api/include
+    ${FW}/components/wifi/include
+    ${FW}/components/helix
+    ${FW}/components/helix/include
+    ${TFTLIB}
+    ${IDF_PATH}/components/fatfs/src
+    ${IDF_PATH}/components/json/cJSON
+    ${IDF_PATH}/components/esp_rom/esp32/include)   # esp32/rom/tjpgd.h (implementation: src/rom_sim.c)
+
+# firmware code: as lenient as the firmware build; simulator code: strict
+set_source_files_properties(${FW_SRCS} ${IDF_SRCS} PROPERTIES COMPILE_OPTIONS
+    "-w;-include;${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h")
+# as in components/helix/CMakeLists.txt: MIPS selects helix's plain C arithmetic
+file(GLOB HELIX_SRCS ${FW}/components/helix/*.c)
+set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS)
+set_source_files_properties(${SIM_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
+
+# /sdcard paths go to the SD card image (src/sdcard_sim.c)
+target_link_options(straempler-sim PRIVATE
+    -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
+    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
+
+if(SIM_SANITIZE)
+    target_compile_options(straempler-sim PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(straempler-sim PRIVATE -fsanitize=address,undefined)
+endif()
+
+find_package(ZLIB REQUIRED)
+target_link_libraries(straempler-sim PRIVATE PkgConfig::SDL2 ZLIB::ZLIB Threads::Threads m)

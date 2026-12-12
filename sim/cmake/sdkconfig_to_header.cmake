@@ -1,0 +1,20 @@
+# Turns an ESP-IDF sdkconfig file into a C header, like ESP-IDF's confgen does:
+#   CONFIG_X=y -> #define CONFIG_X 1, CONFIG_Y=123 -> #define CONFIG_Y 123, strings kept.
+# Usage: cmake -DIN=<sdkconfig> -DOUT=<header> -P sdkconfig_to_header.cmake
+file(STRINGS "${IN}" lines)
+set(out "/* generated from ${IN} by sim/cmake/sdkconfig_to_header.cmake */\n#pragma once\n")
+foreach(line IN LISTS lines)
+    if(line MATCHES "^(CONFIG_[A-Za-z0-9_]+)=(.*)$")
+        set(key "${CMAKE_MATCH_1}")
+        set(val "${CMAKE_MATCH_2}")
+        if(val STREQUAL "y")
+            set(val 1)
+        elseif(val STREQUAL "n")
+            continue()
+        endif()
+        string(APPEND out "#define ${key} ${val}\n")
+    endif()
+endforeach()
+file(WRITE "${OUT}.tmp" "${out}")
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OUT}.tmp" "${OUT}")
+file(REMOVE "${OUT}.tmp")
