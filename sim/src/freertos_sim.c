@@ -103,6 +103,7 @@ struct sim_task {
     pthread_cond_t c;
     uint32_t notify;        /* notification value */
     int notify_pending;     /* a notification arrived and was not yet taken */
+    int notify_waiting;     /* blocked in xTaskNotifyWait / ulTaskNotifyTake */
 };
 
 static __thread struct sim_task *current_task;
@@ -201,6 +202,19 @@ BaseType_t xTaskGenericNotify(TaskHandle_t t, uint32_t value, eNotifyAction acti
     }
     t->notify_pending = 1;
     pthread_cond_broadcast(&t->c);
+    /* On the module a task waiting for a notification usually runs at once, on the other
+     * core or by preemption, while the notifier goes on. Threads here may wait until the
+     * notifier blocks, which for the audio task, filling SDL's buffer in a burst, can be a
+     * long time: on a retrigger it then plays stale sample data until the file reader has
+     * reset the voice. So give a waiting task the moment to take the notification. */
+    if (t->notify_waiting && t != current_task) {
+        struct timespec dl;
+        clock_gettime(CLOCK_MONOTONIC, &dl);
+        dl.tv_nsec += 2000000;   /* at most 2 ms */
+        if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+        while (t->notify_pending && t->notify_waiting)
+            if (pthread_cond_timedwait(&t->c, &t->m, &dl) == ETIMEDOUT) break;
+    }
     pthread_mutex_unlock(&t->m);
     return r;
 }
@@ -211,10 +225,13 @@ uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t ticks)
 {
     struct sim_task *t = xTaskGetCurrentTaskHandle();
     pthread_mutex_lock(&t->m);
+    t->notify_waiting = 1;
     WAIT_UNTIL(&t->c, &t->m, ticks, t->notify > 0);
+    t->notify_waiting = 0;
     uint32_t v = t->notify;
     if (v > 0) t->notify = clear_on_exit ? 0 : v - 1;
     t->notify_pending = 0;
+    pthread_cond_broadcast(&t->c);   /* a notifier may wait for this (xTaskGenericNotify) */
     pthread_mutex_unlock(&t->m);
     return v;
 }
@@ -224,12 +241,15 @@ BaseType_t xTaskNotifyWait(uint32_t clear_on_entry, uint32_t clear_on_exit, uint
     struct sim_task *t = xTaskGetCurrentTaskHandle();
     pthread_mutex_lock(&t->m);
     if (!t->notify_pending) t->notify &= ~clear_on_entry;
+    t->notify_waiting = 1;
     WAIT_UNTIL(&t->c, &t->m, ticks, t->notify_pending);
+    t->notify_waiting = 0;
     BaseType_t got = t->notify_pending ? pdTRUE : pdFALSE;
     if (value) *value = t->notify;
     if (got) {
         t->notify &= ~clear_on_exit;
         t->notify_pending = 0;
+        pthread_cond_broadcast(&t->c);   /* a notifier may wait for this (xTaskGenericNotify) */
     }
     pthread_mutex_unlock(&t->m);
     return got;
