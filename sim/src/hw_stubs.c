@@ -40,6 +40,9 @@ void unmountSDStorage(void) {}
 
 static QueueHandle_t input_queue;
 
+/* the test harness's reboot: the simulator cannot restart the firmware in place */
+void th_platform_reboot(void) { }
+
 void initGPIO(QueueHandle_t q)
 {
     input_queue = q;

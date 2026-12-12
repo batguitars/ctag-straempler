@@ -53,6 +53,7 @@ file(GLOB FW_SRCS
     ${FW}/components/audio/*.c               # the audio engine; its I2S/ADC/GPIO are in src/audio_sim.c
     ${FW}/components/testharness/th_cmd.c    # test harness commands, as on the module's console
     ${FW}/components/testharness/th_state.c
+    ${FW}/components/testharness/th_fb.c
     ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c

@@ -13,6 +13,7 @@
 #include "menu_types.h"
 #include "fileio.h"
 #include "wifi.h"
+#include "display.h"
 #include "testharness.h"
 
 extern menusys_t *_ms;   /* menu.c */
@@ -45,6 +46,7 @@ char *th_state_json(void)
     cJSON_AddStringToObject(root, "menu_name",
                             id >= M_MAIN && id <= M_PRESET_BANK_DELETE ? menu_names[id - M_MAIN] : "?");
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
+    cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
 
     /* the parts of CONFIG.JSN that are not secrets */
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");

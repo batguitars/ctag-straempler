@@ -11,6 +11,11 @@
  *   press long        short / long press
  *   wait:MS           pause
  *   state             reply with the firmware's state as JSON
+ *   shot[:FILE]       send the display's contents as the menus drew them (also while the
+ *                     screensaver shows); th.py saves them as FILE
+ *   idle[:MS]         wait until nothing was drawn for MS ms (default 300; at most 10 s)
+ *   reboot            restart; the harness says "TH> ready" again (last on its line)
+ *   saver             start the screensaver now (any encoder action ends it)
  *   ping              reply "pong"
  * Replies are lines starting with "TH> "; a serial line ends with "TH> done".
  */
@@ -27,10 +32,14 @@ int th_exec(const char *cmd, const char *val);
 void th_exec_line(const char *line);
 /* prints a reply line: "TH> " + text */
 void th_reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/* sends the display's contents ("TH> shot ..." lines, th_fb.c) */
+void th_fb_shot(void);
 /* the firmware's state as a JSON string (to be freed) */
 char *th_state_json(void);
 /* firmware only: starts the task reading commands from the serial console */
 void th_uart_start(void);
+/* restarts the firmware (esp_restart() on the module); returns only if it cannot */
+void th_platform_reboot(void);
 
 #if CONFIG_STRAEMPLER_TEST_HARNESS
 #define TH_START(ui_queue) do { th_init(ui_queue); th_uart_start(); } while (0)

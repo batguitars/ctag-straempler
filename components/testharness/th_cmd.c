@@ -10,7 +10,9 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "ui_events.h"
+#include "esp_timer.h"
 #include "testharness.h"
+#include "display.h"
 
 static QueueHandle_t ui_queue;
 
@@ -69,6 +71,26 @@ int th_exec(const char *cmd, const char *val)
         printf("TH> state %s\n", json ? json : "null");
         fflush(stdout);
         free(json);
+    } else if (strcmp(cmd, "shot") == 0) {
+        th_fb_shot();
+    } else if (strcmp(cmd, "idle") == 0) {
+        /* the clock redraws every second, so quiet times are short */
+        int quiet_ms = val ? n : 300;
+        int64_t end = esp_timer_get_time() + 10 * 1000000LL;
+        while (esp_timer_get_time() - display_fb_last_write_us() < quiet_ms * 1000LL) {
+            if (esp_timer_get_time() > end) {
+                th_reply("err idle: the display did not stay unchanged for %d ms", quiet_ms);
+                return 1;
+            }
+            sleep_ms(20);
+        }
+    } else if (strcmp(cmd, "reboot") == 0) {
+        th_reply("rebooting");
+        th_platform_reboot();
+        th_reply("err reboot is not available here");
+    } else if (strcmp(cmd, "saver") == 0) {
+        post(EV_SCREENSAVER_START);
+        sleep_ms(300);
     } else if (strcmp(cmd, "ping") == 0) {
         th_reply("pong");
     } else {

@@ -92,10 +92,11 @@ static void msleep(int ms) { usleep((useconds_t)ms * 1000); }
 
 /* simulator-only commands; the encoder and state commands are the firmware's test harness
  * (components/testharness), the same as on the module's serial console */
-static int sim_exec(const char *tok, const char *val)
+static int sim_exec(const char *tok, const char *val, int protocol)
 {
     int n = val ? atoi(val) : 1;
-    if (strcmp(tok, "shot") == 0 && val) {
+    if (strcmp(tok, "shot") == 0 && val && !protocol) {
+        /* with --stdin, shot streams the picture like the module (th_fb.c); th.py saves it */
         msleep(300);   /* let the screen settle */
         save_screenshot(val);
     } else if (strcmp(tok, "trig") == 0 && n >= 1 && n <= 2) {
@@ -130,7 +131,7 @@ static void run_line(const char *line, int protocol)
     for (char *tok = strtok_r(s, " ,;\t\r\n", &save); tok && running; tok = strtok_r(NULL, " ,;\t\r\n", &save)) {
         char *val = strchr(tok, ':');
         if (val) *val++ = '\0';
-        if (sim_exec(tok, val)) continue;
+        if (sim_exec(tok, val, protocol)) continue;
         if (protocol) th_reply("err unknown command '%s'", tok);
         else fprintf(stderr, "script: unknown command '%s'\n", tok);
     }

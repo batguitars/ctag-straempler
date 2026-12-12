@@ -9,6 +9,7 @@
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "testharness.h"
 
 static const char *TAG = "TH";
@@ -35,6 +36,13 @@ static void th_uart_task(void *arg)
             th_reply("err line too long");
         }
     }
+}
+
+void th_platform_reboot(void)
+{
+    fflush(stdout);
+    uart_wait_tx_done(TH_UART, pdMS_TO_TICKS(100));
+    esp_restart();
 }
 
 void th_uart_start(void)

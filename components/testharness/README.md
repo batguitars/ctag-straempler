@@ -31,6 +31,10 @@ At start the harness says `TH> ready`.
 | `press`, `long` | short press; long press (held 0.8 s) |
 | `wait:MS` | pause |
 | `state` | `TH> state {...}`: the firmware's state as JSON |
+| `shot[:FILE]` | the display's contents as the menus drew them (also while the screensaver shows); `th.py` saves them as FILE |
+| `idle[:MS]` | wait until nothing was drawn for MS ms (default 300, at most 10 s) |
+| `saver` | start the screensaver now; any encoder action ends it |
+| `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |
 | `ping` | `TH> pong` |
 
 Unknown commands answer `TH> err unknown command '...'`. The encoder commands post the
@@ -41,5 +45,9 @@ expects (button edges at least 120 ms apart, 500 ms for a long press).
 preset and timezone; `info` has values that differ between module and simulator by
 nature (uptime, heap). It never includes the WiFi SSID, password or freesound API key.
 
-Planned: screenshots of the display (`shot`), trigger and CV inputs (`trig`, `gate`,
-`cv`), an audio tap, and a script comparing module and simulator.
+Screenshots come from the copy of the screen in `components/display`, which every
+pixel the TFT library draws goes into (linker `--wrap` of its low-level functions). The
+transfer is run-length encoded and CRC-checked; a menu screen takes about 1 s.
+
+Planned: trigger and CV inputs (`trig`, `gate`, `cv`), an audio tap, and a script
+comparing module and simulator.
