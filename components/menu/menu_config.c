@@ -15,31 +15,21 @@ void initTimeshift(int *tz_shift){
     cJSON_Delete(root);
 }
 
+// returns 1 if ssid or passwd in curSettings differ from what is stored in CONFIG.JSN
 int wifiSettingsChanged(cJSON* curSettings){
-    cJSON *root = NULL, *settings = NULL;
-    root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    if(root != NULL){
-        cJSON* element = NULL;
-        settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-        cJSON* val;
-        int i = 0;
-        cJSON_ArrayForEach(element, settings){
-            if(cJSON_IsString(element) && element != NULL){
-                val = cJSON_GetArrayItem(curSettings, i);
-                if(val != NULL){
-                    if(strcmp(element->string, "ssid") == 0 || strcmp(element->string, "passwd") == 0){
-                        if(strcmp(element->valuestring, val->valuestring) != 0){
-                            cJSON_Delete(root);
-                            return 1;
-                        }
-                    }
-                }
-                i++;
-            }
-        }
+    const char *keys[] = {"ssid", "passwd"};
+    int changed = 0;
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    for(int i = 0; i < 2 && !changed; i++){
+        cJSON *stored = cJSON_GetObjectItemCaseSensitive(settings, keys[i]);
+        cJSON *current = cJSON_GetObjectItemCaseSensitive(curSettings, keys[i]);
+        const char *a = cJSON_IsString(stored) ? stored->valuestring : "";
+        const char *b = cJSON_IsString(current) ? current->valuestring : "";
+        if(strcmp(a, b) != 0) changed = 1;
     }
     cJSON_Delete(root);
-    return 0;
+    return changed;
 }
 
 void savePresetConfig(char* preset, char* bank){

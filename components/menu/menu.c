@@ -222,13 +222,15 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             //set token 
-            char* token = cJSON_GetObjectItem(settings, "apikey")->valuestring;
-            freesoundSetToken(token);
+            cJSON *token = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
+            if(cJSON_IsString(token)) freesoundSetToken(token->valuestring);
             //if wifi settings changed reconnect wifi with new config
             if(wifiChanged){
                 ESP_LOGI("UI", "Wifi settings have changed. Reconnecting...");
-                char *ssid = cJSON_GetObjectItem(settings, "ssid")->valuestring;
-                char *passwd = cJSON_GetObjectItem(settings, "passwd")->valuestring;
+                cJSON *ssidObj = cJSON_GetObjectItemCaseSensitive(settings, "ssid");
+                cJSON *passwdObj = cJSON_GetObjectItemCaseSensitive(settings, "passwd");
+                const char *ssid = cJSON_IsString(ssidObj) ? ssidObj->valuestring : NULL;
+                const char *passwd = cJSON_IsString(passwdObj) ? passwdObj->valuestring : NULL;
                 wifi_config_t wifi_config;
                 if(wifiConfigFromStrings(&wifi_config, ssid, passwd)){
                     restartWifi(&wifi_config);
@@ -248,39 +250,51 @@ static int settings_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+// settings edited by the text input menu, indexed like settings_menus[] (SSID, Password, Api Key).
+// Look them up by key: CONFIG.JSN may be hand-edited, so the key order isn't guaranteed.
+static const char *settings_keys[] = {"ssid", "passwd", "apikey"};
+// maximum lengths: 802.11 SSID 32, WPA2 passphrase 63, freesound_token buffer 47
+static const int settings_max_len[] = {32, 63, 47};
+#define N_SETTINGS_KEYS (sizeof(settings_keys) / sizeof(settings_keys[0]))
+
 static int settings_input_def_handler(int it_id, int event, void* event_data){
-    const char *c_list = "=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_ !?<^";
-    static int pos = 0, c = 1, menu_pos = 0;
-    static char input[48];
-    char *buf;
+    // '=' (save), '<' (backspace) and '^' (cancel) are controls and must stay at the
+    // start/end; everything in between can be typed. Includes the printable ASCII
+    // symbols common in WiFi passwords.
+    const char *c_list = "=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_ !?.,:;@#$%&*+/\\()[]{}'\"~`|><^";
+    const int c_max = strlen(c_list) - 1;
+    static int pos = 0, c = 1, menu_pos = 0, max_len = 32;
+    static char input[65];
     char title[32];
-    static cJSON *root = NULL, *settings = NULL, *val = NULL;
+    static cJSON *root = NULL, *settings = NULL;
 
     switch(event){
         case EV_ENTERED_MENU:
-            bzero(input, 48);
-            bzero(title, 32);
+            bzero(input, sizeof(input));
+            bzero(title, sizeof(title));
             pos = 0;
             c = 41;
             menu_pos = 0;
             menuTFTResetTextWrap();
             //Get settings object from _state_json & menu_pos from _state_data
-            if(_state_json != NULL){
+            if(_state_json != NULL && _state_data != NULL){
                 root = (cJSON*) _state_json;
-                if(root != NULL)settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+                settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
                 menu_pos = *((int*) _state_data);
-                if(settings != NULL)sprintf(title, "Enter %s:", settings_menus[menu_pos]);
+                if(menu_pos < 0 || menu_pos >= (int)N_SETTINGS_KEYS) menu_pos = 0;
+                max_len = settings_max_len[menu_pos];
+                snprintf(title, sizeof(title), "Enter %s:", settings_menus[menu_pos]);
                 menuTFTPrintInputMenu(title);
-                val = cJSON_GetArrayItem(settings, menu_pos);
+                cJSON *val = cJSON_GetObjectItemCaseSensitive(settings, settings_keys[menu_pos]);
                 //print current valuestring, copy to input buffer and increase pos to stringlength
                 if(cJSON_IsString(val)){
-                    pos = menuTFTPrintAllCharSettings(val->valuestring);
-                    snprintf(input, sizeof(input), "%s", val->valuestring);
+                    snprintf(input, sizeof(input), "%.*s", max_len, val->valuestring);
+                    pos = menuTFTPrintAllCharSettings(input);
                 }
-            }else ESP_LOGE("PRESET", "_state_json is NULL");
+            }else ESP_LOGE("SETTINGS", "_state_json is NULL");
         case EV_FWD:
             c++;
-            if(c>69) c = 69;
+            if(c>c_max) c = c_max;
             menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
             break;
         case EV_BWD:
@@ -304,37 +318,33 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                 case '=':
                     if(pos == 0) break;
                     input[pos] = '\0';
-                    buf = calloc(strlen(input) + 1, 1);
-                    strcpy(buf, input);
-                    cJSON* val = cJSON_GetArrayItem(settings, menu_pos);
-                    cJSON_ReplaceItemInObjectCaseSensitive(settings, val->string, cJSON_CreateString(buf));
+                    if(settings != NULL){
+                        const char *key = settings_keys[menu_pos];
+                        if(cJSON_GetObjectItemCaseSensitive(settings, key) != NULL)
+                            cJSON_ReplaceItemInObjectCaseSensitive(settings, key, cJSON_CreateString(input));
+                        else
+                            cJSON_AddStringToObject(settings, key, input);
+                    }
                     _state_data = NULL;
                     pos = 0;
                     return M_SETTINGS;
                     break;
                 default:
+                    // the last position may be overwritten, but never beyond max_len
+                    if(pos >= max_len) pos = max_len - 1;
                     input[pos] = c_list[c];
                     pos++;
-                    if(menu_pos == 2){
-                        if(pos>42)pos=42;
-                    }else{
-                        if(pos>32)pos=32;
-                    }
                     menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
         case EV_LONG_PRESS:
             //print current char
-            if(c_list[c] == '^' || c_list[c] == '<') break;
-            input[pos] = toupper(c_list[c]);
+            if(c_list[c] == '^' || c_list[c] == '<' || c_list[c] == '=') break;
+            if(pos >= max_len) pos = max_len - 1;
+            input[pos] = toupper((unsigned char)c_list[c]);
             menuTFTPrintChar(input, pos, c_list[c], PRINT_UPPER);
             pos++;
-            if(menu_pos == 2){
-                if(pos>42)pos=42;
-            }else{
-                if(pos>32)pos=32;
-            }
             menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
             break;
         default:

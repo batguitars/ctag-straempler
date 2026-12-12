@@ -72,16 +72,56 @@ static int obtain_time(void)
     return res;
 }
 
+static const char *wifi_reason_str(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE:               return "auth expired";
+    case WIFI_REASON_AUTH_LEAVE:                return "deauthenticated by AP";
+    case WIFI_REASON_ASSOC_LEAVE:               return "disassociated";
+    case WIFI_REASON_ASSOC_TOOMANY:             return "AP has too many clients";
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:    return "4-way handshake timeout (wrong password?)";
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:         return "handshake timeout (wrong password?)";
+    case WIFI_REASON_802_1X_AUTH_FAILED:        return "802.1X auth failed";
+    case WIFI_REASON_BEACON_TIMEOUT:            return "beacon timeout (lost AP)";
+    case WIFI_REASON_NO_AP_FOUND:               return "no AP found with this SSID";
+    case WIFI_REASON_AUTH_FAIL:                 return "authentication failed (wrong password?)";
+    case WIFI_REASON_ASSOC_FAIL:                return "association failed";
+    case WIFI_REASON_CONNECTION_FAIL:           return "connection failed";
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY: return "AP found, but its security mode is not supported";
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: return "AP found, but its auth mode is below the threshold";
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:     return "AP found, but signal is too weak";
+    default:                                    return "see wifi_err_reason_t";
+    }
+}
+
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data)
 {
+    static int attempts = 0;
+    static uint8_t last_reason = 0;
+
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
+        wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
+        ESP_LOGI(TAG, "Associated with %.*s (channel %d), waiting for IP", ev->ssid_len, (const char *)ev->ssid, ev->channel);
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *ev = (wifi_event_sta_disconnected_t *)event_data;
+        attempts++;
+        // retries happen every few seconds: log when the reason changes and every 10th attempt
+        if (ev->reason != last_reason || attempts % 10 == 1) {
+            ESP_LOGW(TAG, "Disconnected from %.*s: reason %d (%s), rssi %d, attempt %d",
+                     ev->ssid_len, (const char *)ev->ssid, ev->reason, wifi_reason_str(ev->reason), ev->rssi, attempts);
+        }
+        last_reason = ev->reason;
         /* reconnect after losing the AP */
         xEventGroupClearBits(wifi_event_group, CONNECTED_BIT);
         esp_wifi_connect();
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *ev = (ip_event_got_ip_t *)event_data;
+        ESP_LOGI(TAG, "Got IP " IPSTR " after %d failed attempt(s)", IP2STR(&ev->ip_info.ip), attempts);
+        attempts = 0;
+        last_reason = 0;
         xEventGroupSetBits(wifi_event_group, CONNECTED_BIT);
     }
 }
@@ -184,8 +224,12 @@ void initWifi(void)
 }
 
 void restartWifi(wifi_config_t *cfg){
-    ESP_ERROR_CHECK( esp_wifi_disconnect() );
-    ESP_ERROR_CHECK( esp_wifi_stop() );
-    ESP_ERROR_CHECK( esp_wifi_set_config(WIFI_IF_STA, cfg));
-    ESP_ERROR_CHECK( esp_wifi_start());
+    ESP_LOGI(TAG, "Applying new WiFi settings, SSID %.32s", (const char*)cfg->sta.ssid);
+    // log, don't abort: disconnect fails harmlessly e.g. while a connection attempt is in progress
+    ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_disconnect() );
+    ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_stop() );
+    xEventGroupClearBits(wifi_event_group, CONNECTED_BIT);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, cfg);
+    if(err != ESP_OK) ESP_LOGE(TAG, "Setting WiFi config failed: %s", esp_err_to_name(err));
+    ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_start() );
 }
