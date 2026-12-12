@@ -93,7 +93,7 @@ typedef struct
 {
     uint32_t fpos;
     uint32_t fsize;
-    char fname[32];
+    char fname[96];     // FatFS path, e.g. "/USR/<name up to 64 chars>.RAW"
     FIL fil;
     DWORD clmt[SZ_TBL];
 } audio_f_t;

@@ -1200,7 +1200,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
     static list_t *file_list;
     static int currentFile = 0, activeSlot = 0;
     static cJSON *info = NULL, *cfgData, *slots, *slotObject;
-    char buf[64], *name;
+    char buf[128], *name;      // "/sdcard/usr/<name up to 64 chars>.JSN"
 
     switch(event){
         case EV_ENTERED_MENU:
@@ -1220,7 +1220,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             currentFile = list_find_element(file_list, (void*)cJSON_GetObjectItemCaseSensitive(slotObject, "name")->valuestring, f_compare_strings);
             if(currentFile == -1) currentFile = 0;
             name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/usr/%s.JSN", name);
+            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             //ESP_LOGI("Menu", "jsn file %s", buf);
             info = readJSONFileAsCJSON(buf);
             //ESP_LOGI("Menu", "JSON String %s", cJSON_Print(info));
@@ -1234,7 +1234,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             if(currentFile == file_list->count) currentFile = 0;
             cJSON_Delete(info);
             name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/usr/%s.JSN", name);
+            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             info = readJSONFileAsCJSON(buf);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             break;
@@ -1243,13 +1243,13 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             if(currentFile < 0) currentFile = file_list->count - 1;
             cJSON_Delete(info);
             name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/usr/%s.JSN", name);
+            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             info = readJSONFileAsCJSON(buf);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             break;
         case EV_SHORT_PRESS:
             name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/USR/%s.RAW", name);
+            snprintf(buf, sizeof(buf), "/USR/%s.RAW", name);
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "name", cJSON_CreateString(name));
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
             //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));

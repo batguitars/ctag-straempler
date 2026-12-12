@@ -284,7 +284,9 @@ void getFilesInDir(list_t *list, const char *directory, const char *ext){
             if(dir->d_type != DT_REG) continue;
             int len = strlen(dir->d_name);
             if(len <= 4) continue;
-            if(strncmp(dir->d_name - 4 + len, ext, 4) == 0){
+            // FAT names are case-insensitive: with long file names on, new files keep their
+            // case (e.g. "123.mp3"), older ones read back in upper case
+            if(strncasecmp(dir->d_name - 4 + len, ext, 4) == 0){
                 void *s = calloc(len - 3, 1);
                 if(s == NULL) continue;
                 memcpy(s, (void*) dir->d_name, len - 4);

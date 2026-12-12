@@ -202,5 +202,5 @@ int f_compare_strings(list_item_t *item, void* value){
   char *s1 = (char*)value;
   char *s2 = (char*)item->value;
   if(s1 == NULL || s2 == NULL) return -1;
-  return strcmp(s1, s2);  
+  return strcasecmp(s1, s2);  // file names: FAT ignores case
 }

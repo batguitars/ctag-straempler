@@ -22,12 +22,13 @@ static esp_err_t http_404_error_handler(httpd_req_t *req, httpd_err_code_t err){
     return ESP_FAIL;
 }
 
-// FatFS is built without long file name support (8.3 names only)
-#define USR_NAME_MAX 8
+// Longest name for an uploaded sample (FatFS has long file names enabled). The player's
+// path buffer (audio_types.h fname) must hold "/USR/" + name + ".RAW".
+#define USR_NAME_MAX 64
 
 // Builds a safe file base name from an untrusted header value: only [A-Za-z0-9_-] are
 // kept (spaces become '_'), so the name can't contain path separators or "..", and it is
-// truncated to the 8.3 limit. Returns the length of the result (0 = unusable).
+// truncated to USR_NAME_MAX. Returns the length of the result (0 = unusable).
 static int sanitizeFileName(const char *in, char *out, size_t out_sz){
     size_t n = 0;
     for(; *in != '\0' && n + 1 < out_sz && n < USR_NAME_MAX; in++){
@@ -63,8 +64,8 @@ static esp_err_t drop_sample_put_handler(httpd_req_t *req){
     FRESULT fr;
     ui_ev_ts_t ev;
     char base_name[USR_NAME_MAX + 1];
-    char file_name[32];
-    char file_name_jsn[40];
+    char file_name[USR_NAME_MAX + 16];
+    char file_name_jsn[USR_NAME_MAX + 24];
     cJSON *root;
 
     ESP_LOGI(TAG, "Incoming put request, data length %d", content_len);
