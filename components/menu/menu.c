@@ -41,8 +41,12 @@ static uint16_t envelopeIndex[2][3];
 static bool pbs_state_v0, pbs_state_v1;
 static matrix_ui_row_t matrix[8];
 static matrix_event_t matrix_event;
-static char current_bank[8] =  {"DEFAULT"};
-static char current_preset_name[13] = {"Init"};
+// bank names are entered with up to 8 characters, preset names with up to 12 (see the
+// *_new_def_handler input menus); names read from the SD card are truncated to fit
+#define BANK_NAME_SZ   16
+#define PRESET_NAME_SZ 13
+static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
+static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 static int current_fb_pos = 0;
 static int tz_shift = 0;
 static menu_fb_state_t fb_state;
@@ -216,7 +220,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             //replace tz_shift value
             cJSON_ReplaceItemInObjectCaseSensitive(settings, "tz_shift", cJSON_CreateNumber(tz_shift));
             //save current settings on menu exit
-            writeJSONFile("/sdcard/CONFIG.jsn", cJSON_Print(cfgData));
+            writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             //set token 
             char* token = cJSON_GetObjectItem(settings, "apikey")->valuestring;
             freesoundSetToken(token);
@@ -226,10 +230,9 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 char *ssid = cJSON_GetObjectItem(settings, "ssid")->valuestring;
                 char *passwd = cJSON_GetObjectItem(settings, "passwd")->valuestring;
                 wifi_config_t wifi_config;
-                memset(&wifi_config, 0, sizeof(wifi_config));
-                strcpy((char*) wifi_config.sta.ssid, ssid);
-                strcpy((char*) wifi_config.sta.password, passwd);
-                restartWifi(&wifi_config);
+                if(wifiConfigFromStrings(&wifi_config, ssid, passwd)){
+                    restartWifi(&wifi_config);
+                }
             }
             menuTFTFlushMenuDataRect();
             _state_data = NULL;
@@ -272,7 +275,7 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                 //print current valuestring, copy to input buffer and increase pos to stringlength
                 if(cJSON_IsString(val)){
                     pos = menuTFTPrintAllCharSettings(val->valuestring);
-                    strcpy(input, val->valuestring);
+                    snprintf(input, sizeof(input), "%s", val->valuestring);
                 }
             }else ESP_LOGE("PRESET", "_state_json is NULL");
         case EV_FWD:
@@ -1139,7 +1142,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "name", cJSON_CreateString(id));
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
             //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(cfgData));
+            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
             cJSON_Delete(cfgData);
             snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
             if(fileExists(buf) != 0){
@@ -1225,7 +1228,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "name", cJSON_CreateString(name));
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
             //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(cfgData));
+            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
             cJSON_Delete(info);
             cJSON_Delete(cfgData);
             list_free(file_list);
@@ -1275,7 +1278,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             cJSON_Delete(info);
             cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(cfgData));
+            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
             cJSON_Delete(cfgData);
             id = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
@@ -1819,8 +1822,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 switch (menu_states[menu_state_current]){
                     case M_PRESET_BANK_LOAD:
                         //Loading bank and preset at index 0
-                        memset(current_bank, 0, sizeof(current_bank)/sizeof(char));
-                        strcpy(current_bank, (char*)list_get_item(file_list, list_pos)->value);
+                        snprintf(current_bank, sizeof(current_bank), "%s", (char*)list_get_item(file_list, list_pos)->value);
                         cJSON* root = getBankRoot(current_bank);
                         cJSON* bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
                         cJSON* preset = cJSON_GetArrayItem(bank, 0);
@@ -1895,12 +1897,12 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
 static int preset_new_def_handler(int it_id, int event, void* event_data){
     const char *c_list = "=0123456789abcdefghijklmnopqrstuvwxyz<";
     static int pos = 0, c = 1;
-    static char name[12];
+    static char name[PRESET_NAME_SZ + 1]; // pos is capped at 12, name[pos] must stay in bounds and NUL-terminated
     char *buf;
     static cJSON *root, *bank, *preset;
     switch(event){
         case EV_ENTERED_MENU:
-            bzero(name, 12);
+            bzero(name, sizeof(name));
             pos = 0;
             c = 1;
             menuTFTResetTextWrap();
@@ -1933,7 +1935,7 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                     name[pos] = '\0';
                     buf = calloc(strlen(name) + 1, 1);
                     strcpy(buf, name);
-                    strcpy(current_preset_name, name);
+                    snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
                     //Check if input is valid -> preset with same name already exists
                     if(bank != NULL && cJSON_GetArraySize(bank) < MAX_PRESET_COUNT){
                         if(validatePresetNameInput(buf, bank)){
@@ -2287,8 +2289,7 @@ void loadParams(cJSON* preset){
         ESP_LOGE("PRESET", "Couldn't fetch nameObject from preset");
         return;
     } 
-    memset(current_preset_name, 0, sizeof(current_preset_name)/sizeof(char));
-    strcpy(current_preset_name, (char*)nameObject->valuestring);
+    snprintf(current_preset_name, sizeof(current_preset_name), "%s", cJSON_IsString(nameObject) ? nameObject->valuestring : "");
 
     //Get voice param data
     cJSON *paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "voiceParameters");
@@ -2436,7 +2437,8 @@ static void initParamsFromPreset(char* presetName, char* bankName){
         //bankName is empty, get first available bank and load preset at index 0        
         list_t* file_list = list_create();
         getFilesInDir(file_list, "/sdcard/banks", ".JSN");
-        strcpy(bankName, (char*)list_get_item(file_list, 0)->value);
+        list_item_t *first = list_get_item(file_list, 0);
+        if(first != NULL) snprintf(bankName, BANK_NAME_SZ, "%s", (char*)first->value);
         list_free(file_list);
     }
     root = getBankRoot(bankName);
@@ -2446,7 +2448,8 @@ static void initParamsFromPreset(char* presetName, char* bankName){
         if(strcmp(presetName, "") == 0){
             preset = cJSON_GetArrayItem(bank, 0);   
             //getting preset at index 0        
-            if(preset != NULL)strcpy(presetName, cJSON_GetObjectItemCaseSensitive(preset, "presetName")->valuestring);
+            cJSON *pn = cJSON_GetObjectItemCaseSensitive(preset, "presetName");
+            if(cJSON_IsString(pn)) snprintf(presetName, PRESET_NAME_SZ, "%s", pn->valuestring);
             savePresetConfig(presetName, bankName);
         }
         //getPresetByName returns detached object, make sure to free, else memory leak
@@ -2471,7 +2474,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     mode_queue_v1 = _mode_queue_v1;
     m_event_queue = matrix_event_queue;
     ui_ev_queue = ev_queue;
-    loadPresetConfig(current_preset_name, current_bank);
+    loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     initParamsFromPreset(current_preset_name, current_bank);
     initTimeshift(&tz_shift);
     TFT_fillScreen(TFT_BLACK);

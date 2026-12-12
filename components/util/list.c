@@ -22,17 +22,15 @@ list_free(l)
 {
   list_item_t *li, *tmp;
 
+  if (l == NULL) return;
   pthread_mutex_lock(&(l->mutex));
 
-  if (l != NULL && l->count != 0) {
-    li = l->head;
-    // delete value
-    free(li->value);
-    while (li != NULL) {
-      tmp = li->next;
-      free(li);
-      li = tmp;
-    }
+  li = l->head;
+  while (li != NULL) {
+    tmp = li->next;
+    free(li->value);   // every item owns its value, not just the head
+    free(li);
+    li = tmp;
   }
 
   pthread_mutex_unlock(&(l->mutex));
@@ -79,7 +77,7 @@ list_get_item(l, item)
   pthread_mutex_lock(&(l->mutex));
 
   li = l->head;
-  for(int i=0;i<item;i++){
+  for(int i=0;i<item && li != NULL;i++){
     li = li->next;
   }
   pthread_mutex_unlock(&(l->mutex));
@@ -92,9 +90,10 @@ list_remove_element(l, ptr)
   void *ptr;
 {
   int result = 0;
-  list_item_t *li = l->head;
+  list_item_t *li;
 
   pthread_mutex_lock(&(l->mutex));
+  li = l->head;
 
   while (li != NULL) {
     if (li->value == ptr) {

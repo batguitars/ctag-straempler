@@ -49,20 +49,21 @@ void savePresetConfig(char* preset, char* bank){
     if(settings != NULL){
         cJSON_ReplaceItemInObjectCaseSensitive(settings, "preset", cJSON_CreateString(preset));
         cJSON_ReplaceItemInObjectCaseSensitive(settings, "bank", cJSON_CreateString(bank));
-        writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(root));
+        writeJSONObject("/sdcard/CONFIG.JSN", root);
         cJSON_Delete(root);
     }
 }
 
-void loadPresetConfig(char* presetName, char* bankName){
-    cJSON *cfgRoot = NULL, *settings = NULL;
-    cfgRoot = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    if(cfgRoot != NULL) settings = cJSON_GetObjectItemCaseSensitive(cfgRoot, "settings");
+void loadPresetConfig(char* presetName, size_t presetNameSz, char* bankName, size_t bankNameSz){
+    cJSON *cfgRoot = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgRoot, "settings");
     if(settings != NULL){
-        strcpy(presetName, cJSON_GetObjectItemCaseSensitive(settings, "preset")->valuestring);
-        strcpy(bankName, cJSON_GetObjectItemCaseSensitive(settings, "bank")->valuestring);
-        cJSON_Delete(cfgRoot);
+        cJSON *preset = cJSON_GetObjectItemCaseSensitive(settings, "preset");
+        cJSON *bank = cJSON_GetObjectItemCaseSensitive(settings, "bank");
+        if(cJSON_IsString(preset)) snprintf(presetName, presetNameSz, "%s", preset->valuestring);
+        if(cJSON_IsString(bank)) snprintf(bankName, bankNameSz, "%s", bank->valuestring);
     }
+    cJSON_Delete(cfgRoot);
 }
 
 

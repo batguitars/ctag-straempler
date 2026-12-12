@@ -201,7 +201,7 @@ void menuTFTPrintMatrixMenu(){
     
     for( int j = 1; j < 9; j++)
     {
-        sprintf(tmp, "CV %d", j);
+        snprintf(tmp, sizeof(tmp), "CV %d", j);
         TFT_print(tmp, CENTER, y);
         y += TFT_getfontheight() + 8;
     }
@@ -254,8 +254,8 @@ void menuTFTPrintSettings(const cJSON *data){
         for(int i = 0; i < n_hidden_items; i++)
         {
             val = cJSON_GetObjectItemCaseSensitive(data, hidden_items[i]);
-            strncpy(buf, val->valuestring, 32);
-            hideString(buf, 32, 22);
+            snprintf(buf, sizeof(buf), "%s", cJSON_IsString(val) ? val->valuestring : "");
+            hideString(buf, sizeof(buf), 22);
             TFT_print(buf, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
             _cur_row++;
         }
@@ -339,7 +339,7 @@ void menuTFTPrintPresetList(cJSON* bank, print_ids_t action){
                 }
 
                 val = cJSON_GetObjectItemCaseSensitive(element, "presetName");
-                sprintf(bn, val->valuestring);
+                snprintf(bn, sizeof(bn), "%s", cJSON_IsString(val) ? val->valuestring : "");
                 if(i < 10) TFT_print(bn, x, y_start + 3 + (TFT_getfontheight() + 3) * i);
                 if(i >= 10 && i < 20) TFT_print(bn, x + x_incr, y_start + 3 + (TFT_getfontheight() + 3) * (i - 10));
                 if(i >= 20 && i < 30) TFT_print(bn, x + 2*x_incr, y_start + 3 + (TFT_getfontheight() + 3) * (i - 20));
@@ -593,7 +593,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected){
 //-------------------------------------------------------------------------------------------------------
 void menuTFTPrintVoiceValues(param_data_t* data, int r){
     int y = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
    
     _bg = TFT_BLACK;
@@ -602,103 +602,103 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
     switch (r)
     {
         case SID_TRIG_TYPE:
-            sprintf(tmp, trig_items[data->trig_mode_latch]);
+            snprintf(tmp, sizeof(tmp), "%s", trig_items[data->trig_mode_latch]);
             menuTFTFlush(0, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0); 
             break;
         case SID_VOLUME:
-            sprintf(tmp,"%d %%", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->volume);
             menuTFTFlushValue(data->volume, 1, default_conditions, &default_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);  
             break;
         case SID_PAN:
             if((data->pan >> SCALE_8) == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                (data->pan >> SCALE_8) < 0 ? sprintf(tmp, "%dL", (data->pan >> SCALE_8) * -1) : sprintf(tmp, "%dR", (data->pan >> SCALE_8));
+                (data->pan >> SCALE_8) < 0 ? snprintf(tmp, sizeof(tmp), "%dL", (data->pan >> SCALE_8) * -1) : snprintf(tmp, sizeof(tmp), "%dR", (data->pan >> SCALE_8));
             }
             menuTFTFlushValue(abs(data->pan >> SCALE_8), 2, negpos_conditions, &negpos_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_PITCH:
-            sprintf(tmp,"%d st",(data->pitch - 12));
+            snprintf(tmp, sizeof(tmp), "%d st",(data->pitch - 12));
             menuTFTFlushValue(abs(data->pitch - 12), 3, negpos_conditions, &negpos_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case SID_PITCH_CV_ACTIVE:
-            sprintf(tmp, toggle_items[data->pitch_cv_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->pitch_cv_active]);
             menuTFTFlush(4, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
             break;
         case SID_PBSPEED: ;
             int16_t scaledPbspeed = menuTFTScaleToRange(data->playback_speed, 16384, 100);
             if(scaledPbspeed == 0){
-                sprintf(tmp,"%d %%", scaledPbspeed);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledPbspeed);
             }else{
-                scaledPbspeed < 0 ? sprintf(tmp,"-%d %%", scaledPbspeed * -1) : sprintf(tmp,"+%d %%", scaledPbspeed);
+                scaledPbspeed < 0 ? snprintf(tmp, sizeof(tmp), "-%d %%", scaledPbspeed * -1) : snprintf(tmp, sizeof(tmp), "+%d %%", scaledPbspeed);
             }
             menuTFTFlushValue(abs(scaledPbspeed),5,  negpos_conditions, &negpos_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);  
             break;
         case SID_DIST_ACTIVE:
-            sprintf(tmp, toggle_items[data->dist_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_active]);
             menuTFTFlush(6, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
             break;
         case SID_DIST:
-            sprintf(tmp,"%.2f", dist_q_lut[data->dist_drive]);
+            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->dist_drive]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 7); 
             break;
         case SID_DELAY_SEND:
-            sprintf(tmp,"%d %%", data->delay_send);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->delay_send);
             menuTFTFlushValue(data->delay_send, 8, default_conditions, &default_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 8);
             break;
         case PRINT_ALL: ;
         //print all
 
-            sprintf(tmp, trig_items[data->trig_mode_latch]);
+            snprintf(tmp, sizeof(tmp), "%s", trig_items[data->trig_mode_latch]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
-            sprintf(tmp,"%d %%", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->volume);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);  
             y++;
 
             if(data->pan == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                data->pan < 0 ? sprintf(tmp, "%2dL", (data->pan >> SCALE_8) * -1) : sprintf(tmp, "%2dR", (data->pan >> SCALE_8));
+                data->pan < 0 ? snprintf(tmp, sizeof(tmp), "%2dL", (data->pan >> SCALE_8) * -1) : snprintf(tmp, sizeof(tmp), "%2dR", (data->pan >> SCALE_8));
             }
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);  
             y++;
 
-            sprintf(tmp,"%d st",(data->pitch - 12));
+            snprintf(tmp, sizeof(tmp), "%d st",(data->pitch - 12));
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp, toggle_items[data->pitch_cv_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->pitch_cv_active]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
             int16_t pbspeed = menuTFTScaleToRange(data->playback_speed, 16384, 100);
             if(pbspeed == 0){
-                sprintf(tmp,"%d %%", pbspeed);
+                snprintf(tmp, sizeof(tmp), "%d %%", pbspeed);
             }else{
-                pbspeed < 0 ? sprintf(tmp,"-%d %%", pbspeed * -1) : sprintf(tmp,"+%d %%", pbspeed);
+                pbspeed < 0 ? snprintf(tmp, sizeof(tmp), "-%d %%", pbspeed * -1) : snprintf(tmp, sizeof(tmp), "+%d %%", pbspeed);
             }
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);  
             y++;
             
-            sprintf(tmp, toggle_items[data->dist_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_active]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
-            sprintf(tmp,"%.2f", dist_q_lut[data->dist_drive]);
+            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->dist_drive]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
             
-            sprintf(tmp,"%d %%", data->delay_send);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->delay_send);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             break;    
         default:
@@ -708,7 +708,7 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
 
 void menuTFTPrintADSRValues(adsr_data_t* data, int r){
     int y = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
     _bg = TFT_BLACK;
@@ -716,39 +716,39 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
     switch (r)
     {
         case SID_ATTACK:
-            sprintf(tmp,"%" PRIu32 " ms", data->attack);
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->attack);
             menuTFTFlushValue(data->attack, 0, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
             break;
         case SID_DECAY:
-            sprintf(tmp,"%" PRIu32 " ms", data->decay);
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->decay);
             menuTFTFlushValue(data->decay, 1, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             break;
         case SID_SUSTAIN:
-            sprintf(tmp,"%d", data->sustain);
+            snprintf(tmp, sizeof(tmp), "%d", data->sustain);
             menuTFTFlushValue(data->sustain, 2, default_conditions, &default_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_RELEASE:
-            sprintf(tmp,"%" PRIu32 " ms", data->release);      
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->release);      
             menuTFTFlushValue(data->release, 3, adsr_conditions, &adsr_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case PRINT_ALL:
-            sprintf(tmp,"%" PRIu32 " ms", data->attack);
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->attack);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%" PRIu32 " ms", data->decay);          
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->decay);          
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d", data->sustain);
+            snprintf(tmp, sizeof(tmp), "%d", data->sustain);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%" PRIu32 " ms", data->release);               
+            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->release);               
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);            
         default:
             break;
@@ -758,7 +758,7 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
 
 void menuTFTPrintFilterValues(filter_data_t* data, int r){
     int y = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
     _bg = TFT_BLACK;
@@ -768,40 +768,40 @@ void menuTFTPrintFilterValues(filter_data_t* data, int r){
     {
         case SID_FILTER_ACTIVE:
         
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             menuTFTFlush(0, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
             break;
         case SID_BASE:
-            sprintf(tmp,"%.2f Hz", poti_vals[data->base]);
+            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->base]);
             menuTFTFlushValue(data->base, 1, filter_conditions, &filter_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             break;
         case SID_WIDTH:
-            sprintf(tmp,"%.2f Hz", poti_vals[data->width]);
+            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->width]);
             menuTFTFlushValue(data->width, 2, filter_conditions, &filter_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_Q:
-            sprintf(tmp,"%.2f", dist_q_lut[data->q]);
+            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->q]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
 
         case PRINT_ALL:
 
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
-            sprintf(tmp,"%.2f Hz", poti_vals[data->base]);
+            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->base]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%.2f Hz", poti_vals[data->width]);
+            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->width]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%.2f", dist_q_lut[data->q]);
+            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->q]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
    
@@ -831,68 +831,68 @@ void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
 
             if(data->mode == SINGLE){
-                sprintf(tmp,"%d %%", scaledLStart);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
                 menuTFTFlush(2, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
                 
-                sprintf(tmp,"%d %%", scaledLPos);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
                 menuTFTFlush(4, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
             }
             break;
         case SID_START:
 
-            sprintf(tmp,"%d %%", scaledStart);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
             menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
 
             if(data->mode == SINGLE){
-                sprintf(tmp,"%d %%", scaledLStart);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
                 menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
 
-                sprintf(tmp,"%d %%", scaledLPos);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
                 menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
             }
             break;
         case SID_LSTART:
-            sprintf(tmp,"%d %%", scaledLStart);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
             menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             
-            sprintf(tmp,"%d %%", scaledLPos);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
             menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
 
             if(data->mode == SINGLE){
-                sprintf(tmp,"%d %%", scaledStart);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
                 menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             } 
             break;
         case SID_LEND:
-            sprintf(tmp,"%d %%", scaledLEnd);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
             menuTFTFlushValue(data->loop_end, 3, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         
         case SID_LPOSITION: ;
             //Reprint LoopStart/LoopEnd/LoopPosition
-            sprintf(tmp,"%d %%", scaledLStart);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
             menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
 
-            sprintf(tmp,"%d %%", scaledLEnd);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
             menuTFTFlushValue(data->loop_end, 3, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             
-            sprintf(tmp,"%d %%", scaledLPos);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
             menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
 
             if(data->mode == SINGLE){
-                sprintf(tmp,"%d %%", scaledStart);
+                snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
                 menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
                 TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             }   
@@ -904,19 +904,19 @@ void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
-            sprintf(tmp,"%d %%", scaledStart);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%", scaledLStart);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%", scaledLEnd);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
    
-            sprintf(tmp,"%d %%", scaledLPos);
+            snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
@@ -932,7 +932,7 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
     TFT_setclipwin(x_offset ,TFT_getfontheight()* 2 +18, x_offset * 2, _height);
     int y = 4;
     int amt = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     static matrix_param_t prevParam [8];
     _fg = TFT_WHITE;
     
@@ -943,9 +943,9 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
             for(int i = 0; i < 8; i++)
             {
                 if(matrix[i].dst == MTX_NONE){
-                    sprintf(tmp, "---");
+                    snprintf(tmp, sizeof(tmp), "---");
                 }else{
-                    sprintf(tmp, "%d %%", matrix[i].amt);
+                    snprintf(tmp, sizeof(tmp), "%d %%", matrix[i].amt);
                 }
                 
                 TFT_print(tmp, CENTER, y);
@@ -957,9 +957,9 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
             y += (TFT_getfontheight() + 8) * r;
 
             if(matrix[r].dst == MTX_NONE){
-                sprintf(tmp, "---");
+                snprintf(tmp, sizeof(tmp), "---");
             }else{
-                sprintf(tmp, "%d %%", *amt);
+                snprintf(tmp, sizeof(tmp), "%d %%", *amt);
             }
             
             if(*amt == 9 || *amt == 10 || *amt== 99 || *amt == 100 || prevParam[r] != matrix[r].dst){
@@ -977,7 +977,7 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
     int x_incr = _width/3;   
     TFT_setclipwin(x_offset ,TFT_getfontheight()* 2 +18, x_offset + x_incr, _height);
     int y = 4;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     _fg = TFT_WHITE;
     
     _bg = TFT_BLACK;
@@ -986,7 +986,7 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
         case PRINT_ALL:
             for(int i = 0; i < 8; i++)
             {
-                sprintf(tmp, matrix_parameter_items[matrix[i].dst]); 
+                snprintf(tmp, sizeof(tmp), "%s", matrix_parameter_items[matrix[i].dst]); 
                 TFT_print(tmp, CENTER, y);
                 y += TFT_getfontheight() + 8;
             }
@@ -994,7 +994,7 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
         default:
             if(row != 0 && row != 1){
                 y += (TFT_getfontheight() + 8) * row;
-                sprintf(tmp, matrix_parameter_items[matrix[row].dst]);
+                snprintf(tmp, sizeof(tmp), "%s", matrix_parameter_items[matrix[row].dst]);
                 TFT_fillRect(4, y, x_incr - 6, TFT_getfontheight(), _bg);
                 TFT_print(tmp, CENTER, y);
             }
@@ -1004,7 +1004,7 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
 
 void menuTFTPrintDelayValues(delay_data_t* data, int r){
     int y = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
     _bg = TFT_BLACK;
@@ -1013,65 +1013,65 @@ void menuTFTPrintDelayValues(delay_data_t* data, int r){
     int8_t pan = data->pan - 64;
     switch(r){
         case SID_DELAY_ACTIVE:
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             menuTFTFlush(0, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
             break;
         case SID_DELAY_MODE:
-            sprintf(tmp, delay_mode_items[data->mode]);
+            snprintf(tmp, sizeof(tmp), "%s", delay_mode_items[data->mode]);
             menuTFTFlush(1, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
             break;
         case SID_DELAY_TIME:
-            sprintf(tmp,"%d ms", data->time);
+            snprintf(tmp, sizeof(tmp), "%d ms", data->time);
             menuTFTFlushValue(data->time, 2, default_conditions, &default_cond_size, &_bg);    
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_DELAY_PAN:
             if(pan == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                pan < 0 ? sprintf(tmp, "%dL", pan * -1) : sprintf(tmp, "%dR", pan);
+                pan < 0 ? snprintf(tmp, sizeof(tmp), "%dL", pan * -1) : snprintf(tmp, sizeof(tmp), "%dR", pan);
             }
             menuTFTFlushValue(abs(pan), 3, negpos_conditions, &negpos_cond_size, &_bg);  
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case SID_DELAY_FEEDBACK:
-            sprintf(tmp,"%d %%", data->feedback);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->feedback);
             menuTFTFlushValue(data->feedback, 4, default_conditions, &default_cond_size, &_bg);  
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
             break;
         case SID_DELAY_VOLUME:
-            sprintf(tmp,"%d %%", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->volume);
             menuTFTFlushValue(data->volume, 5, default_conditions, &default_cond_size, &_bg);  
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);  
             break;
         case PRINT_ALL:
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp, delay_mode_items[data->mode]);
+            snprintf(tmp, sizeof(tmp), "%s", delay_mode_items[data->mode]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d ms", data->time);
+            snprintf(tmp, sizeof(tmp), "%d ms", data->time);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
             if(pan == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                pan < 0 ? sprintf(tmp, "%dL", pan * -1) : sprintf(tmp, "%dR", pan);
+                pan < 0 ? snprintf(tmp, sizeof(tmp), "%dL", pan * -1) : snprintf(tmp, sizeof(tmp), "%dR", pan);
             }
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%", data->feedback);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->feedback);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->volume);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
             break;
@@ -1081,55 +1081,55 @@ void menuTFTPrintDelayValues(delay_data_t* data, int r){
 
 void menuTFTPrintExtInValues(ext_in_data_t* data, int r){
     int y = 0;
-    char tmp[10];
+    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
 
     switch(r){
         case SID_EXTIN_ACTIVE:
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             menuTFTFlush(0, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
             break;
         case SID_EXTIN_VOLUME:
-            sprintf(tmp,"%d %%", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->volume);
             menuTFTFlushValue(data->volume, 1, default_conditions, &default_cond_size, &_bg);  
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);  
             break;
         case SID_EXTIN_PAN:
             if((data->pan >> SCALE_8) == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                (data->pan >> SCALE_8) < 0 ? sprintf(tmp, "%dL", (data->pan >> SCALE_8) * -1) : sprintf(tmp, "%dR", (data->pan >> SCALE_8));
+                (data->pan >> SCALE_8) < 0 ? snprintf(tmp, sizeof(tmp), "%dL", (data->pan >> SCALE_8) * -1) : snprintf(tmp, sizeof(tmp), "%dR", (data->pan >> SCALE_8));
             }
             menuTFTFlushValue(abs(data->pan >> SCALE_8), 2, negpos_conditions, &negpos_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             break;
         case SID_EXTIN_DELAY_SEND:
-            sprintf(tmp,"%d %%", data->delay_send);
+            snprintf(tmp, sizeof(tmp), "%d %%", data->delay_send);
             menuTFTFlushValue(data->delay_send, 3, default_conditions, &default_cond_size, &_bg);  
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case PRINT_ALL:
-            sprintf(tmp, toggle_items[data->is_active]);
+            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%   ", data->volume);
+            snprintf(tmp, sizeof(tmp), "%d %%   ", data->volume);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
             if((data->pan >> SCALE_8) == 0){
-                sprintf(tmp, "%s", "C");
+                snprintf(tmp, sizeof(tmp), "%s", "C");
             }else{
-                (data->pan >> SCALE_8) < 0 ? sprintf(tmp, "%dL", (data->pan >> SCALE_8) * -1) : sprintf(tmp, "%dR", (data->pan >> SCALE_8));
+                (data->pan >> SCALE_8) < 0 ? snprintf(tmp, sizeof(tmp), "%dL", (data->pan >> SCALE_8) * -1) : snprintf(tmp, sizeof(tmp), "%dR", (data->pan >> SCALE_8));
             }
             menuTFTFlushValue(abs(data->pan >> SCALE_8), 2, negpos_conditions, &negpos_cond_size, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            sprintf(tmp,"%d %%   ", data->delay_send);
+            snprintf(tmp, sizeof(tmp), "%d %%   ", data->delay_send);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
@@ -1175,7 +1175,7 @@ void menuTFTPrintTimezone(const char** items, const int* n_items, int *shift){
         if(strcasecmp(items[i],"Timezone") == 0) _cur_row = i; 
     }
     menuTFTFlushValue(abs(*shift), _cur_row, negpos_conditions, &negpos_cond_size, &_bg);
-    (*shift >= 0) ? sprintf(buf, "CET+%d",*shift) : sprintf(buf, "CET%d",*shift);
+    (*shift >= 0) ? snprintf(buf, sizeof(buf), "CET+%d",*shift) : snprintf(buf, sizeof(buf), "CET%d",*shift);
     TFT_print(buf, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
 }
 
@@ -1270,11 +1270,11 @@ void menuTFTPrintCurrentSettings(char* bank, char* preset, param_data_t* data){
 
     TFT_restoreClipWin();
     TFT_print("Voice: 0", 10, 104);
-    sprintf(buf, "Mode: %s", playmode_modes[data[0].play_state.mode]);
+    snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[0].play_state.mode]);
     TFT_print(buf, TFT_getStringWidth("Voice: 0") + 40, 104);    
 
     TFT_print("Voice: 1", 10, 159);
-    sprintf(buf, "Mode: %s", playmode_modes[data[1].play_state.mode]);
+    snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[1].play_state.mode]);
     TFT_print(buf, TFT_getStringWidth("Voice: 1") + 40, 159);    
 
 }
@@ -1549,7 +1549,7 @@ void menuTFTUpdatePlayState(int vid, int state){
 void menuTFTPrintInputError(char* s){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     char str[32];
-    sprintf(str, "%s", s);
+    snprintf(str, sizeof(str), "%s", s);
     _fg = TFT_RED;
     _bg = TFT_BLACK;
     TFT_print(str, CENTER, CENTER);

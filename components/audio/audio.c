@@ -26,8 +26,10 @@
 #define DIR_BWD 1
 #define BIT_VOICE0 0x01
 #define BIT_VOICE1 0x02
-#define BIT_VOICE_0_TRIG 0x06
-#define BIT_VOICE_1_TRIG 0xC
+// notification bits of file_manipulation_task (its own notification value, so they don't
+// clash with the file reader task bits above); one bit per voice: 1 << vid
+#define BIT_VOICE_0_TRIG 0x01
+#define BIT_VOICE_1_TRIG 0x02
 #define BIT_VOICE0_RETRIG 0x08
 #define BIT_VOICE1_RETRIG 0x10
 #define BIT_CONTROL_DATA 0x04
@@ -77,7 +79,14 @@ atomic_bool trigModeLatch[2] = {false, false};
 
 void trigger_buffer_reload(int vid, TaskHandle_t *handle)
 {
-    xTaskNotify(*handle, 6 << vid, eSetBits);
+    xTaskNotify(*handle, 1 << vid, eSetBits); // BIT_VOICE_0_TRIG / BIT_VOICE_1_TRIG
+}
+
+// playback position scaled to the 300 px wide position bar; safe for empty/tiny files
+static inline int position_on_bar(const audio_f_t *f)
+{
+    if (f->fsize == 0) return 0;
+    return (int)(((uint64_t)f->fpos * 300) / f->fsize);
 }
 
 static void file_reader_task_1(void *pvParams)
@@ -106,7 +115,7 @@ static void file_reader_task_1(void *pvParams)
             xSemaphoreGive(counter_mutex[0]);
             xSemaphoreGive(buffer_mutex[0]);  
             ev.event = EV_UPDATE_V0_POS;
-            ev.event_data = (void*) (audio_files[0].fpos / (audio_files[0].fsize / 300));// 300 is from bar width in visualization
+            ev.event_data = (void*) position_on_bar(&audio_files[0]);
             xQueueSend(ui_ev_queue, &ev, 0); 
             fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);     
         }
@@ -150,7 +159,7 @@ static void file_reader_task_2(void *pvParams)
             xSemaphoreGive(counter_mutex[1]);  
             xSemaphoreGive(buffer_mutex[1]);    
             ev.event = EV_UPDATE_V1_POS;
-            ev.event_data = (void*) (audio_files[1].fpos / (audio_files[1].fsize / 300)); // 300 is from bar width in visualization
+            ev.event_data = (void*) position_on_bar(&audio_files[1]);
             xQueueSend(ui_ev_queue, &ev, 0); 
             fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]); 
         }
@@ -250,7 +259,12 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
             temp_buf = &audio_buffers[((b1) % 2) + 1]; // switch temp to next buffer
         }
         xSemaphoreGive(counter_mutex[vid]);
-        fifo_write(fifo, (int32_t *)temp_buf->buf, samples_to_write); // read last samples from next buffer to fill FiFo
+        // the next buffer can be short (end marker / end of file): never take more than it
+        // holds, len is unsigned and would wrap, sending later reads past the buffer
+        int samples_next_buf = temp_buf->len / 4;
+        if (samples_to_write > samples_next_buf)
+            samples_to_write = samples_next_buf;
+        fifo_write(fifo, (int32_t *)(temp_buf->buf + temp_buf->rpos), samples_to_write); // read last samples from next buffer to fill FiFo
         temp_buf->len -= (samples_to_write * 4);
         temp_buf->rpos += (samples_to_write * 4);
     }
@@ -1158,8 +1172,11 @@ void assignAudioFiles()
             {
                 fileObj = cJSON_GetArrayItem(slots, i);
                 //ESP_LOGE("FILE", "File %s", cJSON_GetObjectItemCaseSensitive(fileObj, "file")->valuestring);
-                char *filename = cJSON_GetObjectItemCaseSensitive(fileObj, "file")->valuestring;
-                if(strcmp(filename, "") != 0){
+                cJSON *fileItem = cJSON_GetObjectItemCaseSensitive(fileObj, "file");
+                char *filename = cJSON_IsString(fileItem) ? fileItem->valuestring : "";
+                if(strlen(filename) >= sizeof(audio_files[i].fname)){
+                    ESP_LOGE("AUDIO", "Slot %d file name too long: %s", i, filename);
+                }else if(strcmp(filename, "") != 0){
                     xSemaphoreTake(file_mutex[i], portMAX_DELAY);
                     if (strcmp(audio_files[i].fname, filename) != 0) // new file to be assigned
                     {
@@ -1180,7 +1197,7 @@ void assignAudioFiles()
                         
 
                         // open file 
-                        strcpy(audio_files[i].fname, filename);
+                        snprintf(audio_files[i].fname, sizeof(audio_files[i].fname), "%s", filename);
                         fr = f_open(&audio_files[i].fil, audio_files[i].fname, FA_READ);
                         if (fr)
                         {

@@ -27,6 +27,7 @@ cJSON* readJSONFileAsCJSON(const char *fileName);
  * @param data 
  */
 void writeJSONFile(const char *fileName, const char* data);
+void writeJSONObject(const char *fileName, const cJSON *obj);
 
 /**
  * @brief 

@@ -11,6 +11,8 @@
 #include "list.h"
 #include "esp_vfs_fat.h"
 #include "esp_http_client.h"
+#include "esp_crt_bundle.h"
+#include "freesound.h"
 #include <stdint.h>
 
 static QueueHandle_t ui_ev_queue = NULL;
@@ -295,155 +297,150 @@ static void search_request(void *pvParameters)
 static void instance_request(void *pvParameters)
 {
     const char *id = (const char*) pvParameters;
-    char url[1024];
-    ui_ev_ts_t ev;
+    char url[256];
+    char fnamebuf[64];
+    ui_ev_ts_t ev = { .event = EV_FREESND_NOT_FOUND, .event_data = NULL }; // result unless we succeed
     FIL _mp3_file;
+    bool file_open = false;
     cJSON *root = NULL;
-    ESP_LOGW("id", "%s", id);
-    sprintf(url, "https://freesound.org/apiv2/sounds/%s/?token=%s", id, freesound_token);
-    ESP_LOGI("fsnd", "%s", url);
+    char *buffer = NULL;
+    esp_err_t err;
+    int status;
+    int i_id = 0;
+
+    snprintf(url, sizeof(url), "https://freesound.org/apiv2/sounds/%s/?token=%s", id, freesound_token);
+    ESP_LOGI("FREESOUND", "Requesting sound %s", id); // don't log the URL: it carries the API token
     wifiWaitForConnected();
 
     esp_http_client_config_t config = {
             .url = url,
-            .method = HTTP_METHOD_GET
+            .method = HTTP_METHOD_GET,
+            .crt_bundle_attach = esp_crt_bundle_attach, // verify the server certificate
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    esp_err_t err = 0;
+    if(client == NULL) goto done;
 
     if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
         ESP_LOGE("FREESOUND", "Failed to open HTTP connection: %s", esp_err_to_name(err));
-        ev.event = EV_FREESND_NOT_FOUND;
-        ev.event_data = NULL;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        esp_http_client_cleanup(client);
-        vTaskDelete(NULL);
-        return;
+        goto done;
     }
 
-    uint32_t content_length =  esp_http_client_fetch_headers(client);
-    uint32_t total_read_len = 0, read_len;
-    // one buffer at least 512 bytes large
-    char *buffer = heap_caps_malloc(content_length + 1 < 512 ? 512 : content_length + 1, MALLOC_CAP_SPIRAM);
-    assert(buffer!=NULL);
+    int64_t content_length = esp_http_client_fetch_headers(client);
+    status = esp_http_client_get_status_code(client);
+    // the sound info is a small JSON document; refuse chunked/unknown or absurd lengths
+    if (content_length <= 0 || content_length > 64 * 1024) {
+        ESP_LOGE("FREESOUND", "Unexpected info response (HTTP %d, length %lld)", status, content_length);
+        goto done;
+    }
+    buffer = heap_caps_malloc(content_length + 1 < 512 ? 512 : content_length + 1, MALLOC_CAP_SPIRAM);
+    if (buffer == NULL) goto done;
+
+    int64_t total_read_len = 0;
     while (total_read_len < content_length) {
-        read_len = esp_http_client_read(client, &buffer[total_read_len], content_length - total_read_len > 512 ? 512 : content_length - total_read_len);
-        if (read_len <= 0) {
-            ev.event = EV_FREESND_NOT_FOUND;
-            ev.event_data = NULL;
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-            heap_caps_free(buffer);
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            vTaskDelete(NULL);
-            return;
-        }
+        int to_read = content_length - total_read_len > 512 ? 512 : (int)(content_length - total_read_len);
+        int read_len = esp_http_client_read(client, &buffer[total_read_len], to_read);
+        if (read_len <= 0) goto done;
         total_read_len += read_len;
     }
     buffer[content_length] = 0;
-    ESP_LOGI("FSND", "mp3 file info %s", buffer);
-    root = cJSON_Parse(buffer);
-    char fnamebuf[64];
+    esp_http_client_close(client);
 
-    // test if file exists at all at freesound, if not leave
-    if(cJSON_GetObjectItem(root,"detail") != NULL){
-        if(!strcmp(cJSON_GetObjectItem(root,"detail")->valuestring, "Not found.")){
-            cJSON_Delete(root);
-            ev.event = EV_FREESND_NOT_FOUND;
-            ev.event_data = NULL;
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-            heap_caps_free(buffer);
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            vTaskDelete(NULL);
-            return;
-        };
+    root = cJSON_Parse(buffer);
+    if (status != 200 || root == NULL) {
+        // e.g. 404 {"detail":"Not found."} or 401 for an invalid API key
+        cJSON *detail = cJSON_GetObjectItem(root, "detail");
+        ESP_LOGE("FREESOUND", "Sound info request failed (HTTP %d): %s", status,
+                 cJSON_IsString(detail) ? detail->valuestring : "no details");
+        goto done;
     }
 
-    // otherwise acquire preview for decoding
-    cJSON *previews = cJSON_GetObjectItem(root,"previews");
-    int i_id = cJSON_GetObjectItem(root, "id")->valueint;
-    int progress = 0, oldProgress = 0;
-    char* mp3_url = cJSON_GetObjectItem(previews,"preview-hq-mp3")->valuestring;
-    snprintf(fnamebuf, 64, "/pool/%d.mp3", i_id);
-    ESP_LOGI("ID","mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
-    FRESULT fr;
-    fr = f_open(&_mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
-    snprintf(fnamebuf, 64, "/sdcard/pool/%d.jsn", i_id);
-    writeJSONFile(fnamebuf, buffer);
-    // file open ok?
-    assert(fr == 0);
+    cJSON *id_obj = cJSON_GetObjectItem(root, "id");
+    cJSON *mp3_obj = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "previews"), "preview-hq-mp3");
+    if (!cJSON_IsNumber(id_obj) || !cJSON_IsString(mp3_obj)) {
+        ESP_LOGE("FREESOUND", "Sound info lacks id or preview URL");
+        goto done;
+    }
+    i_id = id_obj->valueint;
+    const char *mp3_url = mp3_obj->valuestring;
 
-    // set preview url
+    snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+    ESP_LOGI("FREESOUND", "mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
+    FRESULT fr = f_open(&_mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
+    if (fr != FR_OK) {
+        ESP_LOGE("FREESOUND", "Could not create %s (%d)", fnamebuf, fr);
+        goto done;
+    }
+    file_open = true;
+
+    // fetch the preview
     esp_http_client_set_url(client, mp3_url);
     if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
         ESP_LOGE("FREESOUND", "Failed to open HTTP connection: %s", esp_err_to_name(err));
-        ev.event = EV_FREESND_NOT_FOUND;
-        ev.event_data = NULL;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        heap_caps_free(buffer);
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        f_close(&_mp3_file);
-        vTaskDelete(NULL);
-        return;
+        goto done;
     }
-    // get preview data
     content_length = esp_http_client_fetch_headers(client);
+    status = esp_http_client_get_status_code(client);
+    if (status != 200 || content_length <= 0) {
+        ESP_LOGE("FREESOUND", "Preview download failed (HTTP %d, length %lld)", status, content_length);
+        goto done;
+    }
+
+    int progress = 0, oldProgress = 0;
     total_read_len = 0;
     while (total_read_len < content_length) {
-        read_len = esp_http_client_read(client, buffer, content_length - total_read_len > 512 ? 512 : content_length - total_read_len);
+        int to_read = content_length - total_read_len > 512 ? 512 : (int)(content_length - total_read_len);
+        int read_len = esp_http_client_read(client, buffer, to_read);
         if (read_len <= 0) {
             ESP_LOGE("FREESOUND", "Error reading freesound data!");
-            ev.event = EV_FREESND_NOT_FOUND;
-            ev.event_data = NULL;
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-            heap_caps_free(buffer);
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            f_close(&_mp3_file);
-            vTaskDelete(NULL);
-            return;
+            goto done;
         }
-        progress = total_read_len * 100;
-        progress = progress / content_length;
-        ev.event = EV_PROGRESS_UPDATE;
-        ev.event_data = (void*)progress;
-        if(oldProgress != progress)
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        oldProgress = progress;
         UINT bw;
-        f_write(&_mp3_file, buffer, read_len, &bw);
+        if (f_write(&_mp3_file, buffer, read_len, &bw) != FR_OK || bw != (UINT)read_len) {
+            ESP_LOGE("FREESOUND", "Writing %s failed (SD card full?)", fnamebuf);
+            goto done;
+        }
         total_read_len += read_len;
+        progress = (int)(total_read_len * 100 / content_length);
+        if (oldProgress != progress) {
+            ui_ev_ts_t pev = { .event = EV_PROGRESS_UPDATE, .event_data = (void*)progress };
+            xQueueSend(ui_ev_queue, &pev, portMAX_DELAY);
+        }
+        oldProgress = progress;
     }
 
-    // close file and finish up
     f_close(&_mp3_file);
-    ESP_LOGI("FREESOUND","Completed");
+    file_open = false;
+    // keep the sound's metadata next to it, only once the preview is complete
+    snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
+    writeJSONObject(fnamebuf, root);
+    ESP_LOGI("FREESOUND", "Completed");
     ev.event = EV_FREESND_MP3_COMPLETE;
-    ev.event_data = NULL;
-    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
 
+done:
+    if (file_open) {
+        // don't leave a truncated mp3 in the pool
+        f_close(&_mp3_file);
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        f_unlink(fnamebuf);
+    }
+    if (client != NULL) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+    }
+    cJSON_Delete(root);
     heap_caps_free(buffer);
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
+    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
     vTaskDelete(NULL);
 }
 
 static void init_token(){
-    cJSON* root = NULL;
-    root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    //printf("%s\n", cJSON_Print(root));
-    if(root != NULL){
-        cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-        if(settings != NULL){
-            cJSON *val;
-            val = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
-            memset(freesound_token, 0, sizeof(freesound_token) / sizeof(char));
-            strcpy(freesound_token, val->valuestring);
-            return;
-        }else ESP_LOGE("FREESOUND", "settings == NULL");
-    }else ESP_LOGE("FREESOUND", "root == NULL");
+    cJSON* root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *val = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "apikey");
+    if(cJSON_IsString(val)){
+        freesoundSetToken(val->valuestring);
+    }else{
+        ESP_LOGE("FREESOUND", "No API key in config");
+    }
     cJSON_Delete(root);
 }
 
@@ -471,6 +468,11 @@ void freesoundInit(QueueHandle_t queueui){
 }
 
 void freesoundSetToken(const char *token){
-    memset(freesound_token, 0, sizeof(freesound_token) / sizeof(char));
+    memset(freesound_token, 0, sizeof(freesound_token));
+    if(token == NULL) return;
+    if(strlen(token) >= sizeof(freesound_token)){
+        ESP_LOGE("FREESOUND", "API key too long (max %d characters)", (int)sizeof(freesound_token) - 1);
+        return;
+    }
     strcpy(freesound_token, token);
 }

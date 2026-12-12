@@ -32,6 +32,9 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
         }
         else
         {
+            // don't read past the end marker
+            uint32_t remain = playback_engine->loop_end - file->fpos;
+            if(remain < (uint32_t)samps_to_read) samps_to_read = remain;
             f_lseek(&(file->fil), file->fpos);
             f_read(&(file->fil), buffer->buf, samps_to_read, &n);
             file->fpos += n;
@@ -39,14 +42,16 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
     }
     else // Playback is backwards
     {
-        uint32_t start_pos = file->fpos - SD_BUF_SZ;
-        start_pos = ((int)start_pos >= 0) ? start_pos : 0; // make sure to not pass a negative value to fread
         if(file->fpos <= playback_engine->sample_start){ // if file reached the beginning just load zeros to buffer
             memset(buffer->buf, 0, samps_to_read);
             n = samps_to_read;
         }
         else{
-            f_lseek(&(file->fil), start_pos);
+            // read at most back to the start marker: fpos is unsigned, reading a full
+            // buffer near the start used to wrap it around and replay the first 8 KB
+            uint32_t remain = file->fpos - playback_engine->sample_start;
+            if(remain < (uint32_t)samps_to_read) samps_to_read = remain;
+            f_lseek(&(file->fil), file->fpos - samps_to_read);
             f_read(&(file->fil), buffer->buf, samps_to_read, &n);
             reverseBuffer32((n / 4), buffer->buf); // reverse buffer in place
             file->fpos -= n;

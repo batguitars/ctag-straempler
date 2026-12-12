@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include "cJSON.h"
 
 /**
@@ -31,7 +32,7 @@ void savePresetConfig(char* preset, char* bank);
  * @param preset        name of current preset
  * @param bank          name of current bank
  */
-void loadPresetConfig(char* bankName, char* presetName);
+void loadPresetConfig(char* presetName, size_t presetNameSz, char* bankName, size_t bankNameSz);
 
 /**
  * @brief               validates if config file has correct structure and formatting

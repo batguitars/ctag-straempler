@@ -30,7 +30,7 @@ void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice
         if(dir != voice->playback_engine.is_playback_direction_forward)
         {
             voice->playback_engine.is_playback_direction_forward = dir;
-            xTaskNotify(*task_handle, 6 << vid, eSetBits); // trigger buffer reload
+            xTaskNotify(*task_handle, 1 << vid, eSetBits); // trigger buffer reload (BIT_VOICE_n_TRIG)
         }
     }
 

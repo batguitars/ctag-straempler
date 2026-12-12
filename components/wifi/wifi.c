@@ -119,21 +119,42 @@ static void start_mdns_service()
                                     serviceTxtData, 3));
 }
 
+// copies a string into a fixed-size WiFi config field; returns false (and leaves the
+// field empty) if it doesn't fit. ssid/password need not be NUL-terminated when full.
+static bool copyWifiField(uint8_t *dst, size_t dst_sz, const char *src){
+    memset(dst, 0, dst_sz);
+    if(src == NULL) return false;
+    size_t len = strlen(src);
+    if(len > dst_sz) return false;
+    memcpy(dst, src, len);
+    return true;
+}
+
+bool wifiConfigFromStrings(wifi_config_t *cfg, const char *ssid, const char *passwd){
+    memset(cfg, 0, sizeof(*cfg));
+    if(!copyWifiField(cfg->sta.ssid, sizeof(cfg->sta.ssid), ssid)){
+        ESP_LOGE(TAG, "SSID missing or longer than %d characters", (int)sizeof(cfg->sta.ssid));
+        return false;
+    }
+    if(!copyWifiField(cfg->sta.password, sizeof(cfg->sta.password), passwd)){
+        ESP_LOGE(TAG, "WiFi password missing or longer than %d characters", (int)sizeof(cfg->sta.password));
+        return false;
+    }
+    return true;
+}
+
 static wifi_config_t buildWifiConfig(){
-    cJSON* root = NULL;
-    root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     wifi_config_t wifi_config;
-    if(root != NULL){
-        cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-        if(settings != NULL){
-            cJSON *val;
-            memset(&wifi_config, 0, sizeof(wifi_config));
-            val = cJSON_GetObjectItemCaseSensitive(settings, "ssid");
-            strcpy((char*) wifi_config.sta.ssid, val->valuestring);
-            val = cJSON_GetObjectItemCaseSensitive(settings, "passwd");
-            strcpy((char*) wifi_config.sta.password, val->valuestring);
-        }else ESP_LOGE("FILEIO", "settings == NULL");
-    }else ESP_LOGE("FILEIO", "root == NULL");
+    memset(&wifi_config, 0, sizeof(wifi_config));
+    cJSON* root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    if(settings != NULL){
+        cJSON *ssid = cJSON_GetObjectItemCaseSensitive(settings, "ssid");
+        cJSON *passwd = cJSON_GetObjectItemCaseSensitive(settings, "passwd");
+        wifiConfigFromStrings(&wifi_config,
+                              cJSON_IsString(ssid) ? ssid->valuestring : NULL,
+                              cJSON_IsString(passwd) ? passwd->valuestring : NULL);
+    }else ESP_LOGE(TAG, "No settings in config");
     cJSON_Delete(root);
     return wifi_config;
 }
@@ -152,7 +173,7 @@ void initWifi(void)
     ESP_ERROR_CHECK( esp_wifi_set_storage(WIFI_STORAGE_RAM) );
 
     wifi_config_t wifi_config = buildWifiConfig();
-    ESP_LOGI(TAG, "Setting WiFi configuration SSID %s", wifi_config.sta.ssid);
+    ESP_LOGI(TAG, "Setting WiFi configuration SSID %.32s", (const char*)wifi_config.sta.ssid);
     ESP_ERROR_CHECK( esp_wifi_set_mode(WIFI_MODE_STA) );
     ESP_ERROR_CHECK( esp_wifi_set_config(WIFI_IF_STA, &wifi_config) );
     ESP_ERROR_CHECK( esp_wifi_start() );

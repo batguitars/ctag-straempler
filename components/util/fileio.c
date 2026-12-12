@@ -21,6 +21,10 @@ static int print_list_elements(list_item_t* it){
 static void createSilenceFile(){
     ESP_LOGI("SD", "Creating silence file");
     FILE * f = fopen("/sdcard/SILENCE.RAW", "wb");
+    if(f == NULL){
+        ESP_LOGE("SD", "Could not create silence file");
+        return;
+    }
     uint32_t zero = 0;
     for(int i=0;i<8192*4;i++){
         fwrite(&zero, sizeof(uint32_t), 1, f);
@@ -58,7 +62,7 @@ static void createConfigFile(){
     val = cJSON_CreateString("");
     cJSON_AddItemToObject(settings, "bank", val);
     cJSON_AddItemToObject(root, "settings", settings);
-    writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(root));
+    writeJSONObject("/sdcard/CONFIG.JSN", root);
     cJSON_Delete(root);
 }
 
@@ -97,7 +101,13 @@ void repairAudioFileAssigment(int id){
     cJSON* cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     cJSON *slots = cJSON_GetObjectItem(cfgData, "slots");
     cJSON *fileObj = cJSON_GetArrayItem(slots, id);
-    char *name = cJSON_GetObjectItemCaseSensitive(fileObj, "name")->valuestring;
+    cJSON *nameObj = cJSON_GetObjectItemCaseSensitive(fileObj, "name");
+    if(!cJSON_IsString(nameObj)){
+        ESP_LOGE("SD repair", "Slot %d has no name, cannot repair", id);
+        cJSON_Delete(cfgData);
+        return;
+    }
+    char *name = nameObj->valuestring;
     char filename[128];
     struct stat st = {0};
     // clean up all file in doubt
@@ -141,7 +151,8 @@ void repairAudioFileAssigment(int id){
     // set file name config to initial silence file
     cJSON_ReplaceItemInObjectCaseSensitive(fileObj, "name", cJSON_CreateString("SILENCE"));
     cJSON_ReplaceItemInObjectCaseSensitive(fileObj, "file", cJSON_CreateString("/SILENCE.RAW"));
-    writeJSONFile("/sdcard/CONFIG.JSN", cJSON_Print(cfgData));
+    writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+    cJSON_Delete(cfgData);
 }
 
 void printHeapInfo(const char* c){
@@ -151,7 +162,7 @@ void printHeapInfo(const char* c){
 
 int getFileSize(const char *file){
     struct stat st;
-    stat(file, &st);
+    if(stat(file, &st) != 0) return 0;
     return st.st_size;
 }
 
@@ -171,16 +182,19 @@ cJSON* readJSONFileAsCJSON(const char *fileName){
     char *buf;
     FILE *fin;
     cJSON *data;
-    stat(fileName, &st);
+    if(stat(fileName, &st) != 0){
+        ESP_LOGE("FILEIO", "Could not stat file %s", fileName);
+        return NULL;
+    }
     sz = st.st_size;
-    //ESP_LOGI("FILEIO", "Trying to read %s as CJSON File | %s, Filesize: %d", fileName, strerror(errno), sz);
 
     fin = fopen(fileName, "rb");
     if(fin == NULL){
         ESP_LOGE("FILEIO", "Could not open file %s for reading", fileName);
         return NULL;
     }
-    buf = (char*) heap_caps_malloc(sz, MALLOC_CAP_SPIRAM);
+    // +1: cJSON_Parse needs a NUL-terminated string
+    buf = (char*) heap_caps_malloc(sz + 1, MALLOC_CAP_SPIRAM);
 
     if(buf == NULL){
         ESP_LOGE("FILEIO", "Could not allocate memory");
@@ -191,12 +205,13 @@ cJSON* readJSONFileAsCJSON(const char *fileName){
     cnt = fread(buf, 1, sz, fin);
     if(cnt != sz){
         ESP_LOGE("FILEIO", "Error reading from file");
-        free(buf);
+        heap_caps_free(buf);
         fclose(fin);
         return NULL;
     }
 
     fclose(fin);
+    buf[sz] = '\0';
     data = cJSON_Parse(buf);
     heap_caps_free(buf);
 
@@ -233,24 +248,27 @@ void parseJSONAudioTags(cJSON* data){
 }
 
 void writeJSONFile(const char *fileName, const char* data){
+    if(data == NULL){
+        ESP_LOGE("FILEIO", "data is NULL");
+        return;
+    }
     FILE *fout = fopen(fileName, "wb");
-    int len;
     if(fout == NULL){
         ESP_LOGE("FILEIO", "Could not open file %s for writing", fileName);
         return;
     }
-
-    //ESP_LOGI("FILEIO", "Write - Free heap: %u", esp_get_free_heap_size());
-    if(data != NULL){
-        len = strlen(data);
-        //ESP_LOGI("FILEIO", "File string length: %d Byte", len);
-        fwrite(data, 1, len, fout);
-
-        fclose(fout);
-    }else{
-        ESP_LOGE("FILEIO", "data is NULL");
+    size_t len = strlen(data);
+    if(fwrite(data, 1, len, fout) != len){
+        ESP_LOGE("FILEIO", "Short write to %s", fileName);
     }
+    fclose(fout);
+}
 
+// serialises a cJSON object to a file and frees the serialised string
+void writeJSONObject(const char *fileName, const cJSON *obj){
+    char *s = cJSON_Print(obj);
+    writeJSONFile(fileName, s);
+    cJSON_free(s);
 }
 
 // returns list of file names without extension
@@ -263,11 +281,12 @@ void getFilesInDir(list_t *list, const char *directory, const char *ext){
     {
         //ESP_LOGI("FILEIO", "Dir openend");
         while((dir = readdir(d)) != NULL){
-            if(dir->d_type != DT_REG) break;
-            //ESP_LOGI("FILEIO", "Got file %s", dir->d_name);
+            if(dir->d_type != DT_REG) continue;
             int len = strlen(dir->d_name);
+            if(len <= 4) continue;
             if(strncmp(dir->d_name - 4 + len, ext, 4) == 0){
                 void *s = calloc(len - 3, 1);
+                if(s == NULL) continue;
                 memcpy(s, (void*) dir->d_name, len - 4);
                 list_add_element(list, s);
             }
