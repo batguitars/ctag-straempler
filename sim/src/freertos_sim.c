@@ -101,7 +101,8 @@ struct sim_task {
     void *arg;
     pthread_mutex_t m;
     pthread_cond_t c;
-    uint32_t notify;
+    uint32_t notify;        /* notification value */
+    int notify_pending;     /* a notification arrived and was not yet taken */
 };
 
 static __thread struct sim_task *current_task;
@@ -183,14 +184,28 @@ void vTaskDelayUntil(TickType_t *prev_wake, TickType_t increment)
 
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task) { (void)task; return 4096; }
 
-BaseType_t xTaskNotifyGive(TaskHandle_t t)
+BaseType_t xTaskGenericNotify(TaskHandle_t t, uint32_t value, eNotifyAction action, uint32_t *prev_value)
 {
+    BaseType_t r = pdPASS;
     pthread_mutex_lock(&t->m);
-    t->notify++;
+    if (prev_value) *prev_value = t->notify;
+    switch (action) {
+    case eNoAction: break;
+    case eSetBits: t->notify |= value; break;
+    case eIncrement: t->notify++; break;
+    case eSetValueWithOverwrite: t->notify = value; break;
+    case eSetValueWithoutOverwrite:
+        if (t->notify_pending) r = pdFAIL;
+        else t->notify = value;
+        break;
+    }
+    t->notify_pending = 1;
     pthread_cond_broadcast(&t->c);
     pthread_mutex_unlock(&t->m);
-    return pdPASS;
+    return r;
 }
+
+BaseType_t xTaskNotifyGive(TaskHandle_t t) { return xTaskGenericNotify(t, 0, eIncrement, NULL); }
 
 uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t ticks)
 {
@@ -199,8 +214,25 @@ uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t ticks)
     WAIT_UNTIL(&t->c, &t->m, ticks, t->notify > 0);
     uint32_t v = t->notify;
     if (v > 0) t->notify = clear_on_exit ? 0 : v - 1;
+    t->notify_pending = 0;
     pthread_mutex_unlock(&t->m);
     return v;
+}
+
+BaseType_t xTaskNotifyWait(uint32_t clear_on_entry, uint32_t clear_on_exit, uint32_t *value, TickType_t ticks)
+{
+    struct sim_task *t = xTaskGetCurrentTaskHandle();
+    pthread_mutex_lock(&t->m);
+    if (!t->notify_pending) t->notify &= ~clear_on_entry;
+    WAIT_UNTIL(&t->c, &t->m, ticks, t->notify_pending);
+    BaseType_t got = t->notify_pending ? pdTRUE : pdFALSE;
+    if (value) *value = t->notify;
+    if (got) {
+        t->notify &= ~clear_on_exit;
+        t->notify_pending = 0;
+    }
+    pthread_mutex_unlock(&t->m);
+    return got;
 }
 
 /* ------------------------------------------------------------------ queues and semaphores */

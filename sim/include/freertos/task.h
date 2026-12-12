@@ -24,6 +24,13 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
 #define xPortGetCoreID() 0
 int sched_yield(void);
 
-/* task notifications (simplified: a counting value per task) */
+/* task notifications (one notification value per task, index 0 only) */
+typedef enum { eNoAction = 0, eSetBits, eIncrement, eSetValueWithOverwrite, eSetValueWithoutOverwrite } eNotifyAction;
+BaseType_t xTaskGenericNotify(TaskHandle_t task, uint32_t value, eNotifyAction action, uint32_t *prev_value);
+#define xTaskNotify(task, value, action) xTaskGenericNotify((task), (value), (action), NULL)
+#define xTaskNotifyAndQuery(task, value, action, prev) xTaskGenericNotify((task), (value), (action), (prev))
+#define xTaskNotifyFromISR(task, value, action, woken) ((void)(woken), xTaskNotify((task), (value), (action)))
 BaseType_t xTaskNotifyGive(TaskHandle_t task);
+#define vTaskNotifyGiveFromISR(task, woken) ((void)(woken), (void)xTaskNotifyGive(task))
 uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t ticks);
+BaseType_t xTaskNotifyWait(uint32_t clear_on_entry, uint32_t clear_on_exit, uint32_t *value, TickType_t ticks);

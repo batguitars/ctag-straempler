@@ -20,7 +20,6 @@
 #include "sdcard_sim.h"
 #include "sim_input.h"
 
-static const char *TAG = "SIM";
 
 /* ------------------------------------------------------------------ SD card (drivers/storage.c) */
 
@@ -49,31 +48,7 @@ void sim_input_post(ui_ev_t event)
     xQueueSend(input_queue, &ev, 0);
 }
 
-/* ------------------------------------------------------------------ audio (components/audio) */
-
-/* stands in for the audio task: takes the menu's parameter messages off the queues */
-static void drain_task(void *arg)
-{
-    QueueHandle_t q = arg;
-    uint8_t item[4096];
-    for (;;) xQueueReceive(q, item, portMAX_DELAY);
-}
-
-void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t eff_queue,
-               QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t mode_v0,
-               QueueHandle_t mode_v1, QueueHandle_t matrix_event_queue, QueueHandle_t ui_ev_q)
-{
-    (void)ui_ev_q;
-    QueueHandle_t qs[] = { ui_queue_v0, ui_queue_v1, eff_queue, cv_queue_v0, cv_queue_v1,
-                           mode_v0, mode_v1, matrix_event_queue };
-    for (size_t i = 0; i < sizeof(qs) / sizeof(qs[0]); i++)
-        if (qs[i]) xTaskCreate(drain_task, "audio_drain", 4096, qs[i], 5, NULL);
-    ESP_LOGW(TAG, "Audio is not simulated yet (step 2)");
-}
-
-void assignAudioFiles(void) { ESP_LOGI(TAG, "assignAudioFiles (no audio in the simulator yet)"); }
-void enableTrigModeLatch(uint8_t vid) { (void)vid; }
-void disableTrigModeLatch(uint8_t vid) { (void)vid; }
+/* audio: components/audio is compiled as it is; its hardware is in audio_sim.c */
 
 /* ------------------------------------------------------------------ WiFi (components/wifi) */
 

@@ -1,16 +1,17 @@
 # CTAG Strämpler simulator
 
-Runs the module's user interface on a Linux desktop: the real menu code, display
-drawing (same fonts and layout, pixel for pixel), encoder handling and SD card file
-system, built from the firmware sources unchanged. It is meant for working on the menus
+Runs the module's firmware on a Linux desktop: the real menu code, display drawing (same
+fonts and layout, pixel for pixel), encoder handling, SD card file system and audio
+engine, built from the firmware sources unchanged. It is meant for working on the menus
 and file handling without flashing, and runs with AddressSanitizer and
 UndefinedBehaviorSanitizer, which report memory and arithmetic bugs immediately.
 
-**Status (step 1 of 4):** display, encoder, SD card. Not simulated yet:
+**Status (step 2 of 4):** display, encoder, SD card, audio engine with sound output, CV
+inputs, pots and trigger inputs. Not simulated yet:
 
 | Part | Now | Planned |
 |---|---|---|
-| Audio engine, CV/gate inputs | parameter changes are accepted and discarded | step 2: sound output, CV sliders |
+| Codec audio input | silence | |
 | Freesound search/download | reports "not in the simulator yet" | step 3: real requests (libcurl) |
 | Web page (upload, freesound) | not served | step 3: served on localhost |
 | WiFi | reported as connected (`--no-wifi`: offline) | step 3 |
@@ -43,12 +44,32 @@ straempler-sim [--sd FILE] [--sd-size MB] [--import DIR] [--export DIR] [--scale
 |---|---|
 | Right / Down / mouse wheel down | turn clockwise |
 | Left / Up / mouse wheel up | turn anticlockwise |
-| Enter / Space / left click | press; hold for 0.5 s for a long press |
-| F12 | screenshot (PNG) |
+| Enter / Space / click on the screen | press; hold for 0.5 s for a long press |
+| 1, 2 (hold) | trigger input 1, 2 |
+| F12 | screenshot of the display (PNG) |
 | Esc | quit |
 
 As on the module, a **long press** opens a menu in the top bar and goes back; a short
 press selects.
+
+### Sound, CV inputs, pots and triggers
+
+The audio engine's output plays on the default sound device (`--mute`: none;
+`--wav FILE` records it). The panel right of the display has the module's analog inputs,
+as the firmware reads them (12 bit, 2048 = centre):
+
+| Slider | On the module | |
+|---|---|---|
+| 1-4 | CV inputs 1-4 | centre = 0 V |
+| 5 | outer left pot | voice 0 filter |
+| 6 | inner right pot | voice 1 filter |
+| 7 | inner left pot | voice 0 filter shift |
+| 8 | outer right pot | voice 1 filter shift |
+
+The CV matrix calls them CV 1-8. Drag a slider or turn the mouse wheel over it; right
+click resets it; the title bar shows the value. TRIG 1 and TRIG 2 (or keys 1 and 2) are
+the trigger inputs: high while held. The pots only change the sound while that voice's
+filter is on.
 
 ### SD card
 
@@ -73,18 +94,25 @@ bank on it, as on a blank card.
 | `press` | short press |
 | `long` | long press |
 | `wait:MS` | pause |
-| `shot:FILE.png` | screenshot |
+| `trig:N` | 10 ms pulse on trigger input N (1, 2) |
+| `gate:N=MS` | trigger input N high for MS milliseconds |
+| `cv:N=VALUE` | set CV N (1-8, see above) to VALUE (0-4095) |
+| `shot:FILE.png` | screenshot of the display |
+| `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |
 | `quit` | exit |
 
 ```sh
 # open Settings and take a picture of it, without a window
 straempler-sim --headless --script "wait:2500 fwd:4 long press shot:settings.png quit"
+
+# play slot 1 for half a second and record it
+straempler-sim --headless --wav out.wav --script "wait:3000 gate:1=500 wait:1500 quit"
 ```
 
 ## How it works
 
-`main/main.c` and `components/{ui,menu,util,helix}` and the TFT library's drawing code are
-compiled as they are. Underneath them the simulator replaces:
+`main/main.c`, `components/{ui,menu,util,helix,audio}` and the TFT library's drawing code
+are compiled as they are. Underneath them the simulator replaces:
 
 | On the module | In the simulator (`sim/`) |
 |---|---|
@@ -92,10 +120,14 @@ compiled as they are. Underneath them the simulator replaces:
 | ESP-IDF (log, esp_timer, heap_caps, ...) | `include/*.h`, `src/esp_sim.c` |
 | TFT over SPI (`tftspi.c`) | `src/tft_sim.c`: a framebuffer, shown by `src/main.c` (SDL2) |
 | Encoder GPIO (`drivers/gpio.c`) | keyboard/mouse/script -> the same `EV_ENC1_*` events |
+| I2S codec (`drivers/i2s_per.c`) | `src/audio_sim.c`: `i2s_write()` feeds the sound card (SDL) and blocks like the DMA, which keeps the audio task at 44.1 kHz; input is silence |
+| ADC via the ULP (`drivers/spi_per.c`) | `src/audio_sim.c` queues the panel's 8 values every millisecond (`src/panel_sim.c` draws the panel) |
+| Trigger input GPIOs | `gpio_get_level()` returns the panel's trigger state |
 | SD card (SDMMC + VFS) | `src/sdcard_sim.c`: ESP-IDF's FatFS on a disk image; `fopen("/sdcard/...")`, `stat`, `opendir`, ... are redirected to it with the linker's `--wrap` |
-| Audio, WiFi, web server, freesound | `src/hw_stubs.c` (step 1 stand-ins) |
+| WiFi, web server, freesound | `src/hw_stubs.c` (stand-ins until step 3) |
 
 Differences to keep in mind: all tasks run truly in parallel and priorities are
-ignored; timing is not the module's (the audio engine's CPU load does not exist here);
+ignored; timing is not the module's (the audio engine always keeps up here, so CPU
+overload on the module does not show);
 the host is 64-bit, so code that assumes 4-byte pointers misbehaves here (the sanitizers
 report it). Such code is a bug in the firmware, not in the simulator.

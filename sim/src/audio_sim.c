@@ -1,0 +1,293 @@
+/*
+ * Simulator: the audio engine's hardware.
+ *
+ * - I2S: i2s_write() puts the engine's output into a ring buffer, which the sound card
+ *   (SDL audio callback) or, without one, a real-time clock drains. i2s_write() blocks
+ *   while the buffer is full, so the audio task runs at 44.1 kHz as on the module.
+ * - ADC (initSpiPer): on the module the ULP coprocessor reads the 8 ADC channels and an
+ *   interrupt queues them; here a task queues the simulated values every millisecond.
+ * - Trigger inputs: gpio_get_level() on the trigger pins.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+#include <pthread.h>
+#include <time.h>
+#include <errno.h>
+#include <unistd.h>
+#include <SDL.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "esp_log.h"
+#include "driver/i2s.h"
+#include "driver/gpio.h"
+#include "pin_defs.h"
+#include "audio_sim.h"
+
+static const char *TAG = "SIM-AUDIO";
+
+#define SAMPLE_RATE 44100
+#define RING_FRAMES 8192      /* power of two */
+#define TARGET_FRAMES 2048    /* how far the engine may run ahead: ~46 ms */
+
+static int32_t ring[RING_FRAMES][2];
+static unsigned long long ring_wr, ring_rd;   /* frame counters */
+static pthread_mutex_t ring_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t ring_c = PTHREAD_COND_INITIALIZER;
+static unsigned underruns;
+static int started;
+/* for the playback speed: when the first second had been played (device start-up excluded) */
+static struct timespec mark_time;
+static unsigned long long mark_frames;
+
+static FILE *wav;
+static unsigned long long wav_frames;
+
+/* ------------------------------------------------------------------ WAV recording */
+
+static void put_le(uint8_t *p, uint32_t v, int n)
+{
+    for (int i = 0; i < n; i++) p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static void wav_header(FILE *f, unsigned long long frames)
+{
+    uint8_t h[44];
+    uint32_t data = (uint32_t)(frames * 4);
+    memcpy(h, "RIFF", 4); put_le(h + 4, 36 + data, 4); memcpy(h + 8, "WAVEfmt ", 8);
+    put_le(h + 16, 16, 4); put_le(h + 20, 1, 2); put_le(h + 22, 2, 2);
+    put_le(h + 24, SAMPLE_RATE, 4); put_le(h + 28, SAMPLE_RATE * 4, 4);
+    put_le(h + 32, 4, 2); put_le(h + 34, 16, 2);
+    memcpy(h + 36, "data", 4); put_le(h + 40, data, 4);
+    fseek(f, 0, SEEK_SET);
+    fwrite(h, 1, sizeof(h), f);
+    fseek(f, 0, SEEK_END);
+}
+
+/* ------------------------------------------------------------------ output */
+
+/* takes up to n frames out of the ring; missing frames are silence */
+static void ring_take(int32_t (*dst)[2], unsigned n)
+{
+    pthread_mutex_lock(&ring_m);
+    unsigned avail = (unsigned)(ring_wr - ring_rd);
+    unsigned k = avail < n ? avail : n;
+    for (unsigned i = 0; i < k; i++) {
+        memcpy(dst[i], ring[(ring_rd + i) & (RING_FRAMES - 1)], sizeof(dst[i]));
+    }
+    ring_rd += k;
+    if (k < n && started) underruns++;
+    if (!mark_frames && ring_rd >= SAMPLE_RATE) {
+        clock_gettime(CLOCK_MONOTONIC, &mark_time);
+        mark_frames = ring_rd;
+    }
+    pthread_cond_broadcast(&ring_c);
+    pthread_mutex_unlock(&ring_m);
+    if (k < n) memset(dst[k], 0, (n - k) * sizeof(dst[0]));
+}
+
+/* set when the sound card runs at another rate: converts 44.1 kHz to it */
+static SDL_AudioStream *resampler;
+
+static void sdl_callback(void *ud, Uint8 *stream, int len)
+{
+    (void)ud;
+    if (!resampler) {
+        ring_take((int32_t(*)[2])stream, (unsigned)len / 8);
+        return;
+    }
+    static int32_t chunk[256][2];
+    while (SDL_AudioStreamAvailable(resampler) < len) {
+        ring_take(chunk, 256);
+        SDL_AudioStreamPut(resampler, chunk, sizeof(chunk));
+    }
+    SDL_AudioStreamGet(resampler, stream, len);
+}
+
+/* without a sound card: drain at the sample rate */
+static void *clock_thread(void *arg)
+{
+    (void)arg;
+    static int32_t sink[441][2];
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    for (;;) {
+        t.tv_nsec += 10 * 1000 * 1000;   /* 10 ms = 441 frames */
+        if (t.tv_nsec >= 1000000000L) { t.tv_nsec -= 1000000000L; t.tv_sec++; }
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL) == EINTR) {}
+        ring_take(sink, 441);
+    }
+    return NULL;
+}
+
+void sim_audio_start(int sdl_audio, const char *wav_path)
+{
+    if (wav_path) {
+        wav = fopen(wav_path, "wb");
+        if (wav) wav_header(wav, 0);
+        else ESP_LOGE(TAG, "Cannot write %s", wav_path);
+    }
+    /* SDL 2 tries PulseAudio first; through PipeWire's PulseAudio server it can play slower
+     * than real time (seen in a VM: 43 %), which slows the whole audio engine down. Prefer
+     * the native backends; SDL_AUDIODRIVER in the environment still decides. */
+    SDL_SetHintWithPriority(SDL_HINT_AUDIODRIVER, "pipewire,alsa,pulseaudio", SDL_HINT_DEFAULT);
+    if (sdl_audio && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+        SDL_AudioSpec want = { 0 }, have;
+        want.freq = SAMPLE_RATE;
+        want.format = AUDIO_S32SYS;
+        want.channels = 2;
+        /* 2048 frames (46 ms): smaller device buffers made a VM's virtio sound card under
+         * PipeWire overrun constantly, and the output then ran at 92 % speed */
+        want.samples = 2048;
+        want.callback = sdl_callback;
+        /* Let the device keep its own rate and convert here: SDL's conversion inside the
+         * device (44.1 kHz on a 48 kHz PipeWire server) played at 92 % speed. */
+        SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+        if (dev && have.freq != SAMPLE_RATE) {
+            resampler = SDL_NewAudioStream(AUDIO_S32SYS, 2, SAMPLE_RATE, AUDIO_S32SYS, 2, have.freq);
+            if (!resampler) {
+                ESP_LOGW(TAG, "Cannot convert to %d Hz: %s", have.freq, SDL_GetError());
+                SDL_CloseAudioDevice(dev);
+                dev = 0;
+            }
+        }
+        if (dev) {
+            ESP_LOGI(TAG, "Sound output: %s, %d Hz%s", SDL_GetCurrentAudioDriver(), have.freq,
+                     resampler ? " (converted from 44.1 kHz)" : "");
+            SDL_PauseAudioDevice(dev, 0);
+            return;
+        }
+        ESP_LOGW(TAG, "No sound output (%s): running silently", SDL_GetError());
+    } else if (sdl_audio) {
+        ESP_LOGW(TAG, "No sound output (%s): running silently", SDL_GetError());
+    }
+    pthread_t th;
+    pthread_create(&th, NULL, clock_thread, NULL);
+    pthread_detach(th);
+}
+
+void sim_audio_stop(void)
+{
+    pthread_mutex_lock(&ring_m);
+    if (wav) {
+        wav_header(wav, wav_frames);
+        fclose(wav);
+        wav = NULL;
+        ESP_LOGI(TAG, "Recorded %.1f s of audio", wav_frames / (double)SAMPLE_RATE);
+    }
+    pthread_mutex_unlock(&ring_m);
+}
+
+void sim_audio_stats(unsigned long long *frames, unsigned *n_underruns, double *speed)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    pthread_mutex_lock(&ring_m);
+    if (frames) *frames = ring_rd;
+    if (n_underruns) *n_underruns = underruns;
+    if (speed) {
+        double secs = (now.tv_sec - mark_time.tv_sec) + (now.tv_nsec - mark_time.tv_nsec) * 1e-9;
+        *speed = mark_frames && secs > 1.0 ? (ring_rd - mark_frames) / (double)SAMPLE_RATE / secs : 1.0;
+    }
+    pthread_mutex_unlock(&ring_m);
+}
+
+esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes_written, TickType_t ticks)
+{
+    (void)port; (void)ticks;
+    const int32_t (*in)[2] = src;
+    unsigned n = (unsigned)(size / 8);
+    pthread_mutex_lock(&ring_m);
+    while (ring_wr - ring_rd + n > TARGET_FRAMES) pthread_cond_wait(&ring_c, &ring_m);
+    for (unsigned i = 0; i < n; i++) memcpy(ring[(ring_wr + i) & (RING_FRAMES - 1)], in[i], sizeof(in[i]));
+    ring_wr += n;
+    started = 1;
+    if (wav) {
+        int16_t s[2 * 64];
+        for (unsigned i = 0; i < n; i += 64) {
+            unsigned k = n - i < 64 ? n - i : 64;
+            for (unsigned j = 0; j < k; j++) {
+                s[2 * j] = (int16_t)(in[i + j][0] >> 16);
+                s[2 * j + 1] = (int16_t)(in[i + j][1] >> 16);
+            }
+            fwrite(s, 4, k, wav);
+        }
+        wav_frames += n;
+    }
+    pthread_mutex_unlock(&ring_m);
+    if (bytes_written) *bytes_written = n * 8;
+    return ESP_OK;
+}
+
+esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read, TickType_t ticks)
+{
+    (void)port; (void)ticks;
+    memset(dest, 0, size);
+    if (bytes_read) *bytes_read = size;
+    return ESP_OK;
+}
+
+void init_i2s(void) { }
+
+/* ------------------------------------------------------------------ ADC: CV inputs and pots */
+
+static const char *const cv_names[SIM_CV_CHANNELS] = {
+    /* the pots (dsp_lib.c set_cutoff_values): filter cutoff and shift for each voice */
+    "CV in 1", "CV in 2", "CV in 3", "CV in 4",
+    "outer left pot: voice 0 filter", "inner right pot: voice 1 filter",
+    "inner left pot: voice 0 filter shift", "outer right pot: voice 1 filter shift",
+};
+static atomic_int cv[SIM_CV_CHANNELS];
+
+int sim_cv_default(int ch) { (void)ch; return 2048; }   /* CV 0 V, pots centred */
+const char *sim_cv_name(int ch) { return ch >= 0 && ch < SIM_CV_CHANNELS ? cv_names[ch] : "?"; }
+
+void sim_cv_set(int ch, int value)
+{
+    if (ch < 0 || ch >= SIM_CV_CHANNELS) return;
+    cv[ch] = value < 0 ? 0 : value > SIM_CV_MAX ? SIM_CV_MAX : value;
+}
+
+int sim_cv_get(int ch) { return ch >= 0 && ch < SIM_CV_CHANNELS ? cv[ch] : 0; }
+
+static __attribute__((constructor)) void cv_init(void)
+{
+    for (int i = 0; i < SIM_CV_CHANNELS; i++) cv[i] = sim_cv_default(i);
+}
+
+static void adc_task(void *arg)
+{
+    QueueHandle_t q = arg;
+    for (;;) {
+        uint16_t v[SIM_CV_CHANNELS];
+        for (int i = 0; i < SIM_CV_CHANNELS; i++) v[i] = (uint16_t)cv[i];
+        xQueueSend(q, v, 0);
+        usleep(1000);
+    }
+}
+
+void initSpiPer(QueueHandle_t queue)
+{
+    xTaskCreate(adc_task, "sim_adc", 2048, queue, 10, NULL);
+}
+
+/* ------------------------------------------------------------------ trigger inputs */
+
+static atomic_int trig[2];
+
+void sim_trig_set(int n, int pressed)
+{
+    if (n >= 0 && n < 2) trig[n] = pressed != 0;
+}
+
+int sim_trig_get(int n) { return n >= 0 && n < 2 ? trig[n] : 0; }
+
+/* the inputs are inverted on the board: a high gate reads 0 */
+int gpio_get_level(gpio_num_t pin)
+{
+    if (pin == TRIG0_PIN) return !trig[0];
+    if (pin == TRIG1_PIN) return !trig[1];
+    return 1;
+}

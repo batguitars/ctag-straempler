@@ -50,7 +50,7 @@ file(GLOB FW_SRCS
     ${FW}/components/menu/*.c
     ${FW}/components/util/*.c
     ${FW}/components/helix/*.c
-    ${FW}/components/audio/audio_luts.c      # lookup tables the menu displays
+    ${FW}/components/audio/*.c               # the audio engine; its I2S/ADC/GPIO are in src/audio_sim.c
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
 
