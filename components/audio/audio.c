@@ -462,7 +462,7 @@ static void float_to_int(int32_t *out, float *in, int32_t len)
     {
         sample = in[i];
         sample *= mul;
-        out[i] = hard_limit(round_float_int(sample)) << 8;
+        out[i] = hard_limit(round_float_int(sample)) * 256;   /* 24 bit, left-justified (a shift of a negative value is undefined) */
     }
 }
 

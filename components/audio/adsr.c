@@ -1,5 +1,17 @@
 #include "adsr.h"
 
+/* The envelope table, interpolated. A phase past the end of the table (an envelope stage
+ * ends just after the last entry, and an idle fade keeps counting) reads the last entry,
+ * 1.0, instead of memory behind the table. */
+static inline float env_lut_interp(float phase)
+{
+    if (phase <= 0.0f) return env_lut_float[0];
+    if (phase >= ENV_LUT_SIZE - 1) return env_lut_float[ENV_LUT_SIZE - 1];
+    int32_t pos = (int32_t)phase;
+    float alpha = phase - pos;
+    return env_lut_float[pos] * (1.0f - alpha) + env_lut_float[pos + 1] * alpha;
+}
+
 void init_adsr(adsr_t* adsr){
     adsr->attack_time = 44100;
     adsr->adsr_state = OFF;
@@ -51,10 +63,7 @@ void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right)
 {
     
     float eg_value = 0.0;
-    int32_t pos = (int32_t) (adsr->adsr_phase);
-    float alpha = (float) (adsr->adsr_phase - pos);
-    float inv_alpha = 1.0f - alpha;
-    float interpolated_eg = env_lut_float[pos] * inv_alpha + env_lut_float[pos + 1] * alpha;
+    float interpolated_eg = env_lut_interp(adsr->adsr_phase);
     
     switch(adsr->adsr_state)
     {
@@ -119,10 +128,7 @@ void process_fade(voice_t* voice, float* buffer, int buffer_size){
 }
 
 float fade(fade_t* fade){
-    int32_t pos = (int32_t) (fade->phase);
-    float alpha = (float) (fade->phase - pos);
-    float inv_alpha = 1.0f - alpha;
-    float interpolated_eg = env_lut_float[pos] * inv_alpha + env_lut_float[pos + 1] * alpha;
+    float interpolated_eg = env_lut_interp(fade->phase);
     float eg_value = 1.0f;
 
     switch(fade->state)

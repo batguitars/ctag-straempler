@@ -216,8 +216,8 @@ void set_cutoff_values(voice_t* voice, uint16_t* ctrl_data, int vid)
         
         if(offset_pos < 0)
         {
-            
-            offset = -1 * negative_freq_lut[(-1 * offset_pos)];
+            // the pot fully anticlockwise gives -512: the table ends at 511
+            offset = -1 * negative_freq_lut[offset_pos < -511 ? 511 : -offset_pos];
         }
         else{
             offset = poti_vals[(offset_pos)];
@@ -231,8 +231,8 @@ void set_cutoff_values(voice_t* voice, uint16_t* ctrl_data, int vid)
         
         if(offset_pos < 0)
         {
-            
-            offset = -1 * negative_freq_lut[(-1 * offset_pos)];
+            // the pot fully anticlockwise gives -512: the table ends at 511
+            offset = -1 * negative_freq_lut[offset_pos < -511 ? 511 : -offset_pos];
         }
         else{
             offset = poti_vals[(offset_pos)];
@@ -369,7 +369,7 @@ void set_position(PanPos_t* pan, float pos){
 
 // Taken from https://github.com/francoisbecker/fb-utils/blob/master/include/fbu/math_utils.hpp
 
-inline float fast_sin(float x)
+static inline float fast_sin(float x)
     {
         float x2 = x * x;
         return x * (0.9992431032114582f + x2 * (- 0.16534994905656308f + x2 * (0.007873446865159112f - 0.00013964149131248947f * x2)));
