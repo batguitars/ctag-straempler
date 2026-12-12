@@ -242,7 +242,7 @@ void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
 void menuTFTPrintSettings(const cJSON *data){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height); 
     const char* hidden_items[] = {"passwd", "apikey"};
-    const int n_hidden_items = sizeof(hidden_items)/sizeof(int);
+    const int n_hidden_items = sizeof(hidden_items) / sizeof(hidden_items[0]);
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
     char buf[33];
