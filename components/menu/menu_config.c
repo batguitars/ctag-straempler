@@ -4,15 +4,83 @@
 #include "esp_log.h"
 #include <stdio.h>
 
-void initTimeshift(int *tz_shift){
-    cJSON *root = NULL, *settings = NULL, *val = NULL;
-    root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    if(root != NULL){
-        settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-        val = cJSON_GetObjectItemCaseSensitive(settings, "tz_shift");
-        *tz_shift = val->valueint;
-    }else ESP_LOGE("MENU", "Error loading tz_shift from config");
+#include <stdlib.h>
+#include <time.h>
+
+// Timezones offered in Settings. Named zones first; "UK GMT/BST" switches to summer time
+// automatically (last Sunday of March 01:00 UTC to last Sunday of October 02:00 BST).
+// POSIX TZ strings count hours west of UTC, so UTC+1 is "UTC-1".
+#define TZ_UTC_FIRST 4          // index of UTC-12; UTC+n is at TZ_UTC_FIRST + 12 + n
+static const struct { const char *label; const char *posix; int std_offset; } timezones[] = {
+    {"UK GMT/BST", "GMT0BST,M3.5.0/1,M10.5.0",      0},
+    {"GMT",        "GMT0",                           0},
+    {"BST",        "BST-1",                          1},
+    {"CET/CEST",   "CET-1CEST,M3.5.0,M10.5.0/3",     1},
+};
+static char utc_label[8], utc_posix[8];
+
+int timezoneCount(void){
+    return TZ_UTC_FIRST + 25;
+}
+
+const char *timezoneLabel(int idx){
+    if(idx < 0 || idx >= timezoneCount()) idx = 0;
+    if(idx < TZ_UTC_FIRST) return timezones[idx].label;
+    int off = idx - TZ_UTC_FIRST - 12;
+    if(off == 0) snprintf(utc_label, sizeof(utc_label), "UTC");
+    else snprintf(utc_label, sizeof(utc_label), "UTC%+d", off);
+    return utc_label;
+}
+
+static int timezone_std_offset(int idx){
+    if(idx < TZ_UTC_FIRST) return timezones[idx].std_offset;
+    return idx - TZ_UTC_FIRST - 12;
+}
+
+void applyTimezone(int idx){
+    if(idx < 0 || idx >= timezoneCount()) idx = 0;
+    const char *posix;
+    if(idx < TZ_UTC_FIRST){
+        posix = timezones[idx].posix;
+    }else{
+        snprintf(utc_posix, sizeof(utc_posix), "UTC%+d", -(idx - TZ_UTC_FIRST - 12));
+        posix = utc_posix;
+    }
+    setenv("TZ", posix, 1);
+    tzset();
+    ESP_LOGI("MENU", "Timezone %s (TZ=%s)", timezoneLabel(idx), posix);
+}
+
+int initTimezone(void){
+    int idx = TZ_UTC_FIRST + 12;    // UTC
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    cJSON *tz = cJSON_GetObjectItemCaseSensitive(settings, "timezone");
+    cJSON *shift = cJSON_GetObjectItemCaseSensitive(settings, "tz_shift");
+    int found = 0;
+    if(cJSON_IsString(tz)){
+        for(int i = 0; i < timezoneCount(); i++){
+            if(strcmp(tz->valuestring, timezoneLabel(i)) == 0){ idx = i; found = 1; break; }
+        }
+    }
+    // older configs only have tz_shift, an offset added to UTC
+    if(!found && cJSON_IsNumber(shift) && abs(shift->valueint) <= 12)
+        idx = TZ_UTC_FIRST + 12 + shift->valueint;
+    if(root == NULL) ESP_LOGE("MENU", "Error loading timezone from config");
     cJSON_Delete(root);
+    applyTimezone(idx);
+    return idx;
+}
+
+void storeTimezone(cJSON *settings, int idx){
+    if(settings == NULL) return;
+    // tz_shift is still written: validateConfig() requires it
+    cJSON *shift = cJSON_CreateNumber(timezone_std_offset(idx));
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "tz_shift", shift))
+        cJSON_AddItemToObject(settings, "tz_shift", shift);
+    cJSON *label = cJSON_CreateString(timezoneLabel(idx));
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "timezone", label))
+        cJSON_AddItemToObject(settings, "timezone", label);
 }
 
 // returns 1 if ssid or passwd in curSettings differ from what is stored in CONFIG.JSN

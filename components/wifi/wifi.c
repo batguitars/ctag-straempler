@@ -67,8 +67,7 @@ static int obtain_time(void)
     	ESP_LOGI(TAG, "System time is set.");
     }
 
-    setenv("TZ", "CET", 1);
-    tzset();
+    // TZ is set by the Timezone setting (menu_config.c)
 
     //ESP_ERROR_CHECK( esp_wifi_stop() );
     return res;

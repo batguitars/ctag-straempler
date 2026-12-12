@@ -2,12 +2,12 @@
 #include <stddef.h>
 #include "cJSON.h"
 
-/**
- * @brief Initializes time shift variable from config file
- * 
- * @param tz_shift      pointer to time shift variable
- */
-void initTimeshift(int *tz_shift);
+// Timezone setting: an index into the list of zones offered in Settings
+int timezoneCount(void);
+const char *timezoneLabel(int idx);
+void applyTimezone(int idx);           // sets TZ, so localtime() shows local time
+int initTimezone(void);                // loads the zone from CONFIG.JSN and applies it
+void storeTimezone(cJSON *settings, int idx);
 
 /**
  * @brief compares current in memory wifi-settings with wifi-settings in config.jsn

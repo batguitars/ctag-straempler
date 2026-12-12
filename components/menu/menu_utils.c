@@ -1,4 +1,5 @@
 #include "menu_utils.h"
+#include "menu_config.h"
 
 void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle){
     switch (index)
@@ -733,8 +734,8 @@ void incSettingsItem(int *tz, int index){
     switch (index)
     {
         case SID_TIMEZONE:
-            if(*tz + 1 >= 12) *tz = 12;
-            else (*tz)++;
+            *tz = (*tz + 1) % timezoneCount();
+            applyTimezone(*tz);
             break;
         default:
             break;
@@ -745,8 +746,8 @@ void decSettingsItem(int *tz, int index){
     switch (index)
     {
         case SID_TIMEZONE:
-            if(*tz - 1 <= -12) *tz = -12;
-            else (*tz)--;   
+            *tz = (*tz + timezoneCount() - 1) % timezoneCount();
+            applyTimezone(*tz);
             break;
         default:
             break;

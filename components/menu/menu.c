@@ -48,7 +48,7 @@ static matrix_event_t matrix_event;
 static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 static int current_fb_pos = 0;
-static int tz_shift = 0;
+static int tz_index = 0;   // see timezoneLabel()
 static menu_fb_state_t fb_state;
 
 menusys_t *_ms = NULL;
@@ -72,7 +72,7 @@ void *_fb_state = NULL;
 
 // handler has format caller_id, caller_name, caller_item data, event, event data
 static int timer_handler(int it_id, int event, void* event_data){
-    menuTFTPrintTime(&tz_shift);
+    menuTFTPrintTime();
     return 0; // remain in current menu
 }
 
@@ -183,7 +183,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             if(cfgData != NULL){
                 settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
                 if(settings != NULL)menuTFTPrintSettings(settings);
-                menuTFTPrintTimezone(settings_menus, &n_settings_menus, &tz_shift);
+                menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
             }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
             break;
         case EV_FWD:
@@ -192,8 +192,8 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos >= items) menu_pos = 0;
                 menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
             }else{
-                incSettingsItem(&tz_shift, menu_items[menu_pos]);
-                menuTFTPrintTimezone(settings_menus, &n_settings_menus, &tz_shift);
+                incSettingsItem(&tz_index, menu_items[menu_pos]);
+                menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
             }
             break;
         case EV_BWD:
@@ -202,8 +202,8 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
             }else{
-                decSettingsItem(&tz_shift, menu_items[menu_pos]);
-                menuTFTPrintTimezone(settings_menus, &n_settings_menus, &tz_shift);
+                decSettingsItem(&tz_index, menu_items[menu_pos]);
+                menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
             }
             break;
         case EV_SHORT_PRESS:
@@ -220,8 +220,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
         case EV_LONG_PRESS: ;
             int wifiChanged = wifiSettingsChanged(settings);
             ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
-            //replace tz_shift value
-            cJSON_ReplaceItemInObjectCaseSensitive(settings, "tz_shift", cJSON_CreateNumber(tz_shift));
+            storeTimezone(settings, tz_index);
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             {
@@ -2502,7 +2501,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     ui_ev_queue = ev_queue;
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     initParamsFromPreset(current_preset_name, current_bank);
-    initTimeshift(&tz_shift);
+    tz_index = initTimezone();
     TFT_fillScreen(TFT_BLACK);
     TFT_resetclipwin();
     menuTFTPrintMainMenus();

@@ -1145,14 +1145,12 @@ void menuTFTPrintExtInValues(ext_in_data_t* data, int r){
 
 //Additional UI
 //-------------------------------------------------------------------------------------------------------
-void menuTFTPrintTime(int *shift){
+void menuTFTPrintTime(void){
     time_t time_now;
     struct tm* tm_info;
     char s[10];
     time(&time_now);
-    tm_info = localtime(&time_now);
-    tm_info->tm_hour += *shift;
-    mktime(tm_info);
+    tm_info = localtime(&time_now);     // TZ is set from the Timezone setting
     //ESP_LOGI("MENU", "%02d:%02d:%02d", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
     snprintf(s, 10, "%02d:%02d:%02d", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
     TFT_saveClipWin();
@@ -1163,7 +1161,7 @@ void menuTFTPrintTime(int *shift){
     TFT_restoreClipWin();
 }
 
-void menuTFTPrintTimezone(const char** items, const int* n_items, int *shift){
+void menuTFTPrintTimezone(const char** items, const int* n_items, const char *label){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height); 
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
@@ -1174,8 +1172,8 @@ void menuTFTPrintTimezone(const char** items, const int* n_items, int *shift){
     {
         if(strcasecmp(items[i],"Timezone") == 0) _cur_row = i; 
     }
-    menuTFTFlushValue(abs(*shift), _cur_row, negpos_conditions, &negpos_cond_size, &_bg);
-    (*shift >= 0) ? snprintf(buf, sizeof(buf), "CET+%d",*shift) : snprintf(buf, sizeof(buf), "CET%d",*shift);
+    menuTFTFlushValue(0, _cur_row, NULL, NULL, &_bg);
+    snprintf(buf, sizeof(buf), "%s", label);
     TFT_print(buf, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
 }
 
