@@ -6,7 +6,9 @@ harness's replies and waits for "TH> done".
   th.py --port /dev/ttyUSB0 "state" "fwd:4 long press idle shot:settings.png"
   th.py --sim --sd card.img "wait:2500 state"
 
-"shot:FILE.png" saves the display as FILE.png (a bare "shot": shot-N.png). "reboot" must be
+"shot:FILE.png" saves the display as FILE.png (a bare "shot": shot-N.png). "audio:FILE.csv"
+saves the summary of a recording ("rec:MS" first) as FILE.csv (a bare "audio" prints it):
+one row per 50 ms with RMS left/right, peak and rough pitch (zero crossings). "reboot" must be
 the last command on its line; the tool then waits until the harness is ready again.
 
 The module must run a test build (sdkconfig.test, see components/testharness). Opening the
@@ -112,6 +114,11 @@ def shot_names(cmd, counter):
     return names
 
 
+def audio_names(cmd):
+    """the file names of the audio commands in a line, in order (None: print it)"""
+    return [tok.partition(":")[2] or None for tok in cmd.split() if tok.partition(":")[0] == "audio"]
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -149,6 +156,8 @@ def main():
         for cmd in a.lines:
             t.send(cmd)
             names = shot_names(cmd, counter)
+            anames = audio_names(cmd)
+            audio = None   # rows of the audio summary being saved
             rebooting = cmd.split()[-1:] == ["reboot"] if cmd.split() else False
             end_marker = PREFIX + ("ready" if rebooting else "done")
             deadline = time.time() + a.timeout
@@ -177,6 +186,24 @@ def main():
                         print(f"err {path}: {e}", flush=True)
                         ok = False
                     shot = None
+                    continue
+                if line.startswith(PREFIX + "audio "):
+                    path = anames.pop(0) if anames else None
+                    if path:
+                        audio = (path, line[len(PREFIX):].split()[1:], [])
+                        continue
+                if audio and line.startswith(PREFIX + "audiowin "):
+                    audio[2].append(line[len(PREFIX) + 9:].split())
+                    continue
+                if audio and line == PREFIX + "audioend":
+                    path, (frames, _), rows = audio
+                    with open(path, "w") as f:
+                        f.write("ms,rms_l,rms_r,peak,hz_l,hz_r\n")
+                        f.writelines(",".join(r) + "\n" for r in rows)
+                    loud = [r for r in rows if int(r[3]) > 0]
+                    print(f"saved {path} ({int(frames) * 1000 // 44100} ms, {len(rows)} windows, "
+                          f"sound in {len(loud)})", flush=True)
+                    audio = None
                     continue
                 if line.startswith(PREFIX + "err"):
                     ok = False

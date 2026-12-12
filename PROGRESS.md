@@ -14,7 +14,7 @@ section.
 ## On the module
 
 Currently flashed: **test build** of `simulator` (firmware with the screensaver, plus the
-test harness step 2). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
+test harness up to step 3). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
 (incl. GMT/BST), uploads at any time with names up to 64 characters, freesound tag and
@@ -61,10 +61,14 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 |---|---|---|
 | 1 | serial command protocol; encoder commands, `state`, `ping`; same commands in the simulator (`--stdin`); `th.py` | done (`f719827`), tested on the module: 12 navigation steps match the simulator |
 | 2 | `shot` (from the screen copy in `components/display`), `idle`, `reboot`, `saver` | done. On the module: 8 menu screens match the simulator pixel for pixel wherever they show the same content (differences: SD card contents, version string, clock); screensaver on/off via `saver` and the encoder |
-| 3 | trigger and CV inputs, audio tap | not started |
+| 3 | `trig`, `gate`, `cv`, `rec`, `audio` (summary per 50 ms; `th.py` saves CSV) | done (`feat(testharness): trigger and CV inputs`). Simulator: gate plays the sample and stops with it, CV 1 routed to volume scales it 100/25/0 %. Module: silence without input, `gate:1` and `trig:2` play the slots' samples (550 ms and 2 s decaying), `cv` accepted |
 | 4 | script comparing module and simulator (screens, audio, state) | not started |
 
 ## Open issues
+
+- The pots set nothing directly: `apply_voice_fx` (`dsp_lib.c`), which would make them
+  filter controls, is never called. They act only as matrix sources CV 5-8. Intended or
+  not is unknown.
 
 - The serial connection to the module dropped once (no data, even after a reset); a
   USB replug fixed it. Cause unknown.

@@ -88,6 +88,24 @@ int th_exec(const char *cmd, const char *val)
         th_reply("rebooting");
         th_platform_reboot();
         th_reply("err reboot is not available here");
+    } else if (strcmp(cmd, "trig") == 0 && n >= 1 && n <= 2) {
+        th_trig_set(n - 1, 1);
+        sleep_ms(10);
+        th_trig_set(n - 1, -1);
+        sleep_ms(10);
+    } else if (strcmp(cmd, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2) {
+        th_trig_set(n - 1, 1);
+        sleep_ms(atoi(strchr(val, '=') + 1));
+        th_trig_set(n - 1, -1);
+        sleep_ms(10);
+    } else if (strcmp(cmd, "cv") == 0 && val && strchr(val, '=') && n >= 1 && n <= TH_CV_CHANNELS) {
+        const char *v = strchr(val, '=') + 1;
+        th_cv_set(n - 1, strcmp(v, "off") == 0 ? -1 : atoi(v));
+        sleep_ms(5);
+    } else if (strcmp(cmd, "rec") == 0 && val) {
+        th_rec_start(n);
+    } else if (strcmp(cmd, "audio") == 0) {
+        th_audio_report();
     } else if (strcmp(cmd, "saver") == 0) {
         post(EV_SCREENSAVER_START);
         sleep_ms(300);

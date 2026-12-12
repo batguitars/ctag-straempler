@@ -16,6 +16,13 @@
  *   idle[:MS]         wait until nothing was drawn for MS ms (default 300; at most 10 s)
  *   reboot            restart; the harness says "TH> ready" again (last on its line)
  *   saver             start the screensaver now (any encoder action ends it)
+ *   trig:N            10 ms pulse on trigger input N (1, 2)
+ *   gate:N=MS         trigger input N high for MS ms
+ *   cv:N=V            CV N (1-8: CV inputs 1-4, pots 5-8) reads V (0-4095, 2048 = centre)
+ *   cv:N=off          CV N reads the input again
+ *   rec:MS            start recording the audio output (at most 10 s), then go on
+ *   audio[:FILE]      wait for the recording's end and send a summary per 50 ms (th_io.c);
+ *                     th.py saves it as FILE (CSV)
  *   ping              reply "pong"
  * Replies are lines starting with "TH> "; a serial line ends with "TH> done".
  */
@@ -45,4 +52,25 @@ void th_platform_reboot(void);
 #define TH_START(ui_queue) do { th_init(ui_queue); th_uart_start(); } while (0)
 #else
 #define TH_START(ui_queue) do { (void)(ui_queue); } while (0)
+#endif
+
+/* ---- the audio engine's inputs and output (th_io.c) ---- */
+#define TH_CV_CHANNELS 8
+void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
+void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
+int th_rec_start(int ms);
+void th_audio_report(void);
+
+/* Hooks in the audio task (audio.c): in test builds and the simulator only. */
+#if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
+int th_trig_hook(int vid, int level);
+void th_cv_hook(uint16_t *ctrl);
+void th_audio_hook(const int32_t *out, int n_samples);
+#define TH_TRIG_LEVEL(vid, level) th_trig_hook((vid), (level))
+#define TH_CV(ctrl) th_cv_hook(ctrl)
+#define TH_AUDIO_TAP(out, n_samples) th_audio_hook((out), (n_samples))
+#else
+#define TH_TRIG_LEVEL(vid, level) (level)
+#define TH_CV(ctrl) ((void)0)
+#define TH_AUDIO_TAP(out, n_samples) ((void)0)
 #endif

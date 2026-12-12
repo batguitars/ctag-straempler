@@ -54,6 +54,7 @@ file(GLOB FW_SRCS
     ${FW}/components/testharness/th_cmd.c    # test harness commands, as on the module's console
     ${FW}/components/testharness/th_state.c
     ${FW}/components/testharness/th_fb.c
+    ${FW}/components/testharness/th_io.c     # trigger/CV inputs and audio recording, as on the module
     ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
@@ -98,6 +99,8 @@ set_source_files_properties(${FW_SRCS} ${IDF_SRCS} PROPERTIES COMPILE_OPTIONS
 # as in components/helix/CMakeLists.txt: MIPS selects helix's plain C arithmetic
 file(GLOB HELIX_SRCS ${FW}/components/helix/*.c)
 set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS)
+# the test harness's hooks in the audio engine (testharness.h) are on in the simulator
+target_compile_definitions(straempler-sim PRIVATE STRAEMPLER_SIM=1)
 set_source_files_properties(${SIM_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
 
 # /sdcard paths go to the SD card image (src/sdcard_sim.c)

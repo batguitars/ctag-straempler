@@ -94,23 +94,10 @@ static void msleep(int ms) { usleep((useconds_t)ms * 1000); }
  * (components/testharness), the same as on the module's serial console */
 static int sim_exec(const char *tok, const char *val, int protocol)
 {
-    int n = val ? atoi(val) : 1;
     if (strcmp(tok, "shot") == 0 && val && !protocol) {
         /* with --stdin, shot streams the picture like the module (th_fb.c); th.py saves it */
         msleep(300);   /* let the screen settle */
         save_screenshot(val);
-    } else if (strcmp(tok, "trig") == 0 && n >= 1 && n <= 2) {
-        sim_trig_set(n - 1, 1);
-        msleep(10);
-        sim_trig_set(n - 1, 0);
-        msleep(10);
-    } else if (strcmp(tok, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2) {
-        sim_trig_set(n - 1, 1);
-        msleep(atoi(strchr(val, '=') + 1));
-        sim_trig_set(n - 1, 0);
-        msleep(10);
-    } else if (strcmp(tok, "cv") == 0 && val && strchr(val, '=') && n >= 1 && n <= SIM_CV_CHANNELS) {
-        sim_cv_set(n - 1, atoi(strchr(val, '=') + 1));
     } else if (strcmp(tok, "winshot") == 0 && val) {
         msleep(300);
         winshot_path = strdup(val);

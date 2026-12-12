@@ -61,15 +61,17 @@ as the firmware reads them (12 bit, 2048 = centre):
 | Slider | On the module | |
 |---|---|---|
 | 1-4 | CV inputs 1-4 | centre = 0 V |
-| 5 | outer left pot | voice 0 filter |
-| 6 | inner right pot | voice 1 filter |
-| 7 | inner left pot | voice 0 filter shift |
-| 8 | outer right pot | voice 1 filter shift |
+| 5 | outer left pot | |
+| 6 | inner right pot | |
+| 7 | inner left pot | |
+| 8 | outer right pot | |
 
-The CV matrix calls them CV 1-8. Drag a slider or turn the mouse wheel over it; right
-click resets it; the title bar shows the value. TRIG 1 and TRIG 2 (or keys 1 and 2) are
-the trigger inputs: high while held. The pots only change the sound while that voice's
-filter is on.
+The CV matrix calls them CV 1-8, and only through it do they change the sound: a slot of
+the preset's matrix routes CV *n* to a parameter, by its amount in percent. (`dsp_lib.c`
+has code for the pots to set the voices' filters directly, `apply_voice_fx`, but the
+firmware does not call it.) Drag a slider or turn the mouse wheel over it; right click
+resets it; the title bar shows the value. TRIG 1 and TRIG 2 (or keys 1 and 2) are the
+trigger inputs: high while held.
 
 ### SD card
 

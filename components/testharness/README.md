@@ -34,6 +34,11 @@ At start the harness says `TH> ready`.
 | `shot[:FILE]` | the display's contents as the menus drew them (also while the screensaver shows); `th.py` saves them as FILE |
 | `idle[:MS]` | wait until nothing was drawn for MS ms (default 300, at most 10 s) |
 | `saver` | start the screensaver now; any encoder action ends it |
+| `trig:N` | 10 ms pulse on trigger input N (1, 2) |
+| `gate:N=MS` | trigger input N high for MS ms |
+| `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
+| `rec:MS` | start recording the audio output (at most 10 s) and go on with the next command |
+| `audio[:FILE]` | wait for the recording's end and send one line per 50 ms: RMS left and right, peak, rough pitch (zero crossings per second); `th.py` saves it as FILE (CSV) |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |
 | `ping` | `TH> pong` |
 
@@ -49,5 +54,10 @@ Screenshots come from the copy of the screen in `components/display`, which ever
 pixel the TFT library draws goes into (linker `--wrap` of its low-level functions). The
 transfer is run-length encoded and CRC-checked; a menu screen takes about 1 s.
 
-Planned: trigger and CV inputs (`trig`, `gate`, `cv`), an audio tap, and a script
-comparing module and simulator.
+The trigger, CV and audio commands work through hooks in the audio task (`TH_TRIG_LEVEL`,
+`TH_CV`, `TH_AUDIO_TAP` in `testharness.h`, code in `th_io.c`), which are empty in release
+builds. A set CV value or trigger replaces the input's until released, so the module's
+own jacks and pots are ignored meanwhile. CV values only change the sound where the
+preset's matrix routes them.
+
+Planned: a script comparing module and simulator.

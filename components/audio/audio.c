@@ -21,6 +21,7 @@
 #include "menu_items.h"
 #include "adsr.h"
 #include "modulation.h"
+#include "testharness.h"
 
 #define DIR_FWD 0
 #define DIR_BWD 1
@@ -1000,13 +1001,14 @@ static void audio_task(void *pvParams)
 
     uint8_t trigPreVal[2], trigVal[2];
     const uint8_t trigPin[2] = {TRIG0_PIN, TRIG1_PIN};
-    trigPreVal[0] = trigVal[0] = gpio_get_level(trigPin[0]);
-    trigPreVal[1] = trigVal[1] = gpio_get_level(trigPin[1]);
+    trigPreVal[0] = trigVal[0] = TH_TRIG_LEVEL(0, gpio_get_level(trigPin[0]));
+    trigPreVal[1] = trigVal[1] = TH_TRIG_LEVEL(1, gpio_get_level(trigPin[1]));
 
     for (;;)
     {
         // get control data
         xQueueReceive(control_queue, &ctrlData, 0);
+        TH_CV(ctrlData);   // test builds: CV values set by the test harness
 
         // init buf
         memset(out, 0, 64 * 2);
@@ -1040,7 +1042,7 @@ static void audio_task(void *pvParams)
             static audio_ev_t eventPreVal[2] = {EV_TRG_NONE, EV_TRG_NONE};
             audio_ev_t event = EV_NONE;
             // poll trig button 
-            trigVal[vid] = gpio_get_level(trigPin[vid]);
+            trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
             // derive event state from trig buttons
             if(trigVal[vid] != trigPreVal[vid]){
                 trigPreVal[vid] = trigVal[vid];
@@ -1153,6 +1155,7 @@ static void audio_task(void *pvParams)
 
         // send of to dac
         float_to_int(out, float_sum, BUF_SZ);
+        TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording
 
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }
