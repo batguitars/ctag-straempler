@@ -295,6 +295,9 @@ static void search_request(void *pvParameters)
     vTaskDelete(NULL);
 }
 */
+// how long a download request waits for WiFi before reporting failure
+#define FREESOUND_WIFI_WAIT_MS 15000
+
 static void instance_request(void *pvParameters)
 {
     const char *id = (const char*) pvParameters;
@@ -311,7 +314,13 @@ static void instance_request(void *pvParameters)
 
     snprintf(url, sizeof(url), "https://freesound.org/apiv2/sounds/%s/?token=%s", id, freesound_token);
     ESP_LOGI("FREESOUND", "Requesting sound %s", id); // don't log the URL: it carries the API token
-    wifiWaitForConnected();
+    esp_http_client_handle_t client = NULL;
+    int64_t t_start = esp_timer_get_time();
+    // don't hang the download screen forever when there is no network
+    if (!wifiWaitForConnectedTimeout(FREESOUND_WIFI_WAIT_MS)) {
+        ESP_LOGE("FREESOUND", "WiFi not connected after %d s, giving up", FREESOUND_WIFI_WAIT_MS / 1000);
+        goto done;
+    }
 
     esp_http_client_config_t config = {
             .url = url,
@@ -321,8 +330,8 @@ static void instance_request(void *pvParameters)
             // connect); with the audio tasks busy the handshake can take well over the 5 s default
             .timeout_ms = 20000,
     };
-    int64_t t_start = esp_timer_get_time();
-    esp_http_client_handle_t client = esp_http_client_init(&config);
+    t_start = esp_timer_get_time();
+    client = esp_http_client_init(&config);
     if(client == NULL) goto done;
 
     if ((err = esp_http_client_open(client, 0)) != ESP_OK) {

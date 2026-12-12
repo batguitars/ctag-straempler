@@ -158,6 +158,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     }
 }
 
+// returns true once connected, false if not connected within timeout_ms
+bool wifiWaitForConnectedTimeout(uint32_t timeout_ms){
+    EventBits_t bits = xEventGroupWaitBits(wifi_event_group, CONNECTED_BIT, false, true, pdMS_TO_TICKS(timeout_ms));
+    return (bits & CONNECTED_BIT) != 0;
+}
+
 void wifiWaitForConnected(){
     xEventGroupWaitBits(wifi_event_group, CONNECTED_BIT, false, true, portMAX_DELAY);
 }
