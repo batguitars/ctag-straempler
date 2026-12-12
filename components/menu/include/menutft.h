@@ -21,8 +21,6 @@ void menuTFTPrintPlaymodeMenu();
 void menuTFTPrintMatrixMenu();
 void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot);
 void menuTFTPrintSettings(const cJSON *data);
-void menuTFTPrintBrowseTextMenu();
-void menuTFTPrintLoadingTagMenu();
 void menuTFTPrintSelectIDMenu();
 void menuTFTPrintPresetMenu(const char** items, const int* n_items);
 void menuTFTPrintPresetLayout();
@@ -68,7 +66,6 @@ void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char** items, cons
 
 //Utility
 void menuTFTUpdateProgress(char *text, int progress);
-void menuTFTPrintBrowseTagList(list_t*);
 int menuTFTHighlightNextEl();
 int menuTFTHighlightPrevEl();
 void menuTFTPrintCharFix(char, int);
@@ -78,8 +75,10 @@ void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc);
 void menuTFTPrintDecoding();
 void menuTFTAnimateFileBrowser(const cJSON* desc);
 int printSubStringIfTooWide(char *s, int x, int y, int pos);
-int printTags(list_item_t* it);
 void menuTFTUpdatePlayState();
 void menuTFTPrintInputError(char*);
 void menuTFTClearListItem(int* activeSlot);
 void menuTFTResetTextWrap();
+
+void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3);
+int menuTFTPrintSearchResults(list_t *results);

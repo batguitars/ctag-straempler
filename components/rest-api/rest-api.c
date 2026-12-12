@@ -1,5 +1,4 @@
 #include "rest-api.h"
-#include "index.html.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -9,6 +8,8 @@
 #include "ui_events.h"
 #include "string_tools.h"
 #include "fileio.h"
+#include "freesound.h"
+#include "cJSON.h"
 
 static const char *TAG="REST-API";
 static httpd_handle_t server = NULL;
@@ -55,7 +56,17 @@ static char* getHeaderString(httpd_req_t *req, const char *field){
     return buf;
 }
 
-static esp_err_t drop_sample_put_handler(httpd_req_t *req){
+// Uploads are accepted at any time. The User screen (Sample > User) shows their progress;
+// elsewhere the menu shows it in the top bar via restAPIGetUploadStatus().
+static volatile bool receive_mode = false;
+static volatile int upload_state = UPLOAD_IDLE, upload_progress = 0;
+
+void restAPIGetUploadStatus(int *state, int *progress){
+    *state = upload_state;
+    *progress = upload_progress;
+}
+
+static esp_err_t drop_sample_receive(httpd_req_t *req){
     int ret, remaining, total = 0, timeouts = 0;
     const int content_len = req->content_len;
     char *buf, *hdr;
@@ -143,9 +154,13 @@ static esp_err_t drop_sample_put_handler(httpd_req_t *req){
             return ESP_FAIL;
         }
 
-        ev.event = EV_DECODING_PROGRESS;
-        ev.event_data = (void*)(int)(((int64_t)total * 100) / content_len);
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+        upload_progress = (int)(((int64_t)total * 100) / content_len);
+        // only the User screen expects these events (other screens use them for mp3 decoding)
+        if(receive_mode){
+            ev.event = EV_DECODING_PROGRESS;
+            ev.event_data = (void*)upload_progress;
+            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+        }
     }
 
     // the player reads 32 bit stereo frames: pad the end of the file to a 4 byte boundary
@@ -168,9 +183,20 @@ static esp_err_t drop_sample_put_handler(httpd_req_t *req){
     // End response
     httpd_resp_send(req, NULL, 0);
 
-    ev.event = EV_DECODING_DONE;
-    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+    ESP_LOGI(TAG, "Saved upload as %s", file_name);
+    if(receive_mode){
+        ev.event = EV_DECODING_DONE;
+        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+    }
     return ESP_OK;
+}
+
+static esp_err_t drop_sample_put_handler(httpd_req_t *req){
+    upload_progress = 0;
+    upload_state = UPLOAD_RUNNING;
+    esp_err_t err = drop_sample_receive(req);
+    upload_state = err == ESP_OK ? UPLOAD_DONE : UPLOAD_FAILED;
+    return err;
 }
 
 httpd_uri_t drop_sample = {
@@ -180,45 +206,148 @@ httpd_uri_t drop_sample = {
     .user_ctx  = NULL
 };
 
-static esp_err_t landing_handler_off(httpd_req_t *req){
-    /* send landing page*/
-    httpd_resp_send(req, "Set your Straempler to user receive mode!", HTTPD_RESP_USE_STRLEN);
-    return ESP_OK;
+// the web page, embedded by components/rest-api/CMakeLists.txt (EMBED_TXTFILES, NUL-terminated)
+extern const char index_html_start[] asm("_binary_index_html_start");
+
+static esp_err_t send_json(httpd_req_t *req, const char *status, cJSON *obj){
+    char *s = cJSON_PrintUnformatted(obj);
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, s ? s : "{}", HTTPD_RESP_USE_STRLEN);
+    cJSON_free(s);
+    return err;
 }
 
-static esp_err_t landing_handler_on(httpd_req_t *req){
-    /* send landing page*/
-    httpd_resp_send(req, index_html, index_html_len);
-    return ESP_OK;
+static esp_err_t send_error_json(httpd_req_t *req, const char *status, const char *msg){
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "error", msg);
+    esp_err_t err = send_json(req, status, o);
+    cJSON_Delete(o);
+    return err;
 }
 
-httpd_uri_t landing_off = {
-    .uri       = "/",
-    .method    = HTTP_GET,
-    .handler   = landing_handler_off,
-    .user_ctx  = NULL
-};
+static int hexval(char c){
+    if(c >= '0' && c <= '9') return c - '0';
+    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
 
-httpd_uri_t landing_on = {
-    .uri       = "/",
-    .method    = HTTP_GET,
-    .handler   = landing_handler_on,
-    .user_ctx  = NULL
-};
+// decodes a URL query value in place ('+' and %XX)
+static void url_decode(char *s){
+    char *o = s;
+    for(; *s; s++){
+        if(*s == '+'){
+            *o++ = ' ';
+        }else if(*s == '%' && hexval(s[1]) >= 0 && hexval(s[2]) >= 0){
+            *o++ = (char)(hexval(s[1]) * 16 + hexval(s[2]));
+            s += 2;
+        }else{
+            *o++ = *s;
+        }
+    }
+    *o = '\0';
+}
+
+// copies decoded query parameter `key` into out; false if missing
+static bool get_query_param(httpd_req_t *req, const char *key, char *out, size_t out_sz){
+    char query[256];
+    size_t len = httpd_req_get_url_query_len(req);
+    if(len == 0 || len >= sizeof(query)) return false;
+    if(httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) return false;
+    if(httpd_query_key_value(query, key, out, out_sz) != ESP_OK) return false;
+    url_decode(out);
+    return true;
+}
+
+static esp_err_t page_handler(httpd_req_t *req){
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, index_html_start, HTTPD_RESP_USE_STRLEN);
+}
+
+// GET /api/state -> {"receive_mode": bool}
+static esp_err_t state_handler(httpd_req_t *req){
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "receive_mode", receive_mode);
+    esp_err_t err = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return err;
+}
+
+// GET /api/freesound/search?q=<text>&tag=0|1 -> {"results":[{id,name,username,duration}]}
+static esp_err_t fs_search_handler(httpd_req_t *req){
+    char q[FREESOUND_QUERY_MAX * 3 + 1], tag[4] = "0", err[64];
+    if(!get_query_param(req, "q", q, sizeof(q)) || q[0] == '\0')
+        return send_error_json(req, "400 Bad Request", "enter something to search for");
+    get_query_param(req, "tag", tag, sizeof(tag));
+    // runs in the server task: the page waits a few seconds for freesound
+    cJSON *results = freesoundSearchBlocking(q, tag[0] == '1', 30, err, sizeof(err));
+    if(results == NULL) return send_error_json(req, "502 Bad Gateway", err);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "results", results);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+// POST /api/freesound/download?id=<sound id> -> 202, then poll /api/freesound/status
+static esp_err_t fs_download_handler(httpd_req_t *req){
+    char id[16];
+    if(!get_query_param(req, "id", id, sizeof(id)))
+        return send_error_json(req, "400 Bad Request", "missing sound id");
+    esp_err_t err = freesoundDownloadFromWeb(id);
+    if(err == ESP_ERR_INVALID_ARG) return send_error_json(req, "400 Bad Request", "invalid sound id");
+    if(err == ESP_ERR_INVALID_STATE) return send_error_json(req, "409 Conflict", "another download is running");
+    if(err != ESP_OK) return send_error_json(req, "500 Internal Server Error", "could not start download");
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    esp_err_t e = send_json(req, "202 Accepted", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+// GET /api/freesound/status -> {"state","id","progress","message"}
+static esp_err_t fs_status_handler(httpd_req_t *req){
+    static const char *names[] = {"idle", "running", "done", "failed"};
+    freesound_dl_status_t st;
+    freesoundGetDownloadStatus(&st);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "state", (unsigned)st.state < 4 ? names[st.state] : "idle");
+    cJSON_AddNumberToObject(o, "id", st.id);
+    cJSON_AddNumberToObject(o, "progress", st.progress);
+    cJSON_AddStringToObject(o, "message", st.message);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+static const httpd_uri_t uri_page        = { .uri = "/",                      .method = HTTP_GET,  .handler = page_handler };
+static const httpd_uri_t uri_state       = { .uri = "/api/state",             .method = HTTP_GET,  .handler = state_handler };
+static const httpd_uri_t uri_fs_search   = { .uri = "/api/freesound/search",  .method = HTTP_GET,  .handler = fs_search_handler };
+static const httpd_uri_t uri_fs_download = { .uri = "/api/freesound/download",.method = HTTP_POST, .handler = fs_download_handler };
+static const httpd_uri_t uri_fs_status   = { .uri = "/api/freesound/status",  .method = HTTP_GET,  .handler = fs_status_handler };
 
 static httpd_handle_t start_webserver(void){
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.stack_size = 4096*2;
+    config.stack_size = 4096*3;    // freesound searches run TLS in the server task
     config.core_id = 0;
     config.task_priority = 5;
+    config.max_uri_handlers = 12;
+    config.lru_purge_enable = true;
 
     // Start the httpd server
     ESP_LOGI(TAG, "Starting server on port: '%d', prio %d", config.server_port, config.task_priority);
     if (httpd_start(&server, &config) == ESP_OK) {
-        // Set URI handlers
+        // the page, the freesound API and uploads are always available
         ESP_LOGI(TAG, "Registering URI handlers");
-        httpd_register_uri_handler(server, &landing_off);
-        //httpd_register_uri_handler(server, &drop_sample);
+        httpd_register_uri_handler(server, &uri_page);
+        httpd_register_uri_handler(server, &uri_state);
+        httpd_register_uri_handler(server, &uri_fs_search);
+        httpd_register_uri_handler(server, &uri_fs_download);
+        httpd_register_uri_handler(server, &uri_fs_status);
+        httpd_register_uri_handler(server, &drop_sample);
         httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
         return server;
     }
@@ -233,15 +362,11 @@ void startRestAPI(QueueHandle_t queueui){
 }
 
 void setRestAPIUserReceiveOn(){
-    httpd_unregister_uri(server, "/");
-    httpd_register_uri_handler(server, &drop_sample);
-    httpd_register_uri_handler(server, &landing_on);
+    receive_mode = true;
 }
 
 void setRestAPIUserReceiveOff(){
-    httpd_unregister_uri(server, "/");
-    httpd_unregister_uri(server, "/drop_sample");
-    httpd_register_uri_handler(server, &landing_off);
+    receive_mode = false;
 }
 
 void stopRestAPI(){

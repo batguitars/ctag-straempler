@@ -16,7 +16,7 @@ typedef enum{
     EV_BWD,
     EV_SHORT_PRESS,
     EV_LONG_PRESS,
-    EV_FREESND_TAGLIST,
+    EV_FREESND_SEARCH_DONE,     // event_data: number of results, -1 on failure
     EV_FREESND_MP3_COMPLETE,
     EV_FREESND_NOT_FOUND,
     EV_PROGRESS_UPDATE,

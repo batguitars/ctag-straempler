@@ -1373,88 +1373,126 @@ static int browse_user_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
-static int browse_tag_def_handler(int it_id, int event, void* event_data){
-    static list_t *tag_list = NULL;
-    static bool isBusy = false;
-    static uint32_t item = 0;
-    static list_t *selected_tags_list = NULL;
-    char *buf = NULL;
+// query entered on the Tag / Text input screen, used by the search results screen
+static char search_query[FREESOUND_QUERY_MAX + 1];
+static bool search_by_tag = false;
+
+// Tag and Text search: enter a tag or search text, then show the results
+static int browse_query_def_handler(int it_id, int event, void* event_data){
+    const bool by_tag = (it_id == M_BROWSE_TAG);
+    // '=' search, '<' backspace; tags are single words, so no space for them
+    const char *c_list = by_tag ? "=abcdefghijklmnopqrstuvwxyz0123456789-<"
+                                : "=abcdefghijklmnopqrstuvwxyz0123456789 -<";
+    const int c_max = strlen(c_list) - 1;
+    const int max_len = 24;            // fits on one line of the input screen
+    static int pos = 0, c = 0;
+    static char input[24 + 1];
 
     switch(event){
         case EV_ENTERED_MENU:
-            isBusy = true;
-            menuTFTPrintLoadingTagMenu();
-            freesoundGetTags("");
-            selected_tags_list = list_create();
-            break;
-        case EV_PROGRESS_UPDATE:
-            menuTFTUpdateProgress("Download", (int)event_data);
-            break;
-        case EV_FREESND_TAGLIST:
-            tag_list = (list_t*)event_data;
-            menuTFTPrintBrowseTagList(tag_list);
-            isBusy = false;
-            break;
+            bzero(input, sizeof(input));
+            pos = 0;
+            c = 0;
+            menuTFTResetTextWrap();
+            menuTFTPrintInputMenu(by_tag ? "Enter tag:" : "Enter search text:");
+            // fall through: show the first selectable character
         case EV_FWD:
-            if(tag_list == NULL) break;
-            item = menuTFTHighlightNextEl();
+            c++;
+            if(c > c_max) c = c_max;
+            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
             break;
         case EV_BWD:
-            if(tag_list == NULL) break;
-            item = menuTFTHighlightPrevEl();
+            c--;
+            if(c < 0) c = 0;
+            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
             break;
         case EV_SHORT_PRESS:
-            if(isBusy) break;
-            char *tag = (char*)list_get_item(tag_list, item)->value;
-            buf = calloc(strlen(tag)+1, 1);
-            strcpy(buf, tag);
-            _state_data = (void*)buf; // used in next state
-            return M_BROWSE_TAG_RESULTS;
-            break;
-        case EV_LONG_PRESS:
-            if(isBusy) break;
-            tag_list = NULL;
-            list_free(selected_tags_list);
-            menuTFTFlushMenuDataRect();
-            return M_MAIN;
-            break;
-        default:
-            break;
-    }
-
-    return 0; // remain in current menu
-}
-
-static int browse_tag_results_def_handler(int it_id, int event, void* event_data){
-
-    switch(event){
-        case EV_ENTERED_MENU:
-            freesoundSearch((const char*)_state_data);
-            break;
-        case EV_PROGRESS_UPDATE:
-
-            break;
-        case EV_LONG_PRESS:
-            free(_state_data);
-            menuTFTFlushMenuDataRect();
-            return M_MAIN;
-            break;
-        default:
-            break;
-    }
-
-    return 0; // remain in current menu
-}
-
-static int browse_search_def_handler(int it_id, int event, void* event_data){
-    
-    switch(event){
-        case EV_ENTERED_MENU:
-            menuTFTPrintBrowseTextMenu();
+            switch(c_list[c]){
+                case '<':
+                    input[pos] = '\0';
+                    pos--;
+                    if(pos < 0) pos = 0;
+                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+                    break;
+                case '=':
+                    if(pos == 0) break;
+                    input[pos] = '\0';
+                    snprintf(search_query, sizeof(search_query), "%s", input);
+                    search_by_tag = by_tag;
+                    return M_BROWSE_TAG_RESULTS;
+                default:
+                    if(pos >= max_len) pos = max_len - 1;
+                    input[pos] = c_list[c];
+                    pos++;
+                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+                    break;
+            }
             break;
         case EV_LONG_PRESS:
             return M_BROWSE;
+        default:
             break;
+    }
+
+    return 0; // remain in current menu
+}
+
+// search results: turn to select, press to download the sound, long press to go back
+static int browse_search_results_def_handler(int it_id, int event, void* event_data){
+    static list_t *results = NULL;
+    static int shown = 0, item = 0;
+    static bool busy = false;
+    char line[FREESOUND_QUERY_MAX + 48];
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            if(results != NULL) list_free(results);
+            results = NULL;
+            shown = item = 0;
+            busy = true;
+            snprintf(line, sizeof(line), "Searching %s '%s'...", search_by_tag ? "tag" : "for", search_query);
+            menuTFTPrintMessage(line, "long press: back", NULL);
+            freesoundStartSearch(search_query, search_by_tag);
+            break;
+        case EV_FREESND_SEARCH_DONE:
+            if(!busy) break;           // a search we already left
+            busy = false;
+            results = freesoundTakeSearchResults();
+            if((int)event_data < 0 || results == NULL){
+                snprintf(line, sizeof(line), "Search failed: %s", freesoundSearchError());
+                menuTFTPrintMessage(line, "long press: back", NULL);
+            }else if(results->count == 0){
+                menuTFTPrintMessage("No sounds found", "long press: back", NULL);
+            }else{
+                shown = menuTFTPrintSearchResults(results);
+                item = 0;
+            }
+            break;
+        case EV_FWD:
+            if(shown > 0) item = menuTFTHighlightNextEl();
+            break;
+        case EV_BWD:
+            if(shown > 0) item = menuTFTHighlightPrevEl();
+            break;
+        case EV_SHORT_PRESS: {
+            if(shown <= 0 || item < 0 || item >= shown) break;
+            freesound_result_t *r = (freesound_result_t*)list_get_item(results, item)->value;
+            char *id = calloc(16, 1);
+            if(id == NULL) break;
+            snprintf(id, 16, "%d", r->id);
+            list_free(results);
+            results = NULL;
+            shown = 0;
+            _state_data = id;          // freed by the download screen
+            return M_BROWSE_ID_RESULT;
+        }
+        case EV_LONG_PRESS:
+            busy = false;
+            if(results != NULL) list_free(results);
+            results = NULL;
+            shown = 0;
+            menuTFTFlushMenuDataRect();
+            return M_BROWSE;
         default:
             break;
     }
@@ -1475,9 +1513,18 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_FREESND_MP3_COMPLETE:
             ESP_LOGI("Menu", "Got Freesound MP3 complete!");
-        case EV_FREESND_NOT_FOUND:
-            // a ui message would make sense here
             isBusy = false;
+            // stays up until a press, so the result isn't missed
+            menuTFTPrintMessage("Saved to the sound pool.", "Use it under Slot > Freesound.", "Press to continue");
+            break;
+        case EV_FREESND_NOT_FOUND: {
+            freesound_dl_status_t st;
+            freesoundGetDownloadStatus(&st);
+            isBusy = false;
+            menuTFTPrintMessage("Download failed:", st.message[0] ? st.message : "unknown error", "Press to continue");
+            break;
+        }
+        case EV_SHORT_PRESS:
         case EV_LONG_PRESS:
             if(isBusy) break;
             free(_state_data);
@@ -1494,12 +1541,12 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
 static int browse_id_def_handler(int it_id, int event, void* event_data){
     const char *c_list = "=0123456789<";
     static int pos = 0, c = 1;
-    static char num_s[10];
+    static char num_s[12];     // up to 10 digits; pos may reach 10, keep a NUL after it
     char *buf;
     
     switch(event){
         case EV_ENTERED_MENU:
-            bzero(num_s, 10);
+            bzero(num_s, sizeof(num_s));
             pos = 0;
             c = 1;
             menuTFTPrintSelectIDMenu();
@@ -2543,13 +2590,13 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
 
     menusys_new_item(_ms, M_BROWSE);
     menusys_item_set_default_cb(_ms, M_BROWSE, browse_def_handler);
+        // Tag and Text share the query input and the results screen (M_BROWSE_TAG_RESULTS)
         menusys_new_item(_ms, M_BROWSE_TAG);
-        //menusys_item_set_default_cb(_ms, M_BROWSE_TAG, browse_tag_def_handler); only partially functional at this point
-        menusys_item_set_default_cb(_ms, M_BROWSE_TAG, browse_search_def_handler);
+        menusys_item_set_default_cb(_ms, M_BROWSE_TAG, browse_query_def_handler);
             menusys_new_item(_ms, M_BROWSE_TAG_RESULTS);
-            menusys_item_set_default_cb(_ms, M_BROWSE_TAG_RESULTS, browse_tag_results_def_handler);
+            menusys_item_set_default_cb(_ms, M_BROWSE_TAG_RESULTS, browse_search_results_def_handler);
         menusys_new_item(_ms, M_BROWSE_SEARCH);
-        menusys_item_set_default_cb(_ms, M_BROWSE_SEARCH, browse_search_def_handler);
+        menusys_item_set_default_cb(_ms, M_BROWSE_SEARCH, browse_query_def_handler);
         menusys_new_item(_ms, M_BROWSE_ID);
         menusys_item_set_default_cb(_ms, M_BROWSE_ID, browse_id_def_handler);
             menusys_new_item(_ms, M_BROWSE_ID_RESULT);

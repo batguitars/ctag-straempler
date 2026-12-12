@@ -1,444 +1,346 @@
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
+#include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
-#include "wifi.h"
-#include "cJSON.h"
-#include "mp3.h"
-#include "fileio.h"
-#include "ui_events.h"
-#include "list.h"
-#include "esp_vfs_fat.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_timer.h"
+#include "esp_vfs_fat.h"
+#include "wifi.h"
+#include "cJSON.h"
+#include "fileio.h"
+#include "ui_events.h"
+#include "list.h"
 #include "freesound.h"
-#include <stdint.h>
+
+static const char *TAG = "FREESOUND";
+
+// how long a request waits for WiFi before reporting failure
+#define FREESOUND_WIFI_WAIT_MS   15000
+// IDF v5 counts the whole TLS handshake against the HTTP client timeout (v4.1 only the TCP
+// connect); with the audio tasks busy the handshake can take well over the 5 s default
+#define FREESOUND_TIMEOUT_MS     20000
+// how long a request waits for another freesound connection to finish
+#define FREESOUND_LOCK_WAIT_MS   60000
+// the sound info and search responses are small JSON documents
+#define FREESOUND_MAX_JSON       (64 * 1024)
+// results shown in the module menu (one screen)
+#define FREESOUND_UI_RESULTS     10
+#define FREESOUND_ID_MAX_DIGITS  10
 
 static QueueHandle_t ui_ev_queue = NULL;
 static char freesound_token[48];
 
-static int print_list_elements(list_item_t* it){
-    printf("%s\n", (char*)it->value);
-    return 0;
+/* ---------------------------------------------------------------------------------------
+ * helpers
+ * ------------------------------------------------------------------------------------ */
+
+// Only one freesound connection at a time: each TLS session needs a lot of internal RAM.
+static SemaphoreHandle_t net_lock(void)
+{
+    static StaticSemaphore_t buf;
+    static SemaphoreHandle_t lock = NULL;
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    taskENTER_CRITICAL(&mux);
+    if (lock == NULL) lock = xSemaphoreCreateMutexStatic(&buf);
+    taskEXIT_CRITICAL(&mux);
+    return lock;
 }
 
-static int if_element(list_item_t* it, void* ptr){
-    int res = strcmp((char*)it->value, (char*)ptr);
-    if(res==0) return 1;
-    return 0;
-}
-/*
-static int tag_callback(request_t *req, char *data, int len)
+static bool valid_sound_id(const char *id)
 {
-    req_list_t *found = req->response->header;
-    static int rcv = 0, sz = 0;
-    static list_t *tag_list = NULL;
-    static int progress = 0;
-    ui_ev_ts_t ev;
-    
-    while(found->next != NULL) {
-        found = found->next;
-        if(!strcmp((char*)found->key, "Content-Length")){
-            //ESP_LOGI("rcv","Response header %s:%s", (char*)found->key, (char*)found->value);
-            sz = atoi((char*)found->value);
-            if(rcv == 0){
-                progress = 0;
-                rcv = sz;
-                if(tag_list != NULL) list_free(tag_list);
-                tag_list = list_create();
+    size_t n = id ? strlen(id) : 0;
+    if (n == 0 || n > FREESOUND_ID_MAX_DIGITS) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!isdigit((unsigned char)id[i])) return false;
+    return true;
+}
+
+// percent-encodes everything except RFC 3986 unreserved characters
+static bool url_encode(const char *in, char *out, size_t out_sz)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t o = 0;
+    for (; *in; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            if (o + 1 >= out_sz) return false;
+            out[o++] = c;
+        } else {
+            if (o + 3 >= out_sz) return false;
+            out[o++] = '%';
+            out[o++] = hex[c >> 4];
+            out[o++] = hex[c & 15];
+        }
+    }
+    out[o] = '\0';
+    return true;
+}
+
+// Fetches a (small) HTTPS resource into a NUL-terminated heap buffer (free with
+// heap_caps_free). Handles both Content-Length and chunked responses. NULL on failure,
+// with a reason in err. The HTTP status is returned in *status either way.
+static char *https_get(const char *url, int max_len, int *status, char *err, size_t err_sz)
+{
+    char *buf = NULL;
+    *status = 0;
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .crt_bundle_attach = esp_crt_bundle_attach, // verify the server certificate
+        .timeout_ms = FREESOUND_TIMEOUT_MS,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL) {
+        snprintf(err, err_sz, "out of memory");
+        return NULL;
+    }
+
+    int64_t t_start = esp_timer_get_time();
+    esp_err_t e = esp_http_client_open(client, 0);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "Connecting to freesound.org failed after %lld ms: %s",
+                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
+        snprintf(err, err_sz, "connection failed (%s)", esp_err_to_name(e));
+        goto out;
+    }
+    ESP_LOGI(TAG, "Connected to freesound.org in %lld ms", (esp_timer_get_time() - t_start) / 1000);
+
+    int64_t len = esp_http_client_fetch_headers(client);
+    *status = esp_http_client_get_status_code(client);
+    if (len > max_len) {
+        snprintf(err, err_sz, "response too large");
+        goto out;
+    }
+    int cap = len > 0 ? (int)len : 4096;
+    buf = heap_caps_malloc(cap + 1, MALLOC_CAP_SPIRAM);
+    if (buf == NULL) {
+        snprintf(err, err_sz, "out of memory");
+        goto out;
+    }
+    int total = 0;
+    for (;;) {
+        if (total == cap) {
+            if (len > 0) break;                      // got everything announced
+            if (cap >= max_len) {
+                snprintf(err, err_sz, "response too large");
+                goto fail;
+            }
+            int new_cap = cap * 2 > max_len ? max_len : cap * 2;
+            char *nb = heap_caps_realloc(buf, new_cap + 1, MALLOC_CAP_SPIRAM);
+            if (nb == NULL) {
+                snprintf(err, err_sz, "out of memory");
+                goto fail;
+            }
+            buf = nb;
+            cap = new_cap;
+        }
+        int r = esp_http_client_read(client, buf + total, cap - total);
+        if (r < 0) {
+            snprintf(err, err_sz, "read error");
+            goto fail;
+        }
+        if (r == 0) {
+            if (!esp_http_client_is_complete_data_received(client)) {
+                snprintf(err, err_sz, "connection closed early");
+                goto fail;
             }
             break;
         }
+        total += r;
     }
-    if(rcv > 0){
-        rcv -= len;
-        char *p1 = data;
-        do{
-            p1 = strstr(p1, "<a href=\"/browse/tags/");
-            if(p1!=NULL){
-                p1 += 22;
-                char *p2 = strchr(p1, '/');
-                if(p2!=NULL){
-                    int len = p2 - p1;
-                    char *buf = calloc(len + 1, 1);
-                    memcpy(buf, p1, len);
-                    //printf("%s\n", buf);
-                    //free(buf);
-                    list_add_element_if(tag_list, if_element, (void*)buf);
-                    p1 = p2;
-                }
-            }
-        }while(p1!=NULL);
-        progress = (sz - rcv) * 100 / sz;
-        ev.event = EV_PROGRESS_UPDATE;
-        ev.event_data = (void*)progress;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-    } 
-    //ESP_LOGI("rcv", "rcv %d", rcv);
-    
-    if(rcv == 0){
-        ev.event = EV_FREESND_TAGLIST;
-        ev.event_data = (void*)tag_list;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-    } 
-    
-    return 0;
+    buf[total] = '\0';
+    goto out;
+
+fail:
+    heap_caps_free(buf);
+    buf = NULL;
+out:
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    return buf;
 }
 
-static void tag_request(void *pvParameters)
+// error text for a non-200 freesound API response ({"detail": "..."} when present)
+static void api_error(int status, const cJSON *root, char *err, size_t err_sz)
 {
-    const char *path = (const char*) pvParameters;
-    char url[1024];
-    sprintf(url, "https://freesound.org/browse/tags/%s", path);
-    request_t *req;
-    wifiWaitForConnected();
-    req = req_new(url); 
-    req_setopt(req, REQ_SET_METHOD, "GET");
-    req_setopt(req, REQ_FUNC_DOWNLOAD_CB, tag_callback);
-    
-    req_perform(req);
-    
-    req_clean(req);
-    
-    vTaskDelete(NULL);
+    const cJSON *detail = cJSON_GetObjectItem(root, "detail");
+    if (status == 401 || status == 403)
+        snprintf(err, err_sz, "API key rejected (HTTP %d)", status);
+    else if (cJSON_IsString(detail))
+        snprintf(err, err_sz, "HTTP %d: %.40s", status, detail->valuestring);
+    else
+        snprintf(err, err_sz, "HTTP %d", status);
 }
 
-static int mp3_callback(request_t *req, char *data, int len)
+/* ---------------------------------------------------------------------------------------
+ * downloads
+ * ------------------------------------------------------------------------------------ */
+
+typedef struct {
+    char id[FREESOUND_ID_MAX_DIGITS + 1];
+    bool notify_ui;              // false for downloads started from the web page
+} dl_req_t;
+
+static freesound_dl_status_t dl_status;
+static portMUX_TYPE dl_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void set_dl_status(freesound_dl_state_t state, int id, int progress, const char *msg)
 {
-    req_list_t *found = req->response->header;
-    static int rcv = 0, progress = 0, sz = 0, oldProgress = 0;
-    ui_ev_ts_t ev;
-
-    while(found->next != NULL) {
-        found = found->next;
-        if(!strcmp((char*)found->key, "Content-Length")){
-            //ESP_LOGI("MP3","Response header %s:%s", (char*)found->key, (char*)found->value);
-            sz = atoi((char*)found->value);
-            if(rcv == 0){
-                ESP_LOGI("MP3","File size %d", sz);
-                rcv = sz;
-                progress = 0;
-                //initMP3Engine();
-            }
-            break;
-        }
-    }
-     
-    if(rcv > 0){
-        //ESP_LOGI("MP3","Remaining bytes %d", rcv);
-        rcv -= len;
-        //decodeMP3((unsigned char*)data, len, _mp3_file);
-        progress = (sz - rcv) * 100 / sz;
-        ev.event = EV_PROGRESS_UPDATE;
-        ev.event_data = (void*)progress;
-        if(oldProgress != progress)
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        oldProgress = progress;
-        UINT bw;
-        f_write(&_mp3_file, data, len, &bw);
-    } 
-
-    if(rcv == 0){
-        f_close(&_mp3_file);
-        ESP_LOGI("MP3","Completed");
-        //freeMP3Engine();
-        ev.event = EV_FREESND_MP3_COMPLETE;
-        ev.event_data = NULL;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);    
-    }
-        
-    return 0;
+    taskENTER_CRITICAL(&dl_mux);
+    dl_status.state = state;
+    dl_status.id = id;
+    dl_status.progress = progress;
+    snprintf(dl_status.message, sizeof(dl_status.message), "%s", msg ? msg : "");
+    taskEXIT_CRITICAL(&dl_mux);
 }
 
-
-int instance_callback(request_t *req, char *data, int len)
+void freesoundGetDownloadStatus(freesound_dl_status_t *out)
 {
-    req_list_t *found = req->response->header;
-    static int rcv = 0;
-    static char *buf = NULL, *pbuf = NULL;
-    ui_ev_ts_t ev;
-
-    while(found->next != NULL) {
-        found = found->next;
-        //  ESP_LOGW("HEADER", "%s:%s", (char*)found->key, (char*)found->value);
-        if(!strcmp((char*)found->key, "Content-Length")){
-            //ESP_LOGI("FREESOUND","Response header %s:%s", (char*)found->key, (char*)found->value);
-            int sz = atoi((char*)found->value);
-            if(rcv == 0){
-                rcv = sz;
-                buf = (char*)malloc(sz+1);
-                pbuf = buf;
-            }
-            break;
-        }
-    }
-  
-    if(rcv > 0){
-        rcv -= len;
-        memcpy(pbuf, data, len);
-        pbuf += len;
-    } 
-    //ESP_LOGI("FREESOUND","rcv %d", rcv);
-    
-    if(rcv == 0){
-        (*pbuf) = '\0';
-        //ESP_LOGW("FREESOUND","%s", buf);
-        char fnamebuf[64];
-        cJSON *root = cJSON_Parse(buf);
-        // test is file exists at all at freesound, if not leave
-        if(cJSON_GetObjectItem(root,"detail") != NULL){
-            if(!strcmp(cJSON_GetObjectItem(root,"detail")->valuestring, "Not found.")){
-                cJSON_Delete(root);
-                free(buf);
-                ev.event = EV_FREESND_NOT_FOUND;
-                ev.event_data = NULL;
-                xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);    
-                return 0;
-            };
-        }
-        // otherwise acquire preview for decoding
-        cJSON *previews = cJSON_GetObjectItem(root,"previews");
-        int id = cJSON_GetObjectItem(root, "id")->valueint;
-        char* mp3_url = cJSON_GetObjectItem(previews,"preview-hq-mp3")->valuestring;
-        snprintf(fnamebuf, 64, "/pool/%d.mp3", id);
-        ESP_LOGI("ID","mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
-        FRESULT fr;
-        fr = f_open(&_mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
-        snprintf(fnamebuf, 64, "/sdcard/pool/%d.jsn", id);
-        writeJSONFile(fnamebuf, buf);
-        if(fr == 0){
-            request_t *req;
-            req = req_new(mp3_url); 
-            req_setopt(req, REQ_SET_METHOD, "GET");
-            req_setopt(req, REQ_FUNC_DOWNLOAD_CB, mp3_callback);
-            int status = req_perform(req);
-            req_clean(req);
-        }else{
-            ESP_LOGE("ID","Could not write file %s", fnamebuf);
-        }
-
-        cJSON_Delete(root);
-        free(buf);
-        
-    } 
-    return 0;
+    taskENTER_CRITICAL(&dl_mux);
+    *out = dl_status;
+    taskEXIT_CRITICAL(&dl_mux);
 }
 
-int search_callback(request_t *req, char *data, int len)
+static void send_ui(ui_ev_t event, int data)
 {
-    req_list_t *found = req->response->header;
-    static int rcv = 0;
-    static char *buf = NULL, *pbuf = NULL;
-    while(found->next != NULL) {
-        found = found->next;
-        if(!strcmp((char*)found->key, "Content-Length")){
-            //ESP_LOGI("FREESOUND","Response header %s:%s", (char*)found->key, (char*)found->value);
-            int sz = atoi((char*)found->value);
-            if(rcv == 0){
-                rcv = sz;
-                buf = (char*)malloc(sz+1);
-                pbuf = buf;
-            }
-            break;
-        }
-    }
-    
-    
-    if(rcv > 0){
-        rcv -= len;
-        memcpy(pbuf, data, len);
-        pbuf += len;
-    } 
-    //ESP_LOGI("FREESOUND","rcv %d", rcv);
-    
-    if(rcv == 0){
-        (*pbuf) = '\0';
-        ESP_LOGW("FREESOUND","%s", buf);
-
-        cJSON *root = cJSON_Parse(buf);
-        cJSON *previews = cJSON_GetObjectItem(root,"previews");
-        char* mp3_url = cJSON_GetObjectItem(previews,"preview-hq-mp3")->valuestring;
-        ESP_LOGI("FREESOUND","mp3 URL is: %s", mp3_url);
-        request_t *req;
-        req = req_new(mp3_url); 
-        req_setopt(req, REQ_SET_METHOD, "GET");
-        req_setopt(req, REQ_FUNC_DOWNLOAD_CB, mp3_callback);
-        int status = req_perform(req);
-        req_clean(req);
-        cJSON_Delete(root);
-        free(buf);
-
-    } 
-    return 0;
+    ui_ev_ts_t ev = { .event = event, .event_data = (void *)data };
+    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
 }
-*/
 
-/*
-static void search_request(void *pvParameters)
+static void download_task(void *pvParameters)
 {
-    const char *query = (const char*) pvParameters;
-    char url[1024];
-    ESP_LOGW("search", "%s", query);
-    sprintf(url, "https://freesound.org/apiv2/search/text/?token=%s&filter=tag:%s", freesound_token, query);
-    request_t *req;
-    wifiWaitForConnected();
-    req = req_new(url); 
-    req_setopt(req, REQ_SET_METHOD, "GET");
-    req_setopt(req, REQ_FUNC_DOWNLOAD_CB, search_callback);
-    
-    req_perform(req);
-    
-    req_clean(req);
-    
-    vTaskDelete(NULL);
-}
-*/
-// how long a download request waits for WiFi before reporting failure
-#define FREESOUND_WIFI_WAIT_MS 15000
-
-static void instance_request(void *pvParameters)
-{
-    const char *id = (const char*) pvParameters;
+    dl_req_t *req = (dl_req_t *)pvParameters;
     char url[256];
     char fnamebuf[64];
-    ui_ev_ts_t ev = { .event = EV_FREESND_NOT_FOUND, .event_data = NULL }; // result unless we succeed
-    FIL _mp3_file;
-    bool file_open = false;
+    char err[64] = "failed";
+    bool ok = false, locked = false, file_open = false;
+    FIL mp3_file;
     cJSON *root = NULL;
-    char *buffer = NULL;
-    esp_err_t err;
-    int status;
-    int i_id = 0;
-
-    snprintf(url, sizeof(url), "https://freesound.org/apiv2/sounds/%s/?token=%s", id, freesound_token);
-    ESP_LOGI("FREESOUND", "Requesting sound %s", id); // don't log the URL: it carries the API token
+    char *body = NULL, *buffer = NULL;
     esp_http_client_handle_t client = NULL;
-    int64_t t_start = esp_timer_get_time();
+    int status = 0;
+    int i_id = atoi(req->id);
+
+    ESP_LOGI(TAG, "Requesting sound %s%s", req->id, req->notify_ui ? "" : " (from web page)");
+    set_dl_status(FS_DL_RUNNING, i_id, 0, "waiting for WiFi");
     // don't hang the download screen forever when there is no network
     if (!wifiWaitForConnectedTimeout(FREESOUND_WIFI_WAIT_MS)) {
-        ESP_LOGE("FREESOUND", "WiFi not connected after %d s, giving up", FREESOUND_WIFI_WAIT_MS / 1000);
+        ESP_LOGE(TAG, "WiFi not connected after %d s, giving up", FREESOUND_WIFI_WAIT_MS / 1000);
+        snprintf(err, sizeof(err), "WiFi not connected");
         goto done;
     }
-
-    esp_http_client_config_t config = {
-            .url = url,
-            .method = HTTP_METHOD_GET,
-            .crt_bundle_attach = esp_crt_bundle_attach, // verify the server certificate
-            // IDF v5 counts the whole TLS handshake against this timeout (v4.1 only the TCP
-            // connect); with the audio tasks busy the handshake can take well over the 5 s default
-            .timeout_ms = 20000,
-    };
-    t_start = esp_timer_get_time();
-    client = esp_http_client_init(&config);
-    if(client == NULL) goto done;
-
-    if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
-        ESP_LOGE("FREESOUND", "Connecting to freesound.org for sound info failed after %lld ms: %s",
-                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(err));
+    if (xSemaphoreTake(net_lock(), pdMS_TO_TICKS(FREESOUND_LOCK_WAIT_MS)) != pdTRUE) {
+        snprintf(err, sizeof(err), "busy with another freesound request");
         goto done;
     }
-    ESP_LOGI("FREESOUND", "Connected to freesound.org in %lld ms", (esp_timer_get_time() - t_start) / 1000);
+    locked = true;
+    set_dl_status(FS_DL_RUNNING, i_id, 0, "fetching sound info");
 
-    int64_t content_length = esp_http_client_fetch_headers(client);
-    status = esp_http_client_get_status_code(client);
-    // the sound info is a small JSON document; refuse chunked/unknown or absurd lengths
-    if (content_length <= 0 || content_length > 64 * 1024) {
-        ESP_LOGE("FREESOUND", "Unexpected info response (HTTP %d, length %lld)", status, content_length);
-        goto done;
-    }
-    buffer = heap_caps_malloc(content_length + 1 < 512 ? 512 : content_length + 1, MALLOC_CAP_SPIRAM);
-    if (buffer == NULL) goto done;
-
-    int64_t total_read_len = 0;
-    while (total_read_len < content_length) {
-        int to_read = content_length - total_read_len > 512 ? 512 : (int)(content_length - total_read_len);
-        int read_len = esp_http_client_read(client, &buffer[total_read_len], to_read);
-        if (read_len <= 0) goto done;
-        total_read_len += read_len;
-    }
-    buffer[content_length] = 0;
-    esp_http_client_close(client);
-
-    root = cJSON_Parse(buffer);
+    // sound info (don't log the URL: it carries the API token)
+    snprintf(url, sizeof(url), "https://freesound.org/apiv2/sounds/%s/?token=%s", req->id, freesound_token);
+    body = https_get(url, FREESOUND_MAX_JSON, &status, err, sizeof(err));
+    if (body == NULL) goto done;
+    root = cJSON_Parse(body);
     if (status != 200 || root == NULL) {
-        // e.g. 404 {"detail":"Not found."} or 401 for an invalid API key
-        cJSON *detail = cJSON_GetObjectItem(root, "detail");
-        ESP_LOGE("FREESOUND", "Sound info request failed (HTTP %d): %s", status,
-                 cJSON_IsString(detail) ? detail->valuestring : "no details");
+        api_error(status, root, err, sizeof(err));
+        ESP_LOGE(TAG, "Sound info request failed: %s", err);
         goto done;
     }
-
     cJSON *id_obj = cJSON_GetObjectItem(root, "id");
     cJSON *mp3_obj = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "previews"), "preview-hq-mp3");
     if (!cJSON_IsNumber(id_obj) || !cJSON_IsString(mp3_obj)) {
-        ESP_LOGE("FREESOUND", "Sound info lacks id or preview URL");
+        snprintf(err, sizeof(err), "sound info lacks id or preview");
+        ESP_LOGE(TAG, "%s", err);
         goto done;
     }
     i_id = id_obj->valueint;
     const char *mp3_url = mp3_obj->valuestring;
 
     snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
-    ESP_LOGI("FREESOUND", "mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
-    FRESULT fr = f_open(&_mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
+    ESP_LOGI(TAG, "mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
+    FRESULT fr = f_open(&mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
     if (fr != FR_OK) {
-        ESP_LOGE("FREESOUND", "Could not create %s (%d)", fnamebuf, fr);
+        snprintf(err, sizeof(err), "could not create /pool/%d.mp3 (SD card?)", i_id);
+        ESP_LOGE(TAG, "%s (%d)", err, fr);
         goto done;
     }
     file_open = true;
 
-    // fetch the preview
-    esp_http_client_set_url(client, mp3_url);
-    t_start = esp_timer_get_time();
-    if ((err = esp_http_client_open(client, 0)) != ESP_OK) {
-        ESP_LOGE("FREESOUND", "Connecting for the mp3 preview failed after %lld ms: %s",
-                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(err));
+    // mp3 preview, streamed to the SD card
+    buffer = heap_caps_malloc(512, MALLOC_CAP_SPIRAM);
+    esp_http_client_config_t config = {
+        .url = mp3_url,
+        .method = HTTP_METHOD_GET,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = FREESOUND_TIMEOUT_MS,
+    };
+    client = esp_http_client_init(&config);
+    if (buffer == NULL || client == NULL) {
+        snprintf(err, sizeof(err), "out of memory");
         goto done;
     }
-    ESP_LOGI("FREESOUND", "Connected for the mp3 preview in %lld ms, downloading", (esp_timer_get_time() - t_start) / 1000);
-    content_length = esp_http_client_fetch_headers(client);
+    set_dl_status(FS_DL_RUNNING, i_id, 0, "downloading preview");
+    int64_t t_start = esp_timer_get_time();
+    esp_err_t e = esp_http_client_open(client, 0);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "Connecting for the mp3 preview failed after %lld ms: %s",
+                 (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
+        snprintf(err, sizeof(err), "preview connection failed (%s)", esp_err_to_name(e));
+        goto done;
+    }
+    ESP_LOGI(TAG, "Connected for the mp3 preview in %lld ms, downloading", (esp_timer_get_time() - t_start) / 1000);
+    int64_t content_length = esp_http_client_fetch_headers(client);
     status = esp_http_client_get_status_code(client);
     if (status != 200 || content_length <= 0) {
-        ESP_LOGE("FREESOUND", "Preview download failed (HTTP %d, length %lld)", status, content_length);
+        ESP_LOGE(TAG, "Preview download failed (HTTP %d, length %lld)", status, content_length);
+        snprintf(err, sizeof(err), "preview download failed (HTTP %d)", status);
         goto done;
     }
 
-    int progress = 0, oldProgress = 0;
-    total_read_len = 0;
-    while (total_read_len < content_length) {
-        int to_read = content_length - total_read_len > 512 ? 512 : (int)(content_length - total_read_len);
+    int progress = 0, old_progress = -1;
+    int64_t total = 0;
+    while (total < content_length) {
+        int to_read = content_length - total > 512 ? 512 : (int)(content_length - total);
         int read_len = esp_http_client_read(client, buffer, to_read);
         if (read_len <= 0) {
-            ESP_LOGE("FREESOUND", "Error reading freesound data!");
+            snprintf(err, sizeof(err), "error reading preview data");
+            ESP_LOGE(TAG, "%s", err);
             goto done;
         }
         UINT bw;
-        if (f_write(&_mp3_file, buffer, read_len, &bw) != FR_OK || bw != (UINT)read_len) {
-            ESP_LOGE("FREESOUND", "Writing %s failed (SD card full?)", fnamebuf);
+        if (f_write(&mp3_file, buffer, read_len, &bw) != FR_OK || bw != (UINT)read_len) {
+            snprintf(err, sizeof(err), "writing to SD card failed (full?)");
+            ESP_LOGE(TAG, "%s", err);
             goto done;
         }
-        total_read_len += read_len;
-        progress = (int)(total_read_len * 100 / content_length);
-        if (oldProgress != progress) {
-            ui_ev_ts_t pev = { .event = EV_PROGRESS_UPDATE, .event_data = (void*)progress };
-            xQueueSend(ui_ev_queue, &pev, portMAX_DELAY);
+        total += read_len;
+        progress = (int)(total * 100 / content_length);
+        if (progress != old_progress) {
+            set_dl_status(FS_DL_RUNNING, i_id, progress, "downloading preview");
+            if (req->notify_ui) send_ui(EV_PROGRESS_UPDATE, progress);
         }
-        oldProgress = progress;
+        old_progress = progress;
     }
 
-    f_close(&_mp3_file);
+    f_close(&mp3_file);
     file_open = false;
     // keep the sound's metadata next to it, only once the preview is complete
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
     writeJSONObject(fnamebuf, root);
-    ESP_LOGI("FREESOUND", "Completed");
-    ev.event = EV_FREESND_MP3_COMPLETE;
+    ESP_LOGI(TAG, "Completed");
+    ok = true;
 
 done:
     if (file_open) {
         // don't leave a truncated mp3 in the pool
-        f_close(&_mp3_file);
+        f_close(&mp3_file);
         snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
         f_unlink(fnamebuf);
     }
@@ -446,51 +348,257 @@ done:
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
     }
+    if (locked) xSemaphoreGive(net_lock());
     cJSON_Delete(root);
+    heap_caps_free(body);
     heap_caps_free(buffer);
-    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+    if (ok) {
+        set_dl_status(FS_DL_DONE, i_id, 100, "saved to the module's sound pool");
+    } else {
+        ESP_LOGE(TAG, "Download of sound %s failed: %s", req->id, err);
+        set_dl_status(FS_DL_FAILED, i_id, 0, err);
+    }
+    if (req->notify_ui) send_ui(ok ? EV_FREESND_MP3_COMPLETE : EV_FREESND_NOT_FOUND, 0);
+    free(req);
     vTaskDelete(NULL);
 }
 
-static void init_token(){
-    cJSON* root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+static esp_err_t start_download(const char *id, bool notify_ui)
+{
+    if (!valid_sound_id(id)) return ESP_ERR_INVALID_ARG;
+    dl_req_t *req = calloc(1, sizeof(dl_req_t));
+    if (req == NULL) return ESP_ERR_NO_MEM;
+    snprintf(req->id, sizeof(req->id), "%s", id);
+    req->notify_ui = notify_ui;
+    if (xTaskCreatePinnedToCore(&download_task, "fs_download", 8192 * 2, req, 5, NULL, 0) != pdPASS) {
+        free(req);
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void freesoundGetInstance(const char *id)
+{
+    esp_err_t err = start_download(id, true);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Could not start download of '%s': %s", id ? id : "", esp_err_to_name(err));
+        send_ui(EV_FREESND_NOT_FOUND, 0);
+    }
+}
+
+esp_err_t freesoundDownloadFromWeb(const char *id)
+{
+    if (!valid_sound_id(id)) return ESP_ERR_INVALID_ARG;
+    // one web download at a time; claim the slot before the task exists
+    taskENTER_CRITICAL(&dl_mux);
+    bool busy = dl_status.state == FS_DL_RUNNING;
+    if (!busy) {
+        dl_status.state = FS_DL_RUNNING;
+        dl_status.id = atoi(id);
+        dl_status.progress = 0;
+        snprintf(dl_status.message, sizeof(dl_status.message), "starting");
+    }
+    taskEXIT_CRITICAL(&dl_mux);
+    if (busy) return ESP_ERR_INVALID_STATE;
+
+    esp_err_t err = start_download(id, false);
+    if (err != ESP_OK) set_dl_status(FS_DL_FAILED, atoi(id), 0, "could not start download");
+    return err;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * search
+ * ------------------------------------------------------------------------------------ */
+
+cJSON *freesoundSearchBlocking(const char *query, bool by_tag, int max_results, char *err, size_t err_sz)
+{
+    char enc[FREESOUND_QUERY_MAX * 3 + 1];
+    char url[512];
+    int status = 0;
+
+    if (query == NULL || query[0] == '\0' || strlen(query) > FREESOUND_QUERY_MAX) {
+        snprintf(err, err_sz, "enter 1 to %d characters", FREESOUND_QUERY_MAX);
+        return NULL;
+    }
+    if (freesound_token[0] == '\0') {
+        snprintf(err, err_sz, "no API key set (Settings > Api Key)");
+        return NULL;
+    }
+    if (max_results < 1) max_results = 1;
+    if (max_results > 50) max_results = 50;
+    if (!url_encode(query, enc, sizeof(enc))) {
+        snprintf(err, err_sz, "query too long");
+        return NULL;
+    }
+    // tag search: empty text query plus filter=tag:"<tag>" (%22 = quote)
+    int n;
+    if (by_tag)
+        n = snprintf(url, sizeof(url),
+                     "https://freesound.org/apiv2/search/?query=&filter=tag:%%22%s%%22"
+                     "&fields=id,name,username,duration&page_size=%d&token=%s",
+                     enc, max_results, freesound_token);
+    else
+        n = snprintf(url, sizeof(url),
+                     "https://freesound.org/apiv2/search/?query=%s"
+                     "&fields=id,name,username,duration&page_size=%d&token=%s",
+                     enc, max_results, freesound_token);
+    if (n < 0 || n >= (int)sizeof(url)) {
+        snprintf(err, err_sz, "query too long");
+        return NULL;
+    }
+
+    ESP_LOGI(TAG, "Searching freesound by %s: %s", by_tag ? "tag" : "text", query);
+    if (!wifiWaitForConnectedTimeout(FREESOUND_WIFI_WAIT_MS)) {
+        snprintf(err, err_sz, "WiFi not connected");
+        return NULL;
+    }
+    if (xSemaphoreTake(net_lock(), pdMS_TO_TICKS(FREESOUND_LOCK_WAIT_MS)) != pdTRUE) {
+        snprintf(err, err_sz, "busy with another freesound request");
+        return NULL;
+    }
+    char *body = https_get(url, FREESOUND_MAX_JSON, &status, err, err_sz);
+    xSemaphoreGive(net_lock());
+    if (body == NULL) {
+        ESP_LOGE(TAG, "Search failed: %s", err);
+        return NULL;
+    }
+
+    cJSON *root = cJSON_Parse(body);
+    heap_caps_free(body);
+    if (status != 200 || root == NULL) {
+        api_error(status, root, err, err_sz);
+        ESP_LOGE(TAG, "Search failed: %s", err);
+        cJSON_Delete(root);
+        return NULL;
+    }
+
+    // copy only the fields we use: the response's next/previous links contain the API token
+    cJSON *out = cJSON_CreateArray();
+    cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItem(root, "results")) {
+        cJSON *id = cJSON_GetObjectItem(item, "id");
+        cJSON *name = cJSON_GetObjectItem(item, "name");
+        cJSON *user = cJSON_GetObjectItem(item, "username");
+        cJSON *dur = cJSON_GetObjectItem(item, "duration");
+        if (!cJSON_IsNumber(id) || !cJSON_IsString(name)) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "id", id->valueint);
+        cJSON_AddStringToObject(o, "name", name->valuestring);
+        cJSON_AddStringToObject(o, "username", cJSON_IsString(user) ? user->valuestring : "");
+        cJSON_AddNumberToObject(o, "duration", cJSON_IsNumber(dur) ? dur->valuedouble : 0);
+        cJSON_AddItemToArray(out, o);
+    }
+    cJSON *count = cJSON_GetObjectItem(root, "count");
+    ESP_LOGI(TAG, "Search found %d sound(s), returning %d",
+             cJSON_IsNumber(count) ? count->valueint : -1, cJSON_GetArraySize(out));
+    cJSON_Delete(root);
+    return out;
+}
+
+typedef struct {
+    char query[FREESOUND_QUERY_MAX + 1];
+    bool by_tag;
+} search_req_t;
+
+static list_t *search_results = NULL;
+static char search_err[64];
+static portMUX_TYPE search_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void search_task(void *pvParameters)
+{
+    search_req_t *req = (search_req_t *)pvParameters;
+    char err[64] = "";
+    list_t *list = NULL;
+    int n = -1;
+
+    cJSON *arr = freesoundSearchBlocking(req->query, req->by_tag, FREESOUND_UI_RESULTS, err, sizeof(err));
+    if (arr != NULL) {
+        list = list_create();
+        cJSON *o = NULL;
+        cJSON_ArrayForEach(o, arr) {
+            freesound_result_t *r = calloc(1, sizeof(*r));
+            if (r == NULL) break;
+            r->id = cJSON_GetObjectItem(o, "id")->valueint;
+            r->duration = (float)cJSON_GetObjectItem(o, "duration")->valuedouble;
+            snprintf(r->name, sizeof(r->name), "%s", cJSON_GetObjectItem(o, "name")->valuestring);
+            snprintf(r->username, sizeof(r->username), "%s", cJSON_GetObjectItem(o, "username")->valuestring);
+            list_add_element(list, r);
+        }
+        n = list->count;
+        cJSON_Delete(arr);
+    }
+
+    // hand the results over; drop any the menu never collected
+    taskENTER_CRITICAL(&search_mux);
+    list_t *old = search_results;
+    search_results = list;
+    snprintf(search_err, sizeof(search_err), "%s", err);
+    taskEXIT_CRITICAL(&search_mux);
+    if (old != NULL) list_free(old);
+
+    send_ui(EV_FREESND_SEARCH_DONE, n);
+    free(req);
+    vTaskDelete(NULL);
+}
+
+void freesoundStartSearch(const char *query, bool by_tag)
+{
+    search_req_t *req = calloc(1, sizeof(search_req_t));
+    if (req != NULL) {
+        snprintf(req->query, sizeof(req->query), "%s", query ? query : "");
+        req->by_tag = by_tag;
+        if (xTaskCreatePinnedToCore(&search_task, "fs_search", 8192 * 2, req, 5, NULL, 0) == pdPASS)
+            return;
+        free(req);
+    }
+    taskENTER_CRITICAL(&search_mux);
+    snprintf(search_err, sizeof(search_err), "out of memory");
+    taskEXIT_CRITICAL(&search_mux);
+    send_ui(EV_FREESND_SEARCH_DONE, -1);
+}
+
+list_t *freesoundTakeSearchResults(void)
+{
+    taskENTER_CRITICAL(&search_mux);
+    list_t *l = search_results;
+    search_results = NULL;
+    taskEXIT_CRITICAL(&search_mux);
+    return l;
+}
+
+const char *freesoundSearchError(void)
+{
+    return search_err;
+}
+
+/* ---------------------------------------------------------------------------------------
+ * setup
+ * ------------------------------------------------------------------------------------ */
+
+static void init_token(void)
+{
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     cJSON *val = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "apikey");
-    if(cJSON_IsString(val)){
+    if (cJSON_IsString(val)) {
         freesoundSetToken(val->valuestring);
-    }else{
-        ESP_LOGE("FREESOUND", "No API key in config");
+    } else {
+        ESP_LOGE(TAG, "No API key in config");
     }
     cJSON_Delete(root);
 }
 
-void freesoundGetTags(const char *path){
-    void *params = (void*) path;
-    //xTaskCreatePinnedToCore(&tag_request, "tag_request", 8192, params, 5, NULL, 0);
-}
-
-void freesoundSearch(const char *query){
-    void *params = (void*) query;
-    //xTaskCreatePinnedToCore(&search_request, "search_request", 8192, params, 5, NULL, 0);
-}
-
-
-void freesoundGetInstance(const char *id){
-    void *params = (void*) id;
-    
-    xTaskCreatePinnedToCore(&instance_request, "instance_request", 8192*2, params, 5, NULL, 0);
-}
-
-
-void freesoundInit(QueueHandle_t queueui){
+void freesoundInit(QueueHandle_t queueui)
+{
     ui_ev_queue = queueui;
     init_token();
 }
 
-void freesoundSetToken(const char *token){
+void freesoundSetToken(const char *token)
+{
     memset(freesound_token, 0, sizeof(freesound_token));
-    if(token == NULL) return;
-    if(strlen(token) >= sizeof(freesound_token)){
-        ESP_LOGE("FREESOUND", "API key too long (max %d characters)", (int)sizeof(freesound_token) - 1);
+    if (token == NULL) return;
+    if (strlen(token) >= sizeof(freesound_token)) {
+        ESP_LOGE(TAG, "API key too long (max %d characters)", (int)sizeof(freesound_token) - 1);
         return;
     }
     strcpy(freesound_token, token);

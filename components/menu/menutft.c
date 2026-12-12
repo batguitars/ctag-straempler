@@ -8,6 +8,8 @@
 #include "tft.h"
 #include "string_tools.h"
 #include "menutft.h"
+#include "freesound.h"
+#include "rest-api.h"
 #include "menu_items.h"
 #include "fixed.h"
 #include "audio_luts.h"
@@ -262,20 +264,7 @@ void menuTFTPrintSettings(const cJSON *data){
     }
 }
 
-void menuTFTPrintBrowseTextMenu(){
-    _bg = TFT_BLACK;
-    TFT_print("Soon", _width/2, _height/2);
-}
 
-void menuTFTPrintLoadingTagMenu(){
-    int x = 0, w = 0;
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
-    _fg = TFT_WHITE;
-    _bg = TFT_BLACK;
-    TFT_X = 3;
-    TFT_print("Acquiring tags from freesound.org, wait...", x, 4);
-}
 
 void menuTFTPrintUserFileMenu(){
     int x = 0, w = 0;
@@ -1145,19 +1134,57 @@ void menuTFTPrintExtInValues(ext_in_data_t* data, int r){
 
 //Additional UI
 //-------------------------------------------------------------------------------------------------------
+// Top right corner, called once a second: the clock, or while a freesound download (from
+// the menu or the web page) or a web upload runs its progress, then for a few seconds
+// whether it worked.
 void menuTFTPrintTime(void){
-    time_t time_now;
-    struct tm* tm_info;
-    char s[10];
-    time(&time_now);
-    tm_info = localtime(&time_now);     // TZ is set from the Timezone setting
-    //ESP_LOGI("MENU", "%02d:%02d:%02d", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
-    snprintf(s, 10, "%02d:%02d:%02d", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
+    static freesound_dl_state_t last_dl = FS_DL_IDLE;
+    static int last_ul = UPLOAD_IDLE;
+    static int hold_dl = 0, hold_ul = 0;    // seconds a result stays up
+    char s[16];
+    color_t fg = TFT_WHITE;
+    freesound_dl_status_t st;
+    int ul_state, ul_progress;
+
+    freesoundGetDownloadStatus(&st);
+    restAPIGetUploadStatus(&ul_state, &ul_progress);
+    if(st.state != last_dl){
+        if(st.state == FS_DL_DONE || st.state == FS_DL_FAILED) hold_dl = 5;
+        last_dl = st.state;
+    }
+    if(ul_state != last_ul){
+        if(ul_state == UPLOAD_DONE || ul_state == UPLOAD_FAILED) hold_ul = 5;
+        last_ul = ul_state;
+    }
+    if(st.state == FS_DL_RUNNING){
+        snprintf(s, sizeof(s), "DL %d%%", st.progress);
+        fg = TFT_CYAN;
+    }else if(ul_state == UPLOAD_RUNNING){
+        snprintf(s, sizeof(s), "UL %d%%", ul_progress);
+        fg = TFT_CYAN;
+    }else if(hold_dl > 0){
+        snprintf(s, sizeof(s), st.state == FS_DL_DONE ? "Saved" : "DL fail");
+        fg = st.state == FS_DL_DONE ? TFT_GREEN : TFT_RED;
+    }else if(hold_ul > 0){
+        snprintf(s, sizeof(s), ul_state == UPLOAD_DONE ? "Saved" : "UL fail");
+        fg = ul_state == UPLOAD_DONE ? TFT_GREEN : TFT_RED;
+    }else{
+        time_t time_now;
+        time(&time_now);
+        struct tm *tm_info = localtime(&time_now);     // TZ is set from the Timezone setting
+        snprintf(s, sizeof(s), "%02d:%02d:%02d", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
+    }
+    if(hold_dl > 0) hold_dl--;
+    else if(hold_ul > 0) hold_ul--;
     TFT_saveClipWin();
     TFT_resetclipwin();
     _bg = (color_t){ 64, 64, 64 };
-    _fg = TFT_WHITE;
+    // clear the whole clock area: the status texts have different widths
+    int w = TFT_getStringWidth("00:00:00");
+    TFT_fillRect(_width - w - 6, 2, w + 6, TFT_getfontheight() + 4, _bg);
+    _fg = fg;
     TFT_print(s, _width - TFT_getStringWidth(s) - 4, 4);
+    _fg = TFT_WHITE;
     TFT_restoreClipWin();
 }
 
@@ -1329,25 +1356,6 @@ void menuTFTUpdateProgress(char *text, int progress){
     TFT_print(s, 3, TFT_getfontheight() + 8);
 }
 
-void menuTFTPrintBrowseTagList(list_t *tag_list){
-    if(_bbox_list != NULL) list_free(_bbox_list);
-    _cur_el = -1;
-    _cur_row = 0;
-    _bbox_list = list_create();
-    _bg = (color_t){ 32, 32, 32 };
-    TFT_fillWindow(_bg);
-    _bg = (color_t){ 32, 32, 64 };
-    _fg = TFT_LIGHTGREY;
-    TFT_X = 3;
-    TFT_Y = 0;
-
-    // print all items
-    list_each_element(tag_list, printTags);
-    
-    // highlight first
-    menuTFTHighlightNextEl();
-  
-}
 
 int menuTFTHighlightNextEl(){
     _bg = TFT_BLACK;
@@ -1516,24 +1524,6 @@ int printSubStringIfTooWide(char *s, int x, int y, int pos){
     return 0;
 }
 
-int printTags(list_item_t* it){
-    char *s = (char*)it->value;
-    if(TFT_X + TFT_getStringWidth(s) > _width){
-        _cur_row++;
-        TFT_X = 3;
-    }
-    if((TFT_getfontheight()+3)*_cur_row + TFT_getfontheight() + 4 + TFT_getfontheight() + 9 >= _height)
-        return 0;
-    
-    bbox_t *bbox = (bbox_t*)calloc(sizeof(bbox_t), 1);
-    bbox->x = TFT_X - 2; bbox->y = (TFT_getfontheight()+3)*_cur_row;
-    bbox->w = TFT_getStringWidth(s) + 4; bbox->h = TFT_getfontheight() + 4;
-    list_add_element(_bbox_list, (void*)bbox);
-    
-    TFT_print(s, TFT_X, 3 + (TFT_getfontheight() + 3) *_cur_row);
-    TFT_X += 3;
-    return 0;
-}
 
 void menuTFTUpdatePlayState(int vid, int state){
     static int p_state[2] = {0, 0};
@@ -1580,3 +1570,60 @@ void menuTFTResetTextWrap(){
     wrap_pos = 0;
 }
 //-------------------------------------------------------------------------------------------------------
+// up to three lines of text at the top of the menu area (status / error screens);
+// lines after the first are grey
+void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3){
+    TFT_setclipwin(0, TFT_getfontheight()+9, _width-1, _height);
+    TFT_fillWindow(TFT_BLACK);
+    _fg = TFT_WHITE;
+    _bg = TFT_BLACK;
+    TFT_X = 3;
+    if(line1 != NULL) TFT_print((char*)line1, 3, 4);
+    if(line2 != NULL){
+        _fg = TFT_LIGHTGREY;
+        TFT_print((char*)line2, 3, 4 + 2 * (TFT_getfontheight() + 3));
+        _fg = TFT_WHITE;
+    }
+    if(line3 != NULL){
+        _fg = TFT_LIGHTGREY;
+        TFT_print((char*)line3, 3, 4 + 4 * (TFT_getfontheight() + 3));
+        _fg = TFT_WHITE;
+    }
+}
+
+// freesound search results, one per row ("name (duration)"), first one highlighted;
+// use menuTFTHighlightNextEl/PrevEl to move. Returns the number of rows shown.
+int menuTFTPrintSearchResults(list_t *results){
+    TFT_setclipwin(0, TFT_getfontheight()+9, _width-1, _height);
+    TFT_fillWindow(TFT_BLACK);
+    if(_bbox_list != NULL) list_free(_bbox_list);
+    _bbox_list = list_create();
+    _cur_el = -1;
+    _fg = TFT_WHITE;
+    _bg = TFT_BLACK;
+
+    const int row_h = TFT_getfontheight() + 6;
+    const int max_rows = (_height - (TFT_getfontheight() + 9)) / row_h;
+    int shown = 0;
+    for(list_item_t *li = results->head; li != NULL && shown < max_rows; li = li->next, shown++){
+        freesound_result_t *r = (freesound_result_t*)li->value;
+        char line[96];
+        if(r->duration < 10.0f) snprintf(line, sizeof(line), "%s (%.1fs)", r->name, r->duration);
+        else snprintf(line, sizeof(line), "%s (%.0fs)", r->name, r->duration);
+        // the display font is ASCII only
+        for(char *p = line; *p; p++) if((unsigned char)*p < 0x20 || (unsigned char)*p > 0x7e) *p = '?';
+        // shorten to the width of the screen
+        int len = strlen(line);
+        while(len > 1 && TFT_getStringWidth(line) > _width - 12) line[--len] = '\0';
+
+        int y = shown * row_h;
+        TFT_print(line, 5, y + 3);
+        bbox_t *bbox = (bbox_t*)calloc(1, sizeof(bbox_t));
+        if(bbox == NULL) break;
+        bbox->x = 2; bbox->y = y + 1;
+        bbox->w = _width - 6; bbox->h = TFT_getfontheight() + 4;
+        list_add_element(_bbox_list, (void*)bbox);
+    }
+    if(_bbox_list->count > 0) menuTFTHighlightNextEl();
+    return _bbox_list->count;
+}

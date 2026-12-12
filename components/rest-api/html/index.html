@@ -1,131 +1,246 @@
 <!DOCTYPE html>
-<!-- convert to c header file with -->
-<!-- xxd -i -a index.html > ./include/index.html.h -->
-<!-- inspired by https://codepen.io/PerfectIsShit/pen/zogMXP -->
+<!-- Served by the module (components/rest-api). Embedded into the firmware at build time. -->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta HTTP-EQUIV="Pragma" CONTENT="no-cache">
     <meta HTTP-EQUIV="Expires" CONTENT="-1">
-    <title>CTAG Strämpler Upload</title>
+    <title>CTAG Strämpler</title>
+    <style>
+        body { font-family: sans-serif; max-width: 52rem; margin: 1rem auto; padding: 0 1rem; color: #222; }
+        h2 { margin-top: 2rem; }
+        section { border: 1px solid #ccc; border-radius: 6px; padding: 0.5rem 1rem 1rem; margin-bottom: 1.5rem; }
+        input[type=text], textarea, select { font-size: 1rem; padding: 0.25rem; }
+        button, input[type=button] { font-size: 1rem; padding: 0.25rem 0.75rem; cursor: pointer; }
+        button:disabled, input:disabled { cursor: default; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid #eee; }
+        td.num { text-align: right; white-space: nowrap; }
+        .note { color: #666; font-size: 0.9rem; }
+        .error { color: #b00; }
+        .ok { color: #070; }
+        progress { width: 300px; }
+    </style>
 </head>
 <body>
-    <h2>CTAG Strämpler custom file upload</h2>
-    <p>Note: Only 16 bit 44.1kHz raw stereo audio files work, create them for example with <a href="https://www.audacityteam.org/" target="_blank">Audacity...</a></p>
-    <form id="upload_form" enctype="multipart/form-data" method="put">
-        <table>
-                <tr>
-                    <td>
-                        <label for="filename">Filename (max. 8 chars):</label>
-                    </td>
-                    <td>
-                        <input type="text" name="filename" id="filename" maxlength="8" placeholder="Pad123"/>
-                    </td>
-                </tr>
-                <tr>
-                        <td>
-                            <label for="Description">Description (max. 128 chars):</label>
-                        </td>
-                        <td>
-                            <textarea name="description" id="description" maxlength="128" placeholder="Nice long pad"></textarea>
-                        </td>
-                    </tr>
-                <tr>
-                    <td>
-                            <label for="tags">Tags (max. 32 chars):</label>
-                    </td>
-                    <td>
-                            <input type="text" name="tags" id="tags" maxlength="32" placeholder="Lush, warm, long"/>
-                    </td>
-                </tr>
-                <tr>
-                        <td>
-                            <input type="file" name="file1" id="file1" onchange="setFileName()"/>
-                        </td>
-                </tr>
-                <tr>
-                        <td>
-                            <input type="button" id="upload_btn" onclick="uploadFile()" value="Upload"/>
-                        </td>
-                </tr>
-                <tr>
-                    <td>
-                        <progress id="progressBar" value="0" max="100" style="width:300px;"></progress>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                            <h3 id="status"></h3>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                            <p id="loaded_n_total"></p>
-                    </td>
-                </tr>
-        </table>
-    </form>
-    <script>
+    <h1>CTAG Strämpler</h1>
 
+    <section>
+        <h2>Freesound</h2>
+        <form id="search_form">
+            <input type="text" id="query" maxlength="48" placeholder="e.g. warm pad" required>
+            <select id="mode">
+                <option value="0">Text</option>
+                <option value="1">Tag</option>
+            </select>
+            <button type="submit" id="search_btn">Search</button>
+        </form>
+        <p class="note">Searches take a few seconds. Click a name to listen on freesound.org, then send it to the module.
+           Downloaded sounds go to the module's sound pool: assign them on the module under Slot &rarr; Freesound.</p>
+        <p id="search_status"></p>
+        <table id="results" hidden>
+            <thead><tr><th>Name</th><th>By</th><th class="num">Length</th><th></th></tr></thead>
+            <tbody></tbody>
+        </table>
+        <p id="dl_status"></p>
+        <progress id="dl_progress" value="0" max="100" hidden></progress>
+    </section>
+
+    <section>
+        <h2>Upload your own sample</h2>
+        <p class="note">Only 16 bit 44.1 kHz raw stereo audio files work; create them for example with
+           <a href="https://www.audacityteam.org/" target="_blank" rel="noopener">Audacity</a>.</p>
+        <p class="note">Uploaded files go to the module's User folder: assign them on the module under
+           Slot &rarr; User. The module's top bar shows the upload progress.</p>
+        <form id="upload_form">
+            <table>
+                <tr>
+                    <td><label for="filename">Name (max. 64 chars: letters, digits, - and _):</label></td>
+                    <td><input type="text" id="filename" maxlength="64" pattern="[A-Za-z0-9_ -]{1,64}" placeholder="Warm_pad_123"></td>
+                </tr>
+                <tr>
+                    <td><label for="description">Description (max. 128 chars):</label></td>
+                    <td><textarea id="description" maxlength="128" placeholder="Nice long pad"></textarea></td>
+                </tr>
+                <tr>
+                    <td><label for="tags">Tags (max. 32 chars):</label></td>
+                    <td><input type="text" id="tags" maxlength="32" placeholder="Lush, warm, long"></td>
+                </tr>
+                <tr><td colspan="2"><input type="file" id="file1"></td></tr>
+                <tr><td colspan="2"><input type="button" id="upload_btn" value="Upload"></td></tr>
+                <tr><td colspan="2"><progress id="progressBar" value="0" max="100"></progress></td></tr>
+                <tr><td colspan="2"><h3 id="status"></h3></td></tr>
+                <tr><td colspan="2"><p id="loaded_n_total"></p></td></tr>
+            </table>
+        </form>
+    </section>
+
+    <script>
     function _(el) {
         return document.getElementById(el);
     }
 
-    function setFileName(){
-        var file = _("file1").files[0].name;
-        console.log(file);
-        file = file.split(".");
-        file = file[0];
-        file = file.replace(" ", "_");
-        file = file.substring(0, 8);
-        _("filename").value = file;
+    function setText(el, text, cls) {
+        _(el).textContent = text;
+        _(el).className = cls || "";
     }
 
-    function uploadFile() {
-        var file = _("file1").files[0];
-        console.log(file);
-        if(typeof file === 'undefined'){
-            _("status").innerHTML = "Set file first!";
+    /* ---------- freesound ---------- */
+
+    var downloading = false;
+
+    _("search_form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var q = _("query").value.trim();
+        if (!q) return;
+        _("search_btn").disabled = true;
+        _("results").hidden = true;
+        setText("search_status", "Searching freesound...");
+        fetch("/api/freesound/search?q=" + encodeURIComponent(q) + "&tag=" + _("mode").value)
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (data.error) {
+                    setText("search_status", "Search failed: " + data.error, "error");
+                    return;
+                }
+                showResults(data.results || []);
+            })
+            .catch(function () { setText("search_status", "Search failed: no answer from the module", "error"); })
+            .finally(function () { _("search_btn").disabled = false; });
+    });
+
+    function showResults(results) {
+        var body = _("results").querySelector("tbody");
+        body.replaceChildren();
+        if (results.length === 0) {
+            setText("search_status", "No sounds found.");
             return;
-        } 
-        // alert(file.name+" | "+file.size+" | "+file.type);
-        var formdata = new FormData();
-        formdata.append("file1", file);
+        }
+        setText("search_status", results.length + " sound(s):");
+        results.forEach(function (r) {
+            var tr = document.createElement("tr");
+
+            // freesound text is inserted as text, never as HTML
+            var name = document.createElement("td");
+            var a = document.createElement("a");
+            a.href = "https://freesound.org/s/" + encodeURIComponent(r.id) + "/";
+            a.target = "_blank";
+            a.rel = "noopener";
+            a.textContent = r.name;
+            name.appendChild(a);
+
+            var user = document.createElement("td");
+            user.textContent = r.username;
+
+            var len = document.createElement("td");
+            len.className = "num";
+            len.textContent = r.duration < 10 ? r.duration.toFixed(1) + " s" : Math.round(r.duration) + " s";
+
+            var act = document.createElement("td");
+            var btn = document.createElement("button");
+            btn.textContent = "Send to module";
+            btn.className = "dl_btn";
+            btn.disabled = downloading;
+            btn.addEventListener("click", function () { download(r.id, r.name); });
+            act.appendChild(btn);
+
+            tr.append(name, user, len, act);
+            body.appendChild(tr);
+        });
+        _("results").hidden = false;
+    }
+
+    function setDownloadButtons(disabled) {
+        document.querySelectorAll(".dl_btn").forEach(function (b) { b.disabled = disabled; });
+    }
+
+    function download(id, name) {
+        downloading = true;
+        setDownloadButtons(true);
+        setText("dl_status", "Sending '" + name + "' to the module...");
+        _("dl_progress").value = 0;
+        _("dl_progress").hidden = false;
+        fetch("/api/freesound/download?id=" + encodeURIComponent(id), { method: "POST" })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                if (!res.ok) throw new Error(res.data.error || "failed");
+                pollDownload(name);
+            })
+            .catch(function (err) { downloadFinished("Download failed: " + err.message, "error"); });
+    }
+
+    function pollDownload(name) {
+        fetch("/api/freesound/status")
+            .then(function (r) { return r.json(); })
+            .then(function (st) {
+                if (st.state === "running") {
+                    _("dl_progress").value = st.progress;
+                    setText("dl_status", "'" + name + "': " + st.message + " (" + st.progress + "%)");
+                    setTimeout(function () { pollDownload(name); }, 1000);
+                } else if (st.state === "done") {
+                    downloadFinished("'" + name + "' saved to the module. Assign it on the module under Slot → Freesound.", "ok");
+                } else {
+                    downloadFinished("Download failed: " + st.message, "error");
+                }
+            })
+            .catch(function () { setTimeout(function () { pollDownload(name); }, 2000); });
+    }
+
+    function downloadFinished(text, cls) {
+        downloading = false;
+        setDownloadButtons(false);
+        _("dl_progress").hidden = true;
+        setText("dl_status", text, cls);
+    }
+
+    /* ---------- upload ---------- */
+
+    _("file1").addEventListener("change", function () {
+        var file = _("file1").files[0].name;
+        // the module keeps only letters, digits, - and _ (spaces become _)
+        file = file.replace(/\.[^.]*$/, "").replace(/ /g, "_").replace(/[^A-Za-z0-9_-]/g, "").substring(0, 64);
+        _("filename").value = file;
+    });
+
+    _("upload_btn").addEventListener("click", function () {
+        var file = _("file1").files[0];
+        if (typeof file === "undefined") {
+            setText("status", "Set file first!");
+            return;
+        }
         var ajax = new XMLHttpRequest();
         ajax.upload.addEventListener("progress", progressHandler, false);
         ajax.addEventListener("load", completeHandler, false);
-        ajax.addEventListener("error", errorHandler, false);
-        ajax.addEventListener("abort", abortHandler, false);
-        ajax.open("PUT", "/drop_sample"); 
+        ajax.addEventListener("error", function () { setText("status", "Upload failed"); }, false);
+        ajax.addEventListener("abort", function () { setText("status", "Upload aborted"); }, false);
+        ajax.open("PUT", "/drop_sample");
         ajax.setRequestHeader("Content-Type", "audio/raw");
         ajax.setRequestHeader("Name", _("filename").value);
         ajax.setRequestHeader("Description", _("description").value);
         ajax.setRequestHeader("Tags", _("tags").value);
-        ajax.send(formdata);
-    }
+        // send the raw file bytes: the module writes the request body to the SD card as-is
+        ajax.send(file);
+    });
 
     function progressHandler(event) {
-        _("loaded_n_total").innerHTML = "Uploaded " + event.loaded + " bytes of " + event.total;
+        setText("loaded_n_total", "Uploaded " + event.loaded + " bytes of " + event.total);
         var percent = (event.loaded / event.total) * 100;
         _("progressBar").value = Math.round(percent);
-        _("status").innerHTML = Math.round(percent) + "% uploaded... please wait";
+        setText("status", Math.round(percent) + "% uploaded... please wait");
     }
 
     function completeHandler(event) {
-        _("status").innerHTML = event.target.responseText;
-        _("progressBar").value = 0; //will clear progress bar after successful upload
+        if (event.target.status >= 400) {
+            setText("status", "Upload failed: " + event.target.responseText, "error");
+            return;
+        }
+        setText("status", "Upload complete: assign it on the module under Slot → User", "ok");
+        _("progressBar").value = 0;
         _("filename").value = "";
         _("description").value = "";
         _("tags").value = "";
         _("file1").value = "";
-    }
-
-    function errorHandler(event) {
-        _("status").innerHTML = "Upload failed";
-    }
-
-    function abortHandler(event) {
-        _("status").innerHTML = "Upload aborted";
     }
     </script>
 </body>
