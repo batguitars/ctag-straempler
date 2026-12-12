@@ -8,11 +8,13 @@
  * - Audio: "rec:MS" records the output (16 bit stereo, in PSRAM on the module) while the
  *   following commands run; "audio" waits for the end and sends a summary per 50 ms:
  *
- *     TH> audio <frames> <window frames>
+ *     TH> audio <frames> <window frames> <onset frame>
  *     TH> audiowin <start ms> <rms L> <rms R> <peak> <Hz L> <Hz R>     (repeated)
  *     TH> audioend
  *
- *   Hz: rising zero crossings per second, a rough pitch for simple sounds.
+ *   The windows start at the onset, the first sample above ONSET_LEVEL (none: at 0), so
+ *   recordings of the same sound line up whatever the delay before it. Hz: rising zero
+ *   crossings per second, a rough pitch for simple sounds.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +29,7 @@
 #define SAMPLE_RATE 44100
 #define WINDOW_FRAMES (SAMPLE_RATE / 20)   /* 50 ms */
 #define MAX_REC_MS 10000
+#define ONSET_LEVEL 64          /* of 32767: -54 dBFS */
 
 /* ------------------------------------------------------------------ triggers and CV */
 
@@ -110,9 +113,13 @@ void th_audio_report(void)
     }
     size_t frames = rec_pos;
     if (recording) th_reply("err audio: the recording did not finish (is the audio engine running?)");
-    printf("TH> audio %u %d\n", (unsigned)frames, WINDOW_FRAMES);
-    for (size_t w = 0; w + 1 <= (frames + WINDOW_FRAMES - 1) / WINDOW_FRAMES; w++) {
-        size_t a = w * WINDOW_FRAMES, b = a + WINDOW_FRAMES < frames ? a + WINDOW_FRAMES : frames;
+    size_t onset = 0;
+    while (onset < frames && abs(rec[2 * onset]) <= ONSET_LEVEL && abs(rec[2 * onset + 1]) <= ONSET_LEVEL)
+        onset++;
+    if (onset == frames) onset = 0;
+    printf("TH> audio %u %d %u\n", (unsigned)frames, WINDOW_FRAMES, (unsigned)onset);
+    for (size_t a = onset; a < frames; a += WINDOW_FRAMES) {
+        size_t b = a + WINDOW_FRAMES < frames ? a + WINDOW_FRAMES : frames;
         double sl = 0, sr = 0;
         int peak = 0, zl = 0, zr = 0;
         for (size_t i = a; i < b; i++) {

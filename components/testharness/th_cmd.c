@@ -43,8 +43,11 @@ static void post(ui_ev_t event)
 
 /* the UI loop (ui.c) ignores button edges less than 120 ms apart and reports a long press
  * when the button is held for 500 ms */
+static int64_t last_press_us;
+
 static void press(int hold_ms)
 {
+    last_press_us = esp_timer_get_time();
     post(EV_ENC1_BT_DWN);
     sleep_ms(hold_ms);
     post(EV_ENC1_BT_UP);
@@ -76,6 +79,10 @@ int th_exec(const char *cmd, const char *val)
     } else if (strcmp(cmd, "idle") == 0) {
         /* the clock redraws every second, so quiet times are short */
         int quiet_ms = val ? n : 300;
+        /* a button press starts the UI's 500 ms long-press timer, and some menus draw only
+         * when it fires (the preset list, for one): wait for it first */
+        int64_t timer_done = last_press_us + 550 * 1000LL;
+        while (esp_timer_get_time() < timer_done) sleep_ms(20);
         int64_t end = esp_timer_get_time() + 10 * 1000000LL;
         while (esp_timer_get_time() - display_fb_last_write_us() < quiet_ms * 1000LL) {
             if (esp_timer_get_time() > end) {

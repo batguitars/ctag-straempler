@@ -14,7 +14,7 @@ section.
 ## On the module
 
 Currently flashed: **test build** of `simulator` (firmware with the screensaver, plus the
-test harness up to step 3). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
+test harness up to step 4). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
 (incl. GMT/BST), uploads at any time with names up to 64 characters, freesound tag and
@@ -48,7 +48,7 @@ Not yet tested on the hardware:
 | 1 | display, encoder, SD card image, headless scripts | done (`514f120`) |
 | 2 | audio engine, sound output, CV inputs, pots, triggers, WAV recording | done (`91f570e`) |
 | 3 | network: freesound (libcurl), web page and REST API on localhost | not started |
-| 4 | headless tests in CI, QEMU boot test | not started |
+| 4 | `compare.py`: same lines on module and simulator, compares screens, audio, state | done. With a copy of the module's card: 16 menu screens, `state` and 5 recordings (gates and triggers on both inputs) match; the only difference is the version string on the About screen. Found and fixed on the way: `idle` returned before the long-press timer drew some menus; audio windows now start at the onset; the simulator played stale sample data after a retrigger (`99acba6`) |
 
 Notes: built with ASan/UBSan, which found the firmware bugs above. On this VM the sound
 device needs 2048-frame buffers (smaller ones made PipeWire overrun and play at 92 %).
@@ -62,13 +62,16 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 | 1 | serial command protocol; encoder commands, `state`, `ping`; same commands in the simulator (`--stdin`); `th.py` | done (`f719827`), tested on the module: 12 navigation steps match the simulator |
 | 2 | `shot` (from the screen copy in `components/display`), `idle`, `reboot`, `saver` | done. On the module: 8 menu screens match the simulator pixel for pixel wherever they show the same content (differences: SD card contents, version string, clock); screensaver on/off via `saver` and the encoder |
 | 3 | `trig`, `gate`, `cv`, `rec`, `audio` (summary per 50 ms; `th.py` saves CSV) | done (`feat(testharness): trigger and CV inputs`). Simulator: gate plays the sample and stops with it, CV 1 routed to volume scales it 100/25/0 %. Module: silence without input, `gate:1` and `trig:2` play the slots' samples (550 ms and 2 s decaying), `cv` accepted |
-| 4 | script comparing module and simulator (screens, audio, state) | not started |
+| 4 | `compare.py`: same lines on module and simulator, compares screens, audio, state | in progress, uncommitted: works against the module with the simulator's test card (it reported exactly the differences in card contents); next: a run with a copy of the module's own card |
+
+## Decisions
+
+- Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
+  the preset's CV Matrix routes them. The unused direct filter code (`apply_voice_fx` in
+  `dsp_lib.c`) stays uncalled.
 
 ## Open issues
 
-- The pots set nothing directly: `apply_voice_fx` (`dsp_lib.c`), which would make them
-  filter controls, is never called. They act only as matrix sources CV 5-8. Intended or
-  not is unknown.
 
 - The serial connection to the module dropped once (no data, even after a reset); a
   USB replug fixed it. Cause unknown.

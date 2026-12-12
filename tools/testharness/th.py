@@ -8,7 +8,8 @@ harness's replies and waits for "TH> done".
 
 "shot:FILE.png" saves the display as FILE.png (a bare "shot": shot-N.png). "audio:FILE.csv"
 saves the summary of a recording ("rec:MS" first) as FILE.csv (a bare "audio" prints it):
-one row per 50 ms with RMS left/right, peak and rough pitch (zero crossings). "reboot" must be
+one row per 50 ms from the first sound, with RMS left/right, peak and rough pitch (zero
+crossings). "reboot" must be
 the last command on its line; the tool then waits until the harness is ready again.
 
 The module must run a test build (sdkconfig.test, see components/testharness). Opening the
@@ -99,7 +100,9 @@ class Shot:
             rgb += bytes(self.data[i + 1:i + 4]) * self.data[i]
         if len(rgb) != self.w * self.h * 3:
             raise ValueError(f"screenshot has {len(rgb) // 3} pixels, expected {self.w * self.h}")
-        write_png(path, self.w, self.h, bytes(rgb))
+        self.rgb = bytes(rgb)
+        if path:
+            write_png(path, self.w, self.h, self.rgb)
         return len(self.data)
 
 
@@ -119,6 +122,105 @@ def audio_names(cmd):
     return [tok.partition(":")[2] or None for tok in cmd.split() if tok.partition(":")[0] == "audio"]
 
 
+def open_target(port=None, baud=115200, sim_binary=None, sim_args=(), timeout=60):
+    """the module (port) or a headless simulator, ready for commands"""
+    if port:
+        return Serial(port, baud)
+    t = Sim(sim_binary, list(sim_args))
+    deadline = time.time() + timeout
+    while (line := t.readline(deadline)) is not None:   # wait until the simulator listens
+        if line == PREFIX + "ready":
+            break
+    return t
+
+
+class Result:
+    """what one command line brought back"""
+
+    def __init__(self, cmd):
+        self.cmd = cmd
+        self.ok = True
+        self.replies = []    # the harness's other replies, without "TH> "
+        self.shots = []      # (path, Shot) in order
+        self.audio = []      # (path or None, frames, rows): rows of [ms, rms_l, rms_r, peak, hz_l, hz_r]
+        self.states = []     # parsed "state" replies
+
+
+def run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
+    """sends one command line and collects the replies until "TH> done" (or "ready" after
+    a reboot). save: write the shot and audio files named in the line."""
+    import json
+    r = Result(cmd)
+    t.send(cmd)
+    names = shot_names(cmd, counter)
+    anames = audio_names(cmd)
+    rebooting = cmd.split()[-1:] == ["reboot"]
+    end_marker = PREFIX + ("ready" if rebooting else "done")
+    deadline = time.time() + timeout
+    shot = audio = None
+    while True:
+        line = t.readline(deadline)
+        if line is None:
+            r.replies.append(f"timeout: no '{end_marker[len(PREFIX):]}' (is it a test build?)")
+            r.ok = False
+            break
+        if line == end_marker or line == PREFIX + "done":   # "done": the reboot failed
+            break
+        if not line.startswith(PREFIX):
+            if on_line:
+                on_line(line, log=True)
+            continue
+        body = line[len(PREFIX):]
+        if body.startswith("shot "):
+            shot = Shot(body)
+        elif body.startswith("shotdata ") and shot:
+            shot.add(body[9:])
+        elif body.startswith("shotend ") and shot:
+            path = names.pop(0) if names else f"shot-{counter[0]}.png"
+            try:
+                n = shot.finish(body, path if save else None)
+                r.shots.append((path, shot))
+                msg = f"saved {path} ({shot.w}x{shot.h}, {n} bytes)" if save else f"shot {path}"
+            except ValueError as e:
+                msg, r.ok = f"err {path}: {e}", False
+            r.replies.append(msg)
+            on_line and on_line(msg)
+            shot = None
+        elif body.startswith("audio "):
+            audio = [anames.pop(0) if anames else None, int(body.split()[1]), []]
+            if not audio[0]:
+                on_line and on_line(body)
+        elif body.startswith("audiowin ") and audio:
+            audio[2].append([int(v) for v in body[9:].split()])
+            if not audio[0]:
+                on_line and on_line(body)
+        elif body == "audioend" and audio:
+            path, frames, rows = audio
+            r.audio.append(tuple(audio))
+            if path and save:
+                with open(path, "w") as f:
+                    f.write("ms,rms_l,rms_r,peak,hz_l,hz_r\n")
+                    f.writelines(",".join(map(str, row)) + "\n" for row in rows)
+                msg = (f"saved {path} ({frames * 1000 // 44100} ms, {len(rows)} windows from "
+                       f"{rows[0][0] if rows else 0} ms, sound in {sum(1 for row in rows if row[3] > 0)})")
+                r.replies.append(msg)
+                on_line and on_line(msg)
+            elif not path:
+                on_line and on_line(body)
+            audio = None
+        else:
+            if body.startswith("err"):
+                r.ok = False
+            if body.startswith("state "):
+                try:
+                    r.states.append(json.loads(body[6:]))
+                except ValueError:
+                    pass
+            r.replies.append(body)
+            on_line and on_line(body)
+    return r
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -133,82 +235,22 @@ def main():
     ap.add_argument("lines", nargs="+", help="command lines, e.g. \"fwd:2 long state\"")
     a = ap.parse_args()
 
-    if a.port:
-        t = Serial(a.port, a.baud)
-    else:
-        t = Sim(a.sim_binary, ["--sd", a.sd] if a.sd else [])
-
-    def handle(line):
-        if line.startswith(PREFIX):
-            print(line[len(PREFIX):], flush=True)
+    def show(line, log=False):
+        if not log:
+            print(line, flush=True)
         elif a.log:
             print("| " + line, flush=True)
 
+    t = open_target(a.port, a.baud, a.sim_binary, ["--sd", a.sd] if a.sd else [], a.timeout)
     ok = True
     try:
-        if a.sim:  # wait until the simulator is listening
-            deadline = time.time() + a.timeout
-            while (line := t.readline(deadline)) is not None:
-                handle(line) if line != PREFIX + "ready" else None
-                if line == PREFIX + "ready":
-                    break
         counter = [0]
         for cmd in a.lines:
-            t.send(cmd)
-            names = shot_names(cmd, counter)
-            anames = audio_names(cmd)
-            audio = None   # rows of the audio summary being saved
-            rebooting = cmd.split()[-1:] == ["reboot"] if cmd.split() else False
-            end_marker = PREFIX + ("ready" if rebooting else "done")
-            deadline = time.time() + a.timeout
-            shot = None
-            while True:
-                line = t.readline(deadline)
-                if line is None:
-                    print(f"timeout: no '{end_marker[len(PREFIX):]}' for '{cmd}' (is it a test build?)",
-                          file=sys.stderr)
-                    ok = False
-                    break
-                if line == end_marker or line == PREFIX + "done":   # "done": the reboot failed
-                    break
-                if line.startswith(PREFIX + "shot "):
-                    shot = Shot(line[len(PREFIX):])
-                    continue
-                if line.startswith(PREFIX + "shotdata ") and shot:
-                    shot.add(line[len(PREFIX) + 9:])
-                    continue
-                if line.startswith(PREFIX + "shotend ") and shot:
-                    path = names.pop(0) if names else f"shot-{counter[0]}.png"
-                    try:
-                        n = shot.finish(line[len(PREFIX):], path)
-                        print(f"saved {path} ({shot.w}x{shot.h}, {n} bytes)", flush=True)
-                    except ValueError as e:
-                        print(f"err {path}: {e}", flush=True)
-                        ok = False
-                    shot = None
-                    continue
-                if line.startswith(PREFIX + "audio "):
-                    path = anames.pop(0) if anames else None
-                    if path:
-                        audio = (path, line[len(PREFIX):].split()[1:], [])
-                        continue
-                if audio and line.startswith(PREFIX + "audiowin "):
-                    audio[2].append(line[len(PREFIX) + 9:].split())
-                    continue
-                if audio and line == PREFIX + "audioend":
-                    path, (frames, _), rows = audio
-                    with open(path, "w") as f:
-                        f.write("ms,rms_l,rms_r,peak,hz_l,hz_r\n")
-                        f.writelines(",".join(r) + "\n" for r in rows)
-                    loud = [r for r in rows if int(r[3]) > 0]
-                    print(f"saved {path} ({int(frames) * 1000 // 44100} ms, {len(rows)} windows, "
-                          f"sound in {len(loud)})", flush=True)
-                    audio = None
-                    continue
-                if line.startswith(PREFIX + "err"):
-                    ok = False
-                handle(line)
-            if not ok:
+            r = run_line(t, cmd, counter, a.timeout, on_line=show)
+            if not r.ok:
+                if r.replies and r.replies[-1].startswith("timeout"):
+                    print(f"{r.replies[-1]} for '{cmd}'", file=sys.stderr)
+                ok = False
                 break
     finally:
         t.close()

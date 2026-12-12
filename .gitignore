@@ -6,3 +6,4 @@ sdkconfig.old
 components/.DS_Store
 components/drivers/.DS_Store
 managed_components/
+__pycache__/

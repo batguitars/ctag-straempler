@@ -60,4 +60,9 @@ builds. A set CV value or trigger replaces the input's until released, so the mo
 own jacks and pots are ignored meanwhile. CV values only change the sound where the
 preset's matrix routes them.
 
-Planned: a script comparing module and simulator.
+`tools/testharness/compare.py` runs the same command lines on the module and in the
+simulator at once and compares the screenshots (pixel by pixel; the clock and regions
+given with `--ignore` left out), the audio summaries (aligned at the first sound, within a
+tolerance), `state` and the other replies. It reboots the module first and gives the
+simulator a card made from a copy of the module's (`--card DIR`), so both start alike;
+`OUT/report.md` lists what differs, `OUT/diff-*.png` shows where.
