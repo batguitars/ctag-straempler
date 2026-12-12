@@ -179,6 +179,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
             if(_state_json != NULL)cfgData = (cJSON*) _state_json;  
             else cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            ESP_LOGI("SETTINGS", "Settings menu entered (%s)", _state_json != NULL ? "returning from input, edits kept" : "loaded CONFIG.JSN");
             if(cfgData != NULL){
                 settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
                 if(settings != NULL)menuTFTPrintSettings(settings);
@@ -207,6 +208,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(menu_items[menu_pos] != SID_TIMEZONE){
+                ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
                 return M_SETTINGS_INPUT;
@@ -217,10 +219,16 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_LONG_PRESS: ;
             int wifiChanged = wifiSettingsChanged(settings);
+            ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
             //replace tz_shift value
             cJSON_ReplaceItemInObjectCaseSensitive(settings, "tz_shift", cJSON_CreateNumber(tz_shift));
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
+            {
+                // read back so the log shows whether the new values really reached the SD card
+                int stillChanged = wifiSettingsChanged(settings);
+                ESP_LOGI("SETTINGS", "CONFIG.JSN %s", stillChanged ? "NOT updated (write failed?)" : "written");
+            }
             //set token 
             cJSON *token = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
             if(cJSON_IsString(token)) freesoundSetToken(token->valuestring);
@@ -291,6 +299,8 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                     snprintf(input, sizeof(input), "%.*s", max_len, val->valuestring);
                     pos = menuTFTPrintAllCharSettings(input);
                 }
+                ESP_LOGI("SETTINGS", "Input for '%s': current length %d, max %d%s", settings_keys[menu_pos], pos, max_len,
+                         cJSON_IsString(val) ? "" : " (key missing in CONFIG.JSN)");
             }else ESP_LOGE("SETTINGS", "_state_json is NULL");
         case EV_FWD:
             c++;
@@ -305,6 +315,7 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             switch(c_list[c]){
                 case '^':
+                    ESP_LOGI("SETTINGS", "Input for '%s' cancelled, value unchanged", settings_keys[menu_pos]);
                     _state_data = NULL;
                     menuTFTFlushMenuDataRect();
                     return M_SETTINGS;
@@ -316,8 +327,13 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                     menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
                     break;
                 case '=':
-                    if(pos == 0) break;
+                    if(pos == 0){
+                        ESP_LOGW("SETTINGS", "'=' ignored: value is empty");
+                        break;
+                    }
                     input[pos] = '\0';
+                    ESP_LOGI("SETTINGS", "Accepted new value for '%s' (length %d)%s", settings_keys[menu_pos], pos,
+                             settings != NULL ? "" : " but settings object is NULL, NOT stored");
                     if(settings != NULL){
                         const char *key = settings_keys[menu_pos];
                         if(cJSON_GetObjectItemCaseSensitive(settings, key) != NULL)
