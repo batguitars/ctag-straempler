@@ -23,6 +23,7 @@
 #include "timer_utils.h"
 #include "audio.h"
 #include "rest-api.h"
+#include "display.h"
 #include "testharness.h"
 
 #define SPI_BUS TFT_HSPI_HOST
@@ -52,6 +53,12 @@ static void ui_ev_loop(void* pvParams)
         if(xQueueReceive(ui_evt_queue, &ev, portMAX_DELAY)) {
             
             static ui_ev_t btn_state = EV_NONE, btn_serviced = 0; 
+            // the screensaver takes the encoder action that wakes it up
+            if((ev.event == EV_ENC1_FWD || ev.event == EV_ENC1_BWD ||
+                ev.event == EV_ENC1_BT_DWN || ev.event == EV_ENC1_BT_UP) && screensaverInput(ev.event))
+                continue;
+            if(ev.event == EV_TIMER_REPEATING_SLOW) screensaverTick();
+            if(ev.event == EV_SCREENSAVER_START){ screensaverStart(); continue; }
             switch(ev.event){
                 case EV_ENC1_FWD:
                     menuProcessEvent(EV_FWD, NULL);

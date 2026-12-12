@@ -1,12 +1,14 @@
 /*
  * Simulator: replaces the TFT library's tftspi.c. The library's drawing code (tft.c, fonts)
  * is compiled unchanged and calls these low-level functions with screen coordinates; they
- * write into a framebuffer that the SDL window shows (sim/src/main.c).
+ * write into a framebuffer, the panel, which the SDL window shows (sim/src/main.c). As on
+ * the module, the library's calls pass through components/display first (linker --wrap),
+ * which keeps a copy and holds the menus off the panel while the screensaver shows.
  */
 #include <string.h>
-#include <stdatomic.h>
 #include "tftspi.h"
 #include "tft_sim.h"
+#include <stdatomic.h>
 
 /* globals the TFT library expects from tftspi.c */
 uint8_t gray_scale = 0;
@@ -57,6 +59,12 @@ void TFT_pushColorRep(int x1, int y1, int x2, int y2, color_t data, uint32_t len
     window_fill(x1, y1, x2, y2, len, NULL, data);
 }
 
+static color_t panel_get(int x, int y)
+{
+    if (x < 0 || y < 0 || x >= _width || y >= _height) return (color_t){0, 0, 0};
+    return fb[y * SIM_FB_MAX + x];
+}
+
 int read_data(int x1, int y1, int x2, int y2, int len, uint8_t *buf, uint8_t set_sp)
 {
     (void)set_sp;
@@ -64,18 +72,14 @@ int read_data(int x1, int y1, int x2, int y2, int len, uint8_t *buf, uint8_t set
     memset(buf, 0, (size_t)len * sizeof(color_t) + 1);
     int x = x1, y = y1;
     for (int i = 0; i < len; i++) {
-        color_t c = (x >= 0 && y >= 0 && x < _width && y < _height) ? fb[y * SIM_FB_MAX + x] : (color_t){0, 0, 0};
+        color_t c = panel_get(x, y);
         memcpy(buf + 1 + i * sizeof(color_t), &c, sizeof(color_t));
         if (++x > x2) { x = x1; if (++y > y2) y = y1; }
     }
     return 0;
 }
 
-color_t readPixel(int16_t x, int16_t y)
-{
-    if (x < 0 || y < 0 || x >= _width || y >= _height) return (color_t){0, 0, 0};
-    return fb[y * SIM_FB_MAX + x];
-}
+color_t readPixel(int16_t x, int16_t y) { return panel_get(x, y); }
 
 void _tft_setRotation(uint8_t rot)
 {
@@ -137,7 +141,7 @@ void sim_display_copy_rgb(uint8_t *out, int w, int h)
 {
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
-            color_t c = fb[y * SIM_FB_MAX + x];
+            color_t c = panel_get(x, y);
             uint8_t *p = out + (y * w + x) * 3;
             p[0] = c.r;
             p[1] = c.g;

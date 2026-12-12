@@ -9,6 +9,13 @@ void applyTimezone(int idx);           // sets TZ, so localtime() shows local ti
 int initTimezone(void);                // loads the zone from CONFIG.JSN and applies it
 void storeTimezone(cJSON *settings, int idx);
 
+// Screensaver setting: an index into the timeouts offered in Settings (Off, 1 min, ...)
+int screensaverOptionCount(void);
+const char *screensaverLabel(int idx);
+void applyScreensaver(int idx);        // sets the screensaver's timeout
+int initScreensaver(void);             // loads the timeout from CONFIG.JSN and applies it
+void storeScreensaver(cJSON *settings, int idx);
+
 /**
  * @brief compares current in memory wifi-settings with wifi-settings in config.jsn
  * 

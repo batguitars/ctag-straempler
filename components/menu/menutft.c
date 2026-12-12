@@ -1189,6 +1189,11 @@ void menuTFTPrintTime(void){
 }
 
 void menuTFTPrintTimezone(const char** items, const int* n_items, const char *label){
+    menuTFTPrintSettingValue(items, n_items, "Timezone", label);
+}
+
+// prints the value of the settings row called row (e.g. "Timezone") in the value column
+void menuTFTPrintSettingValue(const char** items, const int* n_items, const char *row, const char *label){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height); 
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
@@ -1197,7 +1202,7 @@ void menuTFTPrintTimezone(const char** items, const int* n_items, const char *la
     _cur_row = 0;
     for(int i = 0; i < *n_items; i++)
     {
-        if(strcasecmp(items[i],"Timezone") == 0) _cur_row = i; 
+        if(strcasecmp(items[i], row) == 0) _cur_row = i; 
     }
     menuTFTFlushValue(0, _cur_row, NULL, NULL, &_bg);
     snprintf(buf, sizeof(buf), "%s", label);

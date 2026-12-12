@@ -730,24 +730,32 @@ void decExtInValue(ext_in_data_t* extin, int index){
     }
 }
 
-void incSettingsItem(int *tz, int index){
+void incSettingsItem(int *value, int index){
     switch (index)
     {
         case SID_TIMEZONE:
-            *tz = (*tz + 1) % timezoneCount();
-            applyTimezone(*tz);
+            *value = (*value + 1) % timezoneCount();
+            applyTimezone(*value);
+            break;
+        case SID_SCREENSAVER:
+            *value = (*value + 1) % screensaverOptionCount();
+            applyScreensaver(*value);
             break;
         default:
             break;
     }
 }
 
-void decSettingsItem(int *tz, int index){
+void decSettingsItem(int *value, int index){
     switch (index)
     {
         case SID_TIMEZONE:
-            *tz = (*tz + timezoneCount() - 1) % timezoneCount();
-            applyTimezone(*tz);
+            *value = (*value + timezoneCount() - 1) % timezoneCount();
+            applyTimezone(*value);
+            break;
+        case SID_SCREENSAVER:
+            *value = (*value + screensaverOptionCount() - 1) % screensaverOptionCount();
+            applyScreensaver(*value);
             break;
         default:
             break;

@@ -81,7 +81,8 @@ typedef enum{
     SID_WIFI_SSID,
     SID_WIFI_PASSWD,
     SID_APIKEY,
-    SID_TIMEZONE
+    SID_TIMEZONE,
+    SID_SCREENSAVER
 } submenu_ids_t;
 
 typedef enum{

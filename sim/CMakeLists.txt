@@ -53,6 +53,7 @@ file(GLOB FW_SRCS
     ${FW}/components/audio/*.c               # the audio engine; its I2S/ADC/GPIO are in src/audio_sim.c
     ${FW}/components/testharness/th_cmd.c    # test harness commands, as on the module's console
     ${FW}/components/testharness/th_state.c
+    ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
 
@@ -79,6 +80,7 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/audio/include
     ${FW}/components/drivers/include
     ${FW}/components/testharness/include
+    ${FW}/components/display/include
     ${FW}/components/freesound/include
     ${FW}/components/rest-api/include
     ${FW}/components/wifi/include
@@ -100,7 +102,9 @@ set_source_files_properties(${SIM_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextr
 # /sdcard paths go to the SD card image (src/sdcard_sim.c)
 target_link_options(straempler-sim PRIVATE
     -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
-    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
+    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir
+    # as in the firmware: the TFT library's drawing passes through components/display
+    -Wl,--wrap=drawPixel,--wrap=send_data,--wrap=TFT_pushColorRep)
 
 if(SIM_SANITIZE)
     target_compile_options(straempler-sim PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

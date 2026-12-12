@@ -55,6 +55,7 @@ void menuTFTPrintExtInValues(ext_in_data_t* data, int);
 //Additional UI
 void menuTFTPrintTime(void);
 void menuTFTPrintTimezone(const char** items, const int* n_items, const char *label);
+void menuTFTPrintSettingValue(const char** items, const int* n_items, const char *row, const char *label);
 void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int);
 void menuTFTInitPlaymodeIndicators();
 void menuTFTPrintADSRCurve(adsr_data_t* data);

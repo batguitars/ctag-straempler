@@ -1,4 +1,5 @@
 #include "menu_config.h"
+#include "display.h"
 #include "string.h"
 #include "fileio.h"
 #include "esp_log.h"
@@ -70,6 +71,52 @@ int initTimezone(void){
     cJSON_Delete(root);
     applyTimezone(idx);
     return idx;
+}
+
+// Screensaver timeouts offered in Settings, in minutes (0: off); stored in CONFIG.JSN as
+// settings.screensaver. Without it in the file: SCREENSAVER_DEFAULT.
+static const int screensaver_minutes[] = {0, 1, 2, 5, 10, 15, 30, 60};
+#define SCREENSAVER_DEFAULT 4   // 10 min
+
+int screensaverOptionCount(void){
+    return sizeof(screensaver_minutes) / sizeof(screensaver_minutes[0]);
+}
+
+const char *screensaverLabel(int idx){
+    static const char *const labels[] = {"Off", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min", "60 min"};
+    _Static_assert(sizeof(labels) / sizeof(labels[0]) == sizeof(screensaver_minutes) / sizeof(screensaver_minutes[0]),
+                   "a label for every screensaver timeout");
+    if(idx < 0 || idx >= screensaverOptionCount()) idx = SCREENSAVER_DEFAULT;
+    return labels[idx];
+}
+
+void applyScreensaver(int idx){
+    if(idx < 0 || idx >= screensaverOptionCount()) idx = SCREENSAVER_DEFAULT;
+    screensaverSetTimeout(screensaver_minutes[idx]);
+    ESP_LOGI("MENU", "Screensaver %s", screensaverLabel(idx));
+}
+
+int initScreensaver(void){
+    int idx = SCREENSAVER_DEFAULT;
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    cJSON *ss = cJSON_GetObjectItemCaseSensitive(settings, "screensaver");
+    if(cJSON_IsNumber(ss)){
+        for(int i = 0; i < screensaverOptionCount(); i++){
+            if(screensaver_minutes[i] == ss->valueint){ idx = i; break; }
+        }
+    }
+    cJSON_Delete(root);
+    applyScreensaver(idx);
+    return idx;
+}
+
+void storeScreensaver(cJSON *settings, int idx){
+    if(settings == NULL) return;
+    if(idx < 0 || idx >= screensaverOptionCount()) idx = SCREENSAVER_DEFAULT;
+    cJSON *minutes = cJSON_CreateNumber(screensaver_minutes[idx]);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "screensaver", minutes))
+        cJSON_AddItemToObject(settings, "screensaver", minutes);
 }
 
 void storeTimezone(cJSON *settings, int idx){

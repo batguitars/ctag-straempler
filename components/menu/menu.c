@@ -49,6 +49,7 @@ static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 static int current_fb_pos = 0;
 static int tz_index = 0;   // see timezoneLabel()
+static int ss_index = 0;   // see screensaverLabel()
 static menu_fb_state_t fb_state;
 
 menusys_t *_ms = NULL;
@@ -168,7 +169,7 @@ static int more_def_handler(int it_id, int event, void* event_data){
 }
 
 static int settings_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE};
+    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
@@ -184,6 +185,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
                 if(settings != NULL)menuTFTPrintSettings(settings);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
             }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
             break;
         case EV_FWD:
@@ -191,6 +193,9 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 menu_pos++;
                 if(menu_pos >= items) menu_pos = 0;
                 menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
+            }else if(menu_items[menu_pos] == SID_SCREENSAVER){
+                incSettingsItem(&ss_index, SID_SCREENSAVER);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
             }else{
                 incSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -201,13 +206,16 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 menu_pos--;
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
+            }else if(menu_items[menu_pos] == SID_SCREENSAVER){
+                decSettingsItem(&ss_index, SID_SCREENSAVER);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
             }else{
                 decSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
             }
             break;
         case EV_SHORT_PRESS:
-            if(menu_items[menu_pos] != SID_TIMEZONE){
+            if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
@@ -221,6 +229,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             int wifiChanged = wifiSettingsChanged(settings);
             ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
             storeTimezone(settings, tz_index);
+            storeScreensaver(settings, ss_index);
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             {
@@ -2549,6 +2558,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
+    ss_index = initScreensaver();
     TFT_fillScreen(TFT_BLACK);
     TFT_resetclipwin();
     menuTFTPrintMainMenus();
