@@ -19,6 +19,7 @@
 #include "fileio.h"
 #include "sdcard_sim.h"
 #include "sim_input.h"
+#include "testharness.h"
 
 
 /* ------------------------------------------------------------------ SD card (drivers/storage.c) */
@@ -39,7 +40,11 @@ void unmountSDStorage(void) {}
 
 static QueueHandle_t input_queue;
 
-void initGPIO(QueueHandle_t q) { input_queue = q; }
+void initGPIO(QueueHandle_t q)
+{
+    input_queue = q;
+    th_init(q);   /* the test harness's encoder commands (components/testharness) */
+}
 
 void sim_input_post(ui_ev_t event)
 {

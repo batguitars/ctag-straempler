@@ -1,0 +1,76 @@
+/*
+ * Test harness: the firmware's state as JSON, for tests and for comparing the module with
+ * the simulator. Fields that differ by nature between the two (uptime, heap) are under
+ * "info"; everything else should match after the same commands on the same SD card.
+ * Never includes the WiFi SSID, password or freesound API key.
+ */
+#include <stdlib.h>
+#include <string.h>
+#include "cJSON.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "menusys.h"
+#include "menu_types.h"
+#include "fileio.h"
+#include "wifi.h"
+#include "testharness.h"
+
+extern menusys_t *_ms;   /* menu.c */
+
+/* names of menu_ids_t (menu_types.h), in order from M_MAIN */
+static const char *const menu_names[] = {
+    "main", "play", "slot", "slot_typeselect", "slot_filebrowser", "slot_decoding", "slot_user",
+    "browse", "browse_tag", "browse_tag_results", "browse_search", "browse_id", "browse_id_result",
+    "browse_user", "more", "settings", "settings_input", "about", "voice", "voice0", "voice1",
+    "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
+    "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
+    "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete",
+};
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_PRESET_BANK_DELETE - M_MAIN + 1,
+               "menu_names must list every menu_ids_t");
+
+static void copy_string(cJSON *to, const char *name, const cJSON *from)
+{
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(from, name);
+    if (cJSON_IsString(it)) cJSON_AddStringToObject(to, name, it->valuestring);
+}
+
+char *th_state_json(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return NULL;
+
+    int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
+    cJSON_AddNumberToObject(root, "menu", id);
+    cJSON_AddStringToObject(root, "menu_name",
+                            id >= M_MAIN && id <= M_PRESET_BANK_DELETE ? menu_names[id - M_MAIN] : "?");
+    cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
+
+    /* the parts of CONFIG.JSN that are not secrets */
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    if (cfg) {
+        const cJSON *slots = cJSON_GetObjectItemCaseSensitive(cfg, "slots");
+        cJSON *out_slots = cJSON_AddArrayToObject(root, "slots");
+        const cJSON *slot;
+        cJSON_ArrayForEach(slot, slots) {
+            cJSON *s = cJSON_CreateObject();
+            copy_string(s, "name", slot);
+            copy_string(s, "file", slot);
+            cJSON_AddItemToArray(out_slots, s);
+        }
+        const cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfg, "settings");
+        copy_string(root, "bank", settings);
+        copy_string(root, "preset", settings);
+        copy_string(root, "timezone", settings);
+        cJSON_Delete(cfg);
+    }
+
+    cJSON *info = cJSON_AddObjectToObject(root, "info");
+    cJSON_AddNumberToObject(info, "uptime_ms", (double)(esp_timer_get_time() / 1000));
+    cJSON_AddNumberToObject(info, "heap_free", esp_get_free_heap_size());
+    cJSON_AddNumberToObject(info, "heap_min_free", esp_get_minimum_free_heap_size());
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return out;
+}

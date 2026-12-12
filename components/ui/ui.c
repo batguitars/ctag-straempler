@@ -23,6 +23,7 @@
 #include "timer_utils.h"
 #include "audio.h"
 #include "rest-api.h"
+#include "testharness.h"
 
 #define SPI_BUS TFT_HSPI_HOST
 
@@ -219,4 +220,7 @@ void initUI(){
     freesoundInit(ui_ev_queue);
     initMP3Engine(ui_ev_queue);
     startRestAPI(ui_ev_queue);
+
+    // test builds only (sdkconfig.test): commands from the serial console
+    TH_START(ui_ev_queue);
 }

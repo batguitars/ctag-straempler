@@ -1,0 +1,12 @@
+menu "Test harness"
+
+config STRAEMPLER_TEST_HARNESS
+    bool "Test harness: drive the module over the serial console"
+    default n
+    help
+        For automated tests (and comparing the module with the desktop simulator):
+        reads commands from the serial console (encoder turns and presses, state
+        queries) and answers on lines starting with "TH> ". Only for test builds,
+        see sdkconfig.test; off, the harness takes no space.
+
+endmenu

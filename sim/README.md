@@ -37,7 +37,7 @@ project's `sdkconfig` (or `sdkconfig.defaults`) at build time.
 
 ```
 straempler-sim [--sd FILE] [--sd-size MB] [--import DIR] [--export DIR] [--scale N]
-               [--no-wifi] [--headless] [--script CMDS]
+               [--no-wifi] [--mute] [--wav FILE] [--headless] [--script CMDS] [--stdin]
 ```
 
 | Key | Encoder |
@@ -99,7 +99,13 @@ bank on it, as on a blank card.
 | `cv:N=VALUE` | set CV N (1-8, see above) to VALUE (0-4095) |
 | `shot:FILE.png` | screenshot of the display |
 | `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |
+| `state` | the firmware's state as JSON (`TH> state {...}`) |
 | `quit` | exit |
+
+The encoder commands and `state` are the firmware's test harness
+(`components/testharness`), which a test build of the module runs from its serial
+console. `--stdin` reads command lines from standard input and answers like the module
+does (`TH> ...`, then `TH> done`), so `tools/testharness/th.py` drives either.
 
 ```sh
 # open Settings and take a picture of it, without a window

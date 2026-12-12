@@ -26,6 +26,7 @@
 #include "png_write.h"
 #include "audio_sim.h"
 #include "panel_sim.h"
+#include "testharness.h"
 
 #define WINDOW_TITLE "CTAG Strämpler simulator"
 
@@ -51,6 +52,9 @@ static void usage(const char *prog)
            "  --script CMDS    play actions, e.g. \"wait:4000 fwd:2 press shot:a.png long quit\"\n"
            "                   fwd[:N] bwd[:N] press long wait:MS shot:FILE.png quit\n"
            "                   winshot:FILE.png (the whole window: display and panel)\n"
+           "                   state (the firmware's state as JSON, after \"TH> state \")\n"
+           "  --stdin          read command lines from standard input, answered like the module's\n"
+           "                   test harness on its serial console (\"TH> done\" after each line)\n"
            "                   trig:N (10 ms pulse on trigger N)  gate:N=MS  cv:N=VALUE (N 1-8, 0-4095)\n"
            "\n"
            "controls:\n"
@@ -86,60 +90,68 @@ static int save_screenshot(const char *name)
 
 static void msleep(int ms) { usleep((useconds_t)ms * 1000); }
 
-/* the encoder actions the module's UI loop expects: it debounces button edges < 120 ms apart */
-static void press(int hold_ms)
+/* simulator-only commands; the encoder and state commands are the firmware's test harness
+ * (components/testharness), the same as on the module's serial console */
+static int sim_exec(const char *tok, const char *val)
 {
-    sim_input_post(EV_ENC1_BT_DWN);
-    msleep(hold_ms);
-    sim_input_post(EV_ENC1_BT_UP);
-    msleep(200);
+    int n = val ? atoi(val) : 1;
+    if (strcmp(tok, "shot") == 0 && val) {
+        msleep(300);   /* let the screen settle */
+        save_screenshot(val);
+    } else if (strcmp(tok, "trig") == 0 && n >= 1 && n <= 2) {
+        sim_trig_set(n - 1, 1);
+        msleep(10);
+        sim_trig_set(n - 1, 0);
+        msleep(10);
+    } else if (strcmp(tok, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2) {
+        sim_trig_set(n - 1, 1);
+        msleep(atoi(strchr(val, '=') + 1));
+        sim_trig_set(n - 1, 0);
+        msleep(10);
+    } else if (strcmp(tok, "cv") == 0 && val && strchr(val, '=') && n >= 1 && n <= SIM_CV_CHANNELS) {
+        sim_cv_set(n - 1, atoi(strchr(val, '=') + 1));
+    } else if (strcmp(tok, "winshot") == 0 && val) {
+        msleep(300);
+        winshot_path = strdup(val);
+        while (winshot_path && running) msleep(10);
+    } else if (strcmp(tok, "quit") == 0) {
+        running = 0;
+    } else {
+        return th_exec(tok, val);
+    }
+    return 1;
+}
+
+/* runs a line of commands; with protocol set, answers like the module's serial console
+ * ("TH> err ...", then "TH> done") */
+static void run_line(const char *line, int protocol)
+{
+    char *s = strdup(line), *save = NULL;
+    for (char *tok = strtok_r(s, " ,;\t\r\n", &save); tok && running; tok = strtok_r(NULL, " ,;\t\r\n", &save)) {
+        char *val = strchr(tok, ':');
+        if (val) *val++ = '\0';
+        if (sim_exec(tok, val)) continue;
+        if (protocol) th_reply("err unknown command '%s'", tok);
+        else fprintf(stderr, "script: unknown command '%s'\n", tok);
+    }
+    free(s);
+    if (protocol) th_reply("done");
 }
 
 static void *script_thread(void *arg)
 {
-    char *s = strdup((const char *)arg), *save = NULL;
-    for (char *tok = strtok_r(s, " ,;\n", &save); tok && running; tok = strtok_r(NULL, " ,;\n", &save)) {
-        char *val = strchr(tok, ':');
-        if (val) *val++ = '\0';
-        int n = val ? atoi(val) : 1;
-        if (strcmp(tok, "fwd") == 0 || strcmp(tok, "bwd") == 0) {
-            for (int i = 0; i < n; i++) {
-                sim_input_post(tok[0] == 'f' ? EV_ENC1_FWD : EV_ENC1_BWD);
-                msleep(60);
-            }
-            msleep(150);
-        } else if (strcmp(tok, "press") == 0) {
-            press(100);
-        } else if (strcmp(tok, "long") == 0) {
-            press(800);
-        } else if (strcmp(tok, "wait") == 0) {
-            msleep(n);
-        } else if (strcmp(tok, "shot") == 0 && val) {
-            msleep(300);   /* let the screen settle */
-            save_screenshot(val);
-        } else if (strcmp(tok, "trig") == 0 && n >= 1 && n <= 2) {
-            sim_trig_set(n - 1, 1);
-            msleep(10);
-            sim_trig_set(n - 1, 0);
-            msleep(10);
-        } else if (strcmp(tok, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2) {
-            sim_trig_set(n - 1, 1);
-            msleep(atoi(strchr(val, '=') + 1));
-            sim_trig_set(n - 1, 0);
-            msleep(10);
-        } else if (strcmp(tok, "cv") == 0 && val && strchr(val, '=') && n >= 1 && n <= SIM_CV_CHANNELS) {
-            sim_cv_set(n - 1, atoi(strchr(val, '=') + 1));
-        } else if (strcmp(tok, "winshot") == 0 && val) {
-            msleep(300);
-            winshot_path = strdup(val);
-            while (winshot_path && running) msleep(10);
-        } else if (strcmp(tok, "quit") == 0) {
-            running = 0;
-        } else {
-            fprintf(stderr, "script: unknown command '%s'\n", tok);
-        }
-    }
-    free(s);
+    run_line((const char *)arg, 0);
+    return NULL;
+}
+
+/* --stdin: command lines on standard input, as on the module's serial console */
+static void *stdin_thread(void *arg)
+{
+    (void)arg;
+    char line[1024];
+    th_reply("ready");
+    while (running && fgets(line, sizeof(line), stdin)) run_line(line, 1);
+    running = 0;   /* end of input: quit */
     return NULL;
 }
 
@@ -148,13 +160,13 @@ int main(int argc, char **argv)
     const char *sd_image = "straempler-sd.img", *import_dir = NULL, *export_dir = NULL, *script = NULL;
     unsigned sd_size = 256;
     const char *wav_path = NULL;
-    int scale = 3, headless = 0, mute = 0;
+    int scale = 3, headless = 0, mute = 0, use_stdin = 0;
     static const struct option opts[] = {
         { "sd", required_argument, 0, 's' },     { "sd-size", required_argument, 0, 'z' },
         { "import", required_argument, 0, 'i' }, { "export", required_argument, 0, 'e' },
         { "scale", required_argument, 0, 'x' },  { "headless", no_argument, 0, 'H' },
         { "script", required_argument, 0, 'S' }, { "no-wifi", no_argument, 0, 'W' },
-        { "mute", no_argument, 0, 'm' },         { "wav", required_argument, 0, 'w' },
+        { "mute", no_argument, 0, 'm' },         { "stdin", no_argument, 0, 'I' },         { "wav", required_argument, 0, 'w' },
         { "help", no_argument, 0, 'h' },
         { 0, 0, 0, 0 },
     };
@@ -170,6 +182,7 @@ int main(int argc, char **argv)
         case 'S': script = optarg; break;
         case 'W': sim_wifi_connected = 0; break;
         case 'm': mute = 1; break;
+        case 'I': use_stdin = 1; break;
         case 'w': wav_path = optarg; break;
         default: usage(argv[0]); return c == 'h' ? 0 : 2;
         }
@@ -204,9 +217,9 @@ int main(int argc, char **argv)
 
     /* start the firmware */
     xTaskCreate(app_task, "main", 8192, NULL, 1, NULL);
-    if (script) {
+    if (script || use_stdin) {
         pthread_t th;
-        pthread_create(&th, NULL, script_thread, (void *)script);
+        pthread_create(&th, NULL, script ? script_thread : stdin_thread, (void *)script);
         pthread_detach(th);
     }
 

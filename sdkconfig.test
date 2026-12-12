@@ -1,0 +1,4 @@
+# Test build: sdkconfig.defaults plus the test harness (components/testharness).
+#   idf.py -B build-test -D SDKCONFIG=build-test/sdkconfig \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.test" build
+CONFIG_STRAEMPLER_TEST_HARNESS=y

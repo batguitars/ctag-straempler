@@ -51,6 +51,8 @@ file(GLOB FW_SRCS
     ${FW}/components/util/*.c
     ${FW}/components/helix/*.c
     ${FW}/components/audio/*.c               # the audio engine; its I2S/ADC/GPIO are in src/audio_sim.c
+    ${FW}/components/testharness/th_cmd.c    # test harness commands, as on the module's console
+    ${FW}/components/testharness/th_state.c
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
 
@@ -76,6 +78,7 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/util/include
     ${FW}/components/audio/include
     ${FW}/components/drivers/include
+    ${FW}/components/testharness/include
     ${FW}/components/freesound/include
     ${FW}/components/rest-api/include
     ${FW}/components/wifi/include
