@@ -1,0 +1,22 @@
+{
+ "id": 578526,
+ "url": "https://freesound.org/people/PanxoZerok/sounds/578526/",
+ "name": "Dog Snare.wav",
+ "tags": [
+  "Dnb",
+  "Drum",
+  "Random-name",
+  "Shot",
+  "Snappy",
+  "Snare",
+  "Transient",
+  "Weird-name"
+ ],
+ "description": "Dont ask why this is named like that lol, made using a lot of layers but the fundamental of the snare is synthesized, distorted the first miliseconds of the sample to make an snappy transient and make it cut throught the mix.\nFor the process i used analog modelled plugins such as exciters, tube saturators, preamps, coloring eqs, and compressors alongside with some digital modelled plugins such as CamelCrusher, Transient Shaper and SliceEQ both by Kilohearts, the compressor MJUCjr ny Klanghelm to amplify the waveform of the sample and finally a ClipShifter plugin, which i love it, to limit the snare aggresively.",
+ "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+ "type": "wav",
+ "channels": 2,
+ "duration": 0.458188,
+ "samplerate": 48000,
+ "username": "PanxoZerok"
+}

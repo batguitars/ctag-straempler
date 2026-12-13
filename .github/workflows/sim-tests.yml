@@ -1,0 +1,39 @@
+name: sim-tests
+
+# The firmware in the desktop simulator (sim/), headless, with AddressSanitizer and
+# UndefinedBehaviorSanitizer: unit tests (ctest) and the end-to-end test
+# tools/testharness/ci_test.py, which drives the menus through the test harness.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libsdl2-dev zlib1g-dev
+      - name: Build the simulator
+        run: |
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
+          cmake --build sim/build -j"$(nproc)"
+      - name: Unit tests
+        run: ctest --test-dir sim/build --output-on-failure
+      - name: End-to-end test
+        env:
+          SDL_AUDIODRIVER: dummy
+        run: python3 tools/testharness/ci_test.py --sim-binary sim/build/straempler-sim --out ci-out
+      - name: Keep the logs and card images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-out
+          path: ci-out
+          retention-days: 14

@@ -14,6 +14,9 @@
 #include "testharness.h"
 #include "display.h"
 
+// from audio.h (the audio component requires this one, so not included from there)
+void releaseAudioFile(const char *file);
+
 static QueueHandle_t ui_queue;
 
 void th_init(QueueHandle_t q) { ui_queue = q; }
@@ -128,9 +131,12 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(300);
     } else if (strcmp(cmd, "mv") == 0 && val && strchr(val, '=')) {
         // renames a file on the card (paths from the card's root), e.g. to take a slot's
-        // sound away and give it back
+        // sound away and give it back; a voice playing it lets go of it first (FatFS does not
+        // rename an open file)
         char from[96], to[96];
         const char *eq = strchr(val, '=');
+        snprintf(from, sizeof(from), "%.*s", (int)(eq - val), val);
+        releaseAudioFile(from);
         snprintf(from, sizeof(from), "/sdcard%.*s", (int)(eq - val), val);
         snprintf(to, sizeof(to), "/sdcard%s", eq + 1);
         if (rename(from, to) != 0) th_reply("err mv: cannot rename %s to %s", from, to);

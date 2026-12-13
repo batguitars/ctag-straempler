@@ -136,13 +136,29 @@ console), plus a few of the simulator's own:
 | `rec:MS` | record the audio output (at most 10 s) while the next commands run |
 | `audio` | wait for the recording's end and print a summary per 50 ms (`TH> audiowin ...`) |
 | `state` | the firmware's state as JSON (`TH> state {...}`) |
-| `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`) |
+| `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`); a voice playing it switches to silence first |
 | `ping` | `TH> pong` |
 | `shot:FILE.png` | screenshot of the display (with `--stdin`: sent as `TH> shot` lines, as from the module) |
 | `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |
 | `quit` | exit |
 
 `reboot` is a harness command too, but the simulator cannot restart itself and says so.
+
+### Tests (CI)
+
+GitHub Actions (`.github/workflows/sim-tests.yml`) builds the simulator on every push and
+pull request and runs, with the sanitizers on:
+
+- `ctest --test-dir sim/build`: unit tests (`sim/tests/`; now the sample rate converter)
+- `tools/testharness/ci_test.py`: boots the simulator on a card made from
+  `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
+  the test harness: missing slot files, decoding again with sample rate conversion, exact
+  RAW lengths, recorded pitch. Any sanitizer report fails it (except the known ones in the
+  helix decoder). On failure its logs and card images are kept as the run's `ci-out`
+  artifact.
+
+Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_test.py`
+(about a minute; output in `ci-out/`).
 
 ## How it works
 

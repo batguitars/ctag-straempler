@@ -1,0 +1,24 @@
+{
+ "id": 610124,
+ "url": "https://freesound.org/people/gis_sweden/sounds/610124/",
+ "name": "Snare_211201_5.wav",
+ "tags": [
+  "analog",
+  "drum",
+  "drum-sound",
+  "drums",
+  "eurorack",
+  "modular",
+  "percs",
+  "percussion",
+  "percussive",
+  "snare"
+ ],
+ "description": "Snare drum sound made on my analog modular synth.",
+ "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+ "type": "wav",
+ "channels": 1,
+ "duration": 0.0899773,
+ "samplerate": 44100,
+ "username": "gis_sweden"
+}

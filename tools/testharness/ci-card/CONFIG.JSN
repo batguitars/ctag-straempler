@@ -1,0 +1,20 @@
+{
+ "slots": [
+  {
+   "name": "578526",
+   "file": "/RAW/578526.RAW"
+  },
+  {
+   "name": "610124",
+   "file": "/RAW/610124.RAW"
+  }
+ ],
+ "settings": {
+  "ssid": "myssid",
+  "passwd": "mypasswd",
+  "apikey": "myapikey",
+  "tz_shift": 0,
+  "preset": "",
+  "bank": ""
+ }
+}
