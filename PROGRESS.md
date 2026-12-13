@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `05649df` plus the uncommitted
-step 5, its loose ends and the button rule (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `e04cadd`: step 5, its loose
+ends and the button rule (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -316,7 +316,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
      back to the two sounds already there). Release build flashed back (web page 200).
      Seen on the way: the main menu remembers its tab, so a script's `fwd:3` from the
      tab it left on opened Sample instead of Rec (a script issue, not the firmware).
-   - **Status** (branch `recording`, uncommitted; simulator and module). The user chose
+   - **Status** (branch `recording`, `e04cadd`; simulator and module). The user chose
      (2026-12-13): the web page lists and downloads only (it has no login), rename and
      delete live in the waveform view's action list.
      - **Module:** Rec > Edit, the waveform's actions end with "Rename the file" and
@@ -362,7 +362,7 @@ and on the module.
   the recording deleted (harness `rm`), the Rec settings left at their defaults; release
   build of `recording` flashed (web page 200). Not tried: the codec input (nothing
   plugged in; the meter showed silence), gate and threshold starts on hardware.
-- The Slot > User browser had no way back except choosing a file. Fixed (uncommitted): a
+- The Slot > User browser had no way back except choosing a file. Fixed (`e04cadd`): a
   long press returns to the Slot menu with the slot unchanged (CI phase 11); a slot whose
   `name` is missing no longer crashes it.
 - `components/audio/recorder.c`: the audio task copies each block (16 bit) into a 1 MB
@@ -416,7 +416,7 @@ and on the module.
 
 ## Open issues
 
-- **Buttons, one rule everywhere** (2026-12-13, asked by the user; uncommitted, simulator
+- **Buttons, one rule everywhere** (2026-12-13, asked by the user; `e04cadd`, simulator
   and module): a short press opens or selects, a long press steps back one level.
   - Module (2026-12-13, test build): the 25 steps of CI phase 12 by the harness, each in
     the expected menu.
@@ -438,7 +438,7 @@ and on the module.
     tab exists). CI phase 12: 25 steps through main, Play, Voice, Play modes, the CV
     Matrix, Slot, the Freesound list, More, Settings and its input, each landing where the
     rule says; the cancelled input leaves the SSID, the Freesound list the slot.
-- Loose ends after step 5 (2026-12-13, uncommitted, simulator only):
+- Loose ends after step 5 (2026-12-13, `e04cadd`, simulator only):
   - Slice mode's Playmodes page: Start and the loop fields show "-" and can't be selected,
     the marker display gives way to a note (one slice per trigger, or a CV picks it;
     slices in Rec > Edit).
