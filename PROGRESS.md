@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `e465bcb` plus the uncommitted
-recorder (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `feaa131`, the recorder
+(2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -122,7 +122,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
    - **Measure first:** card write speed with both voices playing. If too slow: mono, or
      one voice playing.
    - **Measured** (2026-12-13, test build, `sdbench`, both voices retriggered every 250
-     ms; uncommitted): the card keeps up easily.
+     ms; `e465bcb`): the card keeps up easily.
 
      | Run | Written | Slowest write | Avg write | Behind schedule | Slowest voice read |
      |---|---|---|---|---|---|
@@ -174,7 +174,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
 3. **Length:** a maximum-length setting in the Record menu, default 60 s.
 4. **Menu:** a new main entry "Record" (Play, Slot, Sample, Record, Preset, More).
 
-**Step 1 status** (branch `recording`, uncommitted): the recorder works in the simulator
+**Step 1 status** (branch `recording`, `feaa131`): the recorder works in the simulator
 and on the module.
 - **Module** (2026-12-13, test build): the Rec screen draws correctly on the TFT. Source
   Output, 3.1 s recorded while voice 0 was triggered every 0.65 s, with the harness
