@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `b15c01c` plus the uncommitted
-step 4, the Slice play mode (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `5b41cbf`: step 4, the Slice
+play mode (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -270,7 +270,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
      fields).
    - **Choosing:** matrix destinations "V0 Slice" / "V1 Slice" (CV picks), or next slice
      per trigger.
-   - **Status** (branch `recording`, uncommitted; simulator and module):
+   - **Status** (branch `recording`, `5b41cbf`; simulator and module):
      - **Module test** (2026-12-13, test build): the 808 upload in slot 2 given a grid of
        4 (Voice 1: 4 slices loaded at once), voice 1 in Slice mode; 5 gates played slices
        0, 1, 2, 3, 0. The output, recorded by the harness, matches each slice of the RAW
