@@ -9,4 +9,13 @@ config STRAEMPLER_TEST_HARNESS
         queries) and answers on lines starting with "TH> ". Only for test builds,
         see sdkconfig.test; off, the harness takes no space.
 
+config STRAEMPLER_QEMU
+    bool "Build for Espressif's QEMU (boot test)"
+    default n
+    help
+        For the boot test in QEMU (tools/testharness/qemu_boot_test.py, sdkconfig.qemu):
+        QEMU does not emulate the audio PLL, so the I2S driver would wait forever for
+        it; with this option the codec's I2S clock does not use it. Never for the
+        module.
+
 endmenu

@@ -1,0 +1,4 @@
+# Boot test in Espressif's QEMU: sdkconfig.defaults plus this (tools/testharness/qemu_boot_test.py)
+#   idf.py -B build-qemu -D SDKCONFIG=build-qemu/sdkconfig \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.test;sdkconfig.qemu" build
+CONFIG_STRAEMPLER_QEMU=y

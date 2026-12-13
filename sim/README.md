@@ -163,6 +163,20 @@ pull request and runs, with the sanitizers on:
 Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_test.py`
 (about a minute; output in `ci-out/`).
 
+A second job boots the real firmware binary in Espressif's QEMU
+(`tools/testharness/qemu_boot_test.py`): built with `sdkconfig.test` and `sdkconfig.qemu`
+(QEMU has neither the audio PLL nor a WiFi radio, so that build leaves them out), on a card
+image made from `ci-card/`. It checks that the start-up runs through to the web server and
+the test harness, that nothing crashes or resets, and that the harness's `state` shows the
+main menu and the card's slots. Locally (QEMU: `idf_tools.py install qemu-xtensa`, which
+needs `libslirp0`):
+
+```sh
+idf.py -B build-qemu -D SDKCONFIG=build-qemu/sdkconfig \
+       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.test;sdkconfig.qemu" build
+tools/testharness/qemu_boot_test.py --build build-qemu     # about 15 s; output in qemu-out/
+```
+
 ## How it works
 
 `main/main.c`, `components/{ui,menu,util,helix,audio,freesound,rest-api}` and the TFT library's drawing code

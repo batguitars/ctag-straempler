@@ -31,7 +31,7 @@ Not yet tested on the hardware: nothing outstanding.
 | Commit | |
 |---|---|
 | `f8432ab` | **decoding a sound whose description lacks `"channels"`** (or has no `.JSN`) crashed the firmware (NULL dereference in `decodeMP3File()`; found by the simulator's network test, whose stand-in freesound leaves the field out); the parsed description also leaked on every decode. The value is only logged. Simulator and CI only; not yet on the module |
-| `99162f5`, `a342830` | **cleanups**: `sdkconfig.defaults` regenerated with `idf.py save-defconfig` (1187 -> 35 lines; the resulting configuration is identical for the release and the test build; the 103 "unknown kconfig symbol" warnings are gone), swapped `calloc` arguments in `menutft.c` (the release build now has no warnings), helix's `CLZ(0)` (undefined for `__builtin_clz`) returns 32 as helix's portable versions do (decoded RAW files identical before and after); in the simulator only UBSan's shift check is off for helix (it shifts negative fixed-point values on purpose, which GCC defines), so CI no longer needs an exception for helix; CI actions at v7 (Node 24) |
+| `99162f5`, `a342830` | **cleanups**: `sdkconfig.defaults` regenerated with `idf.py save-defconfig` (1187 -> 35 lines; the resulting configuration is identical for the release and the test build; the 103 "unknown kconfig symbol" warnings are gone), swapped `calloc` arguments in `menutft.c` (an earlier note here said the release build then had no warnings: wrong, that was an incremental build; a clean one has 14, see open issues), helix's `CLZ(0)` (undefined for `__builtin_clz`) returns 32 as helix's portable versions do (decoded RAW files identical before and after); in the simulator only UBSan's shift check is off for helix (it shifts negative fixed-point values on purpose, which GCC defines), so CI no longer needs an exception for helix; CI actions at v7 (Node 24) |
 | `4fe95f0` | **screensaver**: after a timeout set in Settings (Off, 1-60 min, default 10) the screen goes black with only the time, moving every 30 s; the backlight cannot be switched on this board. Menus keep drawing into a copy of the screen (`components/display`, PSRAM), which is put back on wake-up; the waking encoder action is not passed on. Tested on the module and in the simulator. Release build +16.8 KB |
 | `967568a` | **a slot file that cannot be played no longer costs the sound**: a missing, empty or unopenable slot file made `assignAudioFiles()` delete the sound's MP3, JSN and RAW, set the slot to silence and reboot. Now the voice plays silence, logs the error and leaves the card and the slot alone; the next assignment tries the file again (choosing the sound in the browser decodes it again). A missing SILENCE.RAW is created again. New harness command `mv:FROM=TO` (rename a card file) for such tests. Tested in the simulator (missing RAW, empty RAW without SILENCE.RAW: boot, silence, re-choose, plays as before; since `a56fd5d` also in CI) and on the module (slot 1's RAW renamed away with `mv`: no abort after the reboot, the error logged, slot silent, its name kept; renamed back and the Slot menu left: plays exactly as before) |
 | `859f411` | **sample rate conversion**: MP3s that are not 44.1 kHz (on the module's card: 578526, 513898, 575174, 469252 at 48 kHz) played 8 % slow and 1.5 semitones low; now converted while decoding (`components/util/resample.c`, 4-point Lagrange). Old RAW files are decoded again when chosen in the slot browser (marker `"raw_rate"` in the pool JSN; a voice playing the old file switches to silence first, FatFS will not rewrite an open file). Failed decodes no longer leave the menu on "Decoding" forever. Tested on the host (9 cases), in the simulator (now with FatFS file locking, as on the module) and on the module: slot 1's snare re-decoded and ends 9 % sooner, a second choice does not decode again, a 44.1 kHz sound is left alone, an unslotted 48 kHz sound converts without a release; module and simulator play the converted files alike. Release build +2.7 KB |
@@ -54,7 +54,7 @@ Not yet tested on the hardware: nothing outstanding.
 | 2 | audio engine, sound output, CV inputs, pots, triggers, WAV recording | done (`91f570e`) |
 | docs | all command line options and commands in `sim/README.md` and `--help`; `--script` with `--stdin` is an error | done (this commit) |
 | 3 | network: freesound search and download (firmware code over `curl`; `--freesound` for a stand-in), web page and REST API on 127.0.0.1 (`--http-port`); CI checks them against a fake freesound; tried against the real one with the module's API key (search, download) | done (`12f8d4c`; `4083712`: builds from the minimal `sdkconfig.defaults` as CI does; `1762bdf`: `state` reports the file browser's sound, so tests find sounds by name instead of by directory order, which differs between machines) |
-| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (`a56fd5d`, `6e569af`; workflow `sim-tests`, first green run 2026-12-13: 41 checks, about 1.5 min; now 61 with the network, green on GitHub since `1762bdf`); QEMU: blocked, Espressif's QEMU needs `libslirp0` (`sudo apt install libslirp0`) on this machine |
+| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (`a56fd5d`, `6e569af`; workflow `sim-tests`, first green run 2026-12-13: 41 checks, about 1.5 min; now 61 with the network, green on GitHub since `1762bdf`); QEMU: done (uncommitted): `tools/testharness/qemu_boot_test.py` boots the firmware binary (`sdkconfig.test` + `sdkconfig.qemu`) with a card, through to the web server and the harness, checks `ping`, `state` and that nothing crashes; second CI job `qemu` in the ESP-IDF container. QEMU lacks the audio PLL (the I2S driver waits forever for it) and a WiFi radio (its PHY start-up asserts): `CONFIG_STRAEMPLER_QEMU` leaves both out |
 
 Notes: built with ASan/UBSan, which found the firmware bugs above. On this VM the sound
 device needs 2048-frame buffers (smaller ones made PipeWire overrun and play at 92 %).
@@ -77,6 +77,18 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- A clean release build has 14 compiler warnings (none new): unused variables and a
+  function in `audio.c`, deprecated ESP-IDF APIs (legacy ADC and I2S drivers,
+  `periph_ctrl.h`, `esp_vfs_fat_sdmmc_unmount`, `xtensa_api.h`), and in the TFT
+  library (submodule) a use-after-free in `spi_lobo_bus_remove_device()`
+  (`free(handle)` before `handle->host_dev`), which nothing calls.
+
+- Without WiFi the start-up stops in `initWifi()`: `obtain_time()` waits for the
+  connection with no time limit, so `freesoundInit()`, the MP3 engine, the web server and
+  (in test builds) the harness never start; the menus already run. Found while getting
+  the firmware to boot in QEMU. Not yet looked into on the module (e.g. with the router
+  off).
 
 - `idle` cannot be used on the slot file browser: its text scrolls, so the screen never
   stays unchanged; use `wait` there.

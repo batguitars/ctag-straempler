@@ -242,6 +242,12 @@ void initWifi(void)
     ESP_ERROR_CHECK( esp_netif_init() );
     wifi_event_group = xEventGroupCreate();
     ESP_ERROR_CHECK( esp_event_loop_create_default() );
+#if CONFIG_STRAEMPLER_QEMU
+    // QEMU has no WiFi radio (its PHY start-up asserts): offline, but with the network
+    // stack running, so that the rest of the start-up (web server, ...) runs as on a module
+    ESP_LOGW(TAG, "QEMU build: no WiFi radio, staying offline");
+    return;
+#endif
     esp_netif_create_default_wifi_sta();
     const esp_timer_create_args_t timer_args = { .callback = reconnect_timer_cb, .name = "wifi_reconnect" };
     ESP_ERROR_CHECK( esp_timer_create(&timer_args, &reconnect_timer) );
@@ -263,6 +269,10 @@ void initWifi(void)
 }
 
 void restartWifi(wifi_config_t *cfg){
+#if CONFIG_STRAEMPLER_QEMU
+    (void)cfg;
+    return;
+#endif
     ESP_LOGI(TAG, "Applying new WiFi settings, SSID %.32s", (const char*)cfg->sta.ssid);
     esp_timer_stop(reconnect_timer);   // STA_START below triggers a fresh connect
     attempts = 0;

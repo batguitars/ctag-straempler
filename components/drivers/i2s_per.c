@@ -14,7 +14,11 @@ void init_i2s(){
         .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1, // default interrupt priority would be 0
         .dma_buf_count = 4,
         .dma_buf_len = 32,
+#if CONFIG_STRAEMPLER_QEMU
+        .use_apll = false   // QEMU does not emulate the audio PLL (sdkconfig.qemu)
+#else
         .use_apll = true
+#endif
     };
 
     static const i2s_pin_config_t pin_config = {

@@ -8,3 +8,5 @@ components/drivers/.DS_Store
 managed_components/
 __pycache__/
 ci-out/
+build-qemu/
+qemu-out/
