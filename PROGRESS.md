@@ -10,6 +10,7 @@ section.
 |---|---|---|
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
+| `master` | fast-forwarded to `simulator` on 2026-12-13 (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration") | yes |
 
 ## On the module
 
