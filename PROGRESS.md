@@ -70,6 +70,104 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 | 3 | `trig`, `gate`, `cv`, `rec`, `audio` (summary per 50 ms; `th.py` saves CSV) | done (`feat(testharness): trigger and CV inputs`). Simulator: gate plays the sample and stops with it, CV 1 routed to volume scales it 100/25/0 %. Module: silence without input, `gate:1` and `trig:2` play the slots' samples (550 ms and 2 s decaying), `cv` accepted |
 | 4 | `compare.py`: same lines on module and simulator, compares screens, audio, state | done (`6655253`). With a copy of the module's card: 16 menu screens, `state` and 5 recordings (gates and triggers on both inputs) match; the only difference is the version string on the About screen. Found and fixed on the way: `idle` returned before the long-press timer drew some menus; audio windows now start at the onset; the simulator played stale sample data after a retrigger (`99acba6`) |
 
+## Plan: input sampling (recording, waveform view, chopping, storage)
+
+Planned 2026-12-13, nothing built yet; speed figures are estimates, not measured.
+
+**Other samplers** (sources below):
+
+| Module | Records | Chopping | Storage | Worth copying |
+|---|---|---|---|---|
+| Make Noise Morphagene | stereo, into a "reel" on the SD card | splice markers: a press adds one while recording or playing; deletable singly or all; CV selects the splice | reels are WAV files with fixed names, can be prepared on a computer | markers instead of cutting; markers while recording |
+| 1010music Bitbox (Micro, Mk2) | stereo, to the card, long | slicer: auto-scan (transients), manual, slice to grid | WAV on the card | waveform screen with slices; three ways to slice |
+| ALM Squid Salmple | mono, into RAM, about 11 s per channel | start/end/loop cue points | banks over USB | cue points as light chopping |
+| 4ms STS | stereo, by button or gate | none | each recording a new WAV in a bank; never deletes files | gate start; nothing overwritten |
+| Erica Synths Sample Drum | into channel 2's CV3 input | start/end | card | input level (modular/line), monitoring while recording |
+
+Uncertain: Morphagene's maximum markers (sources say 99 or 299); the Bitbox Micro's exact
+slicing (sources describe the full Bitbox). Shared ideas: recordings are new files, slices
+are markers stored with the file, slices chosen by CV or trigger, level control first.
+
+**What the Strämpler has:**
+- **Input:** the codec's stereo input reaches the audio task (`audio.c`, External In),
+  read only when External In is on.
+- **Format:** RAW is stereo 16-bit 44.1 kHz (176 KB/s); recordings can use it as is.
+- **Memory:** about 3.3 MB free PSRAM, roughly 18 s stereo: a buffer, not storage.
+- **Card:** 1-bit SD bus shared with the two streaming voices. Write speed under that
+  load is the main risk; measure first.
+- **Screen and controls:** 240x320 colour TFT, one encoder with push, two trigger
+  inputs, 8 CV inputs via the matrix.
+- **Playback:** sample start, loop start and loop end per voice, CV-modulatable: slice
+  playback can build on them.
+
+**Steps:**
+0. **Simulator audio input** (small): `--audio-in file.wav` instead of silence; needed
+   to test everything below in CI.
+1. **Recording:**
+   - **Audio task:** while recording, copies each 64-frame input block into a PSRAM ring
+     buffer (a copy only, no load on the audio task).
+   - **Record task:** low priority, writes to the card in 8 KB blocks; the buffer
+     (about 1 MB, 6 s) absorbs FAT write stalls.
+   - **Files:** `/USR/REC_0001.RAW` + `.JSN`, the web-upload layout, so the User browser
+     and slot assignment work unchanged. Visible only once finished; nothing
+     overwritten.
+   - **Menu:** Record entry with source (input, or the output mix: resampling), level
+     with a meter. Start by press, gate on a trigger input, or threshold; stop by press,
+     gate or maximum length.
+   - **Measure first:** card write speed with both voices playing. If too slow: mono, or
+     one voice playing.
+2. **Waveform view:**
+   - **Overview:** min/max per pixel column (about 300 values) computed while recording,
+     stored next to the file. Older files get one computed once in the background.
+   - **Screen:** waveform, slice markers, playhead, cursor; encoder moves the cursor,
+     zoom reads only the visible part from the card.
+   - Measure the TFT's redraw speed.
+3. **Trimming and chopping:**
+   - **Start/end** as markers in the JSN; "Trim" writes a new file, the original stays.
+   - **Slices:** up to 32 markers in the JSN. Manual (cursor, press adds, long press
+     deletes, optional zero-crossing snap), grid (4/8/16 equal parts), automatic
+     (transient detection, adjustable sensitivity).
+   - **Audition:** a selected slice plays on a press.
+4. **Slice playback:**
+   - Play mode "Slice": the voice plays only the current slice (start and loop-end
+     fields).
+   - **Choosing:** matrix destinations "V0 Slice" / "V1 Slice" (CV picks), or next slice
+     per trigger.
+5. **Storage and management:**
+   - Rename (the settings text input exists), delete with confirmation.
+   - **Web page:** list recordings and download them as WAV (header + RAW, generated on
+     sending).
+   - **Optional:** upload WAVs with markers.
+
+**Tests throughout:**
+- **Simulator in CI:** click-track input; check recording length and content,
+  auto-slices at the known clicks, CV slice selection playing the right part.
+- **Module:** record a real source, then record the output via the harness and compare.
+
+**Open questions:**
+1. Stereo only, or a mono option (double the time)?
+2. Source: input only, or also the output mix?
+3. Maximum length: fixed (e.g. 60 s), or as long as the card allows?
+4. Menu place: new main entry "Record", or under Slot -> User?
+
+Suggested start: step 0 and the card write measurement from step 1.
+
+**Sources:**
+- Morphagene: [manual (PDF)](https://imagescdn.juno.co.uk/manual/638949-01U.pdf),
+  [splice flashcards](https://brainscape.com/flashcards/morphagene-basics-9615147/packs/17050049),
+  [recording and splices](https://www.matrixsynth.com/2017/04/make-noise-morphagene-pt-2-recording.html?m=1),
+  [Sound On Sound review](https://www.soundonsound.com/reviews/make-noise-morphagene)
+- Bitbox: [user manual (PDF)](https://1010music.com/wp-content/uploads/2019/01/Bitbox2-2UserManual.pdf),
+  [Bitbox Micro (B&H)](https://www.bhphotovideo.com/c/product/1909892-REG/1010_music_23_compact_bitbox_micro_eurorack.html),
+  [CDM: Mk2 and Micro](https://cdm.link/2020/04/1010music-give-us-bitbox-mk2-bitbox-micro-for-wild-sampling-powers-in-eurorack/)
+- Squid Salmple: [MusicTech](https://www.musictech.net/news/gear/alm-busy-circuits-squid-salmple-sampler/),
+  [Perfect Circuit](https://www.perfectcircuit.com/alm-busy-circuits-squid-salmpler.html)
+- 4ms STS: [manual (PDF)](https://es.juno.co.uk/downloads/manual/655465-01U.pdf/),
+  [Sound On Sound review](https://www.soundonsound.com/reviews/4ms-stereo-triggered-sampler)
+- Sample Drum: [manual (PDF)](https://www.ericasynths.lv/media/sample_drum_user_manual.pdf),
+  [MusicRadar review](https://www.musicradar.com/reviews/erica-synths-sample-drum),
+  [VoltPages](https://ogabrielluiz.github.io/voltpages/modules/erica-synths--sample-drum/)
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
