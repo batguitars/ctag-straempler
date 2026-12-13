@@ -158,7 +158,8 @@ pull request and runs, with the sanitizers on:
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact
   RAW lengths, recorded pitch, the web server and freesound, and the audio input (a test
-  tone through External In: level, volume, pan). Any sanitizer report fails it (except the known ones in the
+  tone through External In: level, volume, pan; recording it in the Rec menu: start and
+  stop modes, exact length, mono, file content, playback from a slot). Any sanitizer report fails it (except the known ones in the
   helix decoder). On failure its logs and card images are kept as the run's `ci-out`
   artifact.
 

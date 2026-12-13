@@ -23,6 +23,7 @@
 #include "modulation.h"
 #include <strings.h>
 #include "testharness.h"
+#include "recorder.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -1004,10 +1005,12 @@ static void audio_task(void *pvParams)
         memset(out, 0, 64 * 2);
         memset(fx_buf, 0, sizeof(float) * BUF_SZ);
 
-        // read from external audio in if enabled
+        // read the codec input if External In or the recorder needs it
+        bool in_read = effectData.extInData.is_active || recorder_needs_input();
+        if (in_read)
+            i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
         if (effectData.extInData.is_active)
         {
-            i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
             float bl = extInCfg.pan < 0.0f ? 1.0f : 1.0f - extInCfg.pan;
             float br = extInCfg.pan < 0.0f ? 1.0f + extInCfg.pan : 1.0f;
             //ESP_LOGE("EXT", "bl %.2f, br %.2f, pan %.2f", bl, br, extInCfg.pan);
@@ -1146,6 +1149,10 @@ static void audio_task(void *pvParams)
         // send of to dac
         float_to_int(out, float_sum, BUF_SZ);
         TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording
+        {
+            const bool gate[2] = {trigVal[0] == 0, trigVal[1] == 0};   // as EV_TRG_DOWN
+            recorder_audio_block(in_read ? in : NULL, out, BUF_SZ, gate);
+        }
 
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }
@@ -1372,6 +1379,7 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
 
     initAudioStructs();
     assignAudioFiles();
+    recorder_init();
 
     xTaskCreatePinnedToCore(audio_task, "audio_task", 4096, NULL, 23, &audio_task_h, 1);
 

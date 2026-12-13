@@ -39,6 +39,7 @@ At start the harness says `TH> ready`.
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
 | `gate:N=MS` | trigger input N high for MS ms |
 | `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
+| `rm:PATH` | delete a file on the card (path from its root, e.g. `rm:/USR/REC_0001.RAW`); a voice playing it switches to silence first |
 | `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`); a voice playing it switches to silence first |
 | `rec:MS` | start recording the audio output (at most 10 s) and go on with the next command |
 | `audio[:FILE]` | wait for the recording's end and send one line per 50 ms: RMS left and right, peak, rough pitch (zero crossings per second); `th.py` saves it as FILE (CSV) |
@@ -52,7 +53,8 @@ same events into the UI queue as the encoder's GPIO driver, with the timing the 
 expects (button edges at least 120 ms apart, 500 ms for a long press).
 
 `state` reports the active menu (`menu`, `menu_name`), WiFi, the slots' files, bank,
-preset and timezone; `info` has values that differ between module and simulator by
+preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/
+error, `frames`, the saved file's `name`, `cut_short`, `error`); `info` has values that differ between module and simulator by
 nature (uptime, heap). It never includes the WiFi SSID, password or freesound API key.
 
 Screenshots come from the copy of the screen in `components/display`, which every

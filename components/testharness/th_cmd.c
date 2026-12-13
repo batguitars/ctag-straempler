@@ -145,6 +145,13 @@ int th_exec(const char *cmd, const char *val)
         snprintf(to, sizeof(to), "/sdcard%s", eq + 1);
         if (rename(from, to) != 0) th_reply("err mv: cannot rename %s to %s", from, to);
         else th_reply("moved %s to %s", from, to);
+    } else if (strcmp(cmd, "rm") == 0 && val && val[0] == '/') {
+        // deletes a file on the card (path from the card's root), e.g. a test's recordings
+        char path[96];
+        releaseAudioFile(val);
+        snprintf(path, sizeof(path), "/sdcard%s", val);
+        if (remove(path) != 0) th_reply("err rm: cannot delete %s", path);
+        else th_reply("deleted %s", path);
     } else if (strcmp(cmd, "ping") == 0) {
         th_reply("pong");
     } else {

@@ -16,6 +16,7 @@
 #include "wifi.h"
 #include "display.h"
 #include "testharness.h"
+#include "recorder.h"
 
 extern menusys_t *_ms;   /* menu.c */
 
@@ -26,9 +27,9 @@ static const char *const menu_names[] = {
     "browse_user", "more", "settings", "settings_input", "about", "voice", "voice0", "voice1",
     "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
-    "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete",
+    "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_PRESET_BANK_DELETE - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_RECORD - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -59,7 +60,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_PRESET_BANK_DELETE ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_RECORD ? menu_names[id - M_MAIN] : "?");
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
 
@@ -95,6 +96,15 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(br, "index", index);
         cJSON_AddNumberToObject(br, "count", count);
     }
+
+    rec_status_t rs;
+    recorder_get_status(&rs);
+    cJSON *rec = cJSON_AddObjectToObject(root, "recorder");
+    cJSON_AddStringToObject(rec, "state", recorder_state_name(rs.state));
+    cJSON_AddNumberToObject(rec, "frames", rs.frames);
+    cJSON_AddStringToObject(rec, "name", rs.name);
+    cJSON_AddBoolToObject(rec, "cut_short", rs.cut_short);
+    if (rs.error) cJSON_AddStringToObject(rec, "error", rs.error);
 
     cJSON *info = cJSON_AddObjectToObject(root, "info");
     cJSON_AddNumberToObject(info, "uptime_ms", (double)(esp_timer_get_time() / 1000));

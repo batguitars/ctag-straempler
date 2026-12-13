@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include "cJSON.h"
+#include "recorder.h"
 
 // Timezone setting: an index into the list of zones offered in Settings
 int timezoneCount(void);
@@ -15,6 +16,13 @@ const char *screensaverLabel(int idx);
 void applyScreensaver(int idx);        // sets the screensaver's timeout
 int initScreensaver(void);             // loads the timeout from CONFIG.JSN and applies it
 void storeScreensaver(cJSON *settings, int idx);
+
+// Record menu settings: stored in CONFIG.JSN as settings.record
+void initRecordSettings(rec_cfg_t *cfg);   // defaults, then what CONFIG.JSN has
+void storeRecordSettings(cJSON *settings, const rec_cfg_t *cfg);
+int recordMaxLengthCount(void);            // the lengths offered, in seconds
+int recordMaxLength(int idx);
+int recordMaxLengthIndex(int seconds);     // the nearest offered length
 
 /**
  * @brief compares current in memory wifi-settings with wifi-settings in config.jsn

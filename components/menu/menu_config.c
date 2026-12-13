@@ -212,3 +212,62 @@ int validateConfig(){
     cJSON_Delete(cfgRoot);
     return 1;
 }
+// Record settings. Max length: one of these (s); threshold: -60..-6 dBFS in 6 dB steps.
+static const int rec_max_lengths[] = {5, 10, 20, 30, 60, 120, 180, 300};
+static const char *const rec_start_keys[] = {"press", "gate0", "gate1", "threshold"};
+
+int recordMaxLengthCount(void){
+    return sizeof(rec_max_lengths) / sizeof(rec_max_lengths[0]);
+}
+
+int recordMaxLength(int idx){
+    if(idx < 0) idx = 0;
+    if(idx >= recordMaxLengthCount()) idx = recordMaxLengthCount() - 1;
+    return rec_max_lengths[idx];
+}
+
+int recordMaxLengthIndex(int seconds){
+    int best = 0;
+    for(int i = 0; i < recordMaxLengthCount(); i++)
+        if(abs(rec_max_lengths[i] - seconds) < abs(rec_max_lengths[best] - seconds)) best = i;
+    return best;
+}
+
+void initRecordSettings(rec_cfg_t *cfg){
+    cfg->source = REC_SRC_INPUT;
+    cfg->start = REC_START_PRESS;
+    cfg->threshold_db = -30;
+    cfg->mono = false;
+    cfg->max_s = 60;
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    cJSON *rec = cJSON_GetObjectItemCaseSensitive(settings, "record");
+    if(cJSON_IsObject(rec)){
+        cJSON *v = cJSON_GetObjectItemCaseSensitive(rec, "source");
+        if(cJSON_IsString(v)) cfg->source = strcmp(v->valuestring, "output") == 0 ? REC_SRC_OUTPUT : REC_SRC_INPUT;
+        v = cJSON_GetObjectItemCaseSensitive(rec, "start");
+        if(cJSON_IsString(v)){
+            for(int i = 0; i < 4; i++)
+                if(strcmp(v->valuestring, rec_start_keys[i]) == 0) cfg->start = (rec_start_t)i;
+        }
+        v = cJSON_GetObjectItemCaseSensitive(rec, "threshold_db");
+        if(cJSON_IsNumber(v) && v->valueint >= -60 && v->valueint <= -6) cfg->threshold_db = v->valueint / 6 * 6;
+        v = cJSON_GetObjectItemCaseSensitive(rec, "mono");
+        if(cJSON_IsBool(v)) cfg->mono = cJSON_IsTrue(v);
+        v = cJSON_GetObjectItemCaseSensitive(rec, "max_s");
+        if(cJSON_IsNumber(v)) cfg->max_s = recordMaxLength(recordMaxLengthIndex(v->valueint));
+    }
+    cJSON_Delete(root);
+}
+
+void storeRecordSettings(cJSON *settings, const rec_cfg_t *cfg){
+    if(settings == NULL) return;
+    cJSON *rec = cJSON_CreateObject();
+    cJSON_AddStringToObject(rec, "source", cfg->source == REC_SRC_OUTPUT ? "output" : "input");
+    cJSON_AddStringToObject(rec, "start", rec_start_keys[cfg->start & 3]);
+    cJSON_AddNumberToObject(rec, "threshold_db", cfg->threshold_db);
+    cJSON_AddBoolToObject(rec, "mono", cfg->mono);
+    cJSON_AddNumberToObject(rec, "max_s", cfg->max_s);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "record", rec))
+        cJSON_AddItemToObject(settings, "record", rec);
+}

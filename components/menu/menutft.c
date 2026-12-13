@@ -17,6 +17,8 @@
 #include "list.h"
 #include "freertos/timers.h"
 #include "strampler_version.h"
+#include "recorder.h"
+#include <math.h>
 
 //definitions for element highlighting and selection
 int _cur_row = 0, _cur_el = -1;
@@ -80,8 +82,11 @@ void menuTFTPrintMenuHSpaced(const char** items, const int* n_items){
     }    
 }
 
+// The main tabs: boxes from x = 1, each its text's width + MAIN_TAB_PAD, so the six tabs end
+// at x = 244, clear of the clock (which starts at x = 251, see menuTFTPrintTime).
+#define MAIN_TAB_PAD 5
 void menuTFTPrintMainMenus(){
-    int x = 8, w = 0;
+    int x = 3, w = 0;
     _fg = TFT_WHITE;
 	_bg = (color_t){ 64, 64, 64 };
     TFT_setFont(DEFAULT_FONT, NULL);
@@ -90,7 +95,7 @@ void menuTFTPrintMainMenus(){
     for(int i=0; i < n_main_menus; i++){
         w = TFT_getStringWidth((char*)main_menus[i]);
         TFT_print((char *)main_menus[i], x, 4);
-        x += w + 8;
+        x += w + MAIN_TAB_PAD;
     }
 }
 
@@ -440,7 +445,7 @@ void menuTFTSelectMenuItemHSpaced(int* activeSlot, int selected, const char** it
 }
 
 void menuTFTSelectMainMenu(int active, int select){
-    int x = 4, w = 0;
+    int x = 1, w = 0;
     TFT_resetclipwin();
     for(int i=0;i<n_main_menus;i++){
         _bg = (color_t){ 64, 64, 64 };
@@ -452,8 +457,8 @@ void menuTFTSelectMainMenu(int active, int select){
             }
         }
         w = TFT_getStringWidth((char*)main_menus[i]);
-        TFT_drawRect(x, 0, w+8, TFT_getfontheight()+8, _bg);
-        x += w + 8;
+        TFT_drawRect(x, 0, w + MAIN_TAB_PAD, TFT_getfontheight()+8, _bg);
+        x += w + MAIN_TAB_PAD;
     }
 }
 
@@ -1156,7 +1161,15 @@ void menuTFTPrintTime(void){
         if(ul_state == UPLOAD_DONE || ul_state == UPLOAD_FAILED) hold_ul = 5;
         last_ul = ul_state;
     }
-    if(st.state == FS_DL_RUNNING){
+    rec_status_t rec;
+    recorder_get_status(&rec);
+    if(rec.state == REC_RECORDING){
+        snprintf(s, sizeof(s), "REC %lus", (unsigned long)(rec.frames / REC_SAMPLE_RATE));
+        fg = TFT_RED;
+    }else if(rec.state == REC_ARMED){
+        snprintf(s, sizeof(s), "ARMED");
+        fg = TFT_YELLOW;
+    }else if(st.state == FS_DL_RUNNING){
         snprintf(s, sizeof(s), "DL %d%%", st.progress);
         fg = TFT_CYAN;
     }else if(ul_state == UPLOAD_RUNNING){
@@ -1631,4 +1644,51 @@ int menuTFTPrintSearchResults(list_t *results){
     }
     if(_bbox_list->count > 0) menuTFTHighlightNextEl();
     return _bbox_list->count;
+}
+
+// Record menu: the level meter (peaks 0..1 full scale, shown -60..0 dBFS) and a status line,
+// below the menu's rows (first_row: the row after the last one). A bar is drawn only when its
+// length changes (force: all of it), so a steady level leaves the display alone.
+static int meterLength(int w, float peak){
+    float db = peak > 0.0f ? 20.0f * log10f(peak) : -100.0f;
+    float frac = (db + 60.0f) / 60.0f;
+    if(frac < 0.0f) frac = 0.0f;
+    if(frac > 1.0f) frac = 1.0f;
+    return (int)(frac * w + 0.5f);
+}
+
+static void meterBar(int x, int y, int w, int h, int len){
+    const int yellow = (int)(w * 48.0f / 60.0f), red = (int)(w * 59.0f / 60.0f);   // -12 dB, -1 dB
+    if(len > 0) TFT_fillRect(x, y, len < yellow ? len : yellow, h, TFT_GREEN);
+    if(len > yellow) TFT_fillRect(x + yellow, y, (len < red ? len : red) - yellow, h, TFT_YELLOW);
+    if(len > red) TFT_fillRect(x + red, y, len - red, h, TFT_RED);
+    if(len < w) TFT_fillRect(x + len, y, w - len, h, TFT_DARKGREY);
+}
+
+void menuTFTPrintRecordMeter(int first_row, float peak_l, float peak_r, int force){
+    static int shown[2] = {-1, -1};
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    int y = 3 + (TFT_getfontheight() + 3) * first_row + 4;
+    int x = 4 + TFT_getStringWidth("R") + 6, w = _width - x - 8;
+    int len[2] = {meterLength(w, peak_l), meterLength(w, peak_r)};
+    if(force){
+        _bg = TFT_BLACK;
+        _fg = TFT_LIGHTGREY;
+        TFT_print("L", 4, y - 3);
+        TFT_print("R", 4, y + 14 - 3);
+    }
+    for(int i = 0; i < 2; i++){
+        if(force || len[i] != shown[i]) meterBar(x, y + 14 * i, w, 10, len[i]);
+        shown[i] = len[i];
+    }
+}
+
+void menuTFTPrintRecordStatus(int first_row, const char *text, int error){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    int y = 3 + (TFT_getfontheight() + 3) * first_row + 4 + 32;
+    _bg = TFT_BLACK;
+    TFT_fillRect(0, y, _width, TFT_getfontheight() + 2, _bg);
+    _fg = error ? TFT_RED : TFT_WHITE;
+    TFT_print((char *)text, 4, y);
+    _fg = TFT_WHITE;
 }

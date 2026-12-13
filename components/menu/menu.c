@@ -32,8 +32,9 @@
 #include "timer_utils.h"
 #include "rest-api.h"
 #include "menu_config.h"
+#include "recorder.h"
 
-#define N_MAIN_MENUS 5
+#define N_MAIN_MENUS 6
 
 
 static param_data_t data [2]; //data that gets displayed
@@ -79,7 +80,7 @@ static int timer_handler(int it_id, int event, void* event_data){
 }
 
 static int main_menu_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_PLAY, M_SLOT, M_BROWSE, M_PRESET, M_MORE};
+    const int menu_states[] = {M_PLAY, M_SLOT, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
 
@@ -115,6 +116,180 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
     }
     
     return 0; // remain in current menu
+}
+
+// ---- Record ----
+// Rows: Record (press: start/arm, or stop/cancel), Source, Start, Threshold, Format, Max
+// length; below them a level meter of the source and a status line. Long press leaves (a
+// recording goes on; the top bar shows it). Settings are saved to CONFIG.JSN on leaving.
+static rec_cfg_t rec_cfg;
+static const char *const rec_start_labels[] = {"Press", "Gate 0", "Gate 1", "Threshold"};
+enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN };
+
+static void recordPrintValue(int row){
+    char buf[24];
+    rec_status_t st;
+    switch(row){
+        case REC_ROW_RECORD:
+            recorder_get_status(&st);
+            snprintf(buf, sizeof(buf), "%s",
+                     st.state == REC_ARMED ? "Press: cancel" :
+                     st.state == REC_RECORDING ? "Press: stop" :
+                     st.state == REC_SAVING ? "Saving" :
+                     rec_cfg.start == REC_START_PRESS ? "Press: start" : "Press: arm");
+            break;
+        case REC_ROW_SOURCE:    snprintf(buf, sizeof(buf), "%s", rec_cfg.source == REC_SRC_INPUT ? "Input" : "Output"); break;
+        case REC_ROW_START:     snprintf(buf, sizeof(buf), "%s", rec_start_labels[rec_cfg.start & 3]); break;
+        case REC_ROW_THRESHOLD: snprintf(buf, sizeof(buf), "%d dB", rec_cfg.threshold_db); break;
+        case REC_ROW_FORMAT:    snprintf(buf, sizeof(buf), "%s", rec_cfg.mono ? "Mono" : "Stereo"); break;
+        case REC_ROW_MAXLEN:    snprintf(buf, sizeof(buf), "%d s", rec_cfg.max_s); break;
+        default: return;
+    }
+    menuTFTPrintSettingValue(record_menus, &n_record_menus, record_menus[row], buf);
+}
+
+static void recordChangeValue(int row, int dir){
+    switch(row){
+        case REC_ROW_SOURCE:
+            rec_cfg.source = rec_cfg.source == REC_SRC_INPUT ? REC_SRC_OUTPUT : REC_SRC_INPUT;
+            recorder_set_monitor(true, rec_cfg.source);
+            break;
+        case REC_ROW_START:
+            rec_cfg.start = (rec_start_t)((rec_cfg.start + 4 + dir) % 4);
+            recordPrintValue(REC_ROW_RECORD);
+            break;
+        case REC_ROW_THRESHOLD:
+            rec_cfg.threshold_db += 6 * dir;
+            if(rec_cfg.threshold_db < -60) rec_cfg.threshold_db = -60;
+            if(rec_cfg.threshold_db > -6) rec_cfg.threshold_db = -6;
+            break;
+        case REC_ROW_FORMAT:
+            rec_cfg.mono = !rec_cfg.mono;
+            break;
+        case REC_ROW_MAXLEN: {
+            int i = recordMaxLengthIndex(rec_cfg.max_s) + dir;
+            if(i >= 0 && i < recordMaxLengthCount()) rec_cfg.max_s = recordMaxLength(i);
+            break;
+        }
+        default:
+            return;
+    }
+    recordPrintValue(row);
+}
+
+// the status line; redrawn only when its text changes
+static void recordPrintStatus(int force){
+    static char last[48];
+    char buf[48];
+    rec_status_t st;
+    recorder_get_status(&st);
+    int error = 0;
+    switch(st.state){
+        case REC_ARMED:
+            if(rec_cfg.start == REC_START_THRESHOLD) snprintf(buf, sizeof(buf), "Waiting for %d dB", rec_cfg.threshold_db);
+            else snprintf(buf, sizeof(buf), "Waiting for %s", rec_start_labels[rec_cfg.start & 3]);
+            break;
+        case REC_RECORDING:
+            snprintf(buf, sizeof(buf), "Recording %.1f of %lu s", st.frames / (float)REC_SAMPLE_RATE,
+                     (unsigned long)(st.max_frames / REC_SAMPLE_RATE));
+            break;
+        case REC_SAVING:
+            snprintf(buf, sizeof(buf), "Saving...");
+            break;
+        case REC_DONE:
+            snprintf(buf, sizeof(buf), "Saved %s, %.1f s%s", st.name, st.frames / (float)REC_SAMPLE_RATE,
+                     st.cut_short ? " (cut)" : "");
+            error = st.cut_short;
+            break;
+        case REC_ERROR:
+            snprintf(buf, sizeof(buf), "%s", st.error ? st.error : "error");
+            error = 1;
+            break;
+        default:
+            snprintf(buf, sizeof(buf), "Ready");
+            break;
+    }
+    if(!force && strcmp(buf, last) == 0) return;
+    snprintf(last, sizeof(last), "%s", buf);
+    menuTFTPrintRecordStatus(n_record_menus, buf, error);
+}
+
+static int record_def_handler(int it_id, int event, void* event_data){
+    static int menu_pos = 0, selected = 0, loaded = 0, dirty = 0;
+    static rec_state_t shown_state = REC_IDLE;
+    rec_status_t st;
+    float pl, pr;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            if(!loaded){
+                initRecordSettings(&rec_cfg);
+                loaded = 1;
+            }
+            menuTFTPrintMenu(record_menus, &n_record_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
+            for(int i = 0; i < n_record_menus; i++) recordPrintValue(i);
+            recorder_set_monitor(true, rec_cfg.source);
+            recorder_get_peaks(&pl, &pr);
+            menuTFTPrintRecordMeter(n_record_menus, pl, pr, 1);
+            recordPrintStatus(1);
+            recorder_get_status(&st);
+            shown_state = st.state;
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos += event == EV_FWD ? 1 : -1;
+                if(menu_pos >= n_record_menus) menu_pos = 0;
+                if(menu_pos < 0) menu_pos = n_record_menus - 1;
+                menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
+            }else{
+                recordChangeValue(menu_pos, event == EV_FWD ? 1 : -1);
+                dirty = 1;
+            }
+            break;
+        case EV_SHORT_PRESS:
+            if(menu_pos == REC_ROW_RECORD){
+                recorder_get_status(&st);
+                if(st.state == REC_ARMED || st.state == REC_RECORDING) recorder_stop();
+                else if(st.state != REC_SAVING && recorder_arm(&rec_cfg) != 0) ESP_LOGE("MENU", "Recorder not available");
+                recordPrintValue(REC_ROW_RECORD);
+                recordPrintStatus(0);
+            }else{
+                selected = !selected;
+                menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
+            }
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            recorder_get_peaks(&pl, &pr);
+            menuTFTPrintRecordMeter(n_record_menus, pl, pr, 0);
+            recordPrintStatus(0);
+            recorder_get_status(&st);
+            if(st.state != shown_state){
+                shown_state = st.state;
+                recordPrintValue(REC_ROW_RECORD);
+            }
+            break;
+        case EV_LONG_PRESS:
+            selected = 0;
+            menu_pos = 0;
+            recorder_set_monitor(false, rec_cfg.source);
+            if(dirty){
+                cJSON *cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+                cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
+                if(settings){
+                    storeRecordSettings(settings, &rec_cfg);
+                    writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+                    dirty = 0;
+                }
+                cJSON_Delete(cfgData);
+            }
+            menuTFTFlushMenuDataRect();
+            return M_MAIN;
+        default:
+            break;
+    }
+    return 0;
 }
 
 static int about_def_handler(int it_id, int event, void* event_data){
@@ -2626,6 +2801,9 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_BROWSE_ID_RESULT, browse_id_res_def_handler);
         menusys_new_item(_ms, M_BROWSE_USER);
         menusys_item_set_default_cb(_ms, M_BROWSE_USER, browse_user_def_handler);
+
+    menusys_new_item(_ms, M_RECORD);
+    menusys_item_set_default_cb(_ms, M_RECORD, record_def_handler);
 
     menusys_new_item(_ms, M_PRESET);
     menusys_item_set_default_cb(_ms, M_PRESET, preset_def_handler);  

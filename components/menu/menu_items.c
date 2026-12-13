@@ -6,8 +6,11 @@ const int n_toggle_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 const char* trig_items[] = {"Gate", "Latch"};
 const int n_trig_items = sizeof(trig_items) / sizeof(trig_items[0]);
 
-const char* main_menus[] = {"Play", "Slot", "Sample", "Preset", "More"};
+const char* main_menus[] = {"Play", "Slot", "Sample", "Rec", "Preset", "More"};
 const int n_main_menus = sizeof(main_menus) / sizeof(main_menus[0]);
+
+const char* record_menus[] = {"Record", "Source", "Start", "Threshold", "Format", "Max length"};
+const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 
 const char* browse_menus[] = {"Tag", "ID", "Text", "User"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);

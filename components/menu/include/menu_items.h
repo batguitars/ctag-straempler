@@ -14,6 +14,9 @@ extern const int n_trig_items;
 extern const char* main_menus[];
 extern const int n_main_menus;
 
+extern const char* record_menus[];
+extern const int n_record_menus;
+
 extern const char* browse_menus[];
 extern const int n_browse_menus;
 

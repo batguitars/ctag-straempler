@@ -14,6 +14,10 @@ and checks:
     freesound (no network needed), the download chosen and converted, a sample upload
   - the audio input (External In) fed a test tone (simulator --audio-in): silent when
     off, passed through at unity gain when on, volume and pan acting as set
+  - recording from the input (Rec menu): started by a press, a gate or the level threshold,
+    stopped by a press, the gate or the maximum length (exact); a threshold not reached and
+    cancelled leaves no file; mono; the files' content, names and JSN; the settings kept in
+    CONFIG.JSN; a recording chosen for a slot plays
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -443,6 +447,93 @@ def main():
               f"volume 50 %: half the level (RMS {vol[0]}, {vol[1]}; {rms / 2:.0f} expected)")
         check(near(pan[0], rms / 2) and near(pan[1], rms / 4),
               f"pan half left: right at half (RMS {pan[0]}, {pan[1]}; {rms / 2:.0f}, {rms / 4:.0f} expected)")
+
+    print("== 7: recording (Rec menu) from the input: press, gate and threshold starts, mono, "
+          "maximum length, playback")
+
+    def read_raw(path):
+        data = open(path, "rb").read()
+        v = struct.unpack("<%dh" % (len(data) // 2), data)
+        return v[0::2], v[1::2]
+
+    def zc_hz(x):
+        return round(sum(1 for i in range(1, len(x)) if x[i - 1] < 0 <= x[i]) * OUT_RATE / max(len(x), 1))
+
+    def rms_of(x):
+        return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
+
+    # Rec menu rows: 0 Record, 1 Source, 2 Start, 3 Threshold, 4 Format, 5 Max length; a
+    # press on Record starts/stops, on the others it edits (encoder) and a press ends that
+    r = Run(sim, img, "7-record", audio_in=tone)
+    r.do("wait:2500 idle")
+    r.do("fwd:3 long idle state")                               # main -> Rec
+    r.do("press wait:1500 press wait:600 state")                # 1: press, 1.5 s, press
+    r.do("fwd:2 press fwd:1 press bwd:2")                       # Start: Press -> Gate 0
+    r.do("press wait:300 state")                                # armed
+    r.do("gate:1=1000 wait:600 state")                          # 2: while the gate is high
+    r.do("fwd:2 press fwd:2 press bwd:2")                       # Start: Gate 0 -> Threshold
+    r.do("press wait:1000 press wait:600 state")                # 3: the tone (-12 dB) is above -30 dB
+    r.do("fwd:3 press fwd:4 press bwd:3")                       # Threshold -30 -> -6 dB
+    r.do("press wait:800 state")                                # stays armed: the tone is below
+    r.do("press wait:300 state")                                # cancelled: nothing saved
+    r.do("fwd:2 press fwd:1 press fwd:2 press fwd:1 press")     # Start -> Press; Format -> Mono
+    r.do("fwd:1 press bwd:4 press fwd:1")                       # Max length 60 -> 5 s; back to Record
+    r.do("press wait:6000 state")                               # 4: stops by itself after 5 s
+    r.do("long idle state")                                     # back to main: settings saved
+    # REC_0001 into slot 1 (main is still on Rec), then play it
+    found = browse_to(r, "bwd:2 long idle press idle fwd:1 press wait:800", "REC_0001")
+    r.do("press wait:800")
+    r.do(LEAVE + " state")
+    r.do("rec:800 gate:1=400 audio")
+    r.finish()
+    s = r.states()
+    recs = [x.get("recorder", {}) for x in s]
+    want = [("record", "idle"), ("record", "done"), ("record", "armed"), ("record", "done"),
+            ("record", "done"), ("record", "armed"), ("record", "idle"), ("record", "done"), ("main", None)]
+    got = [(x["menu_name"], x.get("recorder", {}).get("state")) for x in s[:len(want)]]
+    check(len(got) == len(want) and all(g[0] == w[0] and (w[1] is None or g[1] == w[1]) for g, w in zip(got, want)),
+          f"the recorder's states: {got}")
+    names = list(dict.fromkeys(x.get("name") for x in recs if x.get("state") == "done"))
+    check(names == ["REC_0001", "REC_0002", "REC_0003", "REC_0004"],
+          f"recordings named REC_0001 on ({names})")
+    check(found, "the User browser lists REC_0001")
+    check(bool(s) and s[-1]["slots"][0]["name"] == "REC_0001", "slot 1 holds REC_0001")
+    a = r.audio()
+    if a and sounds(a[0]):
+        pl = level(a[0])
+        check(pl[2] == 440 and pl[3] == 1000, f"slot 1 plays the recording: 440 Hz left, 1000 Hz right ({pl[2]}, {pl[3]})")
+    else:
+        check(False, "slot 1 plays the recording")
+
+    d = export(sim, img, "card-7")
+    lengths = {}
+    for i in range(1, 6):
+        f = find(d, f"USR/REC_{i:04d}.RAW")
+        lengths[i] = os.path.getsize(f) // 4 / OUT_RATE if f else None
+    check(lengths[5] is None and find(d, "USR/REC.TMP") is None,
+          "the cancelled recording left no file (no REC_0005, no REC.TMP)")
+    check(lengths[1] and 1.4 <= lengths[1] <= 2.0, f"REC_0001: about 1.5 s ({lengths[1]})")
+    check(lengths[2] and 0.9 <= lengths[2] <= 1.3, f"REC_0002, the gate: about 1 s ({lengths[2]})")
+    check(lengths[3] and 0.9 <= lengths[3] <= 1.5, f"REC_0003, the threshold: about 1 s ({lengths[3]})")
+    check(lengths[4] == 5.0, f"REC_0004 stops at the maximum length, 5 s exactly ({lengths[4]})")
+    if lengths[1]:
+        L, R = read_raw(find(d, "USR/REC_0001.RAW"))
+        check(near(rms_of(L), rms) and near(rms_of(R), rms) and zc_hz(L) == 440 and zc_hz(R) == 1000,
+              f"REC_0001 is the input: RMS {rms_of(L):.0f}, {rms_of(R):.0f} ({rms:.0f}); "
+              f"{zc_hz(L)} Hz, {zc_hz(R)} Hz (440, 1000)")
+    if lengths[4]:
+        L, R = read_raw(find(d, "USR/REC_0004.RAW"))
+        check(L == R and near(rms_of(L), amp / 2),
+              f"REC_0004 is mono: both channels the same, the mix (RMS {rms_of(L):.0f}; {amp / 2:.0f})")
+    jsn = find(d, "USR/REC_0004.JSN")
+    j = json.load(open(jsn)) if jsn else {}
+    check(j.get("id") == "REC_0004" and j.get("frames") == 5 * OUT_RATE and j.get("mono") is True
+          and all(k in j for k in ("name", "description", "tags_s", "username", "url", "license")),
+          f"REC_0004.JSN describes it, with every key the browser shows ({j})")
+    cfg = json.load(open(find(d, "CONFIG.JSN")))
+    rec_cfg = cfg.get("settings", {}).get("record")
+    check(rec_cfg == {"source": "input", "start": "press", "threshold_db": -6, "mono": True, "max_s": 5},
+          f"the Rec settings are kept in CONFIG.JSN ({rec_cfg})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

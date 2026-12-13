@@ -2,3 +2,8 @@
 #   idf.py -B build-test -D SDKCONFIG=build-test/sdkconfig \
 #          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.test" build
 CONFIG_STRAEMPLER_TEST_HARNESS=y
+
+# The harness's UART driver brings in the ring buffer, 3.2 KB of IRAM (which is nearly full);
+# in flash it is fine because the UART interrupt is not in IRAM (UART_ISR_IN_IRAM is off).
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y

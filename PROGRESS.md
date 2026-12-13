@@ -10,13 +10,13 @@ section.
 |---|---|---|
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
-| `recording` | `simulator` plus input sampling from step 1 on (`sdbench` card benchmark and its results) | no |
+| `recording` | `simulator` plus input sampling from step 1 on (`sdbench` card benchmark and its results; the recorder) | yes (no PR) |
 | `master` | fast-forwarded to `simulator` on 2026-12-13 (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration") | yes |
 
 ## On the module
 
-Currently flashed: **release build** of `simulator` at `0daf18b` plus the `sdbench`
-work (2026-12-13; its hooks compile to nothing in the release build). The test build:
+Currently flashed: **release build** of `recording` at `e465bcb` plus the uncommitted
+recorder (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -174,7 +174,44 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
 3. **Length:** a maximum-length setting in the Record menu, default 60 s.
 4. **Menu:** a new main entry "Record" (Play, Slot, Sample, Record, Preset, More).
 
-Next: the recorder itself (step 1).
+**Step 1 status** (branch `recording`, uncommitted): the recorder works in the simulator
+and on the module.
+- **Module** (2026-12-13, test build): the Rec screen draws correctly on the TFT. Source
+  Output, 3.1 s recorded while voice 0 was triggered every 0.65 s, with the harness
+  capturing the output at the same time: saved as REC_0001, not cut short. Chosen for
+  slot 1 and played, every 50 ms window has the same RMS as the live output, left and
+  right (no dropouts, no lost or changed data). Afterwards slot 1 was given 578526 back,
+  the recording deleted (harness `rm`), the Rec settings left at their defaults; release
+  build of `recording` flashed (web page 200). Not tried: the codec input (nothing
+  plugged in; the meter showed silence), gate and threshold starts on hardware.
+- The Slot > User browser has no way back except choosing a file (its long-press case is
+  commented out): an old quirk, noticed here.
+- `components/audio/recorder.c`: the audio task copies each block (16 bit) into a 1 MB
+  PSRAM ring buffer; a writer task (priority 10, core 0) writes 8 KB blocks to
+  `/USR/REC.TMP`, renamed to `/USR/REC_nnnn.RAW` with a `.JSN` (every key the User
+  browser reads) when finished. A recording stopped with nothing in it leaves no file. If
+  the card falls behind (buffer full) or fails (full card), what was recorded is kept and
+  marked "cut". The codec input is read whenever the recorder needs it, even with
+  External In off.
+- **Rec** is the fourth main tab (Play, Slot, Sample, Rec, Preset, More; "Rec" because six
+  full names and the clock don't fit: the tabs are 3 px narrower each now and end at
+  x = 244, the clock starts at 251). Rows: Record (press: start/arm, stop/cancel), Source
+  (Input/Output), Start (Press, Gate 0, Gate 1, Threshold), Threshold (-60..-6 dB),
+  Format (Stereo/Mono), Max length (5 s to 300 s, default 60 s); a peak meter (-60..0
+  dBFS) and a status line below. The top bar shows "REC 12s" / "ARMED" in any menu. The
+  settings are kept in CONFIG.JSN (`settings.record`).
+- **Mono** is the L+R mix written to both channels: the file stays stereo, so playback
+  is unchanged, but it doesn't save card space or double the length. A real mono file
+  needs the mono RAW path in playback (still open).
+- Harness: `state` reports `recorder`. CI phase 7 (all passing): press, gate and
+  threshold starts; a threshold not reached, cancelled, leaves no file; mono; the 5 s
+  maximum exact (220500 frames); file content exact (RMS and pitch of the test tone); the
+  JSN; the settings in CONFIG.JSN; a recording chosen for slot 1 plays 440/1000 Hz.
+- IRAM: the test build overflowed by 180 bytes. Two fixes: the recorder uses only 32-bit
+  atomic loads and stores (an exchange or a 1-byte atomic calls a helper ESP-IDF places
+  in IRAM), and `sdkconfig.test` moves the ring buffer library (3.2 KB, brought in by
+  the harness's UART driver) to flash. Test build now 4.1 KB free, release 3.5 KB (see
+  open issues). QEMU boot test passes.
 
 **Sources:**
 - Morphagene: [manual (PDF)](https://imagescdn.juno.co.uk/manual/638949-01U.pdf),
@@ -199,6 +236,12 @@ Next: the recorder itself (step 1).
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- IRAM is nearly full: the release build has 3.5 KB left (127523 of 131072 bytes), the
+  test build 4.1 KB. Code that ends up in IRAM (ISR handlers, and in this PSRAM build
+  parts of libc: atomics helpers, `strftime`, `strtol`...) can overflow it. If it does:
+  `idf.py size-components` shows who uses it; options that move ESP-IDF code to flash
+  (e.g. `CONFIG_ESP_WIFI_IRAM_OPT`) cost speed.
 
 - A clean release build has 7 compiler warnings, down from 14 (`5035afd`: unused code
   in `audio.c` removed, its machine code byte-identical; `storage.c` unmounts with
