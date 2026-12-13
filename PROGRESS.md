@@ -50,7 +50,7 @@ Not yet tested on the hardware: nothing outstanding.
 | 2 | audio engine, sound output, CV inputs, pots, triggers, WAV recording | done (`91f570e`) |
 | docs | all command line options and commands in `sim/README.md` and `--help`; `--script` with `--stdin` is an error | done (this commit) |
 | 3 | network: freesound (libcurl), web page and REST API on localhost | not started |
-| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (this commit, first run on GitHub below); QEMU: not started |
+| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (`a56fd5d`, `6e569af`; workflow `sim-tests`, first green run 2026-12-13: 41 checks, about 1.5 min); QEMU: not started |
 
 Notes: built with ASan/UBSan, which found the firmware bugs above. On this VM the sound
 device needs 2048-frame buffers (smaller ones made PipeWire overrun and play at 92 %).
