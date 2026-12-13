@@ -128,10 +128,14 @@ def open_target(port=None, baud=115200, sim_binary=None, sim_args=(), timeout=60
         return Serial(port, baud)
     t = Sim(sim_binary, list(sim_args))
     deadline = time.time() + timeout
+    said = []
     while (line := t.readline(deadline)) is not None:   # wait until the simulator listens
         if line == PREFIX + "ready":
-            break
-    return t
+            return t
+        said.append(line)
+    code = t.p.wait()
+    raise RuntimeError(f"the simulator exited (code {code}) before it was ready:\n  "
+                       + "\n  ".join(said[-5:]))
 
 
 class Result:
@@ -230,6 +234,7 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--sim-binary", default=os.path.join(here, "..", "..", "sim", "build", "straempler-sim"))
     ap.add_argument("--sd", help="simulator: SD card image")
+    ap.add_argument("--audio-in", help="simulator: WAV file fed into the audio input (External In)")
     ap.add_argument("--log", action="store_true", help="also print the firmware's log lines")
     ap.add_argument("--timeout", type=float, default=60, help="seconds to wait for each line (default 60)")
     ap.add_argument("lines", nargs="+", help="command lines, e.g. \"fwd:2 long state\"")
@@ -241,7 +246,8 @@ def main():
         elif a.log:
             print("| " + line, flush=True)
 
-    t = open_target(a.port, a.baud, a.sim_binary, ["--sd", a.sd] if a.sd else [], a.timeout)
+    sim_args = (["--sd", a.sd] if a.sd else []) + (["--audio-in", a.audio_in] if a.audio_in else [])
+    t = open_target(a.port, a.baud, a.sim_binary, sim_args, a.timeout)
     ok = True
     try:
         counter = [0]

@@ -55,6 +55,8 @@ static void usage(const char *prog)
            "  --scale N        window scale (default: 3, i.e. 960x720 for the display)\n"
            "  --mute           no sound output (the audio engine still runs)\n"
            "  --wav FILE       record the audio output as a WAV file (16 bit stereo, 44.1 kHz)\n"
+           "  --audio-in FILE  feed a WAV file into the audio input (External In), in a loop\n"
+           "                   (PCM 16/24/32 bit, mono or stereo, 44.1 kHz; default: silence)\n"
            "  --headless       no window and no sound; with --script or --stdin\n"
            "\n"
            "firmware:\n"
@@ -165,7 +167,7 @@ int main(int argc, char **argv)
 {
     const char *sd_image = "straempler-sd.img", *import_dir = NULL, *export_dir = NULL, *script = NULL;
     unsigned sd_size = 256;
-    const char *wav_path = NULL;
+    const char *wav_path = NULL, *audio_in = NULL;
     int scale = 3, headless = 0, mute = 0, use_stdin = 0;
     static const struct option opts[] = {
         { "sd", required_argument, 0, 's' },     { "sd-size", required_argument, 0, 'z' },
@@ -173,6 +175,7 @@ int main(int argc, char **argv)
         { "scale", required_argument, 0, 'x' },  { "headless", no_argument, 0, 'H' },
         { "script", required_argument, 0, 'S' }, { "no-wifi", no_argument, 0, 'W' },
         { "mute", no_argument, 0, 'm' },         { "stdin", no_argument, 0, 'I' },         { "wav", required_argument, 0, 'w' },
+        { "audio-in", required_argument, 0, 'a' },
         { "http-port", required_argument, 0, 'P' }, { "freesound", required_argument, 0, 'F' },
         { "help", no_argument, 0, 'h' },
         { 0, 0, 0, 0 },
@@ -193,6 +196,7 @@ int main(int argc, char **argv)
         case 'm': mute = 1; break;
         case 'I': use_stdin = 1; break;
         case 'w': wav_path = optarg; break;
+        case 'a': audio_in = optarg; break;
         default: usage(argv[0]); return c == 'h' ? 0 : 2;
         }
     }
@@ -201,6 +205,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    if (audio_in && sim_audio_in_open(audio_in) != 0) return 2;
     if (sim_sd_open(sd_image, sd_size) != 0) return 1;
     if (export_dir) return sim_sd_export(export_dir) == 0 ? 0 : 1;
     if (import_dir && sim_sd_import(import_dir) != 0) fprintf(stderr, "import had errors\n");

@@ -12,6 +12,8 @@ and checks:
   - a slot file taken away is played as silence and comes back when chosen again
   - the web page and REST API (on a free port), a freesound search and download from a fake
     freesound (no network needed), the download chosen and converted, a sample upload
+  - the audio input (External In) fed a test tone (simulator --audio-in): silent when
+    off, passed through at unity gain when on, volume and pan acting as set
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -168,11 +170,12 @@ class Run:
     """one simulator session on the card image: command lines (do), HTTP requests in between,
     then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
 
-    def __init__(self, sim, img, name, lines=None):
+    def __init__(self, sim, img, name, lines=None, audio_in=None):
         self.name, self.log, self.results, self.ok = name, [], [], True
         self.counter = [0]
         self.t = th.open_target(sim_binary=sim, timeout=60, sim_args=[
-            "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url])
+            "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url]
+            + (["--audio-in", audio_in] if audio_in else []))
         if lines is not None:
             for cmd in lines:
                 self.do(cmd)
@@ -393,6 +396,53 @@ def main():
     usr = find(d, "USR/ci_upload.RAW")
     check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")
     check(find(d, "USR/ci_upload.JSN") is not None, "with its description USR/ci_upload.JSN")
+
+    print("== 6: the audio input (External In), fed a WAV file: 440 Hz left, 1000 Hz right")
+    tone = os.path.join(OUT, "input-tone.wav")
+    amp = 8192
+    with open(tone, "wb") as f:
+        n = 44100
+        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
+        f.write(b"".join(struct.pack("<hh", int(amp * math.sin(2 * math.pi * 440 * i / 44100)),
+                                     int(amp * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))
+    rms = amp / math.sqrt(2)
+
+    def level(rec):
+        """median RMS and pitch of the left and right channel"""
+        rows = rec[1:-1] or rec     # without the edge windows
+        med = lambda v: sorted(v)[len(v) // 2]
+        return (med([w[1] for w in rows]), med([w[2] for w in rows]),
+                med([w[4] for w in rows]), med([w[5] for w in rows]))
+
+    def near(v, want, tol=0.03):
+        return abs(v - want) <= tol * want
+
+    # Main (on Play) -> long: Play -> Effects -> External In; "EXTIN Active" selected and on
+    EXTIN_ON = "long fwd:2 press fwd:1 press press fwd:1 press"
+    r = Run(sim, img, "6-input", audio_in=tone)
+    r.do("wait:2500 idle")
+    r.do("rec:500 audio")
+    r.do(EXTIN_ON + " state")
+    r.do("rec:500 audio")
+    r.do("fwd:1 press bwd:50 press")         # Volume 100 % -> 50 %
+    r.do("rec:500 audio")
+    r.do("fwd:1 press bwd:64 press")         # Pan centre -> half left (right at 50 %)
+    r.do("rec:500 audio")
+    r.finish()
+    s, a = r.states(), r.audio()
+    check(bool(s) and s[-1]["menu_name"] == "external_in", "the menus reach External In")
+    check(len(a) == 4, f"four recordings ({len(a)})")
+    if len(a) == 4:
+        off, on, vol, pan = (level(x) for x in a)
+        check(off[0] == 0 and off[1] == 0, f"External In off: silence (RMS {off[0]}, {off[1]})")
+        check(near(on[0], rms) and near(on[1], rms) and on[2] == 440 and on[3] == 1000,
+              f"on: the input at unity gain (RMS {on[0]}, {on[1]}; {rms:.0f} expected), "
+              f"440 Hz left, 1000 Hz right ({on[2]}, {on[3]})")
+        check(near(vol[0], rms / 2) and near(vol[1], rms / 2),
+              f"volume 50 %: half the level (RMS {vol[0]}, {vol[1]}; {rms / 2:.0f} expected)")
+        check(near(pan[0], rms / 2) and near(pan[1], rms / 4),
+              f"pan half left: right at half (RMS {pan[0]}, {pan[1]}; {rms / 2:.0f}, {rms / 4:.0f} expected)")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

@@ -17,6 +17,8 @@ idf.py -B build-test -p /dev/ttyUSB0 flash
 tools/testharness/th.py --port /dev/ttyUSB0 "state" "fwd:4 long press state"
 # the same in the simulator
 tools/testharness/th.py --sim "wait:2500 state" "fwd:4 long press state"
+# simulator with a WAV file in the audio input (External In)
+tools/testharness/th.py --sim --audio-in tone.wav "rec:500 audio"
 ```
 
 ## Protocol

@@ -12,7 +12,7 @@ run in CI (below). How some parts are simulated:
 
 | Part | In the simulator |
 |---|---|
-| Codec audio input | silence |
+| Codec audio input | a WAV file in a loop (`--audio-in`), otherwise silence |
 | WiFi | connected, to the desktop's network (`--no-wifi`: offline) |
 | Freesound search/download | the firmware's code (`components/freesound`), its HTTPS requests made by the `curl` tool; `--freesound URL` sends them to a stand-in |
 | Web page, REST API, upload | the firmware's code (`components/rest-api`) on http://127.0.0.1:8080/ (`--http-port`); not reachable from other machines |
@@ -51,6 +51,7 @@ straempler-sim [options]
 | `--scale N` | window scale (default: 3, so the 320x240 display is 960x720) |
 | `--mute` | no sound output; the audio engine still runs |
 | `--wav FILE` | record the audio output as a WAV file (16 bit stereo, 44.1 kHz) |
+| `--audio-in FILE` | feed a WAV file into the audio input (External In), in a loop from the start: PCM 16, 24 or 32 bit, mono (on both channels) or stereo, 44.1 kHz |
 | `--headless` | no window and no sound, for `--script` or `--stdin` |
 | **Firmware** | |
 | `--no-wifi` | simulate a module that is not connected to WiFi |
@@ -156,7 +157,8 @@ pull request and runs, with the sanitizers on:
 - `tools/testharness/ci_test.py`: boots the simulator on a card made from
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact
-  RAW lengths, recorded pitch. Any sanitizer report fails it (except the known ones in the
+  RAW lengths, recorded pitch, the web server and freesound, and the audio input (a test
+  tone through External In: level, volume, pan). Any sanitizer report fails it (except the known ones in the
   helix decoder). On failure its logs and card images are kept as the run's `ci-out`
   artifact.
 

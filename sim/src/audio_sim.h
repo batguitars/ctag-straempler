@@ -8,6 +8,10 @@
  * one can be opened, otherwise at real-time pace into nothing. wav_path (may be NULL)
  * records the output as a 16 bit stereo WAV file. Call before the firmware starts. */
 void sim_audio_start(int sdl_audio, const char *wav_path);
+/* The codec's audio input (External In): a WAV file (PCM, 16/24/32 bit, mono or stereo,
+ * 44.1 kHz), played in a loop from the start; without one the input is silence.
+ * 0, or -1 with a message on stderr. Call before the firmware starts. */
+int sim_audio_in_open(const char *path);
 /* finishes the WAV file */
 void sim_audio_stop(void);
 /* frames played, the number of times the output ran dry, and the playback speed since the

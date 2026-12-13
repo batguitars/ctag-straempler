@@ -45,6 +45,11 @@ static unsigned long long mark_frames;
 static FILE *wav;
 static unsigned long long wav_frames;
 
+/* --audio-in: the WAV file's frames as the codec delivers them (24 bit left-justified in
+ * int32), played in a loop; without one the input is silence */
+static int32_t (*in_frames)[2];
+static size_t in_count, in_pos;   /* in_pos: only the audio task (i2s_read) moves it */
+
 /* ------------------------------------------------------------------ WAV recording */
 
 static void put_le(uint8_t *p, uint32_t v, int n)
@@ -170,6 +175,9 @@ void sim_audio_start(int sdl_audio, const char *wav_path)
 
 void sim_audio_stop(void)
 {
+    free(in_frames);
+    in_frames = NULL;
+    in_count = 0;
     pthread_mutex_lock(&ring_m);
     if (wav) {
         wav_header(wav, wav_frames);
@@ -221,10 +229,84 @@ esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes
     return ESP_OK;
 }
 
+/* ------------------------------------------------------------------ input (codec ADC) */
+
+static uint32_t get_le(const uint8_t *p, int n)
+{
+    uint32_t v = 0;
+    for (int i = n - 1; i >= 0; i--) v = (v << 8) | p[i];
+    return v;
+}
+
+int sim_audio_in_open(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { fprintf(stderr, "--audio-in %s: %s\n", path, strerror(errno)); return -1; }
+    uint8_t h[12], ck[8];
+    unsigned channels = 0, bits = 0, rate = 0, format = 0;
+    long data_at = -1;
+    uint32_t data_len = 0;
+    if (fread(h, 1, 12, f) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+        fprintf(stderr, "--audio-in %s: not a WAV file\n", path); fclose(f); return -1;
+    }
+    while (fread(ck, 1, 8, f) == 8) {      /* the chunks: "fmt " and "data" */
+        uint32_t len = get_le(ck + 4, 4);
+        long next = ftell(f) + (long)len + (len & 1);
+        if (!memcmp(ck, "fmt ", 4) && len >= 16) {
+            uint8_t fm[40] = {0};
+            if (fread(fm, 1, len < sizeof(fm) ? len : sizeof(fm), f) < 16) break;
+            format = get_le(fm, 2); channels = get_le(fm + 2, 2);
+            rate = get_le(fm + 4, 4); bits = get_le(fm + 14, 2);
+            if (format == 0xFFFE && len >= 26) format = get_le(fm + 24, 2);   /* EXTENSIBLE: the sub-format */
+        } else if (!memcmp(ck, "data", 4)) {
+            data_at = ftell(f); data_len = len;
+            break;
+        }
+        fseek(f, next, SEEK_SET);
+    }
+    if (format != 1 || (bits != 16 && bits != 24 && bits != 32) || channels < 1 || channels > 2
+        || data_at < 0) {
+        fprintf(stderr, "--audio-in %s: needs PCM WAV, 16, 24 or 32 bit, mono or stereo "
+                        "(format %u, %u bit, %u channels)\n", path, format, bits, channels);
+        fclose(f); return -1;
+    }
+    if (rate != SAMPLE_RATE) {
+        fprintf(stderr, "--audio-in %s: %u Hz; the codec runs at %d Hz, convert it first\n",
+                path, rate, SAMPLE_RATE);
+        fclose(f); return -1;
+    }
+    unsigned bps = bits / 8, frame = bps * channels;
+    size_t n = data_len / frame;
+    uint8_t *raw = malloc(n * frame + 1);
+    in_frames = calloc(n ? n : 1, sizeof(*in_frames));
+    if (!raw || !in_frames || fread(raw, frame, n, f) != n || n == 0) {
+        fprintf(stderr, "--audio-in %s: cannot read the audio data\n", path);
+        free(raw); free(in_frames); in_frames = NULL; fclose(f); return -1;
+    }
+    for (size_t i = 0; i < n; i++)
+        for (unsigned c = 0; c < 2; c++) {
+            const uint8_t *p = raw + i * frame + (channels == 2 ? c : 0) * bps;
+            in_frames[i][c] = (int32_t)(get_le(p, (int)bps) << (32 - bits));
+            if (bits == 32) in_frames[i][c] &= ~0xFF;   /* the codec has 24 bits */
+        }
+    free(raw);
+    fclose(f);
+    in_count = n;
+    ESP_LOGI(TAG, "Audio input: %s, %u bit %s, %.2f s, in a loop", path, bits,
+             channels == 2 ? "stereo" : "mono (both channels)", (double)n / SAMPLE_RATE);
+    return 0;
+}
+
 esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read, TickType_t ticks)
 {
     (void)port; (void)ticks;
-    memset(dest, 0, size);
+    int32_t (*out)[2] = dest;
+    size_t n = size / sizeof(*out);
+    if (!in_count) memset(dest, 0, size);
+    else for (size_t i = 0; i < n; i++) {
+        memcpy(out[i], in_frames[in_pos], sizeof(out[i]));
+        if (++in_pos == in_count) in_pos = 0;
+    }
     if (bytes_read) *bytes_read = size;
     return ESP_OK;
 }
