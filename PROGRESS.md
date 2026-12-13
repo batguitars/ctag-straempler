@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `49ab5d8` plus the uncommitted
-step 3 (markers, slices, preview, trim) and boot logo page (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `35cc7dc`: step 3 and the boot logo page
+(2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -48,7 +48,7 @@ Not yet tested on the hardware: nothing outstanding.
 | `569c7b6` | memory safety and robustness fixes from code review |
 | `6069bfb` | port to ESP-IDF v5.5.6 (GCC 14.2) |
 
-**Boot logo over the web page** (branch `recording`, uncommitted, 2026-12-13; the user chose
+**Boot logo over the web page** (branch `recording`, `35cc7dc`, 2026-12-13; the user chose
 "boot logo only": no other card files over the network, CONFIG.JSN holds the WiFi
 password and the API key). The firmware already showed `/sdcard/bootlogo.bmp` for 3 s at
 boot (`ui.c`); the TFT library draws only uncompressed 24 bit BMPs with the 40-byte
@@ -98,7 +98,7 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 | 2 | `shot` (from the screen copy in `components/display`), `idle`, `reboot`, `saver` | done. On the module: 8 menu screens match the simulator pixel for pixel wherever they show the same content (differences: SD card contents, version string, clock); screensaver on/off via `saver` and the encoder |
 | 3 | `trig`, `gate`, `cv`, `rec`, `audio` (summary per 50 ms; `th.py` saves CSV) | done (`feat(testharness): trigger and CV inputs`). Simulator: gate plays the sample and stops with it, CV 1 routed to volume scales it 100/25/0 %. Module: silence without input, `gate:1` and `trig:2` play the slots' samples (550 ms and 2 s decaying), `cv` accepted |
 | 4 | `compare.py`: same lines on module and simulator, compares screens, audio, state | done (`6655253`). With a copy of the module's card: 16 menu screens, `state` and 5 recordings (gates and triggers on both inputs) match; the only difference is the version string on the About screen. Found and fixed on the way: `idle` returned before the long-press timer drew some menus; audio windows now start at the onset; the simulator played stale sample data after a retrigger (`99acba6`) |
-| 5 | `get:PATH[=LOCAL]`, `put:PATH[=LOCAL]` (files to and from the card; `rm:`/`mv:` existed) | branch `recording`, uncommitted. `components/testharness/th_file.c`: base64 lines with a CRC32 each way; a put is written as `PATH.part` and renamed over PATH only when length and CRC match (a damaged transfer leaves the old file). Simulator: 100 KB there and back identical, overwrite, damaged transfer refused, missing folder reported; CI checks a 70 KB round trip. Module (2026-12-13, test build): a 230 KB BMP put in 37 s and got back in 28 s, identical. The first put took 162 s: `th.py` read the port in 4096-byte requests with a 0.2 s timeout, so every short reply waited out the timeout; it now reads what has arrived, which also takes up to 0.2 s off every other module command |
+| 5 | `get:PATH[=LOCAL]`, `put:PATH[=LOCAL]` (files to and from the card; `rm:`/`mv:` existed) | done (`35cc7dc`, branch `recording`). `components/testharness/th_file.c`: base64 lines with a CRC32 each way; a put is written as `PATH.part` and renamed over PATH only when length and CRC match (a damaged transfer leaves the old file). Simulator: 100 KB there and back identical, overwrite, damaged transfer refused, missing folder reported; CI checks a 70 KB round trip. Module (2026-12-13, test build): a 230 KB BMP put in 37 s and got back in 28 s, identical. The first put took 162 s: `th.py` read the port in 4096-byte requests with a 0.2 s timeout, so every short reply waited out the timeout; it now reads what has arrived, which also takes up to 0.2 s off every other module command |
 
 ## Plan: input sampling (recording, waveform view, chopping, storage)
 
