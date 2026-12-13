@@ -11,7 +11,7 @@ section.
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule | yes; PR #1 merged into `master` (2026-12-13) |
-| `master` | fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13 | yes |
+| `master` | fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: only `559e081`'s (the older ones deleted 2026-12-13; none had a tag) | yes |
 
 ## On the module
 
@@ -417,6 +417,29 @@ and on the module.
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **To do** (reported by the user on the module, 2026-12-13):
+  1. **HIGH PRIORITY** (marked by the user, 2026-12-13): the codec input's left channel is
+     very low, and the right never shows a level (Rec meter), even with both inputs in use.
+     - Checked in the code, no cause found: the WM8731 setup (`components/drivers/ulp/
+       spi-bb.S`, decoded) sets both line inputs to 0 dB, unmuted, line in to the ADC,
+       32 bit I2S, 44.1 kHz; the right input only through LRINBOTH on the left register
+       (0x0117 is register 0 again, not register 1); `recorder.c` and the meter treat L and
+       R alike. Untested: the ESP32's I2S receive of both slots with real stereo input
+       (the simulator can't check it), and the analogue input stage/jacks.
+     - Plan (needs the user at the module): test build; record from the input with
+       nothing plugged in, then with one signal into both inputs; fetch the RAWs with
+       `get:` and compare L and R. R exactly zero even unplugged: no data reaches the
+       ESP32, firmware or codec setup. R noisy but no signal, L weak: lost before the
+       codec, the module's input circuit or jacks. Swapped or misplaced: firmware. Also
+       try writing the right input register (0x0217) directly. Delete the test
+       recordings, flash the release build.
+  2. (merged into 1) the meter's missing right channel.
+  3. A **Monitor** setting on the Rec screen: the input goes to the output while the Rec
+     screen is open. Today recording reads the input without sending it to the output
+     (nothing is muted: voices, delay and preview play as usual); the input is heard only
+     with Effects > External In on. Monitoring is part of the output, so a recording of the
+     output mix would include it.
 
 - **Buttons, one rule everywhere** (2026-12-13, asked by the user; `e04cadd`, simulator
   and module): a short press opens or selects, a long press steps back one level.
