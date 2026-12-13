@@ -30,6 +30,7 @@
  */
 #pragma once
 #include "sdkconfig.h"
+#include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
@@ -62,6 +63,7 @@ void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
 void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
 void th_audio_report(void);
+void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 
 /* Hook in the file browsers (menu.c): the file shown, reported by "state" as
  * "browser": {"name", "index", "count"}. In test builds and the simulator only. */
@@ -80,7 +82,14 @@ void th_audio_hook(const int32_t *out, int n_samples);
 #define TH_TRIG_LEVEL(vid, level) th_trig_hook((vid), (level))
 #define TH_CV(ctrl) th_cv_hook(ctrl)
 #define TH_AUDIO_TAP(out, n_samples) th_audio_hook((out), (n_samples))
+/* the voices' card reads (file reader tasks), timed for "sdbench" */
+int64_t th_now_us(void);
+void th_sd_read_hook(int64_t t0);
+#define TH_SD_READ_START() th_now_us()
+#define TH_SD_READ_END(t0) th_sd_read_hook(t0)
 #else
+#define TH_SD_READ_START() ((int64_t)0)
+#define TH_SD_READ_END(t0) ((void)(t0))
 #define TH_TRIG_LEVEL(vid, level) (level)
 #define TH_CV(ctrl) ((void)0)
 #define TH_AUDIO_TAP(out, n_samples) ((void)0)

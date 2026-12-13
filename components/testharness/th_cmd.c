@@ -126,6 +126,8 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(5);
     } else if (strcmp(cmd, "rec") == 0 && val) {
         th_rec_start(n);
+    } else if (strcmp(cmd, "sdbench") == 0 && val) {
+        th_sdbench(val);
     } else if (strcmp(cmd, "audio") == 0) {
         th_audio_report();
     } else if (strcmp(cmd, "saver") == 0) {

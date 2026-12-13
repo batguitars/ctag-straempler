@@ -10,12 +10,13 @@ section.
 |---|---|---|
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
+| `recording` | `simulator` plus input sampling from step 1 on (`sdbench` card benchmark and its results) | no |
 | `master` | fast-forwarded to `simulator` on 2026-12-13 (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration") | yes |
 
 ## On the module
 
-Currently flashed: **release build** of `simulator` at `dafcba8` plus the WiFi start-up
-fix (`113387b`). The test build:
+Currently flashed: **release build** of `simulator` at `0daf18b` plus the `sdbench`
+work (2026-12-13; its hooks compile to nothing in the release build). The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -120,6 +121,23 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
      gate or maximum length.
    - **Measure first:** card write speed with both voices playing. If too slow: mono, or
      one voice playing.
+   - **Measured** (2026-12-13, test build, `sdbench`, both voices retriggered every 250
+     ms; uncommitted): the card keeps up easily.
+
+     | Run | Written | Slowest write | Avg write | Behind schedule | Slowest voice read |
+     |---|---|---|---|---|---|
+     | reads only, 10 s | - | - | - | - | 6 ms |
+     | stereo 176.4 KB/s, 10 s | 1.7 MB | 13 ms | 4.6 ms | 19 ms | 12 ms |
+     | stereo, `f_expand`, 10 s | 1.7 MB | 8 ms | 4.5 ms | 19 ms | 8 ms |
+     | mono 88.2 KB/s, 10 s | 0.9 MB | 9 ms | 3.9 ms | 20 ms | 10 ms |
+     | mono, `f_expand`, 10 s | 0.9 MB | 9 ms | 3.8 ms | 19 ms | 7 ms |
+     | stereo, 60 s | 10.6 MB | 13 ms | 4.6 ms | 20 ms | 15 ms |
+     | unpaced, 5 s | 12.8 MB | 9 ms | 3.1 ms | - | 8 ms |
+
+     No write or voice read over 40 ms in any run. Unpaced: 2.55 MB/s, 14x the stereo
+     rate. "Behind schedule" is the 10 ms tick. So: stereo with both voices playing
+     works, `f_expand` isn't needed, and a 256 KB ring buffer (1.5 s) is ample; 1 MB
+     stays as margin for slower cards. One card tested (the module's own).
 2. **Waveform view:**
    - **Overview:** min/max per pixel column (about 300 values) computed while recording,
      stored next to the file. Older files get one computed once in the background.
@@ -156,7 +174,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
 3. **Length:** a maximum-length setting in the Record menu, default 60 s.
 4. **Menu:** a new main entry "Record" (Play, Slot, Sample, Record, Preset, More).
 
-Suggested start: step 0 and the card write measurement from step 1.
+Next: the recorder itself (step 1).
 
 **Sources:**
 - Morphagene: [manual (PDF)](https://imagescdn.juno.co.uk/manual/638949-01U.pdf),

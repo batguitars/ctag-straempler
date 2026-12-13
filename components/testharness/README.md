@@ -42,6 +42,7 @@ At start the harness says `TH> ready`.
 | `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`); a voice playing it switches to silence first |
 | `rec:MS` | start recording the audio output (at most 10 s) and go on with the next command |
 | `audio[:FILE]` | wait for the recording's end and send one line per 50 ms: RMS left and right, peak, rough pitch (zero crossings per second); `th.py` saves it as FILE (CSV) |
+| `sdbench:S[=RATE][x][t]` | card benchmark for S seconds (1-600): writes `/SDBENCH.TMP` in 8 KB blocks at RATE bytes/s (0: as fast as possible; no `=RATE`: no writing), then deletes it; `x` allocates the file in advance (`f_expand`), `t` retriggers both voices alternately every 125 ms. Replies with the slowest and average write, writes over 46/100 ms, how far writing fell behind, and the voices' card reads (count, slowest, over 40 ms) |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |
 | `reboot:nowifi` | the same, but this one start uses a network that cannot exist (the card's settings stay as they are): tests the start-up without WiFi |
 | `ping` | `TH> pong` |

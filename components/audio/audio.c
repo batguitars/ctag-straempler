@@ -121,7 +121,9 @@ static void file_reader_task_1(void *pvParams)
             ev.event = EV_UPDATE_V0_POS;
             ev.event_data = (void*) position_on_bar(&audio_files[0]);
             xQueueSend(ui_ev_queue, &ev, 0); 
-            fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);     
+            int64_t th_t0 = TH_SD_READ_START();
+            fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);
+            TH_SD_READ_END(th_t0);   // test builds: timed for sdbench     
         }
 
         // refill buffers when sample is retriggered
@@ -165,7 +167,9 @@ static void file_reader_task_2(void *pvParams)
             ev.event = EV_UPDATE_V1_POS;
             ev.event_data = (void*) position_on_bar(&audio_files[1]);
             xQueueSend(ui_ev_queue, &ev, 0); 
-            fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]); 
+            int64_t th_t0 = TH_SD_READ_START();
+            fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]);
+            TH_SD_READ_END(th_t0);   // test builds: timed for sdbench 
         }
 
         if (uxBits & BIT_VOICE1_RETRIG)
