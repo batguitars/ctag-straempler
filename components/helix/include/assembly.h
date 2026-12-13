@@ -369,7 +369,9 @@ static __inline int CLZ(int x)
 	 );
 */
 
-	return __builtin_clz((unsigned int) x);
+	/* CLZ(0) is 32, as in the portable versions above (a silent block has no bits set);
+	 * __builtin_clz(0) is undefined */
+	return x ? __builtin_clz((unsigned int) x) : 32;
 }
 
 /* MADD64, SHL64, SAR64:
