@@ -53,8 +53,8 @@ Not yet tested on the hardware: nothing outstanding.
 | 1 | display, encoder, SD card image, headless scripts | done (`514f120`) |
 | 2 | audio engine, sound output, CV inputs, pots, triggers, WAV recording | done (`91f570e`) |
 | docs | all command line options and commands in `sim/README.md` and `--help`; `--script` with `--stdin` is an error | done (this commit) |
-| 3 | network: freesound search and download (firmware code over `curl`; `--freesound` for a stand-in), web page and REST API on 127.0.0.1 (`--http-port`); CI checks them against a fake freesound; tried against the real one with the module's API key (search, download) | done (`12f8d4c`) |
-| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (`a56fd5d`, `6e569af`; workflow `sim-tests`, first green run 2026-12-13: 41 checks, about 1.5 min; now 60 with the network); QEMU: blocked, Espressif's QEMU needs `libslirp0` (`sudo apt install libslirp0`) on this machine |
+| 3 | network: freesound search and download (firmware code over `curl`; `--freesound` for a stand-in), web page and REST API on 127.0.0.1 (`--http-port`); CI checks them against a fake freesound; tried against the real one with the module's API key (search, download) | done (`12f8d4c`; `4083712`: builds from the minimal `sdkconfig.defaults` as CI does; `1762bdf`: `state` reports the file browser's sound, so tests find sounds by name instead of by directory order, which differs between machines) |
+| 4 | headless tests in CI (GitHub Actions: unit tests, `tools/testharness/ci_test.py` end to end with the sanitizers); QEMU boot test | CI: done (`a56fd5d`, `6e569af`; workflow `sim-tests`, first green run 2026-12-13: 41 checks, about 1.5 min; now 61 with the network, green on GitHub since `1762bdf`); QEMU: blocked, Espressif's QEMU needs `libslirp0` (`sudo apt install libslirp0`) on this machine |
 
 Notes: built with ASan/UBSan, which found the firmware bugs above. On this VM the sound
 device needs 2048-frame buffers (smaller ones made PipeWire overrun and play at 92 %).
