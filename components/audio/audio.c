@@ -449,14 +449,6 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     voice[vid].playback_engine.last_cummulated_sample = cummulated_sample;
 }
 
-static void buffer_add_float(float *out, float *in, int32_t len)
-{
-    for (int i = 0; i < len; i++)
-    {
-        out[i] += in[i];
-    }
-}
-
 static void float_to_int(int32_t *out, float *in, int32_t len)
 {
     const float mul = (8388608.0f);
@@ -523,9 +515,7 @@ static void modulateFilterParameter(int vid, int base, int width, int q_index, u
     float cutoff_hp = 20.0;
     int index_base = 0, index_width = 0;
     int ui_base_id = ui_params[vid].filter_base_index;
-    float base_frq = poti_vals[ui_base_id];
     int ui_width_id = ui_params[vid].filter_width_index;
-    float width_frq = poti_vals[ui_width_id];
     float ui_resonance = ui_params[vid].resonance;
     float resonance = 0.0;
 
@@ -535,8 +525,6 @@ static void modulateFilterParameter(int vid, int base, int width, int q_index, u
         if (matrix[i].dst == base)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
-                base_frq = poti_vals[ui_base_id];
             src = i;
             break;
         }
@@ -581,8 +569,6 @@ static void modulateFilterParameter(int vid, int base, int width, int q_index, u
         if (matrix[i].dst == width)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
-                width_frq = poti_vals[ui_width_id];
             src = i;
             break;
         }
@@ -749,9 +735,6 @@ static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 
 static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
 {
-    uint32_t *sample_start = &voice[vid].playback_engine.sample_start;
-    uint32_t *loop_start = &voice[vid].playback_engine.loop_start;
-    uint32_t *loop_end = &voice[vid].playback_engine.loop_end;
     uint32_t temp_sample_start = voice[vid].playback_engine.sample_start,
              temp_loop_start = voice[vid].playback_engine.loop_start,
              temp_loop_end = voice[vid].playback_engine.loop_end;

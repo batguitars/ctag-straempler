@@ -78,11 +78,13 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 
 ## Open issues
 
-- A clean release build has 14 compiler warnings (none new): unused variables and a
-  function in `audio.c`, deprecated ESP-IDF APIs (legacy ADC and I2S drivers,
-  `periph_ctrl.h`, `esp_vfs_fat_sdmmc_unmount`, `xtensa_api.h`), and in the TFT
-  library (submodule) a use-after-free in `spi_lobo_bus_remove_device()`
-  (`free(handle)` before `handle->host_dev`), which nothing calls.
+- A clean release build has 7 compiler warnings, down from 14 (uncommitted: unused code
+  in `audio.c` removed, its machine code byte-identical; `storage.c` unmounts with
+  `esp_vfs_fat_sdcard_unmount`). Left: the legacy ADC and I2S drivers (moving to the
+  new ones means reworking timing-critical audio code), and in the TFT library
+  (submodule) the old `periph_ctrl.h` and `xtensa_api.h` includes and a use-after-free
+  in `spi_lobo_bus_remove_device()` (`free(handle)` before `handle->host_dev`), which
+  nothing calls.
 
 - Without WiFi the start-up stops in `initWifi()`: `obtain_time()` waits for the
   connection with no time limit, so `freesoundInit()`, the MP3 engine, the web server and

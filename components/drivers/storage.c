@@ -13,6 +13,8 @@
 #include "fileio.h"
 #include "cJSON.h"
 
+static sdmmc_card_t *sd_card;   // for unmountSDStorage()
+
 void mountSDStorage(){
     ESP_LOGI("SD", "Initializing SD card");
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
@@ -43,6 +45,7 @@ void mountSDStorage(){
         }
         return;
     }
+    sd_card = card;
 
     checkSDStructure();
 
@@ -51,6 +54,6 @@ void mountSDStorage(){
 }
 
 void unmountSDStorage(){
-    ESP_LOGI("SD", "Initializing SD card");
-    esp_vfs_fat_sdmmc_unmount();
+    ESP_LOGI("SD", "Unmounting SD card");
+    esp_vfs_fat_sdcard_unmount("/sdcard", sd_card);
 }
