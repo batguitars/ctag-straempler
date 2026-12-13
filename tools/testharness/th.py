@@ -154,7 +154,7 @@ def run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
     t.send(cmd)
     names = shot_names(cmd, counter)
     anames = audio_names(cmd)
-    rebooting = cmd.split()[-1:] == ["reboot"]
+    rebooting = [t.partition(":")[0] for t in cmd.split()[-1:]] == ["reboot"]   # also reboot:nowifi
     end_marker = PREFIX + ("ready" if rebooting else "done")
     deadline = time.time() + timeout
     shot = audio = None

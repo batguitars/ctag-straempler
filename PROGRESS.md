@@ -13,8 +13,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `simulator` as of this round (`6474298` plus
-`99162f5`, `f8432ab`, `a342830`, which were then uncommitted). The test build:
+Currently flashed: **release build** of `simulator` at `dafcba8` plus the WiFi start-up
+fix (uncommitted when flashed). The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -87,8 +87,12 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 - Without WiFi the start-up stops in `initWifi()`: `obtain_time()` waits for the
   connection with no time limit, so `freesoundInit()`, the MP3 engine, the web server and
   (in test builds) the harness never start; the menus already run. Found while getting
-  the firmware to boot in QEMU. Not yet looked into on the module (e.g. with the router
-  off).
+  the firmware to boot in QEMU. Fix (uncommitted): the time sync and mDNS wait in a task
+  of their own; harness command `reboot:nowifi` tests it on the module; the QEMU boot
+  test runs this path and checks `state` reports offline. Module (test build): after
+  `reboot:nowifi` the web server started 3.1 s after boot, `state` offline, 79 s offline
+  without a reset or error (retries every 10 s); a normal reboot connected (IP at 5.5 s,
+  time set, mDNS started, web page 200). Release build flashed back.
 
 - `idle` cannot be used on the slot file browser: its text scrolls, so the screen never
   stays unchanged; use `wait` there.

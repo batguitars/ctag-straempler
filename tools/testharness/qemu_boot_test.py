@@ -143,6 +143,8 @@ def main():
                 except ValueError:
                     pass
             check(state is not None and state.get("menu_name") == "main", f"state: main menu ({state and state.get('menu_name')})")
+            check(state is not None and state.get("wifi") is False,
+                  "state: offline (the start-up did not wait for WiFi)")
             slots = [s.get("name") for s in (state or {}).get("slots", [])]
             check(slots == ["578526", "610124"], f"state: the card's slots {slots}")
             if state:

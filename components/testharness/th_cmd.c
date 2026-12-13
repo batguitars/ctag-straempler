@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "testharness.h"
 #include "display.h"
+#include "wifi.h"
 
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
@@ -104,7 +105,8 @@ int th_exec(const char *cmd, const char *val)
             }
             sleep_ms(20);
         }
-    } else if (strcmp(cmd, "reboot") == 0) {
+    } else if (strcmp(cmd, "reboot") == 0 && (!val || strcmp(val, "nowifi") == 0)) {
+        if (val) wifiTestUnreachableOnce();   // reboot:nowifi: start once without a network
         th_reply("rebooting");
         th_platform_reboot();
         th_reply("err reboot is not available here");

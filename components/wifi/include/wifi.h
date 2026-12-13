@@ -10,3 +10,6 @@ int isWiFiConnected();
 void restartWifi(wifi_config_t *cfg);
 // fills cfg from ssid/passwd; false if either is missing or too long for the driver
 bool wifiConfigFromStrings(wifi_config_t *cfg, const char *ssid, const char *passwd);
+// test builds only (the harness's reboot:nowifi): the next start uses a network that
+// cannot exist, once; the card's settings are not touched
+void wifiTestUnreachableOnce(void);

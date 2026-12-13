@@ -41,6 +41,7 @@ At start the harness says `TH> ready`.
 | `rec:MS` | start recording the audio output (at most 10 s) and go on with the next command |
 | `audio[:FILE]` | wait for the recording's end and send one line per 50 ms: RMS left and right, peak, rough pitch (zero crossings per second); `th.py` saves it as FILE (CSV) |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |
+| `reboot:nowifi` | the same, but this one start uses a network that cannot exist (the card's settings stay as they are): tests the start-up without WiFi |
 | `ping` | `TH> pong` |
 
 Unknown commands answer `TH> err unknown command '...'`. The encoder commands post the

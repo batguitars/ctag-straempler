@@ -83,6 +83,7 @@ bool wifiWaitForConnectedTimeout(uint32_t timeout_ms)
 }
 
 int isWiFiConnected(void) { return sim_wifi_connected; }
+void wifiTestUnreachableOnce(void) {}   /* the simulator cannot reboot; --no-wifi instead */
 void restartWifi(wifi_config_t *cfg) { (void)cfg; ESP_LOGI("WIFI", "restartWifi (not simulated)"); }
 
 bool wifiConfigFromStrings(wifi_config_t *cfg, const char *ssid, const char *passwd)

@@ -177,6 +177,25 @@ int isWiFiConnected(){
 }
 
 
+static void start_mdns_service();
+
+// the network time and mDNS need the connection: a task of their own waits for it, so that
+// the start-up goes on without WiFi (the web server, freesound and decoding start at once)
+static void network_services_task(void *arg)
+{
+    obtain_time();
+    start_mdns_service();
+    vTaskDelete(NULL);
+}
+
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+// test builds: "reboot:nowifi" makes the next start use a network that cannot exist, once
+// (kept in RTC memory across the restart; the card's settings are not touched)
+#define TH_NOWIFI_MAGIC 0x4e4f5749u
+static RTC_NOINIT_ATTR uint32_t th_nowifi;
+void wifiTestUnreachableOnce(void) { th_nowifi = TH_NOWIFI_MAGIC; }
+#endif
+
 static void start_mdns_service()
 {
     // initialize mDNS
@@ -245,7 +264,10 @@ void initWifi(void)
 #if CONFIG_STRAEMPLER_QEMU
     // QEMU has no WiFi radio (its PHY start-up asserts): offline, but with the network
     // stack running, so that the rest of the start-up (web server, ...) runs as on a module
+    // (the services task below waits for a connection that never comes, as on a module
+    // without a network: the boot test checks that the start-up goes on regardless)
     ESP_LOGW(TAG, "QEMU build: no WiFi radio, staying offline");
+    xTaskCreatePinnedToCore(network_services_task, "net_services", 4096, NULL, 5, NULL, 0);
     return;
 #endif
     esp_netif_create_default_wifi_sta();
@@ -258,14 +280,19 @@ void initWifi(void)
     ESP_ERROR_CHECK( esp_wifi_set_storage(WIFI_STORAGE_RAM) );
 
     wifi_config_t wifi_config = buildWifiConfig();
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+    if (th_nowifi == TH_NOWIFI_MAGIC) {
+        th_nowifi = 0;
+        ESP_LOGW(TAG, "Test harness (reboot:nowifi): this start uses a network that does not exist");
+        wifiConfigFromStrings(&wifi_config, "th-no-such-network", "th-no-such-network");
+    }
+#endif
     ESP_LOGI(TAG, "Setting WiFi configuration SSID %.32s", (const char*)wifi_config.sta.ssid);
     ESP_ERROR_CHECK( esp_wifi_set_mode(WIFI_MODE_STA) );
     ESP_ERROR_CHECK( esp_wifi_set_config(WIFI_IF_STA, &wifi_config) );
     ESP_ERROR_CHECK( esp_wifi_start() );
 
-    obtain_time();
-
-    start_mdns_service();
+    xTaskCreatePinnedToCore(network_services_task, "net_services", 4096, NULL, 5, NULL, 0);
 }
 
 void restartWifi(wifi_config_t *cfg){
