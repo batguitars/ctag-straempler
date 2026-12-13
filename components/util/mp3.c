@@ -12,13 +12,18 @@
 #include "ui_events.h"
 #include "mp3.h"
 #include "esp_vfs_fat.h"
+#include "esp_heap_caps.h"
+#include "resample.h"
 #include <stdint.h>
+
+#define OUT_RATE 44100          /* the player's rate: RAW files are 16 bit stereo at it */
 
 #define MAX_FRAME_SIZE 4096
 
 static QueueHandle_t ui_ev_queue = NULL;
 
 typedef struct{
+    char id[32];
     char fin[64];
     char fout[64];
     int nChannels;
@@ -32,7 +37,8 @@ void initMP3Engine(QueueHandle_t queueui){
     ui_ev_queue = queueui;
 }
 
-static void decode(FIL *mp3File, FIL* rawOut, int sz){
+// returns 1 if the RAW file is at OUT_RATE (converted, or no conversion needed)
+static int decode(FIL *mp3File, FIL* rawOut, int sz){
     ui_ev_ts_t ev;
     uint32_t toRead = sz, progress = 0;
     ev.event = EV_DECODING_PROGRESS;
@@ -40,7 +46,7 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
 
     if(decoder == NULL){
         ESP_LOGE("MP3", "No decoder allocated");
-        return;
+        return 0;
     }
 
     ESP_LOGI("MP3", "Decoder instantiated");
@@ -110,6 +116,10 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
     // to find a start of frame.
     short output[2 * 1152]; // stereo
     int err, formatLogged = 0;
+    resampler_t rs;
+    int rsRate = 0, rsCap = 0, rateWarned = 0;   // rsRate: converting from it, 0: not
+    int atOutRate = 0;                             // the output is at OUT_RATE
+    int16_t *rsOut = NULL;
     int bytesLeft = MAX_FRAME_SIZE;
     readPtr = input;
     do{
@@ -147,9 +157,28 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
             if(!formatLogged){
                 formatLogged = 1;
                 ESP_LOGI("MP3", "%d channel(s), %d Hz", mp3frameInfo.nChans, mp3frameInfo.samprate);
-                if(mp3frameInfo.samprate != 44100)
-                    ESP_LOGW("MP3", "Sample rate %d Hz is not converted: the sample will play at the wrong pitch",
-                             mp3frameInfo.samprate);
+                atOutRate = mp3frameInfo.samprate == OUT_RATE;
+                if(mp3frameInfo.samprate != OUT_RATE && mp3frameInfo.samprate > 0){
+                    // other rates are converted to 44.1 kHz, or the sample plays at the wrong pitch
+                    resampler_init(&rs, mp3frameInfo.samprate, OUT_RATE);
+                    rsRate = mp3frameInfo.samprate;
+                    rsCap = resampler_max_out(&rs, 1152);
+                    rsOut = heap_caps_malloc(rsCap * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                    if(rsOut == NULL) rsOut = malloc(rsCap * 4);
+                    if(rsOut == NULL){
+                        ESP_LOGE("MP3", "No memory to convert %d Hz: the sample will play at the wrong pitch",
+                                 mp3frameInfo.samprate);
+                        rsRate = 0;
+                    }else{
+                        ESP_LOGI("MP3", "Converting %d Hz to %d Hz", mp3frameInfo.samprate, OUT_RATE);
+                        atOutRate = 1;
+                    }
+                }
+            }
+            if(rsRate && mp3frameInfo.samprate != rsRate && !rateWarned){
+                rateWarned = 1;
+                ESP_LOGW("MP3", "Sample rate changes to %d Hz in the stream: still converting from %d Hz",
+                         mp3frameInfo.samprate, rsRate);
             }
             int nSamps = mp3frameInfo.outputSamps;
             if(mp3frameInfo.nChans == 1 && nSamps <= 1152)
@@ -162,7 +191,12 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
                 }
                 nSamps *= 2;
             }
-            if(nSamps != 0)
+            if(nSamps != 0 && rsRate)
+            {
+                int n = resampler_process(&rs, output, nSamps / 2, rsOut, rsCap);
+                f_write(rawOut, rsOut, n * 4, &nWrite);
+            }
+            else if(nSamps != 0)
             {
                 f_write(rawOut, output, nSamps*2, &nWrite);
                 //ESP_LOGI("MP3", "Number of output samples decoded %d", mp3frameInfo.outputSamps)
@@ -174,8 +208,77 @@ static void decode(FIL *mp3File, FIL* rawOut, int sz){
     }
     while(!err && bytesLeft > 0);
 
+    if(rsRate){
+        UINT nWrite;
+        int n = resampler_finish(&rs, rsOut, rsCap);   // the last frames held back
+        f_write(rawOut, rsOut, n * 4, &nWrite);
+    }
+    free(rsOut);
 
     MP3FreeDecoder(decoder);
+    return atOutRate;
+}
+
+// the menu waits for this (also when decoding failed, or it would wait forever)
+static void decoding_done(void){
+    ui_ev_ts_t ev = { .event = EV_DECODING_DONE, .event_data = NULL };
+    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+}
+
+// the RAW file of a pool sound is at OUT_RATE: recorded in its JSN as "raw_rate", so that a
+// RAW decoded before sample rate conversion existed can be told apart (mp3NeedsConversion)
+static void mark_converted(const char *id){
+    char path[64];
+    snprintf(path, sizeof(path), "/sdcard/pool/%s.JSN", id);
+    cJSON *info = readJSONFileAsCJSON(path);
+    if(info == NULL) return;
+    cJSON *rate = cJSON_CreateNumber(OUT_RATE);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(info, "raw_rate", rate))
+        cJSON_AddItemToObject(info, "raw_rate", rate);
+    writeJSONObject(path, info);
+    cJSON_Delete(info);
+}
+
+// the sample rate in the first MPEG audio frame header of an MP3 file; 0 if unknown
+static int mp3_file_rate(const char *path){
+    static const int rates[4][3] = {      // [version bits][rate bits]
+        {11025, 12000, 8000}, {0, 0, 0}, {22050, 24000, 16000}, {44100, 48000, 32000} };
+    FILE *f = fopen(path, "rb");
+    if(f == NULL) return 0;
+    unsigned char h[10];
+    long pos = 0;
+    if(fread(h, 1, 10, f) == 10 && memcmp(h, "ID3", 3) == 0)   // skip an ID3v2 tag
+        pos = 10 + ((h[6] & 0x7f) << 21 | (h[7] & 0x7f) << 14 | (h[8] & 0x7f) << 7 | (h[9] & 0x7f));
+    fseek(f, pos, SEEK_SET);
+    int rate = 0, prev = -1, c, n = 0;
+    while((c = fgetc(f)) != EOF && n++ < 65536){     // the first frame sync
+        if(prev == 0xff && (c & 0xe0) == 0xe0){
+            // a frame header: version not reserved (1), layer not reserved (0), bitrate
+            // index not invalid (15), rate index not reserved (3)
+            int c2 = fgetc(f);
+            if(c2 == EOF) break;
+            int ver = (c >> 3) & 3, layer = (c >> 1) & 3, bi = (c2 >> 4) & 15, ri = (c2 >> 2) & 3;
+            if(ver != 1 && layer != 0 && bi != 15 && ri != 3) { rate = rates[ver][ri]; break; }
+            c = c2;   // not a header: go on from its second byte
+        }
+        prev = c;
+    }
+    fclose(f);
+    return rate;
+}
+
+int mp3NeedsConversion(const char *id){
+    char path[64];
+    snprintf(path, sizeof(path), "/sdcard/pool/%s.MP3", id);
+    int rate = mp3_file_rate(path);
+    if(rate == 0 || rate == OUT_RATE) return 0;
+    snprintf(path, sizeof(path), "/sdcard/pool/%s.JSN", id);
+    cJSON *info = readJSONFileAsCJSON(path);
+    cJSON *raw_rate = cJSON_GetObjectItemCaseSensitive(info, "raw_rate");
+    int done = cJSON_IsNumber(raw_rate) && raw_rate->valueint == OUT_RATE;
+    cJSON_Delete(info);
+    if(!done) ESP_LOGI("MP3", "%s is %d Hz and was decoded without conversion: decoding again", id, rate);
+    return !done;
 }
 
 static void decoder_task(void* pvParams){
@@ -189,6 +292,7 @@ static void decoder_task(void* pvParams){
     fr = f_open(&fin, params->fin, FA_READ);
     if(fr){
         ESP_LOGE("MP3", "Could not open infile %s", params->fin);
+        decoding_done();
         free(pvParams);
         vTaskDelete(NULL);
         return;
@@ -198,8 +302,9 @@ static void decoder_task(void* pvParams){
 
     fr = f_open(&fout, params->fout, FA_CREATE_ALWAYS | FA_WRITE);
     if(fr){
-        ESP_LOGE("MP3", "Could not open outfile %s", params->fout);
+        ESP_LOGE("MP3", "Could not open outfile %s (error %d)", params->fout, fr);
         f_close(&fin);
+        decoding_done();
         free(pvParams);
         vTaskDelete(NULL);
         return;
@@ -210,14 +315,14 @@ static void decoder_task(void* pvParams){
     ev.event_data = (void*)progress;
     xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
     
-    decode(&fin, &fout, mp3FileSize);
+    int atOutRate = decode(&fin, &fout, mp3FileSize);
     free(input);
 
     f_close(&fin);
     f_close(&fout);
+    if(atOutRate) mark_converted(params->id);
 
-    ev.event = EV_DECODING_DONE;
-    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+    decoding_done();
     free(pvParams);
     vTaskDelete(NULL);
 }
@@ -227,6 +332,7 @@ void decodeMP3File(const char *id){
     ESP_LOGI("MP3","Decode MP3");
     task_param_t *taskParams = (task_param_t*)calloc(1, sizeof(task_param_t));
     char s[64]; cJSON *fPars;
+    snprintf(taskParams->id, sizeof(taskParams->id), "%s", id);
     snprintf(s, 64, "/pool/%s.MP3", id);
     strcpy(taskParams->fin, s);
     snprintf(s, 64, "/raw/%s.RAW", id);

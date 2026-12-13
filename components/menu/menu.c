@@ -1180,8 +1180,14 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_Delete(cfgData);
             snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
             if(fileExists(buf) != 0){
-                list_free(file_list);
-                return M_SLOT;
+                if(!mp3NeedsConversion(id)){
+                    list_free(file_list);
+                    return M_SLOT;
+                }
+                // decoded before sample rate conversion existed: decode again, and a voice
+                // still playing the old RAW must let go of it first
+                snprintf(buf, 64, "/RAW/%s.RAW", id);
+                releaseAudioFile(buf);
             }
             _state_data = calloc(1, strlen(id) + 1);
             memcpy(_state_data, id, strlen(id));

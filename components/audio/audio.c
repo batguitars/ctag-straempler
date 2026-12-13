@@ -21,6 +21,7 @@
 #include "menu_items.h"
 #include "adsr.h"
 #include "modulation.h"
+#include <strings.h>
 #include "testharness.h"
 
 #define DIR_FWD 0
@@ -1161,6 +1162,93 @@ static void audio_task(void *pvParams)
     }
 }
 
+// opens filename for voice i (if it is not already the voice's file), keeping the voice's
+// sample start and loop points at the same fractions of the file
+static void open_voice_file(int i, const char *filename)
+{
+    FRESULT fr;
+    xSemaphoreTake(file_mutex[i], portMAX_DELAY);
+    if (strcmp(audio_files[i].fname, filename) != 0) // new file to be assigned
+    {
+        float ui_sample_start = 0.0f, ui_loop_start = 0.0f, ui_loop_end = 1.0f;
+
+        // calculate percentage ui values
+        if(audio_files[i].fsize > 0){
+            ui_sample_start = voice[i].playback_engine.sample_start / (float) audio_files[i].fsize;
+            ui_loop_start = voice[i].playback_engine.loop_start / (float) audio_files[i].fsize;
+            ui_loop_end = voice[i].playback_engine.loop_end / (float) audio_files[i].fsize;
+        }
+        
+
+
+        // close file 
+        f_close(&audio_files[i].fil);
+
+        
+
+        // open file 
+        snprintf(audio_files[i].fname, sizeof(audio_files[i].fname), "%s", filename);
+        fr = f_open(&audio_files[i].fil, audio_files[i].fname, FA_READ);
+        if (fr)
+        {
+            ESP_LOGE("AUDIO", "Error opening file %s", audio_files[i].fname);
+            repairAudioFileAssigment(i);
+            abort();
+        }
+
+        // enable fastseek on file
+        audio_files[i].fil.cltbl = audio_files[i].clmt;
+        audio_files[i].fil.cltbl[0] = SZ_TBL;
+        fr = f_lseek(&audio_files[i].fil, CREATE_LINKMAP);
+        if (fr)
+            ESP_LOGE("AUDIO", "Creating linkmap table for fatfs fileseek not successful!");
+
+        // set correct initial read positions
+        audio_files[i].fsize = (uint32_t)f_size(&audio_files[i].fil);
+        //ESP_LOGI("AUDIO", "Voice %d Filesize %d", i, audio_files[i].fsize);
+        voice[i].playback_engine.loop_end = audio_files[i].fsize;
+        if (voice[i].playback_engine.is_playback_direction_forward)
+        {
+            audio_files[i].fpos = 0;
+            f_lseek(&audio_files[i].fil, 0);
+        }
+        else
+        {
+            audio_files[i].fpos = voice[i].playback_engine.loop_end;
+            f_lseek(&audio_files[i].fil, audio_files[i].fsize);
+        }
+        
+        fill_audio_buffer(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i], NULL);
+        //calculate new values for sample start, loop start, loop end
+        uint32_t sample_start = (ui_sample_start * audio_files[i].fsize / 4);
+        sample_start *= 4;
+        voice[i].playback_engine.sample_start = sample_start;
+
+        uint32_t loop_start = (ui_loop_start * audio_files[i].fsize / 4);
+        loop_start *= 4;
+        voice[i].playback_engine.loop_start = loop_start;
+
+        uint32_t loop_end = (ui_loop_end * audio_files[i].fsize / 4);
+        loop_end *= 4;
+        voice[i].playback_engine.loop_end = loop_end;
+
+    }
+    xSemaphoreGive(file_mutex[i]);
+}
+
+// The voices playing file (a slot's path, e.g. "/RAW/123.RAW") switch to silence, so that
+// the file can be written (FatFS does not open a file for writing while it is open). The
+// next assignAudioFiles() opens the slot's file again.
+void releaseAudioFile(const char *file)
+{
+    for (int i = 0; i < 2; i++) {
+        if (strcasecmp(audio_files[i].fname, file) == 0) {
+            ESP_LOGI("AUDIO", "Voice %d lets go of %s", i, file);
+            open_voice_file(i, "/SILENCE.RAW");
+        }
+    }
+}
+
 void assignAudioFiles()
 {
     //ESP_LOGI("AUDIO", "Assigning slot id audio files");
@@ -1169,7 +1257,6 @@ void assignAudioFiles()
         cJSON *slots = cJSON_GetObjectItem(cfgData, "slots");
         if(slots != NULL){
             cJSON *fileObj;
-            FRESULT fr;
             // critical section re-assigning audio file slots
             for (int i = 0; i < 2; i++)
             {
@@ -1180,73 +1267,7 @@ void assignAudioFiles()
                 if(strlen(filename) >= sizeof(audio_files[i].fname)){
                     ESP_LOGE("AUDIO", "Slot %d file name too long: %s", i, filename);
                 }else if(strcmp(filename, "") != 0){
-                    xSemaphoreTake(file_mutex[i], portMAX_DELAY);
-                    if (strcmp(audio_files[i].fname, filename) != 0) // new file to be assigned
-                    {
-                        float ui_sample_start = 0.0f, ui_loop_start = 0.0f, ui_loop_end = 1.0f;
-
-                        // calculate percentage ui values
-                        if(audio_files[i].fsize > 0){
-                            ui_sample_start = voice[i].playback_engine.sample_start / (float) audio_files[i].fsize;
-                            ui_loop_start = voice[i].playback_engine.loop_start / (float) audio_files[i].fsize;
-                            ui_loop_end = voice[i].playback_engine.loop_end / (float) audio_files[i].fsize;
-                        }
-                        
-
-
-                        // close file 
-                        f_close(&audio_files[i].fil);
-
-                        
-
-                        // open file 
-                        snprintf(audio_files[i].fname, sizeof(audio_files[i].fname), "%s", filename);
-                        fr = f_open(&audio_files[i].fil, audio_files[i].fname, FA_READ);
-                        if (fr)
-                        {
-                            ESP_LOGE("AUDIO", "Error opening file %s", audio_files[i].fname);
-                            repairAudioFileAssigment(i);
-                            abort();
-                        }
-
-                        // enable fastseek on file
-                        audio_files[i].fil.cltbl = audio_files[i].clmt;
-                        audio_files[i].fil.cltbl[0] = SZ_TBL;
-                        fr = f_lseek(&audio_files[i].fil, CREATE_LINKMAP);
-                        if (fr)
-                            ESP_LOGE("AUDIO", "Creating linkmap table for fatfs fileseek not successful!");
-
-                        // set correct initial read positions
-                        audio_files[i].fsize = (uint32_t)f_size(&audio_files[i].fil);
-                        //ESP_LOGI("AUDIO", "Voice %d Filesize %d", i, audio_files[i].fsize);
-                        voice[i].playback_engine.loop_end = audio_files[i].fsize;
-                        if (voice[i].playback_engine.is_playback_direction_forward)
-                        {
-                            audio_files[i].fpos = 0;
-                            f_lseek(&audio_files[i].fil, 0);
-                        }
-                        else
-                        {
-                            audio_files[i].fpos = voice[i].playback_engine.loop_end;
-                            f_lseek(&audio_files[i].fil, audio_files[i].fsize);
-                        }
-                        
-                        fill_audio_buffer(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i], NULL);
-                        //calculate new values for sample start, loop start, loop end
-                        uint32_t sample_start = (ui_sample_start * audio_files[i].fsize / 4);
-                        sample_start *= 4;
-                        voice[i].playback_engine.sample_start = sample_start;
-
-                        uint32_t loop_start = (ui_loop_start * audio_files[i].fsize / 4);
-                        loop_start *= 4;
-                        voice[i].playback_engine.loop_start = loop_start;
-
-                        uint32_t loop_end = (ui_loop_end * audio_files[i].fsize / 4);
-                        loop_end *= 4;
-                        voice[i].playback_engine.loop_end = loop_end;
-
-                    }
-                    xSemaphoreGive(file_mutex[i]);
+                    open_voice_file(i, filename);
                 }else ESP_LOGE("AUDIO", "Couldn't assign audio file due to slot being empty");
             }
             // end critical section
