@@ -126,6 +126,15 @@ int th_exec(const char *cmd, const char *val)
     } else if (strcmp(cmd, "saver") == 0) {
         post(EV_SCREENSAVER_START);
         sleep_ms(300);
+    } else if (strcmp(cmd, "mv") == 0 && val && strchr(val, '=')) {
+        // renames a file on the card (paths from the card's root), e.g. to take a slot's
+        // sound away and give it back
+        char from[96], to[96];
+        const char *eq = strchr(val, '=');
+        snprintf(from, sizeof(from), "/sdcard%.*s", (int)(eq - val), val);
+        snprintf(to, sizeof(to), "/sdcard%s", eq + 1);
+        if (rename(from, to) != 0) th_reply("err mv: cannot rename %s to %s", from, to);
+        else th_reply("moved %s to %s", from, to);
     } else if (strcmp(cmd, "ping") == 0) {
         th_reply("pong");
     } else {

@@ -136,6 +136,7 @@ console), plus a few of the simulator's own:
 | `rec:MS` | record the audio output (at most 10 s) while the next commands run |
 | `audio` | wait for the recording's end and print a summary per 50 ms (`TH> audiowin ...`) |
 | `state` | the firmware's state as JSON (`TH> state {...}`) |
+| `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`) |
 | `ping` | `TH> pong` |
 | `shot:FILE.png` | screenshot of the display (with `--stdin`: sent as `TH> shot` lines, as from the module) |
 | `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |

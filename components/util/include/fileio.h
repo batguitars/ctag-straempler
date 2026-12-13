@@ -78,4 +78,5 @@ void checkSDStructure();
  * 
  * @param id -> voice id
  */
-void repairAudioFileAssigment(int id);
+// creates /sdcard/SILENCE.RAW if it is missing or empty
+void ensureSilenceFile(void);

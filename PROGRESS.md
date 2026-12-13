@@ -29,6 +29,7 @@ Not yet tested on the hardware: nothing outstanding.
 | Commit | |
 |---|---|
 | `4fe95f0` | **screensaver**: after a timeout set in Settings (Off, 1-60 min, default 10) the screen goes black with only the time, moving every 30 s; the backlight cannot be switched on this board. Menus keep drawing into a copy of the screen (`components/display`, PSRAM), which is put back on wake-up; the waking encoder action is not passed on. Tested on the module and in the simulator. Release build +16.8 KB |
+| uncommitted | **a slot file that cannot be played no longer costs the sound**: a missing, empty or unopenable slot file made `assignAudioFiles()` delete the sound's MP3, JSN and RAW, set the slot to silence and reboot. Now the voice plays silence, logs the error and leaves the card and the slot alone; the next assignment tries the file again (choosing the sound in the browser decodes it again). A missing SILENCE.RAW is created again. New harness command `mv:FROM=TO` (rename a card file) for such tests. Tested in the simulator (missing RAW, empty RAW without SILENCE.RAW: boot, silence, re-choose, plays as before); not yet on the module |
 | `859f411` | **sample rate conversion**: MP3s that are not 44.1 kHz (on the module's card: 578526, 513898, 575174, 469252 at 48 kHz) played 8 % slow and 1.5 semitones low; now converted while decoding (`components/util/resample.c`, 4-point Lagrange). Old RAW files are decoded again when chosen in the slot browser (marker `"raw_rate"` in the pool JSN; a voice playing the old file switches to silence first, FatFS will not rewrite an open file). Failed decodes no longer leave the menu on "Decoding" forever. Tested on the host (9 cases), in the simulator (now with FatFS file locking, as on the module) and on the module: slot 1's snare re-decoded and ends 9 % sooner, a second choice does not decode again, a 44.1 kHz sound is left alone, an unslotted 48 kHz sound converts without a release; module and simulator play the converted files alike. Release build +2.7 KB |
 | `06f026a` | mono MP3s are converted to stereo RAW (played an octave high before); warns about sample rates other than 44.1 kHz |
 | `638c00e` | audio: envelope/fade and filter table reads past their ends, negative left shift, `fast_sin` linkage |
@@ -73,11 +74,6 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 
 ## Open issues
 
-- If decoding fails (e.g. the RAW cannot be written), the slot still points to the sound,
-  whose RAW is missing or cut short; leaving the Slot menu then aborts in
-  `assignAudioFiles()` (the existing "missing file aborts" behaviour). Before
-  2026-12-13 the menu hung on "Decoding" instead.
-
 - The helix MP3 decoder trips UBSan in the simulator (left shifts of negative values,
   `clz(0)` in `assembly.h`); harmless with GCC so far, not investigated.
 - `idle` cannot be used on the slot file browser: its text scrolls, so the screen never
@@ -88,6 +84,4 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
   USB replug fixed it. Cause unknown.
 - Menus remember their last position between scripts; comparison runs should start after
   `reboot` (step 2).
-- The firmware aborts at start when a slot's file is missing (`assignAudioFiles`).
-- MP3 sample rates other than 44.1 kHz are not converted.
 - `sdkconfig.defaults` holds many symbols ESP-IDF v5 no longer knows (warnings only).

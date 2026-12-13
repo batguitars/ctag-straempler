@@ -24,6 +24,8 @@
 #include <strings.h>
 #include "testharness.h"
 
+#define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
+
 #define DIR_FWD 0
 #define DIR_BWD 1
 #define BIT_VOICE0 0x01
@@ -1186,14 +1188,30 @@ static void open_voice_file(int i, const char *filename)
 
         
 
-        // open file 
+        // open file; a file that is missing, empty or cannot be opened is replaced by silence
+        // (fname then names the silence file, so the next assignAudioFiles() tries again)
         snprintf(audio_files[i].fname, sizeof(audio_files[i].fname), "%s", filename);
         fr = f_open(&audio_files[i].fil, audio_files[i].fname, FA_READ);
+        if (fr == FR_OK && f_size(&audio_files[i].fil) < 4)
+        {
+            f_close(&audio_files[i].fil);
+            fr = FR_INVALID_OBJECT;
+        }
         if (fr)
         {
-            ESP_LOGE("AUDIO", "Error opening file %s", audio_files[i].fname);
-            repairAudioFileAssigment(i);
-            abort();
+            ESP_LOGE("AUDIO", "Voice %d cannot play %s (error %d): playing silence", i, filename, fr);
+            snprintf(audio_files[i].fname, sizeof(audio_files[i].fname), "%s", SILENCE_FILE);
+            fr = f_open(&audio_files[i].fil, SILENCE_FILE, FA_READ);
+            if (fr)
+            {
+                ensureSilenceFile();
+                fr = f_open(&audio_files[i].fil, SILENCE_FILE, FA_READ);
+            }
+            if (fr)
+            {
+                ESP_LOGE("AUDIO", "Cannot open %s either (error %d): no usable card", SILENCE_FILE, fr);
+                abort();
+            }
         }
 
         // enable fastseek on file
@@ -1244,7 +1262,7 @@ void releaseAudioFile(const char *file)
     for (int i = 0; i < 2; i++) {
         if (strcasecmp(audio_files[i].fname, file) == 0) {
             ESP_LOGI("AUDIO", "Voice %d lets go of %s", i, file);
-            open_voice_file(i, "/SILENCE.RAW");
+            open_voice_file(i, SILENCE_FILE);
         }
     }
 }

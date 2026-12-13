@@ -37,6 +37,7 @@ At start the harness says `TH> ready`.
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
 | `gate:N=MS` | trigger input N high for MS ms |
 | `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
+| `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`) |
 | `rec:MS` | start recording the audio output (at most 10 s) and go on with the next command |
 | `audio[:FILE]` | wait for the recording's end and send one line per 50 ms: RMS left and right, peak, rough pitch (zero crossings per second); `th.py` saves it as FILE (CSV) |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |

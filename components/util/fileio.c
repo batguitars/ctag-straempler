@@ -32,6 +32,12 @@ static void createSilenceFile(){
     fclose(f);
 }
 
+void ensureSilenceFile(void){
+    struct stat st;
+    if(stat("/sdcard/SILENCE.RAW", &st) == 0 && st.st_size > 0) return;
+    createSilenceFile();
+}
+
 static void createConfigFile(){
     ESP_LOGI("SD", "Creating config file");
     createSilenceFile();
@@ -95,64 +101,6 @@ void checkSDStructure(){
     if (stat("/sdcard/banks/default.JSN", &st) == -1) {
         initBank("/sdcard/banks/default.JSN");
     }
-}
-
-void repairAudioFileAssigment(int id){
-    cJSON* cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    cJSON *slots = cJSON_GetObjectItem(cfgData, "slots");
-    cJSON *fileObj = cJSON_GetArrayItem(slots, id);
-    cJSON *nameObj = cJSON_GetObjectItemCaseSensitive(fileObj, "name");
-    if(!cJSON_IsString(nameObj)){
-        ESP_LOGE("SD repair", "Slot %d has no name, cannot repair", id);
-        cJSON_Delete(cfgData);
-        return;
-    }
-    char *name = nameObj->valuestring;
-    char filename[128];
-    struct stat st = {0};
-    // clean up all file in doubt
-    // check if raw file exists
-    snprintf(filename, 128, "/sdcard/RAW/%s.RAW", name);
-    if (stat(filename, &st) == -1){
-        ESP_LOGE("SD repair", "Audio raw file %s not found", filename);
-    }else{
-        remove(filename);
-    }
-    // check if mp3 file exists
-    snprintf(filename, 128, "/sdcard/POOL/%s.MP3", name);
-    if (stat(filename, &st) == -1){
-        ESP_LOGE("SD repair", "Audio mp3 file %s not found", filename);
-    }else{
-        remove(filename);
-    }
-    // check if descriptor file exists
-    snprintf(filename, 128, "/sdcard/POOL/%s.JSN", name);
-    if (stat(filename, &st) == -1){
-        ESP_LOGE("SD repair", "Audio jsn file %s not found", filename);
-    }else{
-        remove(filename);
-    }
-    // check if user file exists
-    snprintf(filename, 128, "/sdcard/USR/%s.RAW", name);
-    if (stat(filename, &st) == -1){
-        ESP_LOGE("SD repair", "Audio usr file %s not found", filename);
-    }else{
-        remove(filename);
-    }
-    // check if user file descriptor exists
-    snprintf(filename, 128, "/sdcard/USR/%s.JSN", name);
-    if (stat(filename, &st) == -1){
-        ESP_LOGE("SD repair", "Audio usr file %s not found", filename);
-    }else{
-        remove(filename);
-    }
-    // re-create initial silence file
-    createSilenceFile();
-    // set file name config to initial silence file
-    cJSON_ReplaceItemInObjectCaseSensitive(fileObj, "name", cJSON_CreateString("SILENCE"));
-    cJSON_ReplaceItemInObjectCaseSensitive(fileObj, "file", cJSON_CreateString("/SILENCE.RAW"));
-    writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-    cJSON_Delete(cfgData);
 }
 
 void printHeapInfo(const char* c){
