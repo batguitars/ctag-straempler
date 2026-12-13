@@ -103,7 +103,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
 
 **Steps:**
 0. **Simulator audio input** (small): `--audio-in file.wav` instead of silence; needed
-   to test everything below in CI. **Done** (uncommitted): `--audio-in` (PCM 16/24/32 bit,
+   to test everything below in CI. **Done** (`fe3ec21`): `--audio-in` (PCM 16/24/32 bit,
    mono or stereo, 44.1 kHz, in a loop; other files refused with a message), `th.py
    --audio-in`; CI test phase 6 checks External In with a tone (off: silence; on: unity
    gain, 440 Hz left, 1000 Hz right; volume 50 %; pan half left), all exact.
