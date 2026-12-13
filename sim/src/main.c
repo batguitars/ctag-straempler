@@ -40,22 +40,32 @@ static char *_Atomic winshot_path;
 static void usage(const char *prog)
 {
     printf("usage: %s [options]\n"
-           "  --sd FILE        SD card image (default: straempler-sd.img; created if missing)\n"
+           "\n"
+           "SD card:\n"
+           "  --sd FILE        card image (default: straempler-sd.img); created and formatted\n"
+           "                   if missing, and the firmware sets it up like a blank card\n"
            "  --sd-size MB     size of a newly created image (default: 256)\n"
            "  --import DIR     copy DIR's contents into the card's root, then start\n"
            "  --export DIR     copy the card's contents to DIR and exit\n"
-           "  --scale N        window scale (default: 3)\n"
-           "  --no-wifi        simulate a module that is not connected to WiFi\n"
+           "\n"
+           "window and sound:\n"
+           "  --scale N        window scale (default: 3, i.e. 960x720 for the display)\n"
            "  --mute           no sound output (the audio engine still runs)\n"
-           "  --wav FILE       record the audio output as a WAV file\n"
-           "  --headless       no window and no sound (use with --script)\n"
-           "  --script CMDS    play actions, e.g. \"wait:4000 fwd:2 press shot:a.png long quit\"\n"
-           "                   fwd[:N] bwd[:N] press long wait:MS shot:FILE.png quit\n"
-           "                   winshot:FILE.png (the whole window: display and panel)\n"
-           "                   state (the firmware's state as JSON, after \"TH> state \")\n"
-           "  --stdin          read command lines from standard input, answered like the module's\n"
-           "                   test harness on its serial console (\"TH> done\" after each line)\n"
-           "                   trig:N (10 ms pulse on trigger N)  gate:N=MS  cv:N=VALUE (N 1-8, 0-4095)\n"
+           "  --wav FILE       record the audio output as a WAV file (16 bit stereo, 44.1 kHz)\n"
+           "  --headless       no window and no sound; with --script or --stdin\n"
+           "\n"
+           "firmware:\n"
+           "  --no-wifi        simulate a module that is not connected to WiFi\n"
+           "\n"
+           "automation (the test harness's commands, see components/testharness):\n"
+           "  --script CMDS    run commands at start, separated by spaces, then go on running\n"
+           "                   (end with quit to exit), e.g. \"wait:3000 fwd:1 long shot:a.png quit\"\n"
+           "  --stdin          read command lines from standard input and answer like the\n"
+           "                   module's serial console (\"TH> ...\", \"TH> done\"); exits at the\n"
+           "                   end of input. Used by tools/testharness/th.py --sim\n"
+           "  commands:  fwd[:N] bwd[:N] press long wait:MS idle[:MS] saver\n"
+           "             trig:N gate:N=MS cv:N=V cv:N=off rec:MS audio state ping\n"
+           "             shot:FILE.png  winshot:FILE.png (window, panel included)  quit\n"
            "\n"
            "controls:\n"
            "  Right / Down / mouse wheel down   encoder: turn clockwise\n"
@@ -63,7 +73,7 @@ static void usage(const char *prog)
            "  Enter / Space / click on screen   encoder: press (hold 0.5 s for a long press)\n"
            "  1 / 2 (hold)                      trigger input 1 / 2\n"
            "  panel: drag a slider or use the wheel on it (right click: reset); CV 1-4 are the\n"
-           "         CV inputs, 5-8 the pots (filters); hold TRIG 1/2 for a gate\n"
+           "         CV inputs, 5-8 the pots; hold TRIG 1/2 for a gate\n"
            "  F12                               save a screenshot (PNG)\n"
            "  Esc                               quit\n", prog);
 }
@@ -174,6 +184,10 @@ int main(int argc, char **argv)
         case 'w': wav_path = optarg; break;
         default: usage(argv[0]); return c == 'h' ? 0 : 2;
         }
+    }
+    if (script && use_stdin) {
+        fprintf(stderr, "--script and --stdin cannot be used together\n");
+        return 2;
     }
 
     if (sim_sd_open(sd_image, sd_size) != 0) return 1;

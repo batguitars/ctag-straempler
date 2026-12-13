@@ -15,7 +15,7 @@ inputs, pots and trigger inputs. Not simulated yet:
 | Freesound search/download | reports "not in the simulator yet" | step 3: real requests (libcurl) |
 | Web page (upload, freesound) | not served | step 3: served on localhost |
 | WiFi | reported as connected (`--no-wifi`: offline) | step 3 |
-| Scripted tests | `--script` with screenshots | step 4: reference images, CI |
+| Scripted tests | `--script`, `--stdin`; `tools/testharness/compare.py` compares with the module | reference images, CI |
 
 ## Build
 
@@ -36,8 +36,39 @@ project's `sdkconfig` (or `sdkconfig.defaults`) at build time.
 ## Use
 
 ```
-straempler-sim [--sd FILE] [--sd-size MB] [--import DIR] [--export DIR] [--scale N]
-               [--no-wifi] [--mute] [--wav FILE] [--headless] [--script CMDS] [--stdin]
+straempler-sim [options]
+```
+
+| Option | |
+|---|---|
+| **SD card** | |
+| `--sd FILE` | the card image (default: `straempler-sd.img` in the current directory). A missing image is created and formatted, and the firmware sets it up like a blank card. |
+| `--sd-size MB` | size of a newly created image (default: 256) |
+| `--import DIR` | copy DIR's contents into the card's root, then start (e.g. a copy of your module's card) |
+| `--export DIR` | copy the card's contents to DIR and exit |
+| **Window and sound** | |
+| `--scale N` | window scale (default: 3, so the 320x240 display is 960x720) |
+| `--mute` | no sound output; the audio engine still runs |
+| `--wav FILE` | record the audio output as a WAV file (16 bit stereo, 44.1 kHz) |
+| `--headless` | no window and no sound, for `--script` or `--stdin` |
+| **Firmware** | |
+| `--no-wifi` | simulate a module that is not connected to WiFi |
+| **Automation** | |
+| `--script CMDS` | run commands (below) at start, separated by spaces, then keep running; end with `quit` to exit |
+| `--stdin` | read command lines from standard input and answer like the module's serial console (`TH> ...`, then `TH> done`); exits at the end of input. `tools/testharness/th.py --sim` uses it. Not together with `--script`. |
+| `-h`, `--help` | the options and controls |
+
+Examples:
+
+```sh
+# your module's card, with a window
+straempler-sim --sd mycard.img --import ~/card-copy
+
+# open Settings and take a picture of it, without a window
+straempler-sim --headless --script "wait:2500 fwd:4 long press shot:settings.png quit"
+
+# play slot 1 for half a second and record it
+straempler-sim --headless --wav out.wav --script "wait:3000 gate:1=500 wait:1500 quit"
 ```
 
 | Key | Encoder |
@@ -86,36 +117,31 @@ bank on it, as on a blank card.
 - A real card can also be used directly: `sudo dd if=/dev/sdX of=card.img bs=4M`, then
   `--sd card.img` (the simulator writes to the image, not the card).
 
-### Scripts
+### Commands
 
-`--script` plays encoder actions, separated by spaces:
+`--script` and `--stdin` take the firmware's test harness commands
+(`components/testharness`; a test build of the module runs the same code on its serial
+console), plus a few of the simulator's own:
 
 | Command | Action |
 |---|---|
-| `fwd[:N]`, `bwd[:N]` | turn N steps |
-| `press` | short press |
-| `long` | long press |
+| `fwd[:N]`, `bwd[:N]` | turn the encoder N steps (default 1) |
+| `press`, `long` | short press, long press (encoder commands end the screensaver first) |
 | `wait:MS` | pause |
+| `idle[:MS]` | wait until the display has not changed for MS ms (default 300) |
+| `saver` | start the screensaver |
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
-| `gate:N=MS` | trigger input N high for MS milliseconds |
-| `cv:N=VALUE` | set CV N (1-8, see above) to VALUE (0-4095) |
-| `shot:FILE.png` | screenshot of the display |
-| `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |
+| `gate:N=MS` | trigger input N high for MS ms |
+| `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the slider again |
+| `rec:MS` | record the audio output (at most 10 s) while the next commands run |
+| `audio` | wait for the recording's end and print a summary per 50 ms (`TH> audiowin ...`) |
 | `state` | the firmware's state as JSON (`TH> state {...}`) |
+| `ping` | `TH> pong` |
+| `shot:FILE.png` | screenshot of the display (with `--stdin`: sent as `TH> shot` lines, as from the module) |
+| `winshot:FILE.png` | screenshot of the window, panel included (not with `--headless`) |
 | `quit` | exit |
 
-The encoder commands and `state` are the firmware's test harness
-(`components/testharness`), which a test build of the module runs from its serial
-console. `--stdin` reads command lines from standard input and answers like the module
-does (`TH> ...`, then `TH> done`), so `tools/testharness/th.py` drives either.
-
-```sh
-# open Settings and take a picture of it, without a window
-straempler-sim --headless --script "wait:2500 fwd:4 long press shot:settings.png quit"
-
-# play slot 1 for half a second and record it
-straempler-sim --headless --wav out.wav --script "wait:3000 gate:1=500 wait:1500 quit"
-```
+`reboot` is a harness command too, but the simulator cannot restart itself and says so.
 
 ## How it works
 
