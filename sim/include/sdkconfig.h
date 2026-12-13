@@ -6,6 +6,16 @@
 #ifndef CONFIG_FREERTOS_HZ
 #define CONFIG_FREERTOS_HZ 100
 #endif
+/* ESP-IDF's defaults, which a minimal sdkconfig.defaults leaves out (as CI builds from it) */
+#ifndef CONFIG_FATFS_MAX_LFN
+#define CONFIG_FATFS_MAX_LFN 255
+#endif
+#if !defined(CONFIG_FATFS_API_ENCODING_ANSI_OEM) && !defined(CONFIG_FATFS_API_ENCODING_UTF_8) && !defined(CONFIG_FATFS_API_ENCODING_UTF_16)
+#define CONFIG_FATFS_API_ENCODING_ANSI_OEM 1
+#endif
+#if !defined(CONFIG_FATFS_USE_STRFUNC_NONE) && !defined(CONFIG_FATFS_USE_STRFUNC_WITHOUT_CRLF_CONV) && !defined(CONFIG_FATFS_USE_STRFUNC_WITH_CRLF_CONV)
+#define CONFIG_FATFS_USE_STRFUNC_NONE 1
+#endif
 #ifndef CONFIG_FATFS_VOLUME_COUNT
 #define CONFIG_FATFS_VOLUME_COUNT 2
 #endif

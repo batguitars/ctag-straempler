@@ -25,7 +25,10 @@ find_package(Threads REQUIRED)
 
 # ---- the firmware's configuration: sdkconfig (or sdkconfig.defaults) -> sdkconfig_gen.h
 set(GEN ${CMAKE_BINARY_DIR}/gen)
-if(EXISTS ${FW}/sdkconfig)
+set(SIM_SDKCONFIG "" CACHE FILEPATH "the firmware configuration to use (default: sdkconfig, else sdkconfig.defaults)")
+if(SIM_SDKCONFIG)
+    set(SDKCONFIG ${SIM_SDKCONFIG})
+elseif(EXISTS ${FW}/sdkconfig)
     set(SDKCONFIG ${FW}/sdkconfig)
 else()
     set(SDKCONFIG ${FW}/sdkconfig.defaults)
