@@ -14,7 +14,7 @@ section.
 ## On the module
 
 Currently flashed: **release build** of `simulator` at `dafcba8` plus the WiFi start-up
-fix (uncommitted when flashed). The test build:
+fix (`113387b`). The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -87,7 +87,7 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 - Without WiFi the start-up stops in `initWifi()`: `obtain_time()` waits for the
   connection with no time limit, so `freesoundInit()`, the MP3 engine, the web server and
   (in test builds) the harness never start; the menus already run. Found while getting
-  the firmware to boot in QEMU. Fix (uncommitted): the time sync and mDNS wait in a task
+  the firmware to boot in QEMU. Fix (`113387b`): the time sync and mDNS wait in a task
   of their own; harness command `reboot:nowifi` tests it on the module; the QEMU boot
   test runs this path and checks `state` reports offline. Module (test build): after
   `reboot:nowifi` the web server started 3.1 s after boot, `state` offline, 79 s offline
