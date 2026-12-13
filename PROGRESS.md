@@ -24,7 +24,8 @@ Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, ti
 text search on the module and the web page, download notifications, screensaver, test
 harness steps 1-4, mono MP3 conversion (freesound 469252, 1 channel: left = right, full
 length), sample rate conversion (all four 48 kHz sounds on the card converted: 578526,
-575174, 513898, 469252), a missing slot file.
+575174, 513898, 469252), a missing slot file, recording from the codec input with press, gate and threshold
+starts (reported working by the user, 2026-12-13).
 
 Not yet tested on the hardware: nothing outstanding.
 
@@ -360,8 +361,9 @@ and on the module.
   slot 1 and played, every 50 ms window has the same RMS as the live output, left and
   right (no dropouts, no lost or changed data). Afterwards slot 1 was given 578526 back,
   the recording deleted (harness `rm`), the Rec settings left at their defaults; release
-  build of `recording` flashed (web page 200). Not tried: the codec input (nothing
-  plugged in; the meter showed silence), gate and threshold starts on hardware.
+  build of `recording` flashed (web page 200). The codec input was not tried then
+  (nothing plugged in); the user has since recorded from it on the module and reports it
+  working (2026-12-13), gate and threshold starts included.
 - The Slot > User browser had no way back except choosing a file. Fixed (`e04cadd`): a
   long press returns to the Slot menu with the slot unchanged (CI phase 11); a slot whose
   `name` is missing no longer crashes it.
