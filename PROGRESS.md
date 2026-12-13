@@ -145,11 +145,13 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
   auto-slices at the known clicks, CV slice selection playing the right part.
 - **Module:** record a real source, then record the output via the harness and compare.
 
-**Open questions:**
-1. Stereo only, or a mono option (double the time)?
-2. Source: input only, or also the output mix?
-3. Maximum length: fixed (e.g. 60 s), or as long as the card allows?
-4. Menu place: new main entry "Record", or under Slot -> User?
+**Decisions** (2026-12-13, by the user):
+1. **Format:** stereo by default, with a mono option. Mono only doubles the recording
+   time if it's stored as mono, which needs a mono RAW path in playback (today every RAW
+   is interleaved stereo; the JSN's "channels" can mark it).
+2. **Source:** the codec input, or the module's output mix (resampling).
+3. **Length:** a maximum-length setting in the Record menu, default 60 s.
+4. **Menu:** a new main entry "Record" (Play, Slot, Sample, Record, Preset, More).
 
 Suggested start: step 0 and the card write measurement from step 1.
 
