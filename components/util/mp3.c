@@ -338,10 +338,15 @@ void decodeMP3File(const char *id){
     snprintf(s, 64, "/raw/%s.RAW", id);
     strcpy(taskParams->fout, s);
     snprintf(s, 64, "/sdcard/pool/%s.JSN", id);
+    // the channel count is only logged (the decoder takes it from the MP3's frames): a
+    // description without it, or none at all, must not stop the decoding
     fPars = readJSONFileAsCJSON(s);
-    taskParams->nChannels = cJSON_GetObjectItem(fPars, "channels")->valueint;
+    cJSON *channels = cJSON_GetObjectItem(fPars, "channels");
+    int known = cJSON_IsNumber(channels);
+    taskParams->nChannels = known ? channels->valueint : 0;
+    cJSON_Delete(fPars);
     ESP_LOGI("MP3", "Infile %s, outfile %s", taskParams->fin, taskParams->fout);
-    ESP_LOGI("MP3", "nChannels %d", taskParams->nChannels);
+    ESP_LOGI("MP3", "nChannels %d%s", taskParams->nChannels, known ? "" : " (not in the description)");
     xTaskCreatePinnedToCore(decoder_task, "decoder_task", 8192*2, (void*)taskParams, 10, NULL, 0);
 }
 
