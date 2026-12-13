@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `730dbec` plus the uncommitted
-waveform view (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `8cf7e9c`, the waveform view
+(2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -148,7 +148,7 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
      with a list of the USR files; after a recording it starts on the new one); works on
      USR files only, with copying of sounds (Freesound ones too) into USR, so a copy can
      be edited.
-   - **Status** (branch `recording`, uncommitted; simulator and module):
+   - **Status** (branch `recording`, `8cf7e9c`; simulator and module):
      - `components/audio/wave.c`: peak files `/USR/<name>.PKS` (min/max of L and R per
        512 frames; "PKS1" header). The recorder fills them in while recording; for other
        files they are made the first time the file is opened (progress shown). Columns
