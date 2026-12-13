@@ -59,6 +59,7 @@ file(GLOB FW_SRCS
     ${FW}/components/testharness/th_fb.c
     ${FW}/components/testharness/th_io.c     # trigger/CV inputs and audio recording, as on the module
     ${FW}/components/testharness/th_sd.c     # the card's speed while the voices play (sdbench)
+    ${FW}/components/testharness/th_file.c   # get/put: files to and from the card
     ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${FW}/components/freesound/freesound.c   # over src/http_client_sim.c (curl)
     ${FW}/components/rest-api/rest-api.c     # over src/http_server_sim.c (127.0.0.1)

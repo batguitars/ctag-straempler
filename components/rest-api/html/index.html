@@ -76,6 +76,30 @@
         </form>
     </section>
 
+    <section>
+        <h2>Boot logo</h2>
+        <p class="note">Shown for 3 seconds when the module starts. Any picture works (PNG, JPEG,
+           BMP...): this page fits it to the module's 320&times;240 screen and converts it to
+           the BMP the module needs. The change shows at the next start.</p>
+        <table>
+            <tr><td>On the module now:</td>
+                <td><img id="logo_now" alt="" hidden><span id="logo_none" class="note">no logo</span></td></tr>
+            <tr><td><label for="logo_file">New picture:</label></td>
+                <td><input type="file" id="logo_file" accept="image/*"></td></tr>
+            <tr><td><label for="logo_fit">Size:</label></td>
+                <td><select id="logo_fit">
+                    <option value="fit">fit the screen</option>
+                    <option value="fill">fill the screen (cropped)</option>
+                    <option value="orig">original size, centred</option>
+                </select></td></tr>
+            <tr><td>As it will look:</td>
+                <td><canvas id="logo_preview" width="320" height="240" style="background:#000"></canvas></td></tr>
+            <tr><td colspan="2"><input type="button" id="logo_upload" value="Upload logo" disabled>
+                <input type="button" id="logo_remove" value="Remove logo"></td></tr>
+            <tr><td colspan="2"><p id="logo_status"></p></td></tr>
+        </table>
+    </section>
+
     <script>
     function _(el) {
         return document.getElementById(el);
@@ -242,6 +266,101 @@
         _("tags").value = "";
         _("file1").value = "";
     }
+
+    /* ---------- boot logo ---------- */
+
+    var logoImage = null;
+
+    function showCurrentLogo() {
+        var img = _("logo_now");
+        img.onload = function () { img.hidden = false; _("logo_none").hidden = true; };
+        img.onerror = function () { img.hidden = true; _("logo_none").hidden = false; };
+        img.src = "/api/bootlogo?t=" + Date.now();
+    }
+
+    function drawLogo() {
+        var c = _("logo_preview"), g = c.getContext("2d");
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, c.width, c.height);
+        if (!logoImage) return;
+        var w = logoImage.width, h = logoImage.height, mode = _("logo_fit").value;
+        var k = mode === "orig" ? 1 : (mode === "fill" ? Math.max : Math.min)(c.width / w, c.height / h);
+        g.imageSmoothingQuality = "high";
+        g.drawImage(logoImage, Math.round((c.width - w * k) / 2), Math.round((c.height - h * k) / 2),
+                    Math.round(w * k), Math.round(h * k));
+    }
+
+    // the canvas as a 24 bit bottom-up BMP with the 40-byte header (what the module draws)
+    function canvasToBmp(c) {
+        var w = c.width, h = c.height, px = c.getContext("2d").getImageData(0, 0, w, h).data;
+        var row = (w * 3 + 3) & ~3, size = 54 + row * h, b = new Uint8Array(size), v = new DataView(b.buffer);
+        b[0] = 0x42; b[1] = 0x4d;
+        v.setUint32(2, size, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true);
+        v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true);
+        v.setUint32(34, row * h, true);
+        for (var y = 0; y < h; y++) {
+            var o = 54 + (h - 1 - y) * row;
+            for (var x = 0; x < w; x++) {
+                var i = (y * w + x) * 4;
+                b[o++] = px[i + 2]; b[o++] = px[i + 1]; b[o++] = px[i];
+            }
+        }
+        return b;
+    }
+
+    _("logo_file").addEventListener("change", function () {
+        var f = _("logo_file").files[0];
+        logoImage = null;
+        _("logo_upload").disabled = true;
+        if (!f) { drawLogo(); return; }
+        var img = new Image();
+        img.onload = function () {
+            logoImage = img;
+            drawLogo();
+            _("logo_upload").disabled = false;
+            setText("logo_status", "");
+        };
+        img.onerror = function () { drawLogo(); setText("logo_status", "This browser cannot read that picture", "error"); };
+        img.src = URL.createObjectURL(f);
+    });
+
+    _("logo_fit").addEventListener("change", drawLogo);
+
+    function logoRequest(method, body, done) {
+        var x = new XMLHttpRequest();
+        x.open(method, "/api/bootlogo");
+        x.onload = function () {
+            var msg = "";
+            try { msg = JSON.parse(x.responseText).error || ""; } catch (e) {}
+            done(x.status < 400, msg || ("HTTP " + x.status));
+        };
+        x.onerror = function () { done(false, "the module did not answer"); };
+        if (body) x.setRequestHeader("Content-Type", "image/bmp");
+        x.send(body);
+    }
+
+    _("logo_upload").addEventListener("click", function () {
+        _("logo_upload").disabled = true;
+        setText("logo_status", "Uploading...");
+        logoRequest("PUT", canvasToBmp(_("logo_preview")), function (ok, msg) {
+            _("logo_upload").disabled = false;
+            setText("logo_status", ok ? "Saved: the module shows it at its next start" : "Not saved: " + msg,
+                    ok ? "ok" : "error");
+            showCurrentLogo();
+        });
+    });
+
+    _("logo_remove").addEventListener("click", function () {
+        if (!confirm("Remove the boot logo from the module?")) return;
+        logoRequest("DELETE", null, function (ok, msg) {
+            setText("logo_status", ok ? "Removed" : msg === "no boot logo" ? "There is no logo to remove" : "Not removed: " + msg,
+                    ok ? "ok" : "error");
+            showCurrentLogo();
+        });
+    });
+
+    drawLogo();
+    showCurrentLogo();
     </script>
 </body>
 </html>

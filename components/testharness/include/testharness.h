@@ -64,6 +64,10 @@ void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
 void th_audio_report(void);
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
+void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
+void th_file_put_begin(const char *val);
+void th_file_put_data(const char *b64);
+void th_file_put_end(void);
 
 /* Hook in the file browsers (menu.c): the file shown, reported by "state" as
  * "browser": {"name", "index", "count"}. In test builds and the simulator only. */

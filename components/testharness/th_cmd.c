@@ -152,6 +152,14 @@ int th_exec(const char *cmd, const char *val)
         snprintf(path, sizeof(path), "/sdcard%s", val);
         if (remove(path) != 0) th_reply("err rm: cannot delete %s", path);
         else th_reply("deleted %s", path);
+    } else if (strcmp(cmd, "get") == 0 && val && val[0] == '/') {
+        th_file_get(val);
+    } else if (strcmp(cmd, "put") == 0 && val) {
+        th_file_put_begin(val);
+    } else if (strcmp(cmd, "putdata") == 0 && val) {
+        th_file_put_data(val);
+    } else if (strcmp(cmd, "putend") == 0) {
+        th_file_put_end();
     } else if (strcmp(cmd, "ping") == 0) {
         th_reply("pong");
     } else {

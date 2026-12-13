@@ -1,8 +1,11 @@
 #include "rest-api.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
 #include <esp_http_server.h>
 #include "ui_events.h"
@@ -323,11 +326,120 @@ static esp_err_t fs_status_handler(httpd_req_t *req){
     return e;
 }
 
+// ---- the boot logo: /sdcard/bootlogo.bmp, shown by ui.c when the module starts ----
+// The TFT library draws only uncompressed 24 bit BMPs with the 40-byte header and a file
+// size field equal to the file's size; the page converts any picture to that. Nothing
+// else on the card can be read or written over the network (CONFIG.JSN holds secrets).
+#define LOGO_PATH "/sdcard/bootlogo.bmp"
+#define LOGO_TMP  "/sdcard/bootlogo.tmp"
+#define LOGO_MAX  (54 + 320 * 240 * 3)
+
+static uint32_t le32(const uint8_t *p){ return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint16_t le16(const uint8_t *p){ return p[0] | p[1] << 8; }
+
+// NULL if the header describes a BMP the screen can show, else why not
+static const char *logo_check(const uint8_t *h, size_t len){
+    if(h[0] != 'B' || h[1] != 'M') return "not a BMP file";
+    if(le32(h + 2) != len) return "the BMP's size field does not match its length";
+    if(le32(h + 14) != 40 || le16(h + 26) != 1 || le16(h + 28) != 24 || le32(h + 30) != 0)
+        return "needs an uncompressed 24 bit BMP (40-byte header)";
+    int32_t w = (int32_t)le32(h + 18), ht = (int32_t)le32(h + 22);
+    if(w < 8 || w > 320 || ht < 8 || ht > 240) return "needs 8x8 to 320x240 pixels, stored bottom-up";
+    uint32_t off = le32(h + 10), row = ((uint32_t)w * 3 + 3) & ~3u;
+    if(off < 54 || off + row * (uint32_t)ht > len) return "the pixel data is cut short";
+    return NULL;
+}
+
+// GET /api/bootlogo -> the BMP, or 404
+static esp_err_t logo_get_handler(httpd_req_t *req){
+    FILE *f = fopen(LOGO_PATH, "rb");
+    if(f == NULL) return send_error_json(req, "404 Not Found", "no boot logo");
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    // up to 230 KB: from PSRAM (plain malloc only takes internal RAM in this firmware)
+    char *buf = size > 0 && size <= LOGO_MAX ? heap_caps_malloc(size, MALLOC_CAP_SPIRAM) : NULL;
+    size_t n = buf ? fread(buf, 1, size, f) : 0;
+    fclose(f);
+    if(buf == NULL || n != (size_t)size){
+        heap_caps_free(buf);
+        return send_error_json(req, "500 Internal Server Error", "cannot read the boot logo");
+    }
+    httpd_resp_set_type(req, "image/bmp");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, buf, size);
+    heap_caps_free(buf);
+    return err;
+}
+
+// PUT /api/bootlogo (body: the BMP) -> checked, written as bootlogo.tmp, then renamed
+static esp_err_t logo_put_handler(httpd_req_t *req){
+    const int len = req->content_len;
+    if(len < 54 || len > LOGO_MAX)
+        return send_error_json(req, "400 Bad Request", "needs a BMP of at most 320x240 pixels");
+    char *buf = malloc(4096);
+    if(buf == NULL) return send_error_json(req, "500 Internal Server Error", "out of memory");
+    int got = 0, timeouts = 0, ret;
+    FILE *f = NULL;
+    const char *why = NULL;
+    while(got < len){
+        // the header first (54 bytes), checked before anything is written
+        int want = got < 54 ? 54 - got : MIN(len - got, 4096);
+        ret = httpd_req_recv(req, buf + (got < 54 ? got : 0), want);
+        if(ret <= 0){
+            if(ret == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 10) continue;
+            why = "the upload broke off";
+            break;
+        }
+        timeouts = 0;
+        int was = got;
+        got += ret;
+        if(was < 54){
+            if(got < 54) continue;
+            if((why = logo_check((const uint8_t *)buf, len)) != NULL) break;
+            if((f = fopen(LOGO_TMP, "wb")) == NULL){ why = "cannot write to the card"; break; }
+            ret = 54;
+        }
+        if(fwrite(buf, 1, ret, f) != (size_t)ret){ why = "writing failed (card full?)"; break; }
+    }
+    free(buf);
+    if(f && fclose(f) != 0 && why == NULL) why = "writing failed (card full?)";
+    if(why == NULL){
+        remove(LOGO_PATH);              // FatFS does not rename over a file
+        if(rename(LOGO_TMP, LOGO_PATH) != 0) why = "cannot rename it on the card";
+    }
+    if(why != NULL){
+        remove(LOGO_TMP);
+        ESP_LOGW(TAG, "Boot logo refused: %s", why);
+        return send_error_json(req, "400 Bad Request", why);
+    }
+    ESP_LOGI(TAG, "Boot logo saved (%d bytes)", len);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+// DELETE /api/bootlogo
+static esp_err_t logo_delete_handler(httpd_req_t *req){
+    if(remove(LOGO_PATH) != 0) return send_error_json(req, "404 Not Found", "no boot logo");
+    ESP_LOGI(TAG, "Boot logo removed");
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
 static const httpd_uri_t uri_page        = { .uri = "/",                      .method = HTTP_GET,  .handler = page_handler };
 static const httpd_uri_t uri_state       = { .uri = "/api/state",             .method = HTTP_GET,  .handler = state_handler };
 static const httpd_uri_t uri_fs_search   = { .uri = "/api/freesound/search",  .method = HTTP_GET,  .handler = fs_search_handler };
 static const httpd_uri_t uri_fs_download = { .uri = "/api/freesound/download",.method = HTTP_POST, .handler = fs_download_handler };
 static const httpd_uri_t uri_fs_status   = { .uri = "/api/freesound/status",  .method = HTTP_GET,  .handler = fs_status_handler };
+static const httpd_uri_t uri_logo_get    = { .uri = "/api/bootlogo",          .method = HTTP_GET,    .handler = logo_get_handler };
+static const httpd_uri_t uri_logo_put    = { .uri = "/api/bootlogo",          .method = HTTP_PUT,    .handler = logo_put_handler };
+static const httpd_uri_t uri_logo_delete = { .uri = "/api/bootlogo",          .method = HTTP_DELETE, .handler = logo_delete_handler };
 
 static httpd_handle_t start_webserver(void){
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -348,6 +460,9 @@ static httpd_handle_t start_webserver(void){
         httpd_register_uri_handler(server, &uri_fs_download);
         httpd_register_uri_handler(server, &uri_fs_status);
         httpd_register_uri_handler(server, &drop_sample);
+        httpd_register_uri_handler(server, &uri_logo_get);
+        httpd_register_uri_handler(server, &uri_logo_put);
+        httpd_register_uri_handler(server, &uri_logo_delete);
         httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
         return server;
     }

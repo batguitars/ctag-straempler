@@ -12,12 +12,19 @@ one row per 50 ms from the first sound, with RMS left/right, peak and rough pitc
 crossings). "reboot" must be
 the last command on its line; the tool then waits until the harness is ready again.
 
+Files on the card (paths from the card's root):
+  "get:/PATH" saves the card's file here under its own name ("get:/PATH=LOCAL": as LOCAL).
+  "put:/PATH" sends the file of that name from here to the card ("put:/PATH=LOCAL": the
+  file LOCAL); it is checked (length, CRC) before it replaces /PATH. "rm:/PATH" deletes.
+  Over the serial link a file moves at about 8 KB/s.
+
 The module must run a test build (sdkconfig.test, see components/testharness). Opening the
 port does not reset the module. Needs pyserial for --port (ESP-IDF's Python has it).
 """
 import argparse
 import base64
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -45,7 +52,9 @@ class Serial:
         while b"\n" not in self.buf:
             if time.time() > deadline:
                 return None
-            self.buf += self.s.read(4096)
+            # what has arrived, or wait for one byte: a fixed size would wait out the
+            # timeout on every short reply (0.2 s per line)
+            self.buf += self.s.read(self.s.in_waiting or 1)
         line, self.buf = self.buf.split(b"\n", 1)
         return line.decode(errors="replace").rstrip("\r")
 
@@ -117,6 +126,43 @@ def shot_names(cmd, counter):
     return names
 
 
+def get_names(cmd):
+    """the local file names of the get commands in a line, in order"""
+    names = []
+    for tok in cmd.split():
+        name, _, val = tok.partition(":")
+        if name == "get":
+            path, _, local = val.partition("=")
+            names.append(local or os.path.basename(path))
+    return names
+
+
+PUT_CHUNK = 288     # bytes per putdata line (384 base64 characters)
+
+
+def expand_puts(cmd):
+    """the command line as the lines to send: each put:/PATH[=LOCAL] becomes the transfer
+    (put:/PATH=<bytes>:<crc32>, putdata lines, putend), the other commands stay in order"""
+    lines, cur = [], []
+    for tok in cmd.split():
+        name, _, val = tok.partition(":")
+        if name != "put" or re.search(r"=\d+:[0-9a-fA-F]+$", val):   # already a transfer's first line
+            cur.append(tok)
+            continue
+        path, _, local = val.partition("=")
+        data = open(local or os.path.basename(path), "rb").read()
+        if cur:
+            lines.append(" ".join(cur))
+            cur = []
+        lines.append(f"put:{path}={len(data)}:{zlib.crc32(data):08x}")
+        lines += ["putdata:" + base64.b64encode(data[i:i + PUT_CHUNK]).decode()
+                  for i in range(0, len(data), PUT_CHUNK)]
+        lines.append("putend")
+    if cur:
+        lines.append(" ".join(cur))
+    return lines
+
+
 def audio_names(cmd):
     """the file names of the audio commands in a line, in order (None: print it)"""
     return [tok.partition(":")[2] or None for tok in cmd.split() if tok.partition(":")[0] == "audio"]
@@ -148,16 +194,42 @@ class Result:
         self.shots = []      # (path, Shot) in order
         self.audio = []      # (path or None, frames, rows): rows of [ms, rms_l, rms_r, peak, hz_l, hz_r]
         self.states = []     # parsed "state" replies
+        self.files = []      # (local name, bytes) of the get commands
 
 
 def run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
     """sends one command line and collects the replies until "TH> done" (or "ready" after
-    a reboot). save: write the shot and audio files named in the line."""
+    a reboot). save: write the shot, audio and get files named in the line. A line with a
+    put is sent as several lines (expand_puts); their results come back as one."""
+    if "put:" not in cmd:
+        return _run_line(t, cmd, counter, timeout, save, on_line)
+    try:
+        parts = expand_puts(cmd)
+    except OSError as e:
+        r = Result(cmd)
+        r.ok = False
+        r.replies.append(f"err put: {e}")
+        on_line and on_line(r.replies[-1])
+        return r
+    r = Result(cmd)
+    for part in parts:
+        sub = _run_line(t, part, counter, timeout, save, on_line)
+        for k in ("replies", "shots", "audio", "states", "files"):
+            getattr(r, k).extend(getattr(sub, k))
+        if not sub.ok:
+            r.ok = False
+            break
+    return r
+
+
+def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
     import json
     r = Result(cmd)
     t.send(cmd)
     names = shot_names(cmd, counter)
     anames = audio_names(cmd)
+    gnames = get_names(cmd)
+    getf = None
     rebooting = [t.partition(":")[0] for t in cmd.split()[-1:]] == ["reboot"]   # also reboot:nowifi
     end_marker = PREFIX + ("ready" if rebooting else "done")
     deadline = time.time() + timeout
@@ -190,6 +262,24 @@ def run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
             r.replies.append(msg)
             on_line and on_line(msg)
             shot = None
+        elif body.startswith("file "):
+            getf = bytearray()
+        elif body.startswith("filedata ") and getf is not None:
+            getf += base64.b64decode(body[9:])
+        elif body.startswith("fileend ") and getf is not None:
+            _, n, crc = body.split()
+            path = gnames.pop(0) if gnames else "get.bin"
+            if int(n) != len(getf) or int(crc, 16) != zlib.crc32(getf):
+                msg, r.ok = f"err {path}: damaged in transfer ({len(getf)} of {n} bytes)", False
+            else:
+                r.files.append((path, bytes(getf)))
+                if save:
+                    with open(path, "wb") as f:
+                        f.write(getf)
+                msg = f"saved {path} ({len(getf)} bytes)" if save else f"got {path} ({len(getf)} bytes)"
+            r.replies.append(msg)
+            on_line and on_line(msg)
+            getf = None
         elif body.startswith("audio "):
             audio = [anames.pop(0) if anames else None, int(body.split()[1]), []]
             if not audio[0]:

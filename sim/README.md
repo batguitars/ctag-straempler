@@ -140,6 +140,8 @@ console), plus a few of the simulator's own:
 | `rec:MS` | record the audio output (at most 10 s) while the next commands run |
 | `audio` | wait for the recording's end and print a summary per 50 ms (`TH> audiowin ...`) |
 | `state` | the firmware's state as JSON (`TH> state {...}`) |
+| `get:PATH[=LOCAL]` | copy a file from the card to this computer (`th.py` saves it as LOCAL, or under its own name), checked by CRC; e.g. `get:/bootlogo.bmp` |
+| `put:PATH[=LOCAL]` | copy a file from this computer to the card (LOCAL, or the file named like PATH); written as `PATH.part` and renamed over PATH only when its length and CRC are right. `th.py` sends it as `put:PATH=<bytes>:<crc32>`, `putdata:<base64>` lines and `putend`. About 8 KB/s over the serial link |
 | `mv:FROM=TO` | rename a file on the card (paths from its root, e.g. `mv:/RAW/1.RAW=/RAW/1.BAK`); a voice playing it switches to silence first |
 | `ping` | `TH> pong` |
 | `shot:FILE.png` | screenshot of the display (with `--stdin`: sent as `TH> shot` lines, as from the module) |

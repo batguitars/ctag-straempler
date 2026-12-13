@@ -12,6 +12,8 @@ and checks:
   - a slot file taken away is played as silence and comes back when chosen again
   - the web page and REST API (on a free port), a freesound search and download from a fake
     freesound (no network needed), the download chosen and converted, a sample upload
+  - the boot logo over the web page: refused unless the screen can show it (the current
+    one kept), stored, returned, shown at boot exactly, removed
   - the audio input (External In) fed a test tone (simulator --audio-in): silent when
     off, passed through at unity gain when on, volume and pan acting as set
   - recording from the input (Rec menu): started by a press, a gate or the level threshold,
@@ -408,6 +410,71 @@ def main():
     usr = find(d, "USR/ci_upload.RAW")
     check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")
     check(find(d, "USR/ci_upload.JSN") is not None, "with its description USR/ci_upload.JSN")
+
+    print("== 5b: the boot logo over the web page (PUT, GET, DELETE /api/bootlogo), shown at boot")
+
+    def bmp(w, h, bpp=24, header=40, size_field=None):
+        """a BMP as the page makes it (bottom-up, BGR): a colour pattern"""
+        row = (w * bpp // 8 + 3) & ~3
+        px = bytearray()
+        for y in range(h - 1, -1, -1):
+            line = bytearray()
+            for x in range(w):
+                line += bytes([x * 255 // w, y * 255 // h, 255 if (x // 40 + y // 40) % 2 else 0][:3] +
+                              ([255] if bpp == 32 else []))
+            px += line + bytes(row - len(line))
+        size = 54 + len(px)
+        return (b"BM" + struct.pack("<IHHI", size_field or size, 0, 0, 54) +
+                struct.pack("<IiiHHIIiiII", header, w, h, 1, bpp, 0, len(px), 0, 0, 0, 0) + px)
+
+    logo = bmp(320, 240)
+    r = Run(sim, img, "5-logo")
+    r.do("wait:2500 idle")
+    code, _ = web("GET", "/api/bootlogo")
+    check(code == 404, f"no logo at first: GET 404 ({code})")
+    refused = []
+    for what, body in (("32 bit", bmp(64, 64, bpp=32)), ("a newer header", bmp(64, 64, header=108)),
+                       ("a wrong size field", bmp(64, 64, size_field=1000)), ("too large", bmp(400, 240)),
+                       ("not a BMP", b"\x89PNG" + bytes(100))):
+        code, body = web("PUT", "/api/bootlogo", body, {"Content-Type": "image/bmp"})
+        refused.append((what, code, json.loads(body or b"{}").get("error") if body[:1] == b"{" else body[:40]))
+    check(all(c == 400 and e for _, c, e in refused), f"pictures the screen cannot show are refused with a reason ({refused})")
+    code, _ = web("PUT", "/api/bootlogo", logo, {"Content-Type": "image/bmp"})
+    check(code == 200, f"a 320x240 24 bit BMP is accepted ({code})")
+    web("PUT", "/api/bootlogo", bmp(64, 64, bpp=32), {"Content-Type": "image/bmp"})
+    code, body = web("GET", "/api/bootlogo")
+    check(code == 200 and body == logo, "GET returns it, unchanged by a refused upload afterwards")
+    # the harness's put and get (any file on the card; over the serial link on the module)
+    blob = os.path.join(OUT, "put-test.bin")
+    data = bytes((i * 7 + i // 251) & 255 for i in range(70000))
+    open(blob, "wb").write(data)
+    res = r.do(f"put:/put-test.bin={blob} get:/put-test.bin rm:/put-test.bin")
+    got = res.files[0][1] if res and res.files else None
+    check(got == data, f"harness put and get: {len(data)} bytes there and back, identical ({len(got or b'')})")
+    r.finish()
+
+    r = Run(sim, img, "5-logo-boot")
+    res = r.do("wait:1200 shot")                # the logo is shown for 3 s from the display's start
+    shot = res.shots[0][1] if res and res.shots else None
+    if shot:
+        worst = 0
+        for y in range(0, 240, 7):
+            for x in range(0, 320, 7):
+                o = 54 + (239 - y) * 960 + x * 3
+                want = (logo[o + 2], logo[o + 1], logo[o])
+                got = tuple(shot.rgb[(y * 320 + x) * 3:(y * 320 + x) * 3 + 3])
+                worst = max(worst, max(abs(a - b) for a, b in zip(want, got)))
+        check(worst <= 4, f"the module shows the logo at boot, pixel for pixel (largest difference {worst})")
+    else:
+        check(False, "a screenshot during the boot")
+    r.do("wait:4000 idle")                     # the web server starts after the logo
+    code, _ = web("DELETE", "/api/bootlogo")
+    code2, _ = web("GET", "/api/bootlogo")
+    code3, _ = web("DELETE", "/api/bootlogo")
+    check(code == 200 and code2 == 404 and code3 == 404, f"DELETE removes it ({code}, then GET {code2}, DELETE {code3})")
+    r.finish()
+    d = export(sim, img, "card-5b")
+    check(find(d, "bootlogo.bmp") is None and find(d, "bootlogo.tmp") is None, "no logo or temporary file left")
 
     print("== 6: the audio input (External In), fed a WAV file: 440 Hz left, 1000 Hz right")
     tone = os.path.join(OUT, "input-tone.wav")
