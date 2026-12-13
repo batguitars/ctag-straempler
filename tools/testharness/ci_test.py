@@ -28,6 +28,8 @@ and checks:
     adding slices, markers kept in the JSN; a slice played into the output (the preview);
     trimming to a new file (exact content, markers moved along, its peak file); automatic
     slices on a recording of clicks, each at a click
+  - Slice play mode: each trigger plays the next slice of the sound's markers (wrapping),
+    a CV on the matrix destination V0 Slice picks one; each slice sounds at its own pitch
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -809,6 +811,77 @@ def main():
               f"auto slices: one at each click, on its first sample ({len(sl)} slices, {len(onsets)} clicks; {sl}; {onsets})")
     else:
         check(False, f"the clicks recording and its waveform ({name}, {w})")
+
+    print("== 10: Slice play mode: each trigger plays the next slice; a CV picks one (matrix V0 Slice)")
+    # the input: 330, 550, 770, 990 Hz, each 0.2 s and 0.05 s of silence, in a loop
+    steps = os.path.join(OUT, "input-steps.wav")
+    tones = (330, 550, 770, 990)
+    with open(steps, "wb") as f:
+        n = 44100
+        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
+        out = []
+        for i in range(n):
+            k, j = divmod(i, 11025)
+            v = int(12000 * math.sin(2 * math.pi * tones[k] * j / 44100)) if j < 8820 else 0
+            out.append(struct.pack("<hh", v, v))
+        f.write(b"".join(out))
+    # Play > Voice 0 > Playmodes (the last row), Mode one step back: Single -> Slice
+    SLICE_MODE = "long idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle"
+    # Play > CV Matrix, CV 3 (row 3): destination V0 Slice (the last; 35 steps past the
+    # destinations rows 1-2 use), amount 100 %
+    CV3_SLICE = "long idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle"
+    r = Run(sim, img, "10-slice-mode", audio_in=steps)
+    r.do("wait:2500 idle")
+    r.do("fwd:3 long idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
+    res = r.do("bwd:1 press idle state")                         # Edit: the list on it
+    name = ((res.states[-1].get("browser") or {}).get("name")) if res and res.states else None
+    r.do("press wait:500 idle")
+    r.do("press fwd:9 press idle state")                         # Auto slices: more
+    marks = (r.states()[-1].get("wave") or {}) if r.states() else {}
+    r.do("long idle long idle long idle")                        # back to main (on Rec)
+    found = browse_to(r, "bwd:2 long idle press idle fwd:1 press wait:800", name or "?")
+    r.do("press wait:800")
+    r.do(LEAVE + " bwd:1 idle")                                  # main, on Play
+    res = r.do(SLICE_MODE + " state")
+    st_mode = res.states[-1]["voices"][0] if res and res.states else None
+    n_sl = len(marks.get("slices", [])) + 1
+    played = []
+    for _ in range(n_sl + 1):                                    # every slice, then the first again
+        res = r.do("rec:350 gate:1=250 audio state")
+        played.append((res.states[-1]["voices"][0]["slice"] if res and res.states else None))
+    r.do(CV3_SLICE + " state")
+    picked = []
+    for k in (2, 0, n_sl - 1, 1):
+        res = r.do(f"cv:3={int((k + 0.5) / n_sl * 4095)} rec:350 gate:1=250 audio state")
+        picked.append((k, res.states[-1]["voices"][0]["slice"] if res and res.states else None))
+    r.do("cv:3=off")
+    r.finish()
+    a = r.audio()
+    check(name is not None and name.startswith("REC_") and found, f"the steps recorded and put in slot 1 ({name})")
+    check(st_mode is not None and st_mode["mode"] == "slice" and st_mode["slices"] == n_sl,
+          f"voice 0 in Slice mode with the recording's {n_sl} slices ({st_mode})")
+    check(played == list(range(n_sl)) + [0], f"each trigger plays the next slice, then the first again ({played})")
+    check([g for _, g in picked] == [k for k, _ in picked], f"a CV on V0 Slice picks the slice ({picked})")
+    d = export(sim, img, "card-10")
+    raw = find(d, f"USR/{name}.RAW") if name else None
+    if raw and len(a) == n_sl + 1 + 4:
+        L, _ = read_raw(raw)
+        bounds = [marks.get("mark_start", 0)] + marks.get("slices", []) + [marks.get("mark_end", len(L))]
+
+        def slice_hz(k):
+            """the tone in slice k: zero crossings of its loud part (None: under 50 ms of sound)"""
+            part = L[bounds[k]:bounds[k + 1]]
+            loud = [i for i, v in enumerate(part) if abs(v) > 1000]
+            if not loud or loud[-1] - loud[0] < 2205:
+                return None
+            return zc_hz(part[loud[0]:loud[-1]])
+        got = [(k, slice_hz(k), pitch(a[i])) for i, k in enumerate(list(range(n_sl)) + [0] + [k for k, _ in picked])]
+        bad = [g for g in got if g[1] is not None and not (abs(g[2] - g[1]) <= 0.06 * g[1])]
+        check(not bad and sum(1 for g in got if g[1]) >= n_sl,
+              f"each played slice sounds at its own pitch (slice, in the file, played: {got})")
+    else:
+        check(False, f"the recordings of the slices ({len(a)} of {n_sl + 5}) and the RAW ({raw})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

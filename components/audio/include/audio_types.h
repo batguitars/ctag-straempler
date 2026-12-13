@@ -30,6 +30,7 @@ typedef enum{
     SINGLE = 0x00,
     LOOP = 0x01,
     PIPO = 0x02,
+    SLICE = 0x03,       // one slice of the sound's markers (its JSN "edit"), chosen per trigger
 } voice_play_state_t;
 
 typedef enum{
@@ -69,7 +70,10 @@ typedef enum{
     MTX_DELAY_TIME,
     MTX_DELAY_PAN,
     MTX_DELAY_FB,
-    MTX_DELAY_VOL
+    MTX_DELAY_VOL,
+    MTX_V0_SLICE,       // added at the end: presets store these numbers
+    MTX_V1_SLICE,
+    MTX_COUNT
 } matrix_param_t;
 
 typedef struct{

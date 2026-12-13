@@ -17,6 +17,7 @@
 #include "display.h"
 #include "testharness.h"
 #include "recorder.h"
+#include "audio.h"
 #include "preview.h"
 
 extern menusys_t *_ms;   /* menu.c */
@@ -121,6 +122,18 @@ char *th_state_json(void)
         copy_string(root, "preset", settings);
         copy_string(root, "timezone", settings);
         cJSON_Delete(cfg);
+    }
+
+    /* the voices' play mode and, in Slice mode, the slice (-1: none played yet) */
+    static const char *const modes[] = {"single", "loop", "pipo", "slice"};
+    cJSON *voices = cJSON_AddArrayToObject(root, "voices");
+    for (int v = 0; v < 2; v++) {
+        int n, k = audioGetSlice(v, &n), m = audioGetPlayMode(v);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "mode", m >= 0 && m < 4 ? modes[m] : "?");
+        cJSON_AddNumberToObject(o, "slice", k);
+        cJSON_AddNumberToObject(o, "slices", n);
+        cJSON_AddItemToArray(voices, o);
     }
 
     char name[96];

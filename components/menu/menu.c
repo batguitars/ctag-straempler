@@ -605,6 +605,7 @@ static void waveRedraw(int full){
 // the markers changed: saved, and the waveform redrawn with them (no card read)
 static void waveMarksChanged(void){
     if(wave_marks_save(edit_name, &wave_mk) != 0) snprintf(wave_msg, sizeof(wave_msg), "Cannot save the markers");
+    audioSlicesChanged(edit_name);      // a voice playing it in Slice mode follows
     waveKinds();
     menuTFTPrintWave(edit_name, wave_min, wave_max, wave_cursor, 0);
     waveReportEdit();
@@ -3208,6 +3209,7 @@ void loadParams(cJSON* preset){
 
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_mode");
         data[i].play_state.mode = atoi(val->valuestring);  
+        if(data[i].play_state.mode > SLICE) data[i].play_state.mode = SINGLE;   // a damaged preset
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_start");
         data[i].play_state.start = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_start");
@@ -3254,6 +3256,7 @@ void loadParams(cJSON* preset){
         matrix[i].amt = atoi(val->valuestring);     
         val = cJSON_GetObjectItemCaseSensitive(matrixParams, "destination");
         matrix[i].dst = atoi(val->valuestring);  
+        if(matrix[i].dst >= MTX_COUNT) matrix[i].dst = MTX_NONE;
     }
 
     //pass param data to audio thread

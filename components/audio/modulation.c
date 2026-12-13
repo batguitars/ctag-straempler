@@ -113,14 +113,14 @@ void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_d
             voice->playback_engine.loop_end = temp_comp;
         }
 
-        if((play_state_data->mode >= 0) && (play_state_data->mode < 3)){
+        if((play_state_data->mode >= 0) && (play_state_data->mode <= SLICE)){
             voice->playback_engine.play_mode = play_modes[play_state_data->mode];
             ui_params->mode = play_state_data->mode;
             voice->playback_engine.mode = play_state_data->mode;
         }
         else
         {
-            ESP_LOGE("Parse Playback Data", "Error, index of playmode data must be between 0 and 2");
+            ESP_LOGE("Parse Playback Data", "Error, index of playmode data must be between 0 and 3");
         }
 
     }

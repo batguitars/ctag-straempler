@@ -25,6 +25,7 @@
 #include "testharness.h"
 #include "recorder.h"
 #include "preview.h"
+#include "wave.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -55,7 +56,29 @@ static voice_t voice[2];
 static fifo_t voice_fifos[2];
 static matrix_row_t matrix[8];
 static ui_param_holder_t ui_params[2];
-static void (*play_modes[])(void *, void *, void *) = {fill_buffer_one_shot, fill_buffer_loop, fill_buffer_pipo};
+static void (*play_modes[])(void *, void *, void *) = {fill_buffer_one_shot, fill_buffer_loop, fill_buffer_pipo, fill_buffer_one_shot};
+
+// ---- Slice mode ----
+// A voice in Slice mode plays one part of its sound as a one-shot: the parts between the
+// sound's markers (start, slices, end in its JSN, written by Rec > Edit); a sound without
+// markers is one slice. Each trigger plays the next slice, or the one a matrix row with
+// "Vx Slice" picks from its CV. So that any slice starts at once, the first SD_BUF_SZ
+// bytes of every slice are kept in PSRAM (slice_cache), and on a retrigger the voice's
+// first buffer points there instead of at its own (first_buf_orig).
+#define VOICE_SLICES (WAVE_MAX_SLICES + 1)
+typedef struct { uint32_t from, to; } slice_span_t;    // bytes into the RAW file
+static slice_span_t slice_span[2][VOICE_SLICES];
+static volatile int slice_n[2];                         // 0: none loaded (whole file, no cache)
+static volatile int slice_cur[2] = {-1, -1};            // playing (or last played)
+static volatile int slice_pending[2] = {-1, -1};        // chosen by a trigger, applied on retrigger
+static uint8_t *slice_cache[2];
+static void *first_buf_orig[2];
+static int slice_mode_was[2];
+static portMUX_TYPE slice_lock = portMUX_INITIALIZER_UNLOCKED;
+static void slice_bounds(int vid);
+static int slice_choose(int vid, const uint16_t *ctrl);
+static void slice_first_buffer(int vid);
+static void slice_own_first_buffer(int vid);
 
 int controlData[3][8];
 
@@ -137,6 +160,7 @@ static void file_reader_task_1(void *pvParams)
             xSemaphoreTake(buffer_mutex[0], portMAX_DELAY);
             voice[0].voice_buffer = &audio_buffers[0];
             voice[0].voice_buffer->rpos = 0;
+            slice_first_buffer(0);
             xSemaphoreGive(buffer_mutex[0]);
             jump_to_start(&voice[0].playback_engine, &audio_buffers[0], &audio_buffers[1], &audio_files[0], &file_mutex[0]);
         }
@@ -182,6 +206,7 @@ static void file_reader_task_2(void *pvParams)
             xSemaphoreTake(buffer_mutex[1], portMAX_DELAY);
             voice[1].voice_buffer = &audio_buffers[3];
             voice[1].voice_buffer->rpos = 0;
+            slice_first_buffer(1);
             xSemaphoreGive(buffer_mutex[1]);
             jump_to_start(&voice[1].playback_engine, &audio_buffers[3], &audio_buffers[4], &audio_files[1], &file_mutex[1]);
         }
@@ -203,11 +228,13 @@ static void file_manipulation_task(void *pvParams)
 
         if (uxBits & BIT_VOICE_0_TRIG)
         {
+            slice_own_first_buffer(0);
             refill_first_buf(&voice[0].playback_engine, &audio_buffers[0], &audio_files[0], &file_mutex[0]);
         }
 
         if (uxBits & BIT_VOICE_1_TRIG)
         {
+            slice_own_first_buffer(1);
             refill_first_buf(&voice[1].playback_engine, &audio_buffers[3], &audio_files[1], &file_mutex[1]);
         }
     }
@@ -215,6 +242,14 @@ static void file_manipulation_task(void *pvParams)
 
 static inline void resetBufferToStart(int vid, TaskHandle_t *file_reader_task_handle)
 {
+    if (voice[vid].playback_engine.mode == SLICE && slice_n[vid] > 0)
+    {
+        int k = slice_pending[vid];
+        if (k < 0 || k >= slice_n[vid]) k = 0;
+        slice_cur[vid] = k;
+        slice_bounds(vid);
+    }
+
     if (voice[vid].playback_engine.mode == PIPO && voice[vid].playback_engine.is_playback_direction_forward)
     {
         voice[vid].playback_engine.is_pipo_playback_forward = true;
@@ -1059,6 +1094,8 @@ static void audio_task(void *pvParams)
             }
 
             // action
+            if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)
+                slice_pending[vid] = slice_choose(vid, ctrlData);
             if(event == EV_TRG_DOWN)
             {
                 if (voice[vid].adsr.adsr_state == OFF)
@@ -1095,9 +1132,20 @@ static void audio_task(void *pvParams)
         //Fetch and store matrix events/data
         parse_matrix_params(m_event_queue, &m_ev);
 
-        //Modulate sample start, loop start, loop end
-        modulatePlaymodeParameters(1, ctrlData);
-        modulatePlaymodeParameters(0, ctrlData);
+        //Modulate sample start, loop start, loop end; in Slice mode the slice sets them
+        for (int vid = 1; vid >= 0; vid--)
+        {
+            int sl = voice[vid].playback_engine.mode == SLICE;
+            if (sl != slice_mode_was[vid])
+            {
+                slice_mode_was[vid] = sl;
+                slice_cur[vid] = -1;            // the first trigger plays the first slice
+                slice_pending[vid] = -1;
+                if (!sl) trigger_buffer_reload(vid, &file_manipulation_task_handle);   // its own first buffer back
+            }
+            if (sl && slice_n[vid] > 0) slice_bounds(vid);
+            else modulatePlaymodeParameters(vid, ctrlData);
+        }
 
         // do the DSP
         for (int i = 0; i < 2; i++)
@@ -1160,6 +1208,131 @@ static void audio_task(void *pvParams)
 
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }
+}
+
+// ---- Slice mode (see slice_span) ----
+
+// the voice's playing range: its current slice (audio task)
+static void slice_bounds(int vid)
+{
+    int k = slice_cur[vid] < 0 ? 0 : slice_cur[vid];
+    taskENTER_CRITICAL(&slice_lock);
+    if (k < slice_n[vid])
+    {
+        voice[vid].playback_engine.sample_start = slice_span[vid][k].from;
+        voice[vid].playback_engine.loop_start = slice_span[vid][k].from;
+        voice[vid].playback_engine.loop_end = slice_span[vid][k].to;
+    }
+    taskEXIT_CRITICAL(&slice_lock);
+}
+
+// the slice a trigger plays: picked by a "Vx Slice" matrix row's CV (0 V: the first,
+// full scale times the amount: the last), else the one after the last played
+static int slice_choose(int vid, const uint16_t *ctrl)
+{
+    int n = slice_n[vid];
+    if (n <= 0) return 0;
+    for (int i = 2; i < 8; i++)
+    {
+        if (matrix[i].dst == (vid ? MTX_V1_SLICE : MTX_V0_SLICE))
+        {
+            int k = (int)(FixedToFloat_9((ctrl[i] >> 3)) * matrix[i].amt * n);
+            return k < 0 ? 0 : k >= n ? n - 1 : k;
+        }
+    }
+    return (slice_cur[vid] + 1) % n;
+}
+
+// file reader task, on a retrigger, holding buffer_mutex: in Slice mode the first buffer is
+// the slice's cached start; otherwise the voice's own buffer
+static void slice_first_buffer(int vid)
+{
+    audio_b_t *first = &audio_buffers[vid * 3];
+    int k = slice_cur[vid];
+    if (voice[vid].playback_engine.mode == SLICE && slice_cache[vid] && k >= 0 && k < slice_n[vid])
+        first->buf = slice_cache[vid] + (size_t)k * SD_BUF_SZ;
+    else if (first_buf_orig[vid])
+        first->buf = first_buf_orig[vid];
+}
+
+// before the first buffer is filled from the card: it must be the voice's own, never a cache
+static void slice_own_first_buffer(int vid)
+{
+    xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
+    if (first_buf_orig[vid]) audio_buffers[vid * 3].buf = first_buf_orig[vid];
+    xSemaphoreGive(buffer_mutex[vid]);
+}
+
+// reads the slices of voice i's file and caches their starts; called holding file_mutex[i]
+static void load_slices(int i)
+{
+    // nothing may point into the old cache any more
+    xSemaphoreTake(buffer_mutex[i], portMAX_DELAY);
+    slice_n[i] = 0;
+    if (first_buf_orig[i]) audio_buffers[i * 3].buf = first_buf_orig[i];
+    xSemaphoreGive(buffer_mutex[i]);
+    heap_caps_free(slice_cache[i]);
+    slice_cache[i] = NULL;
+    slice_cur[i] = -1;
+    slice_pending[i] = -1;
+
+    uint32_t frames = audio_files[i].fsize / 4;
+    wave_marks_t m = {.start = 0, .end = frames, .n = 0};
+    const char *f = audio_files[i].fname;
+    size_t len = strlen(f);
+    if (strncasecmp(f, "/USR/", 5) == 0 && len > 9 && strcasecmp(f + len - 4, ".RAW") == 0)
+    {
+        char name[80];
+        snprintf(name, sizeof(name), "%.*s", (int)(len - 9), f + 5);
+        wave_marks_load(name, frames, &m);
+    }
+    int n = m.n + 1;
+    uint8_t *cache = heap_caps_calloc(n, SD_BUF_SZ, MALLOC_CAP_SPIRAM);
+    if (cache == NULL)
+    {
+        ESP_LOGE("AUDIO", "Voice %d: no memory for %d slices", i, n);
+        return;
+    }
+    slice_span_t span[VOICE_SLICES];
+    for (int k = 0; k < n; k++)
+    {
+        span[k].from = (k == 0 ? m.start : m.slices[k - 1]) * 4;
+        span[k].to = (k == m.n ? m.end : m.slices[k]) * 4;
+        UINT br = 0;
+        uint32_t want = span[k].to - span[k].from < SD_BUF_SZ ? span[k].to - span[k].from : SD_BUF_SZ;
+        if (f_lseek(&audio_files[i].fil, span[k].from) == FR_OK)
+            f_read(&audio_files[i].fil, cache + (size_t)k * SD_BUF_SZ, want, &br);
+    }
+    f_lseek(&audio_files[i].fil, audio_files[i].fpos);
+    taskENTER_CRITICAL(&slice_lock);
+    memcpy(slice_span[i], span, sizeof(span[0]) * n);
+    taskEXIT_CRITICAL(&slice_lock);
+    slice_cache[i] = cache;
+    slice_n[i] = n;
+    if (n > 1) ESP_LOGI("AUDIO", "Voice %d: %d slices", i, n);
+}
+
+void audioSlicesChanged(const char *name)
+{
+    char path[96];
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    for (int i = 0; i < 2; i++)
+    {
+        xSemaphoreTake(file_mutex[i], portMAX_DELAY);
+        if (strcasecmp(audio_files[i].fname, path) == 0) load_slices(i);
+        xSemaphoreGive(file_mutex[i]);
+    }
+}
+
+int audioGetPlayMode(int vid)
+{
+    return voice[vid].playback_engine.mode;
+}
+
+int audioGetSlice(int vid, int *count)
+{
+    if (count) *count = slice_n[vid];
+    return slice_cur[vid];
 }
 
 // opens filename for voice i (if it is not already the voice's file), keeping the voice's
@@ -1248,6 +1421,7 @@ static void open_voice_file(int i, const char *filename)
         loop_end *= 4;
         voice[i].playback_engine.loop_end = loop_end;
 
+        load_slices(i);
     }
     xSemaphoreGive(file_mutex[i]);
 }
@@ -1307,6 +1481,8 @@ static void initAudioStructs()
             ESP_LOGE("AUDIO", "Failed allocating audio buffer %d", i);
         }
     }
+    first_buf_orig[0] = audio_buffers[0].buf;
+    first_buf_orig[1] = audio_buffers[3].buf;
 
     //Init matrix - every source/amount/destination to 0
     for (int j = 0; j < 8; j++)

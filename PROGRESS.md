@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `35cc7dc`: step 3 and the boot logo page
-(2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `b15c01c` plus the uncommitted
+step 4, the Slice play mode (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -270,6 +270,39 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
      fields).
    - **Choosing:** matrix destinations "V0 Slice" / "V1 Slice" (CV picks), or next slice
      per trigger.
+   - **Status** (branch `recording`, uncommitted; simulator and module):
+     - **Module test** (2026-12-13, test build): the 808 upload in slot 2 given a grid of
+       4 (Voice 1: 4 slices loaded at once), voice 1 in Slice mode; 5 gates played slices
+       0, 1, 2, 3, 0. The output, recorded by the harness, matches each slice of the RAW
+       (fetched with `get:`) from the fourth 50 ms window on within 1 % (e.g. 15303/15320,
+       16046/16045); the first 150 ms are quieter in every slice alike (the voice's attack);
+       slice 0 played twice gave identical recordings. CV 3 on "V1 Slice" at 100 %
+       picked 2, 0, 3, 1 as set, each matching its slice within 2.4 %. Afterwards the
+       808's markers cleared and reset (its JSN keeps an `edit` entry with the defaults);
+       play mode and matrix were not saved to a preset and are back to before after the
+       release build was flashed (web page 200).
+     - Play mode "Slice" (Playmodes > Mode, after Ping Pong; mode 3): the voice plays one
+       slice of its sound as a one-shot, the parts between start, the slice markers and
+       end in the sound's JSN; a sound without markers (any Freesound sound) is one slice.
+       Each trigger plays the next slice, wrapping to the first; with a matrix row on the
+       new destinations "V0 Slice" / "V1 Slice" (numbers 37, 38: added at the end, so
+       presets keep their meaning) the CV picks the slice: 0 V the first, full scale times
+       the amount the last. A trigger while a slice plays fades it out first, as before.
+       The menu's Start/Loop fields have no effect in Slice mode.
+     - So that any slice starts at once, the first 8 KB (the engine's first buffer) of
+       every slice are read into PSRAM when a slot's file is opened (up to 33 x 8 KB per
+       voice); on a retrigger the voice's first buffer points there. Editing the markers of
+       a sound a voice holds reloads its slices at once (seen in the simulator: Clear 1,
+       Grid 4, Auto 8).
+     - Fixed on the way: on a retrigger in Single Shot (and now Slice) mode the first
+       buffer was always played in full (8 KB, 46 ms), even when the end marker came
+       sooner; what followed the end in that buffer could be heard. It now stops at the
+       end marker (Loop and Ping Pong unchanged). Presets with an unknown play mode or
+       matrix destination (out of the name tables' range) are read as Single Shot / None.
+     - Harness `state`: `voices` (mode, slice, slices). CI phase 10 (all passing): 1.5 s of
+       four tones with gaps recorded and auto-sliced (8 slices), put in slot 1, Slice
+       mode: 9 gates play slices 0-7 and 0 again; a CV on V0 Slice picks 2, 0, 7, 1;
+       every played slice has its own tone's pitch (from the RAW). IRAM unchanged.
 5. **Storage and management:**
    - Rename (the settings text input exists), delete with confirmation.
    - **Web page:** list recordings and download them as WAV (header + RAW, generated on

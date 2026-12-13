@@ -17,6 +17,11 @@ void assignAudioFiles();
 // voices playing this slot file (e.g. "/RAW/123.RAW") switch to silence until the next
 // assignAudioFiles(), so that the file can be rewritten
 void releaseAudioFile(const char *file);
+// the markers of /USR/<name>.RAW changed (Rec > Edit): voices playing it read its slices again
+void audioSlicesChanged(const char *name);
+// Slice mode: the slice a voice plays (0-based; -1 before the first trigger), and how many
+int audioGetSlice(int vid, int *count);
+int audioGetPlayMode(int vid);      // voice_play_state_t
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);
 

@@ -352,6 +352,9 @@ void incPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_han
                     data->mode = PIPO;
                     break;
                 case PIPO:
+                    data->mode = SLICE;
+                    break;
+                case SLICE:
                     data->mode = SINGLE;
                     data->loop_start = data->start;
                     data->loop_position = data->start;
@@ -437,6 +440,9 @@ void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_han
         case SID_MODE:
             switch(data->mode){
                 case SINGLE:
+                    data->mode = SLICE;
+                    break;
+                case SLICE:
                     data->mode = PIPO;
                     break;
                 case LOOP:
@@ -557,7 +563,7 @@ void incDestination(matrix_ui_row_t* matrix, int source){
             i = -1;
         }  
     }
-    if(matrix[source].dst + j >= 37) return;
+    if(matrix[source].dst + j >= MTX_COUNT) return;
     matrix[source].dst += j;
     //ESP_LOGI("UI", "Incr - Source: %d, Amount: %d , Dest: %d", source, matrix[source].amt, matrix[source].dst);
 }
@@ -570,7 +576,7 @@ void decDestination(matrix_ui_row_t* matrix, int source){
 
     for(int i = 0; i < 8; i++){
         if(source == i) continue;
-        if(matrix[source].dst - j <= 0 || matrix[source].dst - j > 37){
+        if(matrix[source].dst - j <= 0 || matrix[source].dst - j >= MTX_COUNT){
             matrix[source].dst = MTX_NONE;
             return;
         } 

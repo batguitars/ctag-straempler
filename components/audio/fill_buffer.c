@@ -71,7 +71,11 @@ void jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,a
     if(play_dir)
     {
         uint32_t sample_start = playback_engine->sample_start;
-        pointToSeek = (fileSize - sample_start) < SD_BUF_SZ ? (fileSize - sample_start) : SD_BUF_SZ;
+        // one-shot modes end at loop_end: the first buffer must not reach past it (a short
+        // slice would play what follows it); the loop modes go on to loop_end and wrap
+        uint32_t end = (playback_engine->mode == SINGLE || playback_engine->mode == SLICE) ? playback_engine->loop_end : fileSize;
+        if (end < sample_start) end = sample_start;
+        pointToSeek = (end - sample_start) < SD_BUF_SZ ? (end - sample_start) : SD_BUF_SZ;
         first_buffer->len = pointToSeek;
         first_buffer->rpos = 0;
         xSemaphoreTake(*mutex, portMAX_DELAY);

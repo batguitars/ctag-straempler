@@ -60,7 +60,8 @@ error, `frames`, the saved file's `name`, `cut_short`, `error`), the file browse
 `browser` (`name`, `index`, `count`) and, in Rec > Edit's waveform view, `wave` (`name`,
 `frames`, the view `start`/`len`, `cursor` frame, turning `mode`, the open `action` or "",
 the markers `mark_start`/`mark_end`/`slices`, `playing` and `play_pos` of the slice
-preview); `info` has values that differ between module and simulator by
+preview), the voices' `voices` (`mode` single/loop/pipo/slice, the `slice` playing
+(-1: none yet) and their number of `slices`); `info` has values that differ between module and simulator by
 nature (uptime, heap). It never includes the WiFi SSID, password or freesound API key.
 
 Screenshots come from the copy of the screen in `components/display`, which every
