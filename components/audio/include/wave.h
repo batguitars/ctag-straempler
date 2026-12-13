@@ -39,3 +39,31 @@ int wave_columns(const char *name, const wave_peaks_t *p, uint32_t start, uint32
 // the new name. 0 on success.
 int wave_copy(const char *src_raw, const char *src_jsn, const char *src_pks, const char *base, bool numbered,
               char *out, size_t out_sz, wave_progress_t progress);
+
+// ---- markers (step 3): kept in the sound's JSN as "edit": {"start", "end", "slices": [...]}
+#define WAVE_MAX_SLICES 32      // slice markers; the slices are the parts between start,
+                                // the markers and end
+typedef struct {
+    uint32_t start, end;        // frames; end is exclusive
+    int n;                      // markers, sorted, all inside (start, end)
+    uint32_t slices[WAVE_MAX_SLICES];
+} wave_marks_t;
+
+void wave_marks_load(const char *name, uint32_t frames, wave_marks_t *m);   // defaults: all, no slices
+int wave_marks_save(const char *name, const wave_marks_t *m);
+int wave_marks_add(wave_marks_t *m, uint32_t frame);        // 0 added, -1 full/outside/already there
+int wave_marks_delete_nearest(wave_marks_t *m, uint32_t frame);
+void wave_marks_clip(wave_marks_t *m);                       // drops markers outside (start, end)
+int wave_marks_slice_at(const wave_marks_t *m, uint32_t frame, uint32_t *from, uint32_t *to);  // index
+
+#define WAVE_SNAP_FRAMES 220    // markers snap to a zero crossing within 5 ms
+// the nearest zero crossing of L+R within max_dist frames of frame (else frame itself)
+uint32_t wave_snap(const char *name, uint32_t frame, uint32_t max_dist);
+// equal parts between start and end (each boundary snapped)
+void wave_grid(const char *name, wave_marks_t *m, int parts);
+// transients between start and end from the peak file: a block much louder than the ones
+// before it. sensitivity 0 (few) .. 2 (many). Returns the markers found.
+int wave_auto_slices(const char *name, const wave_peaks_t *p, wave_marks_t *m, int sensitivity);
+// frames [start, end) to a new file <name>_T (or _T_2, ...) with the markers moved along
+// and its peak file. 0 on success.
+int wave_trim(const char *name, const wave_marks_t *m, char *out, size_t out_sz, wave_progress_t progress);

@@ -17,6 +17,7 @@
 #include "display.h"
 #include "testharness.h"
 #include "recorder.h"
+#include "preview.h"
 
 extern menusys_t *_ms;   /* menu.c */
 
@@ -74,6 +75,23 @@ void th_wave_hook(const char *name, uint32_t frames, uint32_t start, uint32_t le
     portEXIT_CRITICAL(&wv_lock);
 }
 
+#define WV_MAX_SLICES 32
+static char wv_action[24];
+static uint32_t wv_mstart, wv_mend, wv_slices[WV_MAX_SLICES];
+static int wv_n;
+
+void th_wave_edit_hook(const char *action, uint32_t start, uint32_t end, int n, const uint32_t *slices)
+{
+    if (n > WV_MAX_SLICES) n = WV_MAX_SLICES;
+    portENTER_CRITICAL(&wv_lock);
+    snprintf(wv_action, sizeof(wv_action), "%s", action ? action : "");
+    wv_mstart = start;
+    wv_mend = end;
+    wv_n = n;
+    for (int i = 0; i < n; i++) wv_slices[i] = slices[i];
+    portEXIT_CRITICAL(&wv_lock);
+}
+
 char *th_state_json(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -119,12 +137,16 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(br, "count", count);
     }
 
-    char wname[72];
-    uint32_t wv[4];
-    int wz, wd, won;
+    char wname[72], wact[24];
+    uint32_t wv[6], wsl[WV_MAX_SLICES];
+    int wz, wd, won, wn;
     portENTER_CRITICAL(&wv_lock);
     snprintf(wname, sizeof(wname), "%s", wv_name);
+    snprintf(wact, sizeof(wact), "%s", wv_action);
     wv[0] = wv_frames; wv[1] = wv_start; wv[2] = wv_len; wv[3] = wv_cursor;
+    wv[4] = wv_mstart; wv[5] = wv_mend;
+    wn = wv_n;
+    for (int i = 0; i < wn; i++) wsl[i] = wv_slices[i];
     wz = wv_zoom; wd = wv_draw_ms; won = wv_on;
     portEXIT_CRITICAL(&wv_lock);
     if (won) {
@@ -135,6 +157,15 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(w, "len", wv[2]);
         cJSON_AddNumberToObject(w, "cursor", wv[3]);
         cJSON_AddStringToObject(w, "mode", wz ? "zoom" : "cursor");
+        cJSON_AddStringToObject(w, "action", wact);     /* "" when the action list is closed */
+        cJSON_AddNumberToObject(w, "mark_start", wv[4]);
+        cJSON_AddNumberToObject(w, "mark_end", wv[5]);
+        cJSON *sl = cJSON_AddArrayToObject(w, "slices");
+        for (int i = 0; i < wn; i++) cJSON_AddItemToArray(sl, cJSON_CreateNumber(wsl[i]));
+        uint32_t ppos;
+        int pon = preview_status(&ppos);
+        cJSON_AddBoolToObject(w, "playing", pon);
+        if (pon) cJSON_AddNumberToObject(w, "play_pos", ppos);
     }
 
     rec_status_t rs;

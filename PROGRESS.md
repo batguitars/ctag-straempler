@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `8cf7e9c`, the waveform view
-(2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `49ab5d8` plus the uncommitted
+step 3 (markers, slices, preview, trim) (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -190,13 +190,53 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
        passing): the list starts on a new recording; length, zoom (x8) and cursor
        (exact frames); both kinds of peak files equal to the RAW's peaks; the copies
        identical, the Freesound copy's JSN keeping author, URL, license.
-     - Not yet: slice markers and playhead (with step 3).
+     - Slice markers and the playhead: done in step 3.
 3. **Trimming and chopping:**
    - **Start/end** as markers in the JSN; "Trim" writes a new file, the original stays.
-   - **Slices:** up to 32 markers in the JSN. Manual (cursor, press adds, long press
-     deletes, optional zero-crossing snap), grid (4/8/16 equal parts), automatic
-     (transient detection, adjustable sensitivity).
+   - **Slices:** up to 32 markers in the JSN. Manual, grid (4/8/16 equal parts),
+     automatic (transient detection, adjustable sensitivity).
    - **Audition:** a selected slice plays on a press.
+   - **Decisions** (2026-12-13, by the user): a press in the waveform opens an action
+     list (every action one press away); a slice is auditioned through a separate
+     preview player mixed into the output (voices untouched); markers snap to the
+     nearest zero crossing.
+   - **Status** (branch `recording`, uncommitted; simulator and module):
+     - **Module test** (2026-12-13, test build, on the 909KICK upload): auto slices
+       ("more") found no slice points (one kick: "Found 1 slice"); the whole kick played
+       at the output with the playhead moving (pos 6208 -> 26528 in about 0.46 s, the
+       sample rate); grid 4 at 12602/25205/37805; start and end at the cursor (snapped:
+       6464, 38778); trimmed to 909KICK_T (32314 frames, slices moved along), opened in
+       216 ms. Afterwards 909KICK_T deleted and 909KICK's markers cleared and reset (its
+       JSN keeps an `edit` entry with the defaults); release build flashed (web page 200).
+     - The action list takes the three info rows under the waveform (previous,
+       selected, next), so the waveform stays in view; it reopens on the last action
+       used (adding slices one after another: press, press). Entries: Back, Turning
+       cursor/zoom, Play the slice (Stop while playing), Add a slice here, Delete the
+       nearest slice, Set the start here, Set the end here, Grid 4/8/16, Auto slices
+       few/more/many, Clear the slices, Reset start and end, Trim to a new file. Long
+       press closes the list; messages ("Found 7 slices", "No slice here"...) take the
+       help row.
+     - Drawn in the waveform: slices as dashed cyan lines, start and end red, the
+       cut-off parts dark green, the playhead white (moved every 300 ms). The cursor
+       line shows its slice ("slice 2 of 8", or "cut off").
+     - `wave.c`: markers `"edit": {"start", "end", "slices"}` in the sound's JSN, saved
+       on every change. Snap: the nearest zero crossing of L+R within 5 ms (none in
+       digital silence: the marker stays put). Auto slices from the peak file: a 512-frame
+       block louder than 4x/2.5x/1.6x the four before it and above -20/-26/-34 dBFS, at
+       least 46 ms apart; the marker goes to the attack's first sample (first frame
+       above a quarter of the block's peak, walked back to the last zero). Trim copies
+       the frames to `<name>_T` (`_T_2`...) as `.TMP` then renamed, its JSN with
+       `trimmed_from` and the markers moved along, its peak file; the view opens it.
+     - `preview.c`: the slice (up to 5.9 s, longer is cut there) is read into a 1 MB
+       PSRAM buffer, allocated on the first play and freed when the view is left; the
+       audio task adds it to the mix before the DAC. Leaving through the screensaver
+       skips the freeing (the buffer stays until the next visit to the view).
+     - CI phase 9 (all passing): grid 4 (each slice within 5 ms of a quarter), start and
+       end at the cursor with the slice after the end dropped, delete and add, markers
+       kept in the JSN; the played slice at the output at unity (440/1000 Hz, RMS
+       exact); trim exact (bytes), with markers moved and the peak file; auto slices on
+       a recording of clicks: 7 of 7, each on the click's first sample. IRAM
+       unchanged (everything new runs from flash); QEMU boots.
 4. **Slice playback:**
    - Play mode "Slice": the voice plays only the current slice (start and loop-end
      fields).

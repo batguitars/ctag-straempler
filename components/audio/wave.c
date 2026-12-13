@@ -207,7 +207,8 @@ int wave_columns(const char *name, const wave_peaks_t *p, uint32_t start, uint32
     return start >= frames || ok ? 0 : -1;
 }
 
-static int copy_file(const char *from, const char *to, wave_progress_t progress)
+// copies bytes [offset, offset + length) of from (all of it: length UINT32_MAX) to to
+static int copy_range(const char *from, const char *to, uint32_t offset, uint32_t length, wave_progress_t progress)
 {
     FIL *src = fil_new(), *dst = fil_new();
     UINT br, bw;
@@ -223,13 +224,16 @@ static int copy_file(const char *from, const char *to, wave_progress_t progress)
         return -1;
     }
     FSIZE_t size = f_size(src), done = 0;
+    if (offset > size) offset = size;
+    if (length > size - offset) length = size - offset;
     void *buf = chunk_alloc();
-    int ok = buf != NULL, last_pct = -1;
-    while (ok && done < size) {
-        ok = f_read(src, buf, CHUNK_BYTES, &br) == FR_OK && br > 0 &&
+    int ok = buf != NULL && f_lseek(src, offset) == FR_OK, last_pct = -1;
+    while (ok && done < length) {
+        UINT want = length - done < CHUNK_BYTES ? length - done : CHUNK_BYTES;
+        ok = f_read(src, buf, want, &br) == FR_OK && br == want &&
              f_write(dst, buf, br, &bw) == FR_OK && bw == br;
         done += br;
-        int pct = (int)(done * 100 / size);
+        int pct = (int)(done * 100 / length);
         if (progress && pct != last_pct) progress(last_pct = pct);
     }
     free(buf);
@@ -241,36 +245,42 @@ static int copy_file(const char *from, const char *to, wave_progress_t progress)
     return ok ? 0 : -1;
 }
 
-int wave_copy(const char *src_raw, const char *src_jsn, const char *src_pks, const char *base, bool numbered,
-              char *out, size_t out_sz, wave_progress_t progress)
+// a free name in /USR: base, or base_2, base_3, ... (always numbered when numbered)
+static int free_name(const char *base, bool numbered, char *name, size_t sz)
 {
-    char name[USR_NAME_MAX + 1], path[96], tmp[96];
+    char path[96];
     FILINFO fi;
-    int found = 0;
-    for (int n = numbered ? 2 : 1; n < 100 && !found; n++) {
-        if (n == 1) snprintf(name, sizeof(name), "%.*s", USR_NAME_MAX, base);
-        else snprintf(name, sizeof(name), "%.*s_%d", USR_NAME_MAX - 3, base, n);
+    for (int n = numbered ? 2 : 1; n < 100; n++) {
+        if (n == 1) snprintf(name, sz, "%.*s", USR_NAME_MAX, base);
+        else snprintf(name, sz, "%.*s_%d", USR_NAME_MAX - 3, base, n);
         snprintf(path, sizeof(path), "/USR/%s.RAW", name);
-        found = f_stat(path, &fi) == FR_NO_FILE;
+        if (f_stat(path, &fi) == FR_NO_FILE) return 0;
     }
-    if (!found) return -1;
+    return -1;
+}
 
-    // the RAW goes to a .TMP first: the browsers list only .RAW, so a broken copy never shows
-    f_mkdir("/USR");
-    snprintf(tmp, sizeof(tmp), "/USR/%s.TMP", name);
-    if (copy_file(src_raw, tmp, progress) != 0) return -1;
-    if (src_pks && f_stat(src_pks, &fi) == FR_OK) {
-        char pks[96];
-        snprintf(pks, sizeof(pks), "/USR/%s.PKS", name);
-        copy_file(src_pks, pks, NULL);      // without it, it is made again when needed
-    }
+static void put_marks(cJSON *j, const wave_marks_t *m)
+{
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddNumberToObject(e, "start", m->start);
+    cJSON_AddNumberToObject(e, "end", m->end);
+    cJSON *a = cJSON_AddArrayToObject(e, "slices");
+    for (int i = 0; i < m->n; i++) cJSON_AddItemToArray(a, cJSON_CreateNumber(m->slices[i]));
+    cJSON_DeleteItemFromObjectCaseSensitive(j, "edit");
+    cJSON_AddItemToObject(j, "edit", e);
+}
 
+// the JSN of a new USR file name, from src_jsn (VFS path, may be NULL): the original's
+// information with the new name; marks: replace "edit" (NULL: keep it)
+static void write_new_jsn(const char *src_jsn, const char *name, const char *from_key, const char *from,
+                          const wave_marks_t *marks)
+{
+    char buf[USR_NAME_MAX + 16];
     cJSON *j = src_jsn ? readJSONFileAsCJSON(src_jsn) : NULL;
     if (!cJSON_IsObject(j)) {
         cJSON_Delete(j);
         j = cJSON_CreateObject();
     }
-    char buf[USR_NAME_MAX + 8];
     snprintf(buf, sizeof(buf), "%s.raw", name);
     cJSON_DeleteItemFromObjectCaseSensitive(j, "name");
     cJSON_AddStringToObject(j, "name", buf);
@@ -297,11 +307,32 @@ int wave_copy(const char *src_raw, const char *src_jsn, const char *src_pks, con
             cJSON_AddStringToObject(j, keys[k], "");
         }
     }
-    cJSON_DeleteItemFromObjectCaseSensitive(j, "copied_from");
-    cJSON_AddStringToObject(j, "copied_from", src_raw);
+    cJSON_DeleteItemFromObjectCaseSensitive(j, from_key);
+    cJSON_AddStringToObject(j, from_key, from);
+    if (marks) put_marks(j, marks);
+    char path[96];
     snprintf(path, sizeof(path), "/sdcard/USR/%s.JSN", name);
     writeJSONObject(path, j);
     cJSON_Delete(j);
+}
+
+int wave_copy(const char *src_raw, const char *src_jsn, const char *src_pks, const char *base, bool numbered,
+              char *out, size_t out_sz, wave_progress_t progress)
+{
+    char name[USR_NAME_MAX + 1], path[96], tmp[96];
+    FILINFO fi;
+    if (free_name(base, numbered, name, sizeof(name)) != 0) return -1;
+
+    // the RAW goes to a .TMP first: the browsers list only .RAW, so a broken copy never shows
+    f_mkdir("/USR");
+    snprintf(tmp, sizeof(tmp), "/USR/%s.TMP", name);
+    if (copy_range(src_raw, tmp, 0, UINT32_MAX, progress) != 0) return -1;
+    if (src_pks && f_stat(src_pks, &fi) == FR_OK) {
+        char pks[96];
+        snprintf(pks, sizeof(pks), "/USR/%s.PKS", name);
+        copy_range(src_pks, pks, 0, UINT32_MAX, NULL);   // without it, it is made again when needed
+    }
+    write_new_jsn(src_jsn, name, "copied_from", src_raw, NULL);
 
     snprintf(path, sizeof(path), "/USR/%s.RAW", name);
     if (f_rename(tmp, path) != FR_OK) {
@@ -310,5 +341,208 @@ int wave_copy(const char *src_raw, const char *src_jsn, const char *src_pks, con
     }
     snprintf(out, out_sz, "%s", name);
     ESP_LOGI(TAG, "Copied %s to %s", src_raw, path);
+    return 0;
+}
+
+// ---- markers ----
+
+void wave_marks_load(const char *name, uint32_t frames, wave_marks_t *m)
+{
+    char path[96];
+    m->start = 0;
+    m->end = frames;
+    m->n = 0;
+    snprintf(path, sizeof(path), "/sdcard/USR/%s.JSN", name);
+    cJSON *j = readJSONFileAsCJSON(path);
+    const cJSON *e = cJSON_GetObjectItemCaseSensitive(j, "edit");
+    if (cJSON_IsObject(e)) {
+        const cJSON *st = cJSON_GetObjectItemCaseSensitive(e, "start");
+        const cJSON *en = cJSON_GetObjectItemCaseSensitive(e, "end");
+        const cJSON *sl = cJSON_GetObjectItemCaseSensitive(e, "slices"), *v;
+        if (cJSON_IsNumber(st) && st->valuedouble >= 0 && st->valuedouble < frames) m->start = (uint32_t)st->valuedouble;
+        if (cJSON_IsNumber(en) && en->valuedouble > m->start && en->valuedouble <= frames) m->end = (uint32_t)en->valuedouble;
+        cJSON_ArrayForEach(v, sl) {
+            if (cJSON_IsNumber(v) && v->valuedouble >= 0) wave_marks_add(m, (uint32_t)v->valuedouble);
+        }
+    }
+    cJSON_Delete(j);
+}
+
+int wave_marks_save(const char *name, const wave_marks_t *m)
+{
+    char path[96];
+    snprintf(path, sizeof(path), "/sdcard/USR/%s.JSN", name);
+    cJSON *j = readJSONFileAsCJSON(path);
+    if (!cJSON_IsObject(j)) return -1;      // every USR sound has one (uploads, recordings, copies)
+    put_marks(j, m);
+    writeJSONObject(path, j);
+    cJSON_Delete(j);
+    return 0;
+}
+
+int wave_marks_add(wave_marks_t *m, uint32_t f)
+{
+    if (m->n >= WAVE_MAX_SLICES || f <= m->start || f >= m->end) return -1;
+    int i = 0;
+    while (i < m->n && m->slices[i] < f) i++;
+    if (i < m->n && m->slices[i] == f) return -1;
+    memmove(&m->slices[i + 1], &m->slices[i], (m->n - i) * sizeof(m->slices[0]));
+    m->slices[i] = f;
+    m->n++;
+    return 0;
+}
+
+int wave_marks_delete_nearest(wave_marks_t *m, uint32_t f)
+{
+    if (m->n == 0) return -1;
+    int best = 0;
+    for (int i = 1; i < m->n; i++) {
+        uint32_t d = m->slices[i] > f ? m->slices[i] - f : f - m->slices[i];
+        uint32_t db = m->slices[best] > f ? m->slices[best] - f : f - m->slices[best];
+        if (d < db) best = i;
+    }
+    memmove(&m->slices[best], &m->slices[best + 1], (m->n - best - 1) * sizeof(m->slices[0]));
+    m->n--;
+    return 0;
+}
+
+void wave_marks_clip(wave_marks_t *m)
+{
+    int k = 0;
+    for (int i = 0; i < m->n; i++)
+        if (m->slices[i] > m->start && m->slices[i] < m->end) m->slices[k++] = m->slices[i];
+    m->n = k;
+}
+
+int wave_marks_slice_at(const wave_marks_t *m, uint32_t f, uint32_t *from, uint32_t *to)
+{
+    if (f < m->start || f >= m->end) return -1;
+    int i = 0;
+    while (i < m->n && m->slices[i] <= f) i++;
+    *from = i == 0 ? m->start : m->slices[i - 1];
+    *to = i == m->n ? m->end : m->slices[i];
+    return i;
+}
+
+uint32_t wave_snap(const char *name, uint32_t frame, uint32_t max_dist)
+{
+    char path[96];
+    UINT br;
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    FIL *f = fil_new();
+    if (f == NULL || f_open(f, path, FA_READ) != FR_OK) {
+        heap_caps_free(f);
+        return frame;
+    }
+    uint32_t frames = f_size(f) / 4;
+    uint32_t a = frame > max_dist ? frame - max_dist : 0, b = frame + max_dist + 1;
+    if (b > frames) b = frames;
+    int16_t *buf = b > a ? malloc((b - a) * 4) : NULL;
+    uint32_t best = frame, best_d = UINT32_MAX;
+    if (buf && f_lseek(f, (FSIZE_t)a * 4) == FR_OK && f_read(f, buf, (b - a) * 4, &br) == FR_OK) {
+        uint32_t n = br / 4;
+        for (uint32_t i = 1; i < n; i++) {
+            int prev = buf[(i - 1) * 2] + buf[(i - 1) * 2 + 1], cur = buf[i * 2] + buf[i * 2 + 1];
+            if ((prev < 0 && cur >= 0) || (prev > 0 && cur <= 0)) {
+                uint32_t at = a + i, d = at > frame ? at - frame : frame - at;
+                if (d < best_d) {
+                    best_d = d;
+                    best = at;
+                }
+            }
+        }
+    }
+    free(buf);
+    f_close(f);
+    heap_caps_free(f);
+    return best;
+}
+
+void wave_grid(const char *name, wave_marks_t *m, int parts)
+{
+    m->n = 0;
+    for (int k = 1; k < parts; k++) {
+        uint32_t at = m->start + (uint32_t)((uint64_t)(m->end - m->start) * k / parts);
+        wave_marks_add(m, wave_snap(name, at, WAVE_SNAP_FRAMES));
+    }
+}
+
+// where the sound starts in the block at frame at: the first frame reaching thr (L+R),
+// walked back to the last zero or change of sign before it (at most 64 frames), so the
+// slice starts on the attack itself, not on the silence before it
+static uint32_t onset_in(const char *name, uint32_t at, int thr)
+{
+    char path[96];
+    UINT br = 0;
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    FIL *f = fil_new();
+    int16_t *buf = malloc(WAVE_BLOCK_FRAMES * 4);
+    uint32_t r = at;
+    if (f && buf && f_open(f, path, FA_READ) == FR_OK) {
+        if (f_lseek(f, (FSIZE_t)at * 4) == FR_OK && f_read(f, buf, WAVE_BLOCK_FRAMES * 4, &br) == FR_OK) {
+            int n = br / 4, i = 0;
+            while (i < n && abs(buf[i * 2] + buf[i * 2 + 1]) < thr) i++;
+            if (i < n) {
+                int sign = buf[i * 2] + buf[i * 2 + 1] > 0, j = i;
+                while (j > 0 && i - j < 64) {
+                    int v = buf[(j - 1) * 2] + buf[(j - 1) * 2 + 1];
+                    if (v == 0 || (v > 0) != sign) break;
+                    j--;
+                }
+                r = at + j;
+            }
+        }
+        f_close(f);
+    }
+    free(buf);
+    heap_caps_free(f);
+    return r;
+}
+
+int wave_auto_slices(const char *name, const wave_peaks_t *p, wave_marks_t *m, int sensitivity)
+{
+    static const float ratio[] = {4.0f, 2.5f, 1.6f};      // louder than the blocks before
+    static const int floor_level[] = {3277, 1638, 655};    // and at least -20/-26/-34 dBFS
+    if (sensitivity < 0) sensitivity = 0;
+    if (sensitivity > 2) sensitivity = 2;
+    m->n = 0;
+    uint32_t b0 = m->start / WAVE_BLOCK_FRAMES + 1, b1 = (m->end + WAVE_BLOCK_FRAMES - 1) / WAVE_BLOCK_FRAMES;
+    if (b1 > p->n_blocks) b1 = p->n_blocks;
+    uint32_t last = 0;
+    for (uint32_t b = b0; b < b1 && m->n < WAVE_MAX_SLICES; b++) {
+        int amp = abs(p->minmax[b * 2]) > abs(p->minmax[b * 2 + 1]) ? abs(p->minmax[b * 2]) : abs(p->minmax[b * 2 + 1]);
+        int sum = 0, cnt = 0;
+        for (uint32_t k = b >= 4 ? b - 4 : 0; k < b; k++, cnt++)
+            sum += abs(p->minmax[k * 2]) > abs(p->minmax[k * 2 + 1]) ? abs(p->minmax[k * 2]) : abs(p->minmax[k * 2 + 1]);
+        float before = cnt ? (float)sum / cnt : 0.0f;
+        if (before < 1.0f) before = 1.0f;
+        if (amp < floor_level[sensitivity] || amp < ratio[sensitivity] * before) continue;
+        if (last && b - last < 4) continue;     // at least 46 ms apart
+        uint32_t at = onset_in(name, b * WAVE_BLOCK_FRAMES, amp / 4);
+        if (wave_marks_add(m, at) == 0) last = b;
+    }
+    return m->n;
+}
+
+int wave_trim(const char *name, const wave_marks_t *m, char *out, size_t out_sz, wave_progress_t progress)
+{
+    char base[USR_NAME_MAX + 4], nn[USR_NAME_MAX + 1], src[96], tmp[96], path[96], jsn[96];
+    snprintf(base, sizeof(base), "%.*s_T", USR_NAME_MAX - 5, name);
+    if (free_name(base, false, nn, sizeof(nn)) != 0) return -1;
+    snprintf(src, sizeof(src), "/USR/%s.RAW", name);
+    snprintf(tmp, sizeof(tmp), "/USR/%s.TMP", nn);
+    if (copy_range(src, tmp, m->start * 4, (m->end - m->start) * 4, progress) != 0) return -1;
+    wave_marks_t t = {.start = 0, .end = m->end - m->start, .n = 0};
+    for (int i = 0; i < m->n; i++) wave_marks_add(&t, m->slices[i] - m->start);
+    snprintf(jsn, sizeof(jsn), "/sdcard/USR/%s.JSN", name);
+    write_new_jsn(jsn, nn, "trimmed_from", name, &t);
+    snprintf(path, sizeof(path), "/USR/%s.RAW", nn);
+    if (f_rename(tmp, path) != FR_OK) {
+        f_unlink(tmp);
+        return -1;
+    }
+    wave_peaks_build(nn, NULL);     // if it fails, it is made when the file is opened
+    snprintf(out, out_sz, "%s", nn);
+    ESP_LOGI(TAG, "Trimmed %s (%lu-%lu) to %s", name, (unsigned long)m->start, (unsigned long)m->end, path);
     return 0;
 }

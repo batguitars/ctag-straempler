@@ -75,9 +75,13 @@ void th_browser_hook(const char *name, int index, int count);
 void th_wave_hook(const char *name, uint32_t frames, uint32_t start, uint32_t len, uint32_t cursor, int zoom_mode, int draw_ms);
 #define TH_WAVE(name, frames, start, len, cursor, zoom_mode, draw_ms) \
     th_wave_hook((name), (frames), (start), (len), (cursor), (zoom_mode), (draw_ms))
+/* its markers and the action list's entry (NULL: the list is closed) */
+void th_wave_edit_hook(const char *action, uint32_t start, uint32_t end, int n, const uint32_t *slices);
+#define TH_WAVE_EDIT(action, start, end, n, slices) th_wave_edit_hook((action), (start), (end), (n), (slices))
 #else
 #define TH_BROWSER(name, index, count) ((void)0)
 #define TH_WAVE(name, frames, start, len, cursor, zoom_mode, draw_ms) ((void)0)
+#define TH_WAVE_EDIT(action, start, end, n, slices) ((void)0)
 #endif
 
 /* Hooks in the audio task (audio.c): in test builds and the simulator only. */

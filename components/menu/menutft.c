@@ -1724,6 +1724,15 @@ void menuTFTPrintNameList(const char *title, const char *const *names, int count
     }
 }
 
+// one entry of a short list at row: the selected one framed
+void menuTFTPrintChoice(int row, const char *text, int selected){
+    menuTFTPrintLine(row, text, 0);
+    if(selected){
+        int y = 3 + (TFT_getfontheight() + 3) * row;
+        TFT_drawRect(2, y - 2, _width - 6, TFT_getfontheight() + 4, TFT_CYAN);
+    }
+}
+
 // one line of text in the menu area, at row (0 = first), cleared first
 void menuTFTPrintLine(int row, const char *text, int error){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
@@ -1738,6 +1747,15 @@ void menuTFTPrintLine(int row, const char *text, int error){
 #define WAVE_TOP 26
 #define WAVE_H   120
 #define WAVE_STRIP_ROWS 4      // rows per transfer: 312 x 4 x 3 bytes fits one DMA descriptor
+
+// what each column shows besides the waveform (menuTFTWaveMarks); NULL: nothing
+static const uint8_t *wave_kinds;
+static int wave_play = -1;
+
+void menuTFTWaveMarks(const uint8_t *kinds, int play_col){
+    wave_kinds = kinds;
+    wave_play = play_col;
+}
 
 static int waveY(int v){
     return WAVE_H / 2 - 1 - (v * (WAVE_H / 2 - 1)) / 32768;    // 0..WAVE_H-1
@@ -1770,9 +1788,14 @@ static void waveSend(int col0, int ncols, const int16_t *mins, const int16_t *ma
         color_t *p = strip;
         for(int r = r0; r < r0 + rows; r++){
             for(int c = 0; c < ncols; c++){
-                if(col0 + c == cursor) *p++ = TFT_YELLOW;
+                int i = col0 + c, k = wave_kinds ? wave_kinds[i] : WAVE_K_IN;
+                if(i == cursor) *p++ = TFT_YELLOW;
+                else if(i == wave_play) *p++ = TFT_WHITE;
+                else if(k == WAVE_K_SLICE) *p++ = (r & 3) == 3 ? TFT_BLACK : TFT_CYAN;    // dashed
+                else if(k == WAVE_K_EDGE) *p++ = TFT_RED;
                 else if(y0[c] < 0) *p++ = r == mid ? TFT_DARKGREY : TFT_BLACK;
-                else *p++ = r >= y0[c] && r <= y1[c] ? TFT_GREEN : TFT_BLACK;
+                else if(r >= y0[c] && r <= y1[c]) *p++ = k == WAVE_K_OUT ? TFT_DARKGREEN : TFT_GREEN;
+                else *p++ = TFT_BLACK;
             }
         }
         disp_select();

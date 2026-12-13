@@ -66,6 +66,10 @@ void menuTFTPrintNameList(const char *title, const char *const *names, int count
 void menuTFTPrintLine(int row, const char *text, int error);
 void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs, int cursor, int full);
 void menuTFTWaveColumn(int col, const int16_t *mins, const int16_t *maxs, int cursor);
+// per column: inside the start-end range, outside it, a slice marker, start or end
+enum { WAVE_K_IN, WAVE_K_OUT, WAVE_K_SLICE, WAVE_K_EDGE };
+void menuTFTWaveMarks(const uint8_t *kinds, int play_col);    // play_col -1: no playhead
+void menuTFTPrintChoice(int row, const char *text, int selected);
 void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int);
 void menuTFTInitPlaymodeIndicators();
 void menuTFTPrintADSRCurve(adsr_data_t* data);

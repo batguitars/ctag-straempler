@@ -1,0 +1,76 @@
+// preview.c: plays part of a sound from memory, mixed into the output (preview.h)
+//
+// The UI task stops the player, fills the buffer and starts it again; only then does the
+// audio task read the buffer (32-bit atomic loads and stores only: see recorder.c).
+#include "preview.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdatomic.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "ff.h"
+
+static int16_t *buf;
+static atomic_int playing;
+static atomic_uint pos, len;    // frames into the buffer
+static uint32_t origin;         // the sound's frame at buf[0]
+
+void preview_stop(void)
+{
+    atomic_store(&playing, 0);
+}
+
+void preview_release(void)
+{
+    preview_stop();
+    vTaskDelay(pdMS_TO_TICKS(5));  // the audio task's block in progress (0.7 ms) ends
+    heap_caps_free(buf);
+    buf = NULL;
+}
+
+int preview_play(const char *name, uint32_t start, uint32_t frames)
+{
+    char path[96];
+    UINT br = 0;
+    preview_stop();
+    vTaskDelay(pdMS_TO_TICKS(5));
+    if (buf == NULL) buf = heap_caps_malloc(PREVIEW_MAX_FRAMES * 4, MALLOC_CAP_SPIRAM);
+    if (buf == NULL) return -1;
+    if (frames > PREVIEW_MAX_FRAMES) frames = PREVIEW_MAX_FRAMES;
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    FIL *f = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);    // over 4 KB: not on the stack
+    int ok = f && f_open(f, path, FA_READ) == FR_OK;
+    if (ok) {
+        ok = f_lseek(f, (FSIZE_t)start * 4) == FR_OK && f_read(f, buf, frames * 4, &br) == FR_OK;
+        f_close(f);
+    }
+    heap_caps_free(f);
+    if (!ok || br < 4) return -1;
+    origin = start;
+    atomic_store(&len, br / 4);
+    atomic_store(&pos, 0);
+    atomic_store(&playing, 1);
+    return 0;
+}
+
+bool preview_status(uint32_t *p)
+{
+    bool on = atomic_load(&playing);
+    if (p) *p = origin + atomic_load(&pos);
+    return on;
+}
+
+void preview_mix(float *sum, int n)
+{
+    if (!atomic_load(&playing)) return;
+    uint32_t p = atomic_load(&pos), l = atomic_load(&len);
+    const float k = 1.0f / 32768.0f;
+    for (int i = 0; i < n && p < l; i += 2, p++) {
+        sum[i] += buf[p * 2] * k;
+        sum[i + 1] += buf[p * 2 + 1] * k;
+    }
+    atomic_store(&pos, p);
+    if (p >= l) atomic_store(&playing, 0);
+}

@@ -22,6 +22,10 @@ and checks:
     cursor; peak files equal to the RAW's peaks (written while recording, or made when an
     upload is first opened); copies of a Freesound sound and of a recording, identical,
     the copy's JSN keeping author, URL and license
+  - the waveform view's actions: a grid, start, end (slices outside dropped), deleting and
+    adding slices, markers kept in the JSN; a slice played into the output (the preview);
+    trimming to a new file (exact content, markers moved along, its peak file); automatic
+    slices on a recording of clicks, each at a click
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -565,8 +569,8 @@ def main():
     st_list = r.states()[-1] if r.states() else {}
     found = browse_to(r, "", "REC_0001")
     r.do("press wait:500 idle state")                           # its waveform
-    r.do("press fwd:3 idle state")                              # zoom in 3 times (x8)
-    r.do("press fwd:10 idle state")                             # cursor: 10 steps of 2 columns
+    r.do("press bwd:1 press fwd:3 idle state")                  # actions: Turning -> zoom; in 3 times (x8)
+    r.do("press press fwd:10 idle state")                       # Turning -> cursor: 10 steps of 2 columns
     r.do("long idle")
     found_up = browse_to(r, "", "ci_upload")                    # an upload: no peak file yet
     r.do("press wait:1000 idle state long idle")
@@ -620,6 +624,124 @@ def main():
     check(u_copy is not None and open(u_copy, "rb").read() == open(f1, "rb").read() and find(d, "USR/REC_0001_2.JSN"),
           "the copy of REC_0001 is REC_0001_2, identical, with a JSN")
     check(not [n for n in os.listdir(os.path.dirname(f1)) if n.upper().endswith(".TMP")], "no .TMP files left")
+
+    print("== 9: Rec > Edit: markers, grid, start and end, playing a slice, trimming, auto slices")
+    # the action list opens on "Play the slice"; entries: 0 Back, 1 Turning, 2 Play, 3 Add,
+    # 4 Delete, 5 Start, 6 End, 7-9 Grid 4/8/16, 10-12 Auto few/more/many, 13 Clear,
+    # 14 Reset, 15 Trim; it reopens on the last one used
+    SNAP = 220
+
+    def col_frame(col, frames):
+        return col * frames // 312
+
+    r = Run(sim, img, "9-slices", audio_in=tone)
+    r.do("wait:2500 idle")
+    found = browse_to(r, "fwd:3 long idle bwd:1 press idle", "REC_0001")
+    r.do("press wait:500 idle state")                           # 0: REC_0001, all of it
+    r.do("press fwd:5 press idle state")                        # 1: Grid 4
+    r.do("fwd:10 idle")                                         # cursor at column 20 (slice 1)
+    r.do("press bwd:5 press state rec:300 audio")               # 2: Play the slice
+    r.do("wait:500 fwd:10 idle")                                # column 40
+    r.do("press fwd:3 press idle state")                        # 3: Set the start
+    r.do("fwd:80 idle")                                         # column 200
+    r.do("press fwd:1 press idle state")                        # 4: Set the end (drops the third slice)
+    r.do("press bwd:2 press idle state")                        # 5: Delete the nearest slice
+    r.do("bwd:20 idle")                                         # column 160
+    r.do("press bwd:1 press idle state")                        # 6: Add a slice here
+    r.do("press fwd:12 press wait:1500 idle state")             # 7: Trim to a new file
+    r.do("long idle")
+    browse_to(r, "", "REC_0001")
+    r.do("press wait:500 idle state")                           # 8: REC_0001 again: its markers kept
+    r.do("press fwd:12 press idle state")                       # 9: Reset start and end
+    r.do("long idle long idle")
+    r.finish()
+    s = [x for x in r.states() if x.get("menu_name") == "wave" and "wave" in x]
+    check(found, "the list shows REC_0001")
+    if len(s) >= 10:
+        w = [x["wave"] for x in s[:10]]
+        F = w[0]["frames"]
+        check(w[0]["name"] == "REC_0001" and w[0]["mark_start"] == 0 and w[0]["mark_end"] == F and w[0]["slices"] == [],
+              f"REC_0001 opens without markers ({ {k: w[0][k] for k in ('mark_start', 'mark_end', 'slices')} })")
+        g = w[1]["slices"]
+        check(len(g) == 3 and all(abs(g[k] - (k + 1) * F // 4) <= SNAP for k in range(3)),
+              f"Grid 4: three slices at the quarters, each within 5 ms ({g}; {F} frames)")
+        check(w[2]["playing"] and w[2].get("play_pos", -1) < g[0], f"playing the first slice ({w[2].get('playing')}, "
+              f"{w[2].get('play_pos')})")
+        a = r.audio()
+        if a:
+            pl = level(a[0])
+            check(near(pl[0], rms) and near(pl[1], rms) and pl[2] == 440 and pl[3] == 1000,
+                  f"the slice sounds at the output, unchanged: RMS {pl[0]}, {pl[1]} ({rms:.0f}); "
+                  f"{pl[2]} Hz, {pl[3]} Hz (440, 1000)")
+        else:
+            check(False, "the slice sounds at the output")
+        st = w[3]["mark_start"]
+        check(abs(st - col_frame(40, F)) <= SNAP and w[3]["slices"] == g,
+              f"the start at the cursor (column 40), within 5 ms ({st}; {col_frame(40, F)})")
+        en = w[4]["mark_end"]
+        check(abs(en - col_frame(200, F)) <= SNAP and w[4]["slices"] == g[:2],
+              f"the end at column 200; the slice after it dropped ({en}; {w[4]['slices']})")
+        check(w[5]["slices"] == g[:1], f"the slice nearest the cursor deleted ({w[5]['slices']})")
+        added = w[6]["slices"]
+        check(len(added) == 2 and added[0] == g[0] and abs(added[1] - col_frame(160, F)) <= SNAP,
+              f"a slice added at column 160 ({added})")
+        t = w[7]
+        check(t["name"] == "REC_0001_T" and t["frames"] == en - st and t["mark_start"] == 0 and t["mark_end"] == en - st
+              and t["slices"] == [x - st for x in added],
+              f"trimmed to REC_0001_T, opened, the markers moved along ({ {k: t[k] for k in ('name', 'frames', 'slices')} })")
+        check(w[8]["name"] == "REC_0001" and w[8]["mark_start"] == st and w[8]["mark_end"] == en and w[8]["slices"] == added,
+              "REC_0001's markers are kept")
+        check(w[9]["mark_start"] == 0 and w[9]["mark_end"] == F and w[9]["slices"] == added,
+              f"Reset start and end: all of it, the slices kept ({w[9]['mark_start']}, {w[9]['mark_end']})")
+        d = export(sim, img, "card-9")
+        src, tr = find(d, "USR/REC_0001.RAW"), find(d, "USR/REC_0001_T.RAW")
+        check(tr is not None and open(tr, "rb").read() == open(src, "rb").read()[st * 4:en * 4],
+              "REC_0001_T.RAW is exactly the part between start and end")
+        pk = find(d, "USR/REC_0001_T.PKS")
+        check(pk is not None and read_pks(pk) == peaks_of_raw(tr), "with its peak file")
+        jt = json.load(open(find(d, "USR/REC_0001_T.JSN")))
+        j1 = json.load(open(find(d, "USR/REC_0001.JSN")))
+        check(jt.get("trimmed_from") == "REC_0001" and jt.get("edit") == {"start": 0, "end": en - st,
+              "slices": [x - st for x in added]} and jt.get("id") == "REC_0001_T",
+              f"its JSN: trimmed_from, the markers ({jt.get('edit')})")
+        check(j1.get("edit") == {"start": 0, "end": F, "slices": added}, f"REC_0001.JSN keeps its markers ({j1.get('edit')})")
+        check(not [n for n in os.listdir(os.path.dirname(tr)) if n.upper().endswith(".TMP")], "no .TMP files left")
+    else:
+        check(False, f"ten waveform states ({len(s)})")
+
+    # a recording of clicks: 2 kHz bursts of 40 ms every 0.25 s, silence between
+    clicks = os.path.join(OUT, "input-clicks.wav")
+    with open(clicks, "wb") as f:
+        n = 44100
+        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
+        out = []
+        for i in range(n):
+            k = (i - 4410) % 11025
+            v = int(16000 * math.sin(2 * math.pi * 2000 * k / 44100) * math.exp(-k / 600)) if k < 1764 else 0
+            out.append(struct.pack("<hh", v, v))
+        f.write(b"".join(out))
+    r = Run(sim, img, "9-auto", audio_in=clicks)
+    r.do("wait:2500 idle")
+    r.do("fwd:3 long idle press wait:1500 press wait:600")      # Rec: record 1.5 s of clicks
+    r.do("bwd:1 press idle state")                              # Edit: the list on it
+    r.do("press wait:500 idle")
+    r.do("press fwd:9 press idle state")                        # Auto slices: more
+    r.do("long idle long idle")
+    r.finish()
+    s = r.states()
+    name = (s[0].get("browser") or {}).get("name") if s else None
+    w = s[-1].get("wave") if s else None
+    d = export(sim, img, "card-9b")
+    raw = find(d, f"USR/{name}.RAW") if name else None
+    if w and raw:
+        L, _ = read_raw(raw)
+        onsets = [i for i in range(1024, len(L)) if abs(L[i]) > 0 and all(v == 0 for v in L[max(0, i - 2000):i])]
+        sl = w["slices"]
+        check(len(onsets) >= 4 and len(sl) == len(onsets) and all(0 <= b - a <= 2 for a, b in zip(sl, onsets)),
+              f"auto slices: one at each click, on its first sample ({len(sl)} slices, {len(onsets)} clicks; {sl}; {onsets})")
+    else:
+        check(False, f"the clicks recording and its waveform ({name}, {w})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

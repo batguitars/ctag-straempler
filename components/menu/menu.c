@@ -34,6 +34,7 @@
 #include "menu_config.h"
 #include "recorder.h"
 #include "wave.h"
+#include "preview.h"
 #include "mp3.h"
 #include "esp_timer.h"
 #include <stdlib.h>
@@ -481,27 +482,103 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
 }
 
 // The waveform: turning moves the cursor (two columns a step; at an edge the view moves
-// by half a screen), a press switches turning to zooming around the cursor and back.
+// by half a screen) or zooms around it. A press opens the action list in the three rows
+// below the waveform; it opens on the last action used, so repeating one is two presses.
+// The markers (start, end, slices) are kept in the sound's JSN and saved on every change.
 static wave_peaks_t wave_pk;
+static wave_marks_t wave_mk;
 static int16_t wave_min[WAVE_COLS], wave_max[WAVE_COLS];
+static uint8_t wave_kind[WAVE_COLS];
 static uint32_t wave_start, wave_len;
-static int wave_cursor, wave_zoom_mode;
+static int wave_cursor, wave_zoom_mode, wave_play_col = -1;
+static int wave_list_open, wave_action;
+static char wave_msg[48];
+
+enum { WA_BACK, WA_TURN, WA_PLAY, WA_ADD, WA_DELETE, WA_START, WA_END, WA_GRID4, WA_GRID8, WA_GRID16,
+       WA_AUTO_FEW, WA_AUTO_MORE, WA_AUTO_MANY, WA_CLEAR, WA_RESET, WA_TRIM, WA_COUNT };
+static const char *const wave_action_id[WA_COUNT] = {
+    "back", "turn", "play", "add", "delete", "start", "end", "grid4", "grid8", "grid16",
+    "auto_few", "auto_more", "auto_many", "clear", "reset", "trim"};
+
+static const char *waveActionLabel(int a){
+    switch(a){
+        case WA_BACK: return "Back to the waveform";
+        case WA_TURN: return wave_zoom_mode ? "Turning: zoom > cursor" : "Turning: cursor > zoom";
+        case WA_PLAY: return preview_status(NULL) ? "Stop playing" : "Play the slice";
+        case WA_ADD: return "Add a slice here";
+        case WA_DELETE: return "Delete the nearest slice";
+        case WA_START: return "Set the start here";
+        case WA_END: return "Set the end here";
+        case WA_GRID4: return "Grid: 4 slices";
+        case WA_GRID8: return "Grid: 8 slices";
+        case WA_GRID16: return "Grid: 16 slices";
+        case WA_AUTO_FEW: return "Auto slices: few";
+        case WA_AUTO_MORE: return "Auto slices: more";
+        case WA_AUTO_MANY: return "Auto slices: many";
+        case WA_CLEAR: return "Clear the slices";
+        case WA_RESET: return "Reset start and end";
+        case WA_TRIM: return "Trim to a new file";
+        default: return "";
+    }
+}
 
 static uint32_t waveCursorFrame(void){
     return wave_start + (uint32_t)((uint64_t)wave_cursor * wave_len / WAVE_COLS);
 }
 
+// the column showing frame f, or -1 when it is out of view
+static int waveColOf(uint32_t f){
+    if(f < wave_start || f >= wave_start + wave_len) return -1;
+    return (int)((uint64_t)(f - wave_start) * WAVE_COLS / wave_len);
+}
+
+static void waveKinds(void){
+    for(int c = 0; c < WAVE_COLS; c++){
+        uint32_t a = wave_start + (uint32_t)((uint64_t)c * wave_len / WAVE_COLS);
+        uint32_t b = wave_start + (uint32_t)((uint64_t)(c + 1) * wave_len / WAVE_COLS);
+        if(b <= a) b = a + 1;
+        wave_kind[c] = b <= wave_mk.start || a >= wave_mk.end ? WAVE_K_OUT : WAVE_K_IN;
+    }
+    for(int i = 0; i < wave_mk.n; i++){
+        int c = waveColOf(wave_mk.slices[i]);
+        if(c >= 0) wave_kind[c] = WAVE_K_SLICE;
+    }
+    int c = wave_mk.start > 0 ? waveColOf(wave_mk.start) : -1;
+    if(c >= 0) wave_kind[c] = WAVE_K_EDGE;
+    c = wave_mk.end < wave_pk.frames ? waveColOf(wave_mk.end) : -1;
+    if(c >= 0) wave_kind[c] = WAVE_K_EDGE;
+    menuTFTWaveMarks(wave_kind, wave_play_col);
+}
+
+static void waveReportEdit(void){
+    TH_WAVE_EDIT(wave_list_open ? wave_action_id[wave_action] : NULL, wave_mk.start, wave_mk.end, wave_mk.n,
+                 wave_mk.slices);
+}
+
 // all: the three lines; else only the cursor's (what a cursor move changes)
 static void waveInfo(int all){
-    char buf[48];
+    char buf[56];
     float sr = (float)REC_SAMPLE_RATE;
-    snprintf(buf, sizeof(buf), "Cursor %.3f s", waveCursorFrame() / sr);
+    uint32_t cf = waveCursorFrame(), from, to;
+    int sl = wave_marks_slice_at(&wave_mk, cf, &from, &to);
+    if(sl < 0) snprintf(buf, sizeof(buf), "Cursor %.3f s   (cut off)", cf / sr);
+    else snprintf(buf, sizeof(buf), "Cursor %.3f s   slice %d of %d", cf / sr, sl + 1, wave_mk.n + 1);
     menuTFTPrintLine(WAVE_INFO_ROW, buf, 0);
     if(!all) return;
     snprintf(buf, sizeof(buf), "View %.2f-%.2f of %.2f s", wave_start / sr,
              (wave_start + wave_len < wave_pk.frames ? wave_start + wave_len : wave_pk.frames) / sr, wave_pk.frames / sr);
     menuTFTPrintLine(WAVE_INFO_ROW + 1, buf, 0);
-    menuTFTPrintLine(WAVE_INFO_ROW + 2, wave_zoom_mode ? "Turn: zoom   Press: cursor" : "Turn: cursor   Press: zoom", 0);
+    menuTFTPrintLine(WAVE_INFO_ROW + 2, wave_msg[0] ? wave_msg :
+                     wave_zoom_mode ? "Turn: zoom   Press: actions" : "Turn: cursor   Press: actions", 0);
+}
+
+static void waveList(void){
+    for(int r = -1; r <= 1; r++){
+        int a = wave_action + r;
+        if(a < 0 || a >= WA_COUNT) menuTFTPrintLine(WAVE_INFO_ROW + 1 + r, "", 0);
+        else menuTFTPrintChoice(WAVE_INFO_ROW + 1 + r, waveActionLabel(a), r == 0);
+    }
+    waveReportEdit();
 }
 
 static void waveReport(int draw_ms){
@@ -512,15 +589,25 @@ static void waveRedraw(int full){
     int64_t t0 = esp_timer_get_time();
     if(wave_columns(edit_name, &wave_pk, wave_start, wave_len, WAVE_COLS, wave_min, wave_max) != 0)
         ESP_LOGE("MENU", "Waveform of %s: card read failed", edit_name);
+    waveKinds();
     int64_t t1 = esp_timer_get_time();
     menuTFTPrintWave(edit_name, wave_min, wave_max, wave_cursor, full);
     int64_t t2 = esp_timer_get_time();
-    waveInfo(1);
+    if(wave_list_open) waveList();
+    else waveInfo(1);
     int64_t t3 = esp_timer_get_time();
     int ms = (int)((t3 - t0) / 1000);
     ESP_LOGI("MENU", "Waveform drawn in %d ms (view %lu frames: data %d, wave %d, text %d ms)", ms,
              (unsigned long)wave_len, (int)((t1 - t0) / 1000), (int)((t2 - t1) / 1000), (int)((t3 - t2) / 1000));
     waveReport(ms);
+}
+
+// the markers changed: saved, and the waveform redrawn with them (no card read)
+static void waveMarksChanged(void){
+    if(wave_marks_save(edit_name, &wave_mk) != 0) snprintf(wave_msg, sizeof(wave_msg), "Cannot save the markers");
+    waveKinds();
+    menuTFTPrintWave(edit_name, wave_min, wave_max, wave_cursor, 0);
+    waveReportEdit();
 }
 
 // the whole file in view, or WAVE_COLS frames for a shorter one
@@ -534,29 +621,174 @@ static void peaksProgress(int pct){
     menuTFTPrintLine(1, buf, 0);
 }
 
+static void trimProgress(int pct){
+    char buf[40];
+    snprintf(buf, sizeof(buf), "Trimming... %d %%", pct);
+    menuTFTPrintLine(WAVE_INFO_ROW + 2, buf, 0);
+}
+
+// opens edit_name: 0, or -1 when it cannot be read
+static int waveOpen(void){
+    wave_peaks_free(&wave_pk);
+    if(wave_peaks_load(edit_name, &wave_pk) != 0){
+        menuTFTFlushMenuDataRect();
+        menuTFTPrintLine(0, edit_name, 0);
+        peaksProgress(0);
+        if(wave_peaks_build(edit_name, peaksProgress) != 0 || wave_peaks_load(edit_name, &wave_pk) != 0){
+            menuTFTPrintLine(1, "Cannot read this sound", 1);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            return -1;
+        }
+    }
+    wave_marks_load(edit_name, wave_pk.frames, &wave_mk);
+    wave_start = 0;
+    wave_len = waveFullLen();
+    wave_cursor = 0;
+    wave_play_col = -1;
+    waveRedraw(1);
+    waveReportEdit();
+    return 0;
+}
+
+static void waveClose(void){
+    preview_release();
+    wave_peaks_free(&wave_pk);
+    menuTFTWaveMarks(NULL, -1);
+    TH_WAVE(NULL, 0, 0, 0, 0, 0, -1);
+    TH_WAVE_EDIT(NULL, 0, 0, 0, NULL);
+}
+
+// the playhead follows the preview (every 300 ms)
+static void wavePlayhead(void){
+    uint32_t pos;
+    int col = preview_status(&pos) ? waveColOf(pos) : -1;
+    if(col == wave_play_col) return;
+    int old = wave_play_col;
+    wave_play_col = col;
+    menuTFTWaveMarks(wave_kind, wave_play_col);
+    menuTFTWaveColumn(old, wave_min, wave_max, wave_cursor);
+    menuTFTWaveColumn(col, wave_min, wave_max, wave_cursor);
+}
+
+// does the selected action; returns a menu to go to, or 0
+static int waveDo(int a){
+    uint32_t cf = waveCursorFrame(), from, to;
+    wave_msg[0] = 0;
+    switch(a){
+        case WA_TURN:
+            wave_zoom_mode = !wave_zoom_mode;
+            break;
+        case WA_PLAY:
+            if(preview_status(NULL)){
+                preview_stop();
+                break;
+            }
+            if(wave_marks_slice_at(&wave_mk, cf, &from, &to) < 0){
+                snprintf(wave_msg, sizeof(wave_msg), "The cursor is in a cut-off part");
+                break;
+            }
+            if(preview_play(edit_name, from, to - from) != 0) snprintf(wave_msg, sizeof(wave_msg), "Cannot play it");
+            else if(to - from > PREVIEW_MAX_FRAMES) snprintf(wave_msg, sizeof(wave_msg), "Playing the first %.1f s",
+                                                             PREVIEW_MAX_FRAMES / (float)REC_SAMPLE_RATE);
+            break;
+        case WA_ADD:
+            if(wave_marks_add(&wave_mk, wave_snap(edit_name, cf, WAVE_SNAP_FRAMES)) != 0)
+                snprintf(wave_msg, sizeof(wave_msg), wave_mk.n >= WAVE_MAX_SLICES ? "No more slices (%d)" :
+                         "No slice here", WAVE_MAX_SLICES);
+            else waveMarksChanged();
+            break;
+        case WA_DELETE:
+            if(wave_marks_delete_nearest(&wave_mk, cf) == 0) waveMarksChanged();
+            break;
+        case WA_START:
+        case WA_END: {
+            uint32_t f = cf ? wave_snap(edit_name, cf, WAVE_SNAP_FRAMES) : 0;
+            if(f > wave_pk.frames) f = wave_pk.frames;
+            if(a == WA_START ? f >= wave_mk.end : f <= wave_mk.start){
+                snprintf(wave_msg, sizeof(wave_msg), a == WA_START ? "The start must be before the end" :
+                         "The end must be after the start");
+                break;
+            }
+            if(a == WA_START) wave_mk.start = f;
+            else wave_mk.end = f;
+            wave_marks_clip(&wave_mk);
+            waveMarksChanged();
+            break;
+        }
+        case WA_GRID4:
+        case WA_GRID8:
+        case WA_GRID16:
+            wave_grid(edit_name, &wave_mk, a == WA_GRID4 ? 4 : a == WA_GRID8 ? 8 : 16);
+            waveMarksChanged();
+            break;
+        case WA_AUTO_FEW:
+        case WA_AUTO_MORE:
+        case WA_AUTO_MANY: {
+            int n = wave_auto_slices(edit_name, &wave_pk, &wave_mk, a - WA_AUTO_FEW);
+            snprintf(wave_msg, sizeof(wave_msg), "Found %d slice%s", n + 1, n ? "s" : "");
+            waveMarksChanged();
+            break;
+        }
+        case WA_CLEAR:
+            wave_mk.n = 0;
+            waveMarksChanged();
+            break;
+        case WA_RESET:
+            wave_mk.start = 0;
+            wave_mk.end = wave_pk.frames;
+            waveMarksChanged();
+            break;
+        case WA_TRIM: {
+            char out[72];
+            if(wave_mk.start == 0 && wave_mk.end == wave_pk.frames){
+                snprintf(wave_msg, sizeof(wave_msg), "Set a start or an end first");
+                break;
+            }
+            preview_stop();
+            if(wave_trim(edit_name, &wave_mk, out, sizeof(out), trimProgress) != 0){
+                snprintf(wave_msg, sizeof(wave_msg), "Trimming failed");
+                break;
+            }
+            snprintf(edit_name, sizeof(edit_name), "%s", out);
+            wave_list_open = 0;
+            if(waveOpen() != 0){
+                waveClose();
+                return M_REC_FILES;
+            }
+            return 0;
+        }
+        default:
+            break;
+    }
+    return 0;
+}
+
 static int wave_def_handler(int it_id, int event, void* event_data){
     int old;
     switch(event){
         case EV_ENTERED_MENU:
-            if(wave_peaks_load(edit_name, &wave_pk) != 0){
-                menuTFTFlushMenuDataRect();
-                menuTFTPrintLine(0, edit_name, 0);
-                peaksProgress(0);
-                if(wave_peaks_build(edit_name, peaksProgress) != 0 || wave_peaks_load(edit_name, &wave_pk) != 0){
-                    menuTFTPrintLine(1, "Cannot read this sound", 1);
-                    vTaskDelay(pdMS_TO_TICKS(1500));
-                    return M_REC_FILES;
-                }
-            }
-            wave_start = 0;
-            wave_len = waveFullLen();
-            wave_cursor = 0;
             wave_zoom_mode = 0;
-            waveRedraw(1);
+            wave_list_open = 0;
+            wave_action = WA_PLAY;
+            wave_msg[0] = 0;
+            if(waveOpen() != 0){
+                waveClose();
+                return M_REC_FILES;
+            }
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            if(wave_pk.minmax) wavePlayhead();
             break;
         case EV_FWD:
         case EV_BWD: {
             int dir = event == EV_FWD ? 1 : -1;
+            if(wave_list_open){
+                int a = wave_action + dir;
+                if(a < 0 || a >= WA_COUNT) break;
+                wave_action = a;
+                waveList();
+                break;
+            }
             if(wave_zoom_mode){
                 uint32_t cf = waveCursorFrame(), full = waveFullLen();
                 uint32_t len = dir > 0 ? wave_len / 2 : wave_len * 2;
@@ -573,6 +805,7 @@ static int wave_def_handler(int it_id, int event, void* event_data){
                 wave_len = len;
                 wave_cursor = (int)((uint64_t)(cf - wave_start) * WAVE_COLS / wave_len);
                 if(wave_cursor >= WAVE_COLS) wave_cursor = WAVE_COLS - 1;
+                wave_play_col = -1;
                 waveRedraw(0);
                 break;
             }
@@ -590,6 +823,7 @@ static int wave_def_handler(int it_id, int event, void* event_data){
                 if(wave_cursor < 0) wave_cursor = 0;
                 if(wave_cursor >= WAVE_COLS) wave_cursor = WAVE_COLS - 1;
                 if(moved != 0){
+                    wave_play_col = -1;
                     waveRedraw(0);
                     break;
                 }
@@ -603,13 +837,31 @@ static int wave_def_handler(int it_id, int event, void* event_data){
             break;
         }
         case EV_SHORT_PRESS:
-            wave_zoom_mode = !wave_zoom_mode;
-            waveInfo(1);
-            waveReport(-1);
+            if(!wave_list_open){
+                wave_list_open = 1;
+                wave_msg[0] = 0;
+                waveList();
+                break;
+            }
+            wave_list_open = 0;
+            {
+                int r = waveDo(wave_action);
+                if(r) return r;
+            }
+            if(!wave_list_open && wave_pk.minmax){
+                waveInfo(1);
+                waveReport(-1);
+                waveReportEdit();
+            }
             break;
         case EV_LONG_PRESS:
-            wave_peaks_free(&wave_pk);
-            TH_WAVE(NULL, 0, 0, 0, 0, 0, -1);
+            if(wave_list_open){
+                wave_list_open = 0;
+                waveInfo(1);
+                waveReportEdit();
+                break;
+            }
+            waveClose();
             return M_REC_FILES;
         default:
             break;

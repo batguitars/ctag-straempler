@@ -24,6 +24,7 @@
 #include <strings.h>
 #include "testharness.h"
 #include "recorder.h"
+#include "preview.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -1145,6 +1146,9 @@ static void audio_task(void *pvParams)
         {
             delay_process(&delay, dly_send, float_sum, BUF_SZ);
         }
+
+        // the editor's slice preview
+        preview_mix(float_sum, BUF_SZ);
 
         // send of to dac
         float_to_int(out, float_sum, BUF_SZ);
