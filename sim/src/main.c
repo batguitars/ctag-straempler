@@ -30,6 +30,9 @@
 
 #define WINDOW_TITLE "CTAG Strämpler simulator"
 
+#include "esp_http_client.h"   /* sim_freesound_url */
+#include "esp_http_server.h"   /* sim_http_port */
+
 void app_main(void);
 extern int sim_wifi_connected;
 
@@ -56,6 +59,11 @@ static void usage(const char *prog)
            "\n"
            "firmware:\n"
            "  --no-wifi        simulate a module that is not connected to WiFi\n"
+           "  --http-port N    the web page and REST API on http://127.0.0.1:N/ (default 8080;\n"
+           "                   the module uses port 80)\n"
+           "  --freesound URL  send freesound.org's requests (API and previews) to URL instead,\n"
+           "                   e.g. a local stand-in for tests (default: the real freesound,\n"
+           "                   through curl, with the API key from the card's CONFIG.JSN)\n"
            "\n"
            "automation (the test harness's commands, see components/testharness):\n"
            "  --script CMDS    run commands at start, separated by spaces, then go on running\n"
@@ -165,6 +173,7 @@ int main(int argc, char **argv)
         { "scale", required_argument, 0, 'x' },  { "headless", no_argument, 0, 'H' },
         { "script", required_argument, 0, 'S' }, { "no-wifi", no_argument, 0, 'W' },
         { "mute", no_argument, 0, 'm' },         { "stdin", no_argument, 0, 'I' },         { "wav", required_argument, 0, 'w' },
+        { "http-port", required_argument, 0, 'P' }, { "freesound", required_argument, 0, 'F' },
         { "help", no_argument, 0, 'h' },
         { 0, 0, 0, 0 },
     };
@@ -179,6 +188,8 @@ int main(int argc, char **argv)
         case 'H': headless = 1; break;
         case 'S': script = optarg; break;
         case 'W': sim_wifi_connected = 0; break;
+        case 'P': sim_http_port = atoi(optarg); break;
+        case 'F': sim_freesound_url = optarg; break;
         case 'm': mute = 1; break;
         case 'I': use_stdin = 1; break;
         case 'w': wav_path = optarg; break;

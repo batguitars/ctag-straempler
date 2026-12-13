@@ -10,19 +10,27 @@ and checks:
     and is decoded again, converted, when chosen in the slot browser; only once
   - converted and unconverted RAW files have exactly the expected length
   - a slot file taken away is played as silence and comes back when chosen again
-  - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report (outside the
-    helix MP3 decoder, whose UBSan reports are known: see PROGRESS.md)
+  - the web page and REST API (on a free port), a freesound search and download from a fake
+    freesound (no network needed), the download chosen and converted, a sample upload
+  - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
 """
 import argparse
+import http.server
 import json
 import math
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,6 +43,9 @@ SLOT2 = "fwd:1 long idle fwd:1 idle press idle press wait:800"  # main -> slot 2
 LEAVE = "long idle"                                             # leave the Slot menu (assigns the files)
 
 failures = []
+HTTP_PORT = 0     # the simulator's web server (a free port, set in main)
+FAKE = None       # the fake freesound (FakeFreesound)
+API_KEY = "myapikey"   # ci-card/CONFIG.JSN's placeholder
 
 
 def check(cond, what):
@@ -75,28 +86,117 @@ def expected_raw_frames(mp3):
     return frames if rate == OUT_RATE else (frames - 1) * OUT_RATE // rate + 1
 
 
-class Run:
-    """one simulator session on the card image: command lines, log, sanitizer check"""
+class FakeFreesound:
+    """freesound.org and cdn.freesound.org for the simulator (--freesound): a search with
+    one result, the sound info of sound 999001, whose preview is 578526's MP3 (48 kHz)"""
+    SOUND = 999001
 
-    def __init__(self, sim, img, name, lines):
-        self.log, self.results = [], []
-        t = th.open_target(sim_binary=sim, sim_args=["--sd", img], timeout=60)
-        self.log_line = lambda line, log=False: self.log.append(line)
-        counter = [0]
-        ok = True
-        for cmd in lines:
-            r = th.run_line(t, cmd, counter, timeout=60, save=False, on_line=self.log_line)
-            self.results.append(r)
-            if not r.ok:
-                ok = False
-                break
-        t.p.stdin.close()
-        self.log += t.p.stdout.read().splitlines()   # what it says on its way out (LeakSanitizer)
-        code = t.p.wait(timeout=30)
-        check(ok, f"{name}: all commands answered ({'; '.join(r.cmd for r in self.results if not r.ok) or 'none failed'})")
+    def __init__(self, mp3_path):
+        self.mp3 = open(mp3_path, "rb").read()
+        self.requests = []    # (path, the token was right)
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"
+
+            def log_message(self, *args):
+                pass
+
+            def reply(self, code, body, ctype="application/json", length=True):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                if length:
+                    self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                url = urllib.parse.urlsplit(self.path)
+                q = urllib.parse.parse_qs(url.query)
+                fake.requests.append((url.path, q.get("token") == [API_KEY]))
+                if url.path.startswith("/apiv2/") and q.get("token") != [API_KEY]:
+                    return self.reply(401, b'{"detail": "Invalid token"}')
+                if url.path == "/apiv2/search/":
+                    # no Content-Length: the end of the body is the end of the connection
+                    res = {"count": 1, "results": [{"id": fake.SOUND, "name": "CI download test",
+                                                    "username": "ci", "duration": 0.458}]}
+                    return self.reply(200, json.dumps(res).encode(), length=False)
+                if url.path == f"/apiv2/sounds/{fake.SOUND}/":
+                    info = {"id": fake.SOUND, "name": "CI download test", "username": "ci",
+                            "description": "578526's preview under another id", "tags": ["ci"],
+                            "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+                            "url": "https://freesound.org/s/578526/", "duration": 0.458,
+                            "previews": {"preview-hq-mp3": f"https://cdn.freesound.org/previews/{fake.SOUND}-hq.mp3"}}
+                    return self.reply(200, json.dumps(info).encode())
+                if url.path == f"/previews/{fake.SOUND}-hq.mp3":
+                    return self.reply(200, fake.mp3, "audio/mpeg")
+                return self.reply(404, b'{"detail": "Not found."}')
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def web(method, path, body=None, headers=None):
+    """(status, body) of a request to the simulator's web server"""
+    req = urllib.request.Request(f"http://127.0.0.1:{HTTP_PORT}{path}", data=body, method=method,
+                                 headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except OSError as e:
+        return 0, str(e).encode()
+
+
+def web_json(method, path):
+    code, body = web(method, path)
+    try:
+        return code, json.loads(body)
+    except ValueError:
+        return code, None
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Run:
+    """one simulator session on the card image: command lines (do), HTTP requests in between,
+    then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
+
+    def __init__(self, sim, img, name, lines=None):
+        self.name, self.log, self.results, self.ok = name, [], [], True
+        self.counter = [0]
+        self.t = th.open_target(sim_binary=sim, timeout=60, sim_args=[
+            "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url])
+        if lines is not None:
+            for cmd in lines:
+                self.do(cmd)
+            self.finish()
+
+    def _log_line(self, line, log=False):
+        self.log.append(line)
+
+    def do(self, cmd):
+        if not self.ok:
+            return None
+        r = th.run_line(self.t, cmd, self.counter, timeout=60, save=False, on_line=self._log_line)
+        self.results.append(r)
+        self.ok = r.ok
+        return r
+
+    def finish(self):
+        name = self.name
+        self.t.p.stdin.close()
+        self.log += self.t.p.stdout.read().splitlines()   # what it says on its way out (LeakSanitizer)
+        code = self.t.p.wait(timeout=30)
+        check(self.ok, f"{name}: all commands answered ({'; '.join(r.cmd for r in self.results if not r.ok) or 'none failed'})")
         check(code == 0, f"{name}: the simulator exits cleanly (code {code})")
-        bad = [line for line in self.log
-               if ("Sanitizer" in line or "runtime error" in line) and "/helix/" not in line]
+        bad = [line for line in self.log if "Sanitizer" in line or "runtime error" in line]
         check(not bad, f"{name}: no sanitizer reports" + (f": {bad[0]}" if bad else ""))
         with open(os.path.join(OUT, name + ".log"), "w") as f:
             f.write("\n".join(self.log) + "\n")
@@ -152,13 +252,15 @@ def raw_rate(d, sid):
 
 
 def main():
-    global OUT
+    global OUT, HTTP_PORT, FAKE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sim-binary", default=os.path.join(HERE, "..", "..", "sim", "build", "straempler-sim"))
     ap.add_argument("--out", default="ci-out", help="output directory: logs, card images (default ci-out)")
     a = ap.parse_args()
     OUT, sim = a.out, os.path.abspath(a.sim_binary)
     os.makedirs(OUT, exist_ok=True)
+    HTTP_PORT = free_port()
+    FAKE = FakeFreesound(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
 
     # the card: ci-card/, plus a RAW of 578526 as decoded before conversion existed: 48 kHz
     # data (a 1 kHz sine at 48 kHz, which plays at 918.75 Hz), its JSN without "raw_rate".
@@ -226,6 +328,56 @@ def main():
     check(find(d, "POOL/578526.MP3") is not None and find(d, "POOL/578526.JSN") is not None,
           "the sound's MP3 and JSN are still on the card")
     check(raw_frames(d, "578526") == want48, "578526.RAW decoded again with the expected length")
+
+    print("== 5: web page, REST API, freesound search and download (a fake freesound), upload")
+    r = Run(sim, img, "5-network")
+    r.do("wait:2500 idle")
+    code, body = web("GET", "/")
+    check(code == 200 and b"Upload your own sample" in body, f"GET /: the web page ({code}, {len(body)} bytes)")
+    code, j = web_json("GET", "/api/state")
+    check(code == 200 and j == {"receive_mode": False}, f"GET /api/state: {code} {j}")
+    check(web("GET", "/nope")[0] == 404, "an unknown path: 404")
+    check(web("POST", "/", b"")[0] == 405, "a known path with another method: 405")
+    code, j = web_json("GET", "/api/freesound/search?q=snare&tag=1")
+    check(code == 200 and j and [x["id"] for x in j["results"]] == [FAKE.SOUND],
+          f"search: {code} {j}")
+    check(any(p == "/apiv2/search/" and ok for p, ok in FAKE.requests), "search sent the card's API key")
+
+    def download(sid):
+        code, j = web_json("POST", f"/api/freesound/download?id={sid}")
+        if code != 202:
+            return code, j
+        for _ in range(150):
+            time.sleep(0.2)
+            code, j = web_json("GET", "/api/freesound/status")
+            if j and j.get("state") in ("done", "failed"):
+                break
+        return code, j
+    code, j = download(FAKE.SOUND)
+    check(j and j.get("state") == "done" and j.get("progress") == 100, f"download of {FAKE.SOUND}: {j}")
+    code, j = download(999999)
+    check(j and j.get("state") == "failed", f"download of an unknown sound fails: {j}")
+    upload = struct.pack("<hh", 1000, -1000) * 4410
+    code, body = web("PUT", "/drop_sample", upload,
+                      {"Name": "ci upload", "Description": "from ci_test.py", "Tags": "ci"})
+    check(code == 200, f"upload of a sample: {code} {body[:80]!r}")
+    # the downloaded sound in slot 1: its RAW is made (and converted from 48 kHz) when chosen;
+    # the browser starts at slot 1's sound (the first) and wraps back to the newest
+    r.do(SLOT1 + " bwd:1 wait:500 press wait:4000")
+    r.do(LEAVE + " state")
+    r.do("rec:800 gate:1=400 audio")
+    r.finish()
+    s = r.states()
+    check(bool(s) and s[0]["slots"][0]["name"] == str(FAKE.SOUND), f"slot 1 holds {FAKE.SOUND}")
+    check(r.logged("Converting 48000 Hz to 44100 Hz"), "the download is converted when chosen")
+    check(r.audio() and sounds(r.audio()[0]), "slot 1 plays the download")
+    d = export(sim, img, "card-5")
+    mp3 = find(d, f"POOL/{FAKE.SOUND}.MP3")
+    check(mp3 is not None and open(mp3, "rb").read() == FAKE.mp3, "the downloaded MP3 is on the card, intact")
+    check(raw_frames(d, str(FAKE.SOUND)) == want48, f"its RAW has {raw_frames(d, str(FAKE.SOUND))} frames ({want48} expected)")
+    usr = find(d, "USR/ci_upload.RAW")
+    check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")
+    check(find(d, "USR/ci_upload.JSN") is not None, "with its description USR/ci_upload.JSN")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

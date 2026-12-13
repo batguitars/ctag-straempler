@@ -6,22 +6,23 @@ engine, built from the firmware sources unchanged. It is meant for working on th
 and file handling without flashing, and runs with AddressSanitizer and
 UndefinedBehaviorSanitizer, which report memory and arithmetic bugs immediately.
 
-**Status (step 2 of 4):** display, encoder, SD card, audio engine with sound output, CV
-inputs, pots and trigger inputs. Not simulated yet:
+**Status:** display, encoder, SD card, audio engine with sound output, CV inputs, pots and
+trigger inputs, the web page and REST API, freesound search and download; scripted tests,
+run in CI (below). How some parts are simulated:
 
-| Part | Now | Planned |
-|---|---|---|
-| Codec audio input | silence | |
-| Freesound search/download | reports "not in the simulator yet" | step 3: real requests (libcurl) |
-| Web page (upload, freesound) | not served | step 3: served on localhost |
-| WiFi | reported as connected (`--no-wifi`: offline) | step 3 |
-| Scripted tests | `--script`, `--stdin`; `tools/testharness/compare.py` compares with the module | reference images, CI |
+| Part | In the simulator |
+|---|---|
+| Codec audio input | silence |
+| WiFi | connected, to the desktop's network (`--no-wifi`: offline) |
+| Freesound search/download | the firmware's code (`components/freesound`), its HTTPS requests made by the `curl` tool; `--freesound URL` sends them to a stand-in |
+| Web page, REST API, upload | the firmware's code (`components/rest-api`) on http://127.0.0.1:8080/ (`--http-port`); not reachable from other machines |
+| Scripted tests | `--script`, `--stdin`; `tools/testharness/compare.py` compares with the module; `tools/testharness/ci_test.py` in CI |
 
 ## Build
 
 Needs ESP-IDF v5.5 (FatFS and cJSON are compiled from it, so they match the firmware),
 CMake, a C compiler, and the SDL2 and zlib development packages
-(`sudo apt install libsdl2-dev zlib1g-dev`).
+(`sudo apt install libsdl2-dev zlib1g-dev`). Freesound needs the `curl` command at run time.
 
 ```sh
 cmake -S sim -B sim/build -DIDF_PATH=$HOME/esp/esp-idf-v5.5
@@ -53,6 +54,8 @@ straempler-sim [options]
 | `--headless` | no window and no sound, for `--script` or `--stdin` |
 | **Firmware** | |
 | `--no-wifi` | simulate a module that is not connected to WiFi |
+| `--http-port N` | serve the web page and REST API on http://127.0.0.1:N/ (default 8080; the module uses port 80) |
+| `--freesound URL` | send the requests for freesound.org and cdn.freesound.org to URL instead, e.g. a local stand-in for tests (default: the real freesound, with the API key from the card's `CONFIG.JSN`) |
 | **Automation** | |
 | `--script CMDS` | run commands (below) at start, separated by spaces, then keep running; end with `quit` to exit |
 | `--stdin` | read command lines from standard input and answer like the module's serial console (`TH> ...`, then `TH> done`); exits at the end of input. `tools/testharness/th.py --sim` uses it. Not together with `--script`. |
@@ -162,7 +165,7 @@ Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testhar
 
 ## How it works
 
-`main/main.c`, `components/{ui,menu,util,helix,audio}` and the TFT library's drawing code
+`main/main.c`, `components/{ui,menu,util,helix,audio,freesound,rest-api}` and the TFT library's drawing code
 are compiled as they are. Underneath them the simulator replaces:
 
 | On the module | In the simulator (`sim/`) |
@@ -175,7 +178,9 @@ are compiled as they are. Underneath them the simulator replaces:
 | ADC via the ULP (`drivers/spi_per.c`) | `src/audio_sim.c` queues the panel's 8 values every millisecond (`src/panel_sim.c` draws the panel) |
 | Trigger input GPIOs | `gpio_get_level()` returns the panel's trigger state |
 | SD card (SDMMC + VFS) | `src/sdcard_sim.c`: ESP-IDF's FatFS on a disk image; `fopen("/sdcard/...")`, `stat`, `opendir`, ... are redirected to it with the linker's `--wrap` |
-| WiFi, web server, freesound | `src/hw_stubs.c` (stand-ins until step 3) |
+| WiFi (`components/wifi`) | `src/hw_stubs.c`: connected at once (or never, `--no-wifi`) |
+| HTTP client (`esp_http_client`) | `src/http_client_sim.c`: runs `curl`, which gets the URL on its standard input (the API key stays out of the process list); URLs are logged without their query |
+| HTTP server (`esp_http_server`) | `src/http_server_sim.c`: one task, one request at a time as in ESP-IDF, on 127.0.0.1 only; the page is embedded as by ESP-IDF's `EMBED_TXTFILES` |
 
 Differences to keep in mind: all tasks run truly in parallel and priorities are
 ignored; timing is not the module's (the audio engine always keeps up here, so CPU

@@ -56,6 +56,8 @@ file(GLOB FW_SRCS
     ${FW}/components/testharness/th_fb.c
     ${FW}/components/testharness/th_io.c     # trigger/CV inputs and audio recording, as on the module
     ${FW}/components/display/*.c             # copy of the screen, screensaver
+    ${FW}/components/freesound/freesound.c   # over src/http_client_sim.c (curl)
+    ${FW}/components/rest-api/rest-api.c     # over src/http_server_sim.c (127.0.0.1)
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
 
@@ -65,6 +67,17 @@ set(IDF_SRCS
     ${IDF_PATH}/components/json/cJSON/cJSON.c)
 
 file(GLOB SIM_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+
+# the web page, embedded as ESP-IDF's EMBED_TXTFILES does: a NUL-terminated array named
+# _binary_index_html_start (regenerated when the page changes)
+set(INDEX_HTML ${FW}/components/rest-api/html/index.html)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${INDEX_HTML})
+file(READ ${INDEX_HTML} INDEX_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," INDEX_HEX "${INDEX_HEX}")
+file(WRITE ${GEN}/index_html.c
+    "/* generated from components/rest-api/html/index.html by sim/CMakeLists.txt */\n"
+    "const char index_html_sim[] __asm__(\"_binary_index_html_start\") = { ${INDEX_HEX} 0x00 };\n")
+list(APPEND SIM_SRCS ${GEN}/index_html.c)
 
 add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS})
 add_dependencies(straempler-sim sdkconfig_gen)
@@ -99,6 +112,12 @@ set_source_files_properties(${FW_SRCS} ${IDF_SRCS} PROPERTIES COMPILE_OPTIONS
 # as in components/helix/CMakeLists.txt: MIPS selects helix's plain C arithmetic
 file(GLOB HELIX_SRCS ${FW}/components/helix/*.c)
 set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS)
+# helix shifts negative values left on purpose (fixed point); GCC defines that as two's
+# complement arithmetic ("GCC does not use the latitude given in C99 and C11 only to treat
+# certain aspects of signed '<<' as undefined"), so only that check is off for it
+if(SIM_SANITIZE)
+    set_property(SOURCE ${HELIX_SRCS} APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=shift)
+endif()
 # the test harness's hooks in the audio engine (testharness.h) are on in the simulator
 target_compile_definitions(straempler-sim PRIVATE STRAEMPLER_SIM=1)
 set_source_files_properties(${SIM_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
