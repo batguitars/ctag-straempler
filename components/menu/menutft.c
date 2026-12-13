@@ -1243,6 +1243,25 @@ void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int ind){
     if(ind == SID_MODE && data->mode == SINGLE) clearLStartMarker(loopMarker, &width, &height);
 }
 
+// Slice mode: Start and the loop fields have no effect; their values and the marker
+// display give way to a note
+void menuTFTPrintPlaymodeSlice(){
+    TFT_resetclipwin();
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_DARKGREY;
+    for(int r = 1; r < 5; r++){
+        menuTFTFlush(r, &_bg);
+        TFT_print("-", _width/2, 3 + (TFT_getfontheight() + 3) * r);
+    }
+    int x1 = 10, y1 = (TFT_getfontheight() * 9) + 16 - (TFT_getfontheight() + 9);
+    TFT_fillRect(x1, y1, 302, TFT_getfontheight() * 4 - 23, TFT_BLACK);
+    _fg = TFT_LIGHTGREY;
+    TFT_print("One slice per trigger, or a CV", x1, y1);
+    TFT_print("picks it. Slices: Rec > Edit", x1, y1 + TFT_getfontheight() + 3);
+    _fg = TFT_LIGHTGREY;
+}
+
 void menuTFTInitPlaymodeIndicators(){
     resetPrevLoopMarker(prevLoopMarker);
 }

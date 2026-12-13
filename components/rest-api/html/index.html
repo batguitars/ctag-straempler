@@ -77,6 +77,17 @@
     </section>
 
     <section>
+        <h2>Your sounds</h2>
+        <p class="note">Recordings, uploads, copies and trims in the module's User folder, to download as
+           WAV files (44.1 kHz, 16 bit, stereo). Rename and delete them on the module (Rec &rarr; Edit).</p>
+        <p><button type="button" id="sounds_btn">Refresh</button> <span id="sounds_status"></span></p>
+        <table id="sounds" hidden>
+            <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Size</th><th></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </section>
+
+    <section>
         <h2>Boot logo</h2>
         <p class="note">Shown for 3 seconds when the module starts. Any picture works (PNG, JPEG,
            BMP...): this page fits it to the module's 320&times;240 screen and converts it to
@@ -267,6 +278,43 @@
         _("file1").value = "";
     }
 
+    /* ---------- your sounds ---------- */
+
+    function loadSounds() {
+        _("sounds_btn").disabled = true;
+        setText("sounds_status", "Loading…");
+        fetch("/api/sounds")
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                var body = _("sounds").querySelector("tbody");
+                body.replaceChildren();
+                d.sounds.forEach(function (s) {
+                    var tr = document.createElement("tr");
+                    var name = document.createElement("td");
+                    name.textContent = s.name;
+                    var len = document.createElement("td");
+                    len.className = "num";
+                    len.textContent = s.seconds < 10 ? s.seconds.toFixed(1) + " s" : Math.round(s.seconds) + " s";
+                    var size = document.createElement("td");
+                    size.className = "num";
+                    size.textContent = s.bytes < 1048576 ? Math.ceil(s.bytes / 1024) + " KB" : (s.bytes / 1048576).toFixed(1) + " MB";
+                    var act = document.createElement("td");
+                    var a = document.createElement("a");
+                    a.href = "/api/sounds/wav?name=" + encodeURIComponent(s.name);
+                    a.download = s.name + ".wav";
+                    a.textContent = "Download WAV";
+                    act.appendChild(a);
+                    tr.append(name, len, size, act);
+                    body.appendChild(tr);
+                });
+                _("sounds").hidden = d.sounds.length === 0;
+                setText("sounds_status", d.sounds.length ? d.sounds.length + " sound(s)" : "No sounds in the User folder yet");
+            })
+            .catch(function () { setText("sounds_status", "No answer from the module", "error"); })
+            .finally(function () { _("sounds_btn").disabled = false; });
+    }
+    _("sounds_btn").addEventListener("click", loadSounds);
+
     /* ---------- boot logo ---------- */
 
     var logoImage = null;
@@ -361,6 +409,7 @@
 
     drawLogo();
     showCurrentLogo();
+    loadSounds();
     </script>
 </body>
 </html>

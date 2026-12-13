@@ -53,6 +53,7 @@ struct req_aux {
     const char *resp_hdr[MAX_RESP_HDRS][2];
     int n_resp_hdrs;
     int sent;
+    int chunked;                /* httpd_resp_send_chunk has sent the head */
 };
 
 static int send_all(int fd, const char *p, size_t n)
@@ -168,6 +169,29 @@ esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ssize_t buf_len)
     if (send_all(a->fd, head, n) != 0 || (buf_len > 0 && send_all(a->fd, buf, buf_len) != 0))
         return ESP_FAIL;
     return ESP_OK;
+}
+
+/* as ESP-IDF: Transfer-Encoding chunked; buf NULL or length 0 ends the response */
+esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *buf, ssize_t buf_len)
+{
+    struct req_aux *a = r->aux;
+    if (buf_len == HTTPD_RESP_USE_STRLEN) buf_len = buf ? (ssize_t)strlen(buf) : 0;
+    if (!a->chunked) {
+        char head[2048];
+        int n = snprintf(head, sizeof(head), "HTTP/1.1 %s\r\nContent-Type: %s\r\nTransfer-Encoding: chunked\r\n",
+                         a->status, a->type);
+        for (int i = 0; i < a->n_resp_hdrs && n < (int)sizeof(head); i++)
+            n += snprintf(head + n, sizeof(head) - n, "%s: %s\r\n", a->resp_hdr[i][0], a->resp_hdr[i][1]);
+        if (n < (int)sizeof(head)) n += snprintf(head + n, sizeof(head) - n, "Connection: close\r\n\r\n");
+        if (n >= (int)sizeof(head)) return ESP_ERR_INVALID_ARG;
+        a->sent = a->chunked = 1;
+        if (send_all(a->fd, head, n) != 0) return ESP_FAIL;
+    }
+    char len[16];
+    int n = snprintf(len, sizeof(len), "%zx\r\n", buf ? buf_len : 0);
+    if (send_all(a->fd, len, n) != 0) return ESP_FAIL;
+    if (buf && buf_len > 0 && send_all(a->fd, buf, buf_len) != 0) return ESP_FAIL;
+    return send_all(a->fd, "\r\n", 2) == 0 ? ESP_OK : ESP_FAIL;
 }
 
 static const char *err_status(httpd_err_code_t e)

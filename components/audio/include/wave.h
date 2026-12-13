@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define USR_NAME_MAX 64     // as rest-api.c: the player's path buffer holds "/USR/" + 64 + ".RAW"
 #define WAVE_BLOCK_FRAMES 512
 
 typedef struct {
@@ -64,6 +65,13 @@ void wave_grid(const char *name, wave_marks_t *m, int parts);
 // transients between start and end from the peak file: a block much louder than the ones
 // before it. sensitivity 0 (few) .. 2 (many). Returns the markers found.
 int wave_auto_slices(const char *name, const wave_peaks_t *p, wave_marks_t *m, int sensitivity);
+// deletes /USR/<name>.RAW, its JSN and PKS; 0 on success
+int wave_delete(const char *name);
+// renames a USR sound (RAW, PKS, JSN; the JSN's name and id follow); 0 on success, -2 if
+// the new name is taken, -1 on other errors. The voices must have let go of the RAW.
+int wave_rename(const char *from, const char *to);
+// a USR file name: 1 to USR_NAME_MAX characters of A-Z a-z 0-9 _ -
+bool wave_name_ok(const char *name);
 // frames [start, end) to a new file <name>_T (or _T_2, ...) with the markers moved along
 // and its peak file. 0 on success.
 int wave_trim(const char *name, const wave_marks_t *m, char *out, size_t out_sz, wave_progress_t progress);

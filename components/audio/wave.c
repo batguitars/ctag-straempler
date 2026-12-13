@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "ff.h"
@@ -12,7 +13,6 @@
 static const char *TAG = "WAVE";
 
 #define CHUNK_BYTES 8192
-#define USR_NAME_MAX 64     // as rest-api.c: the player's path buffer holds "/USR/" + 64 + ".RAW"
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -544,5 +544,64 @@ int wave_trim(const char *name, const wave_marks_t *m, char *out, size_t out_sz,
     wave_peaks_build(nn, NULL);     // if it fails, it is made when the file is opened
     snprintf(out, out_sz, "%s", nn);
     ESP_LOGI(TAG, "Trimmed %s (%lu-%lu) to %s", name, (unsigned long)m->start, (unsigned long)m->end, path);
+    return 0;
+}
+
+bool wave_name_ok(const char *name)
+{
+    size_t n = strlen(name);
+    if (n == 0 || n > USR_NAME_MAX) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return false;
+    }
+    return true;
+}
+
+int wave_delete(const char *name)
+{
+    char path[96];
+    if (!wave_name_ok(name)) return -1;
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    if (f_unlink(path) != FR_OK) return -1;
+    snprintf(path, sizeof(path), "/USR/%s.JSN", name);
+    f_unlink(path);
+    snprintf(path, sizeof(path), "/USR/%s.PKS", name);
+    f_unlink(path);
+    ESP_LOGI(TAG, "Deleted %s", name);
+    return 0;
+}
+
+int wave_rename(const char *from, const char *to)
+{
+    char a[96], b[96];
+    FILINFO fi;
+    if (!wave_name_ok(from) || !wave_name_ok(to)) return -1;
+    snprintf(b, sizeof(b), "/USR/%s.RAW", to);
+    // FatFS names are case-insensitive: only a change of case may meet "itself"
+    if (strcasecmp(from, to) != 0 && f_stat(b, &fi) != FR_NO_FILE) return -2;
+    snprintf(a, sizeof(a), "/USR/%s.RAW", from);
+    if (f_rename(a, b) != FR_OK) return -1;
+    snprintf(a, sizeof(a), "/USR/%s.PKS", from);
+    snprintf(b, sizeof(b), "/USR/%s.PKS", to);
+    f_rename(a, b);
+    snprintf(a, sizeof(a), "/USR/%s.JSN", from);
+    snprintf(b, sizeof(b), "/USR/%s.JSN", to);
+    if (f_rename(a, b) == FR_OK) {
+        char path[96], raw[USR_NAME_MAX + 8];
+        snprintf(path, sizeof(path), "/sdcard/USR/%s.JSN", to);
+        cJSON *j = readJSONFileAsCJSON(path);
+        if (cJSON_IsObject(j)) {
+            snprintf(raw, sizeof(raw), "%s.raw", to);
+            cJSON_DeleteItemFromObjectCaseSensitive(j, "name");
+            cJSON_AddStringToObject(j, "name", raw);
+            cJSON_DeleteItemFromObjectCaseSensitive(j, "id");
+            cJSON_AddStringToObject(j, "id", to);
+            writeJSONObject(path, j);
+        }
+        cJSON_Delete(j);
+    }
+    ESP_LOGI(TAG, "Renamed %s to %s", from, to);
     return 0;
 }

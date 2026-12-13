@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `5b41cbf`: step 4, the Slice
-play mode (2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `05649df` plus the uncommitted
+step 5, its loose ends and the button rule (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -308,6 +308,36 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
    - **Web page:** list recordings and download them as WAV (header + RAW, generated on
      sending).
    - **Optional:** upload WAVs with markers.
+   - **Module test** (2026-12-13, test build): 1.5 s recorded (REC_0001, 79360 frames;
+     silent, nothing on the input), renamed to REC_0001X with the text input; the web
+     API listed it, the WAV came in 0.6 s (chunked, 44.1 kHz stereo, 79360 frames) and its
+     data is byte for byte the RAW fetched with `get:`; ../CONFIG, CONFIG.JSN and an
+     unknown name refused (400, 400, 404). Delete: No kept it, Yes removed it (the list
+     back to the two sounds already there). Release build flashed back (web page 200).
+     Seen on the way: the main menu remembers its tab, so a script's `fwd:3` from the
+     tab it left on opened Sample instead of Rec (a script issue, not the firmware).
+   - **Status** (branch `recording`, uncommitted; simulator and module). The user chose
+     (2026-12-13): the web page lists and downloads only (it has no login), rename and
+     delete live in the waveform view's action list.
+     - **Module:** Rec > Edit, the waveform's actions end with "Rename the file" and
+       "Delete the file". Delete asks first ("No, keep it" selected; turn to "Yes, delete
+       it", press) and removes the RAW, JSN and PKS, then returns to the file list; it is
+       refused for a sound in a slot ("In slot 1: give it another sound first"). Rename
+       opens the settings' text input (letters, digits, - and _; up to 64; = saves,
+       < deletes, ^ or a long press cancels); a taken name is refused. The
+       RAW, PKS and JSN are renamed and the JSN's `name`/`id` follow; a slot holding the
+       sound follows (CONFIG.JSN) and keeps its slices (the voice lets go of the file
+       first: FatFS does not rename an open file, then the slots are opened again).
+     - **Web page:** section "Your sounds": the USR sounds by name with length and size,
+       each a "Download WAV" link. REST: `GET /api/sounds` (name, bytes, seconds),
+       `GET /api/sounds/wav?name=N` (a 44-byte WAV header, then the RAW, streamed in 4 KB
+       chunks; names other than [A-Za-z0-9_-] refused, so nothing outside USR can be
+       read). The simulator's server gained `httpd_resp_send_chunk`.
+     - CI phase 11 (all passing): the list, a WAV (header, 44.1 kHz stereo, data length),
+       other names refused (400/400/404); Delete: No keeps it, Yes removes all three
+       files; Rename of slot 1's sound: the slot, the slices and the JSN's id follow;
+       Delete refused for it while in a slot.
+     - Not done: uploading WAVs with markers (optional).
 
 **Tests throughout:**
 - **Simulator in CI:** click-track input; check recording length and content,
@@ -332,8 +362,9 @@ and on the module.
   the recording deleted (harness `rm`), the Rec settings left at their defaults; release
   build of `recording` flashed (web page 200). Not tried: the codec input (nothing
   plugged in; the meter showed silence), gate and threshold starts on hardware.
-- The Slot > User browser has no way back except choosing a file (its long-press case is
-  commented out): an old quirk, noticed here.
+- The Slot > User browser had no way back except choosing a file. Fixed (uncommitted): a
+  long press returns to the Slot menu with the slot unchanged (CI phase 11); a slot whose
+  `name` is missing no longer crashes it.
 - `components/audio/recorder.c`: the audio task copies each block (16 bit) into a 1 MB
   PSRAM ring buffer; a writer task (priority 10, core 0) writes 8 KB blocks to
   `/USR/REC.TMP`, renamed to `/USR/REC_nnnn.RAW` with a `.JSN` (every key the User
@@ -384,6 +415,45 @@ and on the module.
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **Buttons, one rule everywhere** (2026-12-13, asked by the user; uncommitted, simulator
+  and module): a short press opens or selects, a long press steps back one level.
+  - Module (2026-12-13, test build): the 25 steps of CI phase 12 by the harness, each in
+    the expected menu.
+  - Main menu: a short press opens the tab (it did nothing; a long press opened it); a
+    long press there does nothing.
+  - Parameter pages (Filter, ADSR, Play modes, Delay, External In, Settings): a long press
+    with a value selected releases it first; the next one leaves. CV Matrix: the amount
+    or destination, then the row, then the page.
+  - Slot > Freesound list: a long press returns to the Slot menu, the slot unchanged (it
+    had no way back). Sample > User and the download result screen return to Sample
+    (they jumped to the main menu).
+  - Text inputs: a long press cancels. In the settings input and Rename it typed a capital
+    letter; their character lists already have the capitals. New preset/bank, tag,
+    search and ID inputs already went back.
+  - Kept: leaving Slot assigns the files and leaving Settings saves them (other changes
+    take effect at once).
+  - Test scripts open main-menu tabs with `press` now (`fwd:3 press` = Rec); the harness
+    README/sim README examples updated (they also pointed at the wrong tab since the Rec
+    tab exists). CI phase 12: 25 steps through main, Play, Voice, Play modes, the CV
+    Matrix, Slot, the Freesound list, More, Settings and its input, each landing where the
+    rule says; the cancelled input leaves the SSID, the Freesound list the slot.
+- Loose ends after step 5 (2026-12-13, uncommitted, simulator only):
+  - Slice mode's Playmodes page: Start and the loop fields show "-" and can't be selected,
+    the marker display gives way to a note (one slice per trigger, or a CV picks it;
+    slices in Rec > Edit).
+  - Hardening: the MP3 decoder task's two FILs and the upload handler's FIL (each over
+    4 KB with 4 KB sectors) moved from the task stacks to the heap (the copy crash of
+    step 3 was this); the decoder logs how much of its 16 KB stack was never used, to
+    judge a smaller stack on the module later. Unchecked frame buffer malloc fixed.
+  - True mono files: not done, on purpose. Recording length is capped at 300 s by the
+    recorder, not by card space (300 s stereo is 53 MB), so a mono RAW would only save
+    card space, and it needs a second sample format in the playback hot path (IRAM has
+    3.6 KB left), the slice cache, preview, peaks and the WAV download.
+  - IRAM: 127399 bytes in the release build (+60, from the step 5 code), 3673 free.
+  - CI phase 10 failed once: an auto slice held the end of one tone and the next tone,
+    and the check measured the pitch in the file across both (the slice played right).
+    It now measures the longest unbroken stretch; two full runs passed.
 
 - IRAM is nearly full: the release build has 3.5 KB left (127523 of 131072 bytes), the
   test build 4.1 KB. Code that ends up in IRAM (ISR handlers, and in this PSRAM build

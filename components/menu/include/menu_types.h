@@ -46,7 +46,8 @@ typedef enum{
     M_RECORD,
     M_REC_FILES,
     M_REC_COPY,
-    M_WAVE
+    M_WAVE,
+    M_REC_RENAME
 } menu_ids_t;
 
 typedef enum{

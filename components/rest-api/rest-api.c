@@ -1,6 +1,10 @@
 #include "rest-api.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -73,7 +77,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     int ret, remaining, total = 0, timeouts = 0;
     const int content_len = req->content_len;
     char *buf, *hdr;
-    FIL raw_file;
+    FIL *raw_file;      // on the heap: its 4 KB sector buffer is too much for the server task's stack
     UINT bw;
     FRESULT fr;
     ui_ev_ts_t ev;
@@ -113,16 +117,20 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     free(hdr);
 
     buf = (char*) malloc(4096);
-    if(buf == NULL){
+    raw_file = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);
+    if(buf == NULL || raw_file == NULL){
+        free(buf);
+        heap_caps_free(raw_file);
         cJSON_Delete(root);
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
         return ESP_FAIL;
     }
 
-    fr = f_open(&raw_file, file_name, FA_CREATE_ALWAYS | FA_WRITE);
+    fr = f_open(raw_file, file_name, FA_CREATE_ALWAYS | FA_WRITE);
     if(fr != FR_OK){
         ESP_LOGE(TAG, "Could not create %s (%d)", file_name, fr);
         free(buf);
+        heap_caps_free(raw_file);
         cJSON_Delete(root);
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not create file");
         return ESP_FAIL;
@@ -137,9 +145,10 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
                 continue;
             }
             ESP_LOGE(TAG, "Receiving data file error!");
-            f_close(&raw_file);
+            f_close(raw_file);
             f_unlink(file_name);
             free(buf);
+            heap_caps_free(raw_file);
             cJSON_Delete(root);
             return ESP_FAIL;
         }
@@ -147,11 +156,12 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         total += ret;
         remaining -= ret;
 
-        if(f_write(&raw_file, buf, ret, &bw) != FR_OK || bw != (UINT)ret){
+        if(f_write(raw_file, buf, ret, &bw) != FR_OK || bw != (UINT)ret){
             ESP_LOGE(TAG, "Writing %s failed (SD card full?)", file_name);
-            f_close(&raw_file);
+            f_close(raw_file);
             f_unlink(file_name);
             free(buf);
+            heap_caps_free(raw_file);
             cJSON_Delete(root);
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Write failed");
             return ESP_FAIL;
@@ -171,10 +181,11 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     if(pad != 0){
         ESP_LOGW(TAG, "File size not on mod 4 boundary, appending %d zeros!", pad);
         const char zeros[3] = {0};
-        f_write(&raw_file, zeros, pad, &bw);
+        f_write(raw_file, zeros, pad, &bw);
     }
-    f_close(&raw_file);
+    f_close(raw_file);
     free(buf);
+    heap_caps_free(raw_file);
 
     // these fields may be populated with user values in future
     cJSON_AddStringToObject(root, "username", "myself");
@@ -432,6 +443,98 @@ static esp_err_t logo_delete_handler(httpd_req_t *req){
     return e;
 }
 
+// The USR sounds (recordings, uploads, copies, trims): listed and downloaded as WAV,
+// nothing else; renaming and deleting are only on the module.
+#define USR_DIR "/sdcard/USR"
+
+// a USR name as the card has it: [A-Za-z0-9_-], 1..USR_NAME_MAX
+static bool usr_name_ok(const char *name){
+    char clean[USR_NAME_MAX + 1];
+    return sanitizeFileName(name, clean, sizeof(clean)) > 0 && strcmp(clean, name) == 0;
+}
+
+// GET /api/sounds -> {"sounds":[{"name","bytes","seconds"}]}, by name
+static esp_err_t sounds_handler(httpd_req_t *req){
+    DIR *d = opendir(USR_DIR);
+    cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "sounds");
+    struct dirent *e;
+    while(d != NULL && (e = readdir(d)) != NULL){
+        size_t n = strlen(e->d_name);
+        if(n < 5 || strcasecmp(e->d_name + n - 4, ".RAW") != 0) continue;
+        char name[USR_NAME_MAX + 1], path[sizeof(USR_DIR) + USR_NAME_MAX + 8];
+        if(n - 4 > USR_NAME_MAX) continue;
+        snprintf(name, sizeof(name), "%.*s", (int)(n - 4), e->d_name);
+        if(!usr_name_ok(name)) continue;
+        snprintf(path, sizeof(path), USR_DIR "/%s", e->d_name);
+        struct stat st;
+        if(stat(path, &st) != 0) continue;
+        cJSON *s = cJSON_CreateObject();
+        cJSON_AddStringToObject(s, "name", name);
+        cJSON_AddNumberToObject(s, "bytes", (double)st.st_size);
+        cJSON_AddNumberToObject(s, "seconds", (double)st.st_size / (44100.0 * 4));
+        // sorted by name (a handful of files: insertion is fine)
+        int i = 0;
+        cJSON *it;
+        cJSON_ArrayForEach(it, arr){
+            if(strcasecmp(cJSON_GetObjectItem(it, "name")->valuestring, name) > 0) break;
+            i++;
+        }
+        cJSON_InsertItemInArray(arr, i, s);
+    }
+    if(d) closedir(d);
+    esp_err_t r = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return r;
+}
+
+// GET /api/sounds/wav?name=N -> /USR/N.RAW as a WAV file (44.1 kHz, 16 bit, stereo)
+static esp_err_t sound_wav_handler(httpd_req_t *req){
+    char q[160], name[USR_NAME_MAX + 2], path[sizeof(USR_DIR) + USR_NAME_MAX + 8];
+    if(httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
+       httpd_query_key_value(q, "name", name, sizeof(name)) != ESP_OK || !usr_name_ok(name))
+        return send_error_json(req, "400 Bad Request", "needs ?name= of a sound");
+    snprintf(path, sizeof(path), USR_DIR "/%s.RAW", name);
+    FILE *f = fopen(path, "rb");
+    if(f == NULL) return send_error_json(req, "404 Not Found", "no such sound");
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f) & ~3L;
+    fseek(f, 0, SEEK_SET);
+    char *buf = malloc(4096);
+    if(buf == NULL){
+        fclose(f);
+        return send_error_json(req, "500 Internal Server Error", "out of memory");
+    }
+    uint8_t h[44];
+    const uint32_t data = size, rate = 44100;
+    memcpy(h, "RIFF", 4); h[4] = (36 + data); h[5] = (36 + data) >> 8; h[6] = (36 + data) >> 16; h[7] = (36 + data) >> 24;
+    memcpy(h + 8, "WAVEfmt ", 8);
+    const uint8_t fmt[16] = {16, 0, 0, 0, 1, 0, 2, 0, rate & 0xff, rate >> 8, 0, 0,
+                             (rate * 4) & 0xff, (rate * 4) >> 8, (rate * 4) >> 16, 0};
+    memcpy(h + 16, fmt, 16);
+    h[32] = 4; h[33] = 0; h[34] = 16; h[35] = 0;
+    memcpy(h + 36, "data", 4); h[40] = data; h[41] = data >> 8; h[42] = data >> 16; h[43] = data >> 24;
+    char disp[USR_NAME_MAX + 40];
+    snprintf(disp, sizeof(disp), "attachment; filename=\"%s.wav\"", name);
+    httpd_resp_set_type(req, "audio/wav");
+    httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    esp_err_t err = httpd_resp_send_chunk(req, (const char *)h, sizeof(h));
+    long left = size;
+    while(err == ESP_OK && left > 0){
+        size_t n = fread(buf, 1, left < 4096 ? left : 4096, f);
+        if(n == 0) break;
+        left -= n;
+        err = httpd_resp_send_chunk(req, buf, n);
+    }
+    fclose(f);
+    free(buf);
+    if(err == ESP_OK && left > 0) ESP_LOGW(TAG, "%s: read stopped %ld bytes short", path, left);
+    if(err != ESP_OK){
+        ESP_LOGW(TAG, "%s: download broke off", path);
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
 static const httpd_uri_t uri_page        = { .uri = "/",                      .method = HTTP_GET,  .handler = page_handler };
 static const httpd_uri_t uri_state       = { .uri = "/api/state",             .method = HTTP_GET,  .handler = state_handler };
 static const httpd_uri_t uri_fs_search   = { .uri = "/api/freesound/search",  .method = HTTP_GET,  .handler = fs_search_handler };
@@ -439,6 +542,8 @@ static const httpd_uri_t uri_fs_download = { .uri = "/api/freesound/download",.m
 static const httpd_uri_t uri_fs_status   = { .uri = "/api/freesound/status",  .method = HTTP_GET,  .handler = fs_status_handler };
 static const httpd_uri_t uri_logo_get    = { .uri = "/api/bootlogo",          .method = HTTP_GET,    .handler = logo_get_handler };
 static const httpd_uri_t uri_logo_put    = { .uri = "/api/bootlogo",          .method = HTTP_PUT,    .handler = logo_put_handler };
+static const httpd_uri_t uri_sounds      = { .uri = "/api/sounds",            .method = HTTP_GET,    .handler = sounds_handler };
+static const httpd_uri_t uri_sound_wav   = { .uri = "/api/sounds/wav",        .method = HTTP_GET,    .handler = sound_wav_handler };
 static const httpd_uri_t uri_logo_delete = { .uri = "/api/bootlogo",          .method = HTTP_DELETE, .handler = logo_delete_handler };
 
 static httpd_handle_t start_webserver(void){
@@ -463,6 +568,8 @@ static httpd_handle_t start_webserver(void){
         httpd_register_uri_handler(server, &uri_logo_get);
         httpd_register_uri_handler(server, &uri_logo_put);
         httpd_register_uri_handler(server, &uri_logo_delete);
+        httpd_register_uri_handler(server, &uri_sounds);
+        httpd_register_uri_handler(server, &uri_sound_wav);
         httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
         return server;
     }

@@ -15,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "resample.h"
 #include <stdint.h>
+#include <stdbool.h>
 
 #define OUT_RATE 44100          /* the player's rate: RAW files are 16 bit stereo at it */
 
@@ -284,44 +285,58 @@ int mp3NeedsConversion(const char *id){
 static void decoder_task(void* pvParams){
     ui_ev_ts_t ev;
     int progress = 0;
-    FIL fin, fout;
     FRESULT fr;
     task_param_t *params = (task_param_t*) pvParams;
+    // the two FILs (4 KB sector buffer each) on the heap, not on this task's stack
+    FIL *fin = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);
+    FIL *fout = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);
+    bool in_open = false, out_open = false;
     ESP_LOGI("MP3", "Decoder task, working with: fin %s, fout %s", params->fin, params->fout);
+    if(fin == NULL || fout == NULL){
+        ESP_LOGE("MP3", "Out of memory for the files");
+        goto done;
+    }
 
-    fr = f_open(&fin, params->fin, FA_READ);
+    fr = f_open(fin, params->fin, FA_READ);
     if(fr){
         ESP_LOGE("MP3", "Could not open infile %s", params->fin);
-        decoding_done();
-        free(pvParams);
-        vTaskDelete(NULL);
-        return;
+        goto done;
     }
-    uint32_t mp3FileSize = f_size(&fin);
+    in_open = true;
+    uint32_t mp3FileSize = f_size(fin);
     ESP_LOGI("MP3", "Size of mp3 file to be decoded %d", mp3FileSize);
 
-    fr = f_open(&fout, params->fout, FA_CREATE_ALWAYS | FA_WRITE);
+    fr = f_open(fout, params->fout, FA_CREATE_ALWAYS | FA_WRITE);
     if(fr){
         ESP_LOGE("MP3", "Could not open outfile %s (error %d)", params->fout, fr);
-        f_close(&fin);
-        decoding_done();
-        free(pvParams);
-        vTaskDelete(NULL);
-        return;
+        goto done;
     }
+    out_open = true;
 
     input = (unsigned char*) malloc(MAX_FRAME_SIZE);
+    if(input == NULL){
+        ESP_LOGE("MP3", "Out of memory for the frame buffer");
+        goto done;
+    }
     ev.event = EV_DECODING_PROGRESS;
     ev.event_data = (void*)progress;
     xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-    
-    int atOutRate = decode(&fin, &fout, mp3FileSize);
+
+    int atOutRate = decode(fin, fout, mp3FileSize);
     free(input);
+    input = NULL;
 
-    f_close(&fin);
-    f_close(&fout);
+    f_close(fin);
+    f_close(fout);
+    in_open = out_open = false;
     if(atOutRate) mark_converted(params->id);
+    ESP_LOGI("MP3", "Decoder task: %u bytes of its stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 
+done:
+    if(in_open) f_close(fin);
+    if(out_open) f_close(fout);
+    heap_caps_free(fin);
+    heap_caps_free(fout);
     decoding_done();
     free(pvParams);
     vTaskDelete(NULL);

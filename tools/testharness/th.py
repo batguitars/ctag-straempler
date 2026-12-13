@@ -3,7 +3,7 @@
 desktop simulator. Each argument is one command line; the tool sends it, prints the
 harness's replies and waits for "TH> done".
 
-  th.py --port /dev/ttyUSB0 "state" "fwd:4 long press idle shot:settings.png"
+  th.py --port /dev/ttyUSB0 "state" "fwd:5 press press idle shot:settings.png"
   th.py --sim --sd card.img "wait:2500 state"
 
 "shot:FILE.png" saves the display as FILE.png (a bare "shot": shot-N.png). "audio:FILE.csv"
@@ -327,7 +327,7 @@ def main():
     ap.add_argument("--audio-in", help="simulator: WAV file fed into the audio input (External In)")
     ap.add_argument("--log", action="store_true", help="also print the firmware's log lines")
     ap.add_argument("--timeout", type=float, default=60, help="seconds to wait for each line (default 60)")
-    ap.add_argument("lines", nargs="+", help="command lines, e.g. \"fwd:2 long state\"")
+    ap.add_argument("lines", nargs="+", help="command lines, e.g. \"fwd:2 press state\"")
     a = ap.parse_args()
 
     def show(line, log=False):

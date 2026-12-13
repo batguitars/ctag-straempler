@@ -72,6 +72,7 @@ void menuTFTWaveMarks(const uint8_t *kinds, int play_col);    // play_col -1: no
 void menuTFTPrintChoice(int row, const char *text, int selected);
 void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int);
 void menuTFTInitPlaymodeIndicators();
+void menuTFTPrintPlaymodeSlice();
 void menuTFTPrintADSRCurve(adsr_data_t* data);
 void menuTFTPrintMatrixRowIndicator(int select, int row);
 void menuTFTInitAdsrCurve();

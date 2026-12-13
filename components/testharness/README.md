@@ -14,9 +14,9 @@ idf.py -B build-test -D SDKCONFIG=build-test/sdkconfig \
 idf.py -B build-test -p /dev/ttyUSB0 flash
 
 # drive it (opening the port does not reset the module)
-tools/testharness/th.py --port /dev/ttyUSB0 "state" "fwd:4 long press state"
+tools/testharness/th.py --port /dev/ttyUSB0 "state" "fwd:5 press press state"
 # the same in the simulator
-tools/testharness/th.py --sim "wait:2500 state" "fwd:4 long press state"
+tools/testharness/th.py --sim "wait:2500 state" "fwd:5 press press state"
 # simulator with a WAV file in the audio input (External In)
 tools/testharness/th.py --sim --audio-in tone.wav "rec:500 audio"
 ```
@@ -58,7 +58,8 @@ expects (button edges at least 120 ms apart, 500 ms for a long press).
 preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/
 error, `frames`, the saved file's `name`, `cut_short`, `error`), the file browsers'
 `browser` (`name`, `index`, `count`) and, in Rec > Edit's waveform view, `wave` (`name`,
-`frames`, the view `start`/`len`, `cursor` frame, turning `mode`, the open `action` or "",
+`frames`, the view `start`/`len`, `cursor` frame, turning `mode`, the open `action` or ""
+(`confirm_no`/`confirm_yes` while Delete asks), the Rename screen's text in `browser`,
 the markers `mark_start`/`mark_end`/`slices`, `playing` and `play_pos` of the slice
 preview), the voices' `voices` (`mode` single/loop/pipo/slice, the `slice` playing
 (-1: none yet) and their number of `slices`); `info` has values that differ between module and simulator by

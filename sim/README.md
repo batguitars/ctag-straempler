@@ -69,7 +69,7 @@ Examples:
 straempler-sim --sd mycard.img --import ~/card-copy
 
 # open Settings and take a picture of it, without a window
-straempler-sim --headless --script "wait:2500 fwd:4 long press shot:settings.png quit"
+straempler-sim --headless --script "wait:2500 fwd:5 press press shot:settings.png quit"
 
 # play slot 1 for half a second and record it
 straempler-sim --headless --wav out.wav --script "wait:3000 gate:1=500 wait:1500 quit"

@@ -106,7 +106,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             if(menu_state_current < 0) menu_state_current = states - 1;
             menuTFTSelectMainMenu(menu_state_current, 0);
             break;
-        case EV_LONG_PRESS:
+        case EV_SHORT_PRESS:
             menuTFTSelectMainMenu(menu_state_current, 1);
             return menu_states[menu_state_current];
             break;
@@ -495,10 +495,12 @@ static int wave_list_open, wave_action;
 static char wave_msg[48];
 
 enum { WA_BACK, WA_TURN, WA_PLAY, WA_ADD, WA_DELETE, WA_START, WA_END, WA_GRID4, WA_GRID8, WA_GRID16,
-       WA_AUTO_FEW, WA_AUTO_MORE, WA_AUTO_MANY, WA_CLEAR, WA_RESET, WA_TRIM, WA_COUNT };
+       WA_AUTO_FEW, WA_AUTO_MORE, WA_AUTO_MANY, WA_CLEAR, WA_RESET, WA_TRIM, WA_RENAME, WA_REMOVE,
+       WA_COUNT };
 static const char *const wave_action_id[WA_COUNT] = {
     "back", "turn", "play", "add", "delete", "start", "end", "grid4", "grid8", "grid16",
-    "auto_few", "auto_more", "auto_many", "clear", "reset", "trim"};
+    "auto_few", "auto_more", "auto_many", "clear", "reset", "trim", "rename", "remove"};
+static int wave_confirm;        // the delete question is open: 0 No, 1 Yes selected
 
 static const char *waveActionLabel(int a){
     switch(a){
@@ -518,6 +520,8 @@ static const char *waveActionLabel(int a){
         case WA_CLEAR: return "Clear the slices";
         case WA_RESET: return "Reset start and end";
         case WA_TRIM: return "Trim to a new file";
+        case WA_RENAME: return "Rename the file";
+        case WA_REMOVE: return "Delete the file";
         default: return "";
     }
 }
@@ -671,6 +675,59 @@ static void wavePlayhead(void){
     menuTFTWaveColumn(col, wave_min, wave_max, wave_cursor);
 }
 
+// the slot (0, 1) holding /USR/<name>.RAW, or -1
+static int slotHolding(const char *name){
+    char path[96];
+    int found = -1;
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const cJSON *slots = cJSON_GetObjectItemCaseSensitive(cfg, "slots"), *slot;
+    int i = 0;
+    cJSON_ArrayForEach(slot, slots){
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(slot, "file");
+        if(found < 0 && cJSON_IsString(f) && strcasecmp(f->valuestring, path) == 0) found = i;
+        i++;
+    }
+    cJSON_Delete(cfg);
+    return found;
+}
+
+// renames a USR sound; a slot holding it follows. 0, -2 name taken, -1 failed
+static int renameSound(const char *from, const char *to){
+    char old_path[96], new_path[96];
+    snprintf(old_path, sizeof(old_path), "/USR/%s.RAW", from);
+    snprintf(new_path, sizeof(new_path), "/USR/%s.RAW", to);
+    preview_release();
+    releaseAudioFile(old_path);         // FatFS does not rename an open file
+    int r = wave_rename(from, to);
+    if(r == 0){
+        cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+        cJSON *slots = cJSON_GetObjectItemCaseSensitive(cfg, "slots"), *slot;
+        int changed = 0;
+        cJSON_ArrayForEach(slot, slots){
+            const cJSON *f = cJSON_GetObjectItemCaseSensitive(slot, "file");
+            if(cJSON_IsString(f) && strcasecmp(f->valuestring, old_path) == 0){
+                cJSON_ReplaceItemInObjectCaseSensitive(slot, "file", cJSON_CreateString(new_path));
+                cJSON_ReplaceItemInObjectCaseSensitive(slot, "name", cJSON_CreateString(to));
+                changed = 1;
+            }
+        }
+        if(changed) writeJSONObject("/sdcard/CONFIG.JSN", cfg);
+        cJSON_Delete(cfg);
+    }
+    assignAudioFiles();                 // the slots' files, under their new name
+    return r;
+}
+
+static void waveConfirmShow(void){
+    char buf[96];
+    snprintf(buf, sizeof(buf), "Delete %.60s?", edit_name);
+    menuTFTPrintLine(WAVE_INFO_ROW, buf, 1);
+    menuTFTPrintChoice(WAVE_INFO_ROW + 1, "No, keep it", wave_confirm == 0);
+    menuTFTPrintChoice(WAVE_INFO_ROW + 2, "Yes, delete it", wave_confirm == 1);
+    TH_WAVE_EDIT(wave_confirm ? "confirm_yes" : "confirm_no", wave_mk.start, wave_mk.end, wave_mk.n, wave_mk.slices);
+}
+
 // does the selected action; returns a menu to go to, or 0
 static int waveDo(int a){
     uint32_t cf = waveCursorFrame(), from, to;
@@ -739,6 +796,20 @@ static int waveDo(int a){
             wave_mk.end = wave_pk.frames;
             waveMarksChanged();
             break;
+        case WA_RENAME:
+            preview_stop();
+            return M_REC_RENAME;
+        case WA_REMOVE: {
+            int slot = slotHolding(edit_name);
+            if(slot >= 0){
+                snprintf(wave_msg, sizeof(wave_msg), "In slot %d: give it another sound first", slot + 1);
+                break;
+            }
+            wave_confirm = 0;
+            wave_list_open = 1;         // keeps the info rows for the question
+            waveConfirmShow();
+            return -1;
+        }
         case WA_TRIM: {
             char out[72];
             if(wave_mk.start == 0 && wave_mk.end == wave_pk.frames){
@@ -783,6 +854,11 @@ static int wave_def_handler(int it_id, int event, void* event_data){
         case EV_FWD:
         case EV_BWD: {
             int dir = event == EV_FWD ? 1 : -1;
+            if(wave_list_open == 2){
+                wave_confirm = dir > 0;
+                waveConfirmShow();
+                break;
+            }
             if(wave_list_open){
                 int a = wave_action + dir;
                 if(a < 0 || a >= WA_COUNT) break;
@@ -844,9 +920,35 @@ static int wave_def_handler(int it_id, int event, void* event_data){
                 waveList();
                 break;
             }
+            if(wave_confirm >= 0 && wave_list_open == 2){
+                // the delete question: Yes deletes, No goes back to the waveform
+                wave_list_open = 0;
+                if(wave_confirm == 1){
+                    char gone[72];
+                    snprintf(gone, sizeof(gone), "%s", edit_name);
+                    waveClose();
+                    if(wave_delete(gone) == 0){
+                        edit_name[0] = 0;
+                        menuTFTPrintLine(WAVE_INFO_ROW + 2, "Deleted", 0);
+                        vTaskDelay(pdMS_TO_TICKS(600));
+                    }else{
+                        menuTFTPrintLine(WAVE_INFO_ROW + 2, "Deleting failed", 1);
+                        vTaskDelay(pdMS_TO_TICKS(1500));
+                    }
+                    return M_REC_FILES;
+                }
+                wave_confirm = 0;
+                waveInfo(1);
+                waveReportEdit();
+                break;
+            }
             wave_list_open = 0;
             {
                 int r = waveDo(wave_action);
+                if(r == -1){
+                    wave_list_open = 2;     // the delete question is shown
+                    break;
+                }
                 if(r) return r;
             }
             if(!wave_list_open && wave_pk.minmax){
@@ -858,12 +960,86 @@ static int wave_def_handler(int it_id, int event, void* event_data){
         case EV_LONG_PRESS:
             if(wave_list_open){
                 wave_list_open = 0;
+                wave_confirm = 0;
                 waveInfo(1);
                 waveReportEdit();
                 break;
             }
             waveClose();
             return M_REC_FILES;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// Rename (from the waveform's actions): the text input of the settings, with the
+// characters a file name may have. '=' saves, '<' deletes a character, '^' or a long press
+// cancels.
+static int rec_rename_def_handler(int it_id, int event, void* event_data){
+    static const char *c_list = "=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_<^";
+    const int c_max = strlen(c_list) - 1;
+    static int pos = 0, c = 1;
+    static char input[USR_NAME_MAX + 1];
+    switch(event){
+        case EV_ENTERED_MENU:
+            menuTFTResetTextWrap();
+            menuTFTPrintInputMenu("New name:");
+            menuTFTPrintLine(6, "Turn: pick a character, press: add it", 0);
+            menuTFTPrintLine(7, "= saves  < deletes  hold: cancel", 0);
+            snprintf(input, sizeof(input), "%.*s", USR_NAME_MAX, edit_name);
+            pos = menuTFTPrintAllCharSettings(input);
+            c = 1;
+            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+            TH_BROWSER(input, pos, USR_NAME_MAX);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            c += event == EV_FWD ? 1 : -1;
+            if(c > c_max) c = c_max;
+            if(c < 0) c = 0;
+            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+            break;
+        case EV_SHORT_PRESS:
+            switch(c_list[c]){
+                case '^':
+                    return M_WAVE;
+                case '<':
+                    if(pos > 0) pos--;
+                    input[pos] = '\0';
+                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+                    break;
+                case '=': {
+                    input[pos] = '\0';
+                    if(strcmp(input, edit_name) == 0) return M_WAVE;
+                    if(!wave_name_ok(input)){
+                        menuTFTPrintLine(8, "Letters, digits, - and _ only", 1);
+                        break;
+                    }
+                    int r = renameSound(edit_name, input);
+                    if(r == -2){
+                        menuTFTPrintLine(8, "That name is taken", 1);
+                        break;
+                    }
+                    if(r != 0){
+                        menuTFTPrintLine(8, "Renaming failed", 1);
+                        vTaskDelay(pdMS_TO_TICKS(1500));
+                        return M_WAVE;
+                    }
+                    snprintf(edit_name, sizeof(edit_name), "%s", input);
+                    return M_WAVE;
+                }
+                default:
+                    if(pos >= USR_NAME_MAX) pos = USR_NAME_MAX - 1;
+                    input[pos++] = c_list[c];
+                    input[pos] = '\0';
+                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
+                    break;
+            }
+            TH_BROWSER(input, pos, USR_NAME_MAX);
+            break;
+        case EV_LONG_PRESS:
+            return M_WAVE;      // back: cancel, the name unchanged
         default:
             break;
     }
@@ -980,6 +1156,11 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS: ;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, settings_menus, &n_settings_menus);
+                break;
+            }
             int wifiChanged = wifiSettingsChanged(settings);
             ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
             storeTimezone(settings, tz_index);
@@ -1117,14 +1298,11 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            //print current char
-            if(c_list[c] == '^' || c_list[c] == '<' || c_list[c] == '=') break;
-            if(pos >= max_len) pos = max_len - 1;
-            input[pos] = toupper((unsigned char)c_list[c]);
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_UPPER);
-            pos++;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
+            // back: cancel, the value unchanged ('=' saves)
+            ESP_LOGI("SETTINGS", "Input for '%s' cancelled, value unchanged", settings_keys[menu_pos]);
+            _state_data = NULL;
+            menuTFTFlushMenuDataRect();
+            return M_SETTINGS;
         default:
             break;
     }
@@ -1375,7 +1553,11 @@ static int filter_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
+                break;
+            }
             menu_pos = 0;
             return M_VOICE;
             break;
@@ -1452,7 +1634,11 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+                break;
+            }
             menu_pos = 0;
             return M_VOICE;
             break;
@@ -1469,19 +1655,24 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0; 
     static int vid = 0; //pass current voice state to next handler
     static int selected = 0;
+    const int was_slice = data[vid].play_state.mode == SLICE;
 
     switch(event){
         case EV_ENTERED_MENU:
             vid = (int) _state_voice;
+            if(data[vid].play_state.mode == SLICE) menu_pos = 0;
             menuTFTPrintPlaymodeMenu();
             menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
 
             menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
             menuTFTInitPlaymodeIndicators();
             menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
+            if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
             break;
         case EV_FWD:
-           if(!selected){
+           if(!selected && was_slice){
+                // Slice mode: only Mode can be set
+           }else if(!selected){
                 menu_pos++;
                 if(menu_pos >= items) menu_pos = 0;
                 menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
@@ -1504,7 +1695,9 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_BWD:
-            if(!selected){
+            if(!selected && was_slice){
+                // Slice mode: only Mode can be set
+            }else if(!selected){
                 menu_pos--;
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
@@ -1539,14 +1732,27 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
+                break;
+            }
             menu_pos = 0;
             return M_VOICE;
             break;
         default:
             break;
     }
-    
+    // into or out of Slice mode: the whole page again
+    if((event == EV_FWD || event == EV_BWD) && was_slice != (data[vid].play_state.mode == SLICE)){
+        menuTFTPrintPlaymodeMenu();
+        menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
+        menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
+        menuTFTInitPlaymodeIndicators();
+        menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
+        if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
+    }
+
     return 0;
 }
 
@@ -1675,6 +1881,19 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
+            // one step back: release the amount/destination, then the row
+            if(selected_h){
+                selected_h = 0;
+                menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
+                break;
+            }
+            if(selected_v){
+                selected_v = 0;
+                matrix_pos_h = 0;
+                menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
+                menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
+                break;
+            }
             matrix_pos_v = 0;
             matrix_pos_h = 0;
             cur_destination = 0;
@@ -1767,7 +1986,11 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
+                break;
+            }
             menu_pos = 0;
             return M_EFFECTS;
             break;
@@ -1827,7 +2050,11 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
+                break;
+            }
             menu_pos = 0;
             return M_EFFECTS;
             break;
@@ -1951,13 +2178,14 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             list_free(file_list);
             return M_SLOT_DECODING;
             break;
-        /*
         case EV_LONG_PRESS:
+            // back to the Slot menu, the slot unchanged
             cJSON_Delete(info);
+            info = NULL;
+            cJSON_Delete(cfgData);
             list_free(file_list);
-            return M_MAIN;
-            break;
-            */
+            menuTFTFlushMenuDataRect();
+            return M_SLOT;
         case EV_TIMER_REPEATING_FAST:
             if(info)menuTFTAnimateFileBrowser(info);
             break;
@@ -1989,7 +2217,11 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
             slots = cJSON_GetObjectItem(cfgData, "slots");
             slotObject = cJSON_GetArrayItem(slots, activeSlot);
-            currentFile = list_find_element(file_list, (void*)cJSON_GetObjectItemCaseSensitive(slotObject, "name")->valuestring, f_compare_strings);
+            {
+                const cJSON *slotName = cJSON_GetObjectItemCaseSensitive(slotObject, "name");
+                currentFile = cJSON_IsString(slotName) ?
+                    list_find_element(file_list, (void*)slotName->valuestring, f_compare_strings) : -1;
+            }
             if(currentFile == -1) currentFile = 0;
             name = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
@@ -2035,6 +2267,14 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             menuTFTFlushMenuDataRect();
             return M_SLOT;
             break;
+        case EV_LONG_PRESS:
+            // back to the Slot menu, the slot unchanged
+            cJSON_Delete(info);
+            info = NULL;
+            cJSON_Delete(cfgData);
+            list_free(file_list);
+            menuTFTFlushMenuDataRect();
+            return M_SLOT;
         default:
             break;
     }
@@ -2138,7 +2378,7 @@ static int browse_user_def_handler(int it_id, int event, void* event_data){
         case EV_LONG_PRESS:
             setRestAPIUserReceiveOff();
             menuTFTFlushMenuDataRect();
-            return M_MAIN;
+            return M_BROWSE;
         case EV_DECODING_DONE:
             break;
         default:
@@ -2304,7 +2544,7 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
             if(isBusy) break;
             free(_state_data);
             menuTFTFlushMenuDataRect();
-            return M_MAIN;
+            return M_BROWSE;
             break;
         default:
             break;
@@ -3390,6 +3630,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_REC_COPY, rec_copy_def_handler);
             menusys_new_item(_ms, M_WAVE);
             menusys_item_set_default_cb(_ms, M_WAVE, wave_def_handler);
+                menusys_new_item(_ms, M_REC_RENAME);
+                menusys_item_set_default_cb(_ms, M_REC_RENAME, rec_rename_def_handler);
 
     menusys_new_item(_ms, M_PRESET);
     menusys_item_set_default_cb(_ms, M_PRESET, preset_def_handler);  
