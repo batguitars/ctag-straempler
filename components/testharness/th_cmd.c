@@ -45,8 +45,17 @@ static void post(ui_ev_t event)
  * when the button is held for 500 ms */
 static int64_t last_press_us;
 
+/* Encoder commands first end the screensaver: woken by the encoder, it would take the
+ * command's first action for itself (as it should for people) and send scripts down the
+ * wrong menu. The UI loop handles the events in order, so this comes first. */
+static void wake_screen(void)
+{
+    post(EV_SCREENSAVER_STOP);
+}
+
 static void press(int hold_ms)
 {
+    wake_screen();
     last_press_us = esp_timer_get_time();
     post(EV_ENC1_BT_DWN);
     sleep_ms(hold_ms);
@@ -58,6 +67,7 @@ int th_exec(const char *cmd, const char *val)
 {
     int n = val ? atoi(val) : 1;
     if (strcmp(cmd, "fwd") == 0 || strcmp(cmd, "bwd") == 0) {
+        wake_screen();
         for (int i = 0; i < n; i++) {
             post(cmd[0] == 'f' ? EV_ENC1_FWD : EV_ENC1_BWD);
             sleep_ms(60);

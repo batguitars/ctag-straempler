@@ -59,6 +59,7 @@ static void ui_ev_loop(void* pvParams)
                 continue;
             if(ev.event == EV_TIMER_REPEATING_SLOW) screensaverTick();
             if(ev.event == EV_SCREENSAVER_START){ screensaverStart(); continue; }
+            if(ev.event == EV_SCREENSAVER_STOP){ screensaverStop(); continue; }
             switch(ev.event){
                 case EV_ENC1_FWD:
                     menuProcessEvent(EV_FWD, NULL);

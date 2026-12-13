@@ -14,16 +14,15 @@ section.
 ## On the module
 
 Currently flashed: **test build** of `simulator` (firmware with the screensaver, plus the
-test harness up to step 4). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
+test harness up to step 4, with encoder commands ending the screensaver first). `idf.py -p /dev/ttyUSB0 flash` puts the release build back.
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
 (incl. GMT/BST), uploads at any time with names up to 64 characters, freesound tag and
 text search on the module and the web page, download notifications, screensaver, test
-harness steps 1 and 2.
+harness steps 1-4, mono MP3 conversion (freesound 469252, 1 channel: left = right, full
+length).
 
-Not yet tested on the hardware:
-- mono MP3 conversion (`06f026a`); needs a mono sound downloaded from freesound (console:
-  `MP3: 1 channel(s), 44100 Hz`)
+Not yet tested on the hardware: nothing outstanding.
 
 ## Firmware fixes and features (`idf-v5-port`, `simulator`)
 
@@ -71,6 +70,11 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- Sounds that are not 44.1 kHz are not resampled (freesound 469252 is 48 kHz: plays about
+  8 % slow, 1.5 semitones low); the decoder warns.
+- `idle` cannot be used on the slot file browser: its text scrolls, so the screen never
+  stays unchanged; use `wait` there.
 
 
 - The serial connection to the module dropped once (no data, even after a reset); a

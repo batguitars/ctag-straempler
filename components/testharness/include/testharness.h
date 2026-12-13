@@ -15,7 +15,8 @@
  *                     screensaver shows); th.py saves them as FILE
  *   idle[:MS]         wait until nothing was drawn for MS ms (default 300; at most 10 s)
  *   reboot            restart; the harness says "TH> ready" again (last on its line)
- *   saver             start the screensaver now (any encoder action ends it)
+ *   saver             start the screensaver now (the next encoder command ends it; the
+ *                     harness's encoder commands are never taken as its wake-up)
  *   trig:N            10 ms pulse on trigger input N (1, 2)
  *   gate:N=MS         trigger input N high for MS ms
  *   cv:N=V            CV N (1-8: CV inputs 1-4, pots 5-8) reads V (0-4095, 2048 = centre)

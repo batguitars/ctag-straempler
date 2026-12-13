@@ -41,3 +41,5 @@ void screensaverTick(void);
 bool screensaverActive(void);
 /* starts it now, whatever the timeout (test harness) */
 void screensaverStart(void);
+/* ends it if on, without taking the next input as its wake-up (test harness) */
+void screensaverStop(void);

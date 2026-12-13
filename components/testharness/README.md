@@ -33,7 +33,7 @@ At start the harness says `TH> ready`.
 | `state` | `TH> state {...}`: the firmware's state as JSON |
 | `shot[:FILE]` | the display's contents as the menus drew them (also while the screensaver shows); `th.py` saves them as FILE |
 | `idle[:MS]` | wait until nothing was drawn for MS ms (default 300, at most 10 s) |
-| `saver` | start the screensaver now; any encoder action ends it |
+| `saver` | start the screensaver now; the next encoder command ends it |
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
 | `gate:N=MS` | trigger input N high for MS ms |
 | `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
@@ -53,6 +53,9 @@ nature (uptime, heap). It never includes the WiFi SSID, password or freesound AP
 Screenshots come from the copy of the screen in `components/display`, which every
 pixel the TFT library draws goes into (linker `--wrap` of its low-level functions). The
 transfer is run-length encoded and CRC-checked; a menu screen takes about 1 s.
+
+Encoder commands end the screensaver first, so their actions always reach the menus;
+for people, the action that wakes the screen is not passed on.
 
 The trigger, CV and audio commands work through hooks in the audio task (`TH_TRIG_LEVEL`,
 `TH_CV`, `TH_AUDIO_TAP` in `testharness.h`, code in `th_io.c`), which are empty in release
