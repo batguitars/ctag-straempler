@@ -24,6 +24,7 @@
 #include "ff.h"
 #include "cJSON.h"
 #include "fileio.h"
+#include "wave.h"
 
 static const char *TAG = "REC";
 
@@ -33,6 +34,10 @@ static const char *TAG = "REC";
 #define WRITER_PERIOD_MS 20
 
 static int16_t *ring;
+// the recording's peak file (wave.h), filled in by the audio task: min/max per block
+#define REC_MAX_S 300
+#define PEAK_BLOCKS ((REC_MAX_S * REC_SAMPLE_RATE + WAVE_BLOCK_FRAMES - 1) / WAVE_BLOCK_FRAMES)
+static int16_t *peaks;
 static atomic_uint head, tail;          // in samples, wrapping at 2^32 (RING_SAMPLES divides it)
 static atomic_int state = REC_IDLE;
 static atomic_uint stop_seq, stop_ack;  // recorder_stop() counts up; the audio task acknowledges
@@ -63,6 +68,7 @@ int recorder_arm(const rec_cfg_t *c)
     if (ring == NULL || st == REC_ARMED || st == REC_RECORDING || st == REC_SAVING) return -1;
     cfg = *c;
     if (cfg.max_s < 1) cfg.max_s = 1;
+    if (cfg.max_s > REC_MAX_S) cfg.max_s = REC_MAX_S;
     max_frames = (uint32_t)cfg.max_s * REC_SAMPLE_RATE;
     threshold = (int32_t)(32767.0f * powf(10.0f, cfg.threshold_db / 20.0f));
     atomic_store(&head, 0);
@@ -203,6 +209,10 @@ void recorder_audio_block(const int32_t *in, const int32_t *out, int n, const bo
                 if (cfg.mono) l = r = (int16_t)(((int32_t)l + r) / 2);
                 ring[(h + i * 2) % RING_SAMPLES] = l;
                 ring[(h + i * 2 + 1) % RING_SAMPLES] = r;
+                uint32_t fi = frames + i, b = fi / WAVE_BLOCK_FRAMES;
+                int16_t lo = l < r ? l : r, hi = l < r ? r : l;
+                if (fi % WAVE_BLOCK_FRAMES == 0 || lo < peaks[b * 2]) peaks[b * 2] = lo;
+                if (fi % WAVE_BLOCK_FRAMES == 0 || hi > peaks[b * 2 + 1]) peaks[b * 2 + 1] = hi;
             }
             atomic_store(&head, h + todo * 2);
             frames += todo;
@@ -315,6 +325,8 @@ static void finish(void)
     }
     saved_frames = file_bytes / 4;
     write_info(saved_name, saved_frames);
+    if (wave_peaks_write(saved_name, saved_frames, peaks, (saved_frames + WAVE_BLOCK_FRAMES - 1) / WAVE_BLOCK_FRAMES) != 0)
+        ESP_LOGW(TAG, "No peak file for %s (made when it is opened)", saved_name);
     ESP_LOGI(TAG, "Saved %s: %lu frames (%.1f s)%s", saved_name, (unsigned long)saved_frames,
              saved_frames / (float)REC_SAMPLE_RATE, cut_short ? ", cut short" : "");
     atomic_store(&state, REC_DONE);
@@ -368,7 +380,11 @@ void recorder_init(void)
 {
     if (ring) return;
     ring = heap_caps_malloc(RING_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    if (ring == NULL) {
+    peaks = heap_caps_malloc(PEAK_BLOCKS * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    if (ring == NULL || peaks == NULL) {
+        heap_caps_free(ring);
+        heap_caps_free(peaks);
+        ring = NULL;
         ESP_LOGE(TAG, "No memory for the recording buffer: recording is off");
         return;
     }

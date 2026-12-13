@@ -33,6 +33,10 @@
 #include "rest-api.h"
 #include "menu_config.h"
 #include "recorder.h"
+#include "wave.h"
+#include "mp3.h"
+#include "esp_timer.h"
+#include <stdlib.h>
 
 #define N_MAIN_MENUS 6
 
@@ -124,7 +128,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 // recording goes on; the top bar shows it). Settings are saved to CONFIG.JSN on leaving.
 static rec_cfg_t rec_cfg;
 static const char *const rec_start_labels[] = {"Press", "Gate 0", "Gate 1", "Threshold"};
-enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN };
+enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_EDIT };
 
 static void recordPrintValue(int row){
     char buf[24];
@@ -143,6 +147,7 @@ static void recordPrintValue(int row){
         case REC_ROW_THRESHOLD: snprintf(buf, sizeof(buf), "%d dB", rec_cfg.threshold_db); break;
         case REC_ROW_FORMAT:    snprintf(buf, sizeof(buf), "%s", rec_cfg.mono ? "Mono" : "Stereo"); break;
         case REC_ROW_MAXLEN:    snprintf(buf, sizeof(buf), "%d s", rec_cfg.max_s); break;
+        case REC_ROW_EDIT:      snprintf(buf, sizeof(buf), "Press: open"); break;
         default: return;
     }
     menuTFTPrintSettingValue(record_menus, &n_record_menus, record_menus[row], buf);
@@ -214,8 +219,22 @@ static void recordPrintStatus(int force){
     menuTFTPrintRecordStatus(n_record_menus, buf, error);
 }
 
+static int rec_dirty = 0;    // Rec settings changed since they were saved
+
+static void recordSaveSettings(void){
+    if(!rec_dirty) return;
+    cJSON *cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
+    if(settings){
+        storeRecordSettings(settings, &rec_cfg);
+        writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+        rec_dirty = 0;
+    }
+    cJSON_Delete(cfgData);
+}
+
 static int record_def_handler(int it_id, int event, void* event_data){
-    static int menu_pos = 0, selected = 0, loaded = 0, dirty = 0;
+    static int menu_pos = 0, selected = 0, loaded = 0;
     static rec_state_t shown_state = REC_IDLE;
     rec_status_t st;
     float pl, pr;
@@ -245,7 +264,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
             }else{
                 recordChangeValue(menu_pos, event == EV_FWD ? 1 : -1);
-                dirty = 1;
+                rec_dirty = 1;
             }
             break;
         case EV_SHORT_PRESS:
@@ -255,6 +274,10 @@ static int record_def_handler(int it_id, int event, void* event_data){
                 else if(st.state != REC_SAVING && recorder_arm(&rec_cfg) != 0) ESP_LOGE("MENU", "Recorder not available");
                 recordPrintValue(REC_ROW_RECORD);
                 recordPrintStatus(0);
+            }else if(menu_pos == REC_ROW_EDIT){
+                recorder_set_monitor(false, rec_cfg.source);
+                recordSaveSettings();
+                return M_REC_FILES;
             }else{
                 selected = !selected;
                 menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
@@ -274,18 +297,320 @@ static int record_def_handler(int it_id, int event, void* event_data){
             selected = 0;
             menu_pos = 0;
             recorder_set_monitor(false, rec_cfg.source);
-            if(dirty){
-                cJSON *cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-                cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
-                if(settings){
-                    storeRecordSettings(settings, &rec_cfg);
-                    writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-                    dirty = 0;
-                }
-                cJSON_Delete(cfgData);
-            }
+            recordSaveSettings();
             menuTFTFlushMenuDataRect();
             return M_MAIN;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// ---- Rec > Edit: the USR files, copying sounds in, the waveform view ----
+
+static char edit_name[72];          // the file the list shows selected / the view shows
+static char edit_seen_rec[16];      // the last recording the list has jumped to
+
+typedef struct { char **items; int count; } names_t;
+
+static void namesFree(names_t *n){
+    for(int i = 0; i < n->count; i++) free(n->items[i]);
+    free(n->items);
+    n->items = NULL;
+    n->count = 0;
+}
+
+static void namesAdd(names_t *n, const char *s){
+    char **it = realloc(n->items, (n->count + 1) * sizeof(char *));
+    if(it == NULL) return;
+    n->items = it;
+    n->items[n->count] = strdup(s);
+    if(n->items[n->count]) n->count++;
+}
+
+static int namesCmp(const void *a, const void *b){
+    return strcasecmp(*(char *const *)a, *(char *const *)b);
+}
+
+// the .RAW files in a directory (VFS path), without the extension, sorted
+static void namesFromDir(names_t *n, const char *dir){
+    list_t *l = list_create();
+    getFilesInDir(l, dir, ".RAW");
+    int first = n->count;
+    for(int i = 0; i < l->count; i++) namesAdd(n, (char *)list_get_item(l, i)->value);
+    list_free(l);
+    qsort(n->items + first, n->count - first, sizeof(char *), namesCmp);
+}
+
+#define EDIT_COPY_ITEM "+ Copy a sound"
+
+static int rec_files_def_handler(int it_id, int event, void* event_data){
+    static names_t files;   // [0]: EDIT_COPY_ITEM
+    static int sel = 0;
+    rec_status_t st;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            namesFree(&files);
+            namesAdd(&files, EDIT_COPY_ITEM);
+            namesFromDir(&files, "/sdcard/usr");
+            // a new recording: start on it
+            recorder_get_status(&st);
+            if(st.state == REC_DONE && strcmp(st.name, edit_seen_rec) != 0){
+                snprintf(edit_seen_rec, sizeof(edit_seen_rec), "%s", st.name);
+                snprintf(edit_name, sizeof(edit_name), "%s", st.name);
+            }
+            sel = files.count > 1 ? 1 : 0;
+            for(int i = 1; i < files.count; i++)
+                if(strcasecmp(files.items[i], edit_name) == 0) sel = i;
+            menuTFTPrintNameList("Edit: choose a sound", (const char *const *)files.items, files.count, sel);
+            TH_BROWSER(files.items[sel], sel, files.count);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            sel += event == EV_FWD ? 1 : -1;
+            if(sel >= files.count) sel = 0;
+            if(sel < 0) sel = files.count - 1;
+            menuTFTPrintNameList("Edit: choose a sound", (const char *const *)files.items, files.count, sel);
+            TH_BROWSER(files.items[sel], sel, files.count);
+            break;
+        case EV_SHORT_PRESS:
+            if(sel == 0) return M_REC_COPY;
+            snprintf(edit_name, sizeof(edit_name), "%s", files.items[sel]);
+            return M_WAVE;
+        case EV_LONG_PRESS:
+            namesFree(&files);
+            return M_RECORD;
+        default:
+            break;
+    }
+    return 0;
+}
+
+static void copyProgress(int pct){
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Copying... %d %%", pct);
+    menuTFTPrintLine(0, buf, 0);
+}
+
+// a copy of a Freesound sound (its RAW in /RAW, its information in /POOL) or of a USR file
+static int rec_copy_def_handler(int it_id, int event, void* event_data){
+    static names_t labels, ids;     // ids: "F<id>" for Freesound, "U<name>" for USR
+    static int sel = 0;
+    char src[96], jsn[96], pks[96], base[80], out[72];
+
+    switch(event){
+        case EV_ENTERED_MENU: {
+            namesFree(&labels);
+            namesFree(&ids);
+            names_t fs = {0}, usr = {0};
+            namesFromDir(&fs, "/sdcard/RAW");
+            namesFromDir(&usr, "/sdcard/usr");
+            for(int i = 0; i < fs.count; i++){
+                char lab[96];
+                snprintf(jsn, sizeof(jsn), "/sdcard/POOL/%s.JSN", fs.items[i]);
+                cJSON *j = readJSONFileAsCJSON(jsn);
+                cJSON *nm = cJSON_GetObjectItemCaseSensitive(j, "name");
+                snprintf(lab, sizeof(lab), "%s %s", fs.items[i], cJSON_IsString(nm) ? nm->valuestring : "");
+                cJSON_Delete(j);
+                namesAdd(&labels, lab);
+                snprintf(lab, sizeof(lab), "F%s", fs.items[i]);
+                namesAdd(&ids, lab);
+            }
+            for(int i = 0; i < usr.count; i++){
+                char lab[96];
+                snprintf(lab, sizeof(lab), "User: %s", usr.items[i]);
+                namesAdd(&labels, lab);
+                snprintf(lab, sizeof(lab), "U%s", usr.items[i]);
+                namesAdd(&ids, lab);
+            }
+            namesFree(&fs);
+            namesFree(&usr);
+            if(sel >= labels.count) sel = 0;
+            menuTFTPrintNameList("Copy which sound?", (const char *const *)labels.items, labels.count, sel);
+            if(labels.count) TH_BROWSER(ids.items[sel] + 1, sel, labels.count);
+            break;
+        }
+        case EV_FWD:
+        case EV_BWD:
+            if(labels.count == 0) break;
+            sel += event == EV_FWD ? 1 : -1;
+            if(sel >= labels.count) sel = 0;
+            if(sel < 0) sel = labels.count - 1;
+            menuTFTPrintNameList("Copy which sound?", (const char *const *)labels.items, labels.count, sel);
+            TH_BROWSER(ids.items[sel] + 1, sel, labels.count);
+            break;
+        case EV_SHORT_PRESS: {
+            if(labels.count == 0) break;
+            const char *id = ids.items[sel] + 1;
+            int fs = ids.items[sel][0] == 'F', r;
+            if(fs && mp3NeedsConversion(id)){
+                // decoded before sample rate conversion existed: its RAW plays at the wrong speed
+                menuTFTPrintLine(0, "Choose it for a slot first", 1);
+                break;
+            }
+            if(fs){
+                snprintf(src, sizeof(src), "/RAW/%s.RAW", id);
+                snprintf(jsn, sizeof(jsn), "/sdcard/POOL/%s.JSN", id);
+                snprintf(base, sizeof(base), "FS_%s", id);
+            }else{
+                snprintf(src, sizeof(src), "/USR/%s.RAW", id);
+                snprintf(jsn, sizeof(jsn), "/sdcard/USR/%s.JSN", id);
+                snprintf(pks, sizeof(pks), "/USR/%s.PKS", id);
+                snprintf(base, sizeof(base), "%s", id);
+            }
+            copyProgress(0);
+            r = wave_copy(src, jsn, fs ? NULL : pks, base, !fs, out, sizeof(out), copyProgress);
+            if(r != 0){
+                menuTFTPrintLine(0, "Copy failed", 1);
+                break;
+            }
+            snprintf(edit_name, sizeof(edit_name), "%s", out);
+            namesFree(&labels);
+            namesFree(&ids);
+            return M_REC_FILES;
+        }
+        case EV_LONG_PRESS:
+            namesFree(&labels);
+            namesFree(&ids);
+            return M_REC_FILES;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// The waveform: turning moves the cursor (two columns a step; at an edge the view moves
+// by half a screen), a press switches turning to zooming around the cursor and back.
+static wave_peaks_t wave_pk;
+static int16_t wave_min[WAVE_COLS], wave_max[WAVE_COLS];
+static uint32_t wave_start, wave_len;
+static int wave_cursor, wave_zoom_mode;
+
+static uint32_t waveCursorFrame(void){
+    return wave_start + (uint32_t)((uint64_t)wave_cursor * wave_len / WAVE_COLS);
+}
+
+// all: the three lines; else only the cursor's (what a cursor move changes)
+static void waveInfo(int all){
+    char buf[48];
+    float sr = (float)REC_SAMPLE_RATE;
+    snprintf(buf, sizeof(buf), "Cursor %.3f s", waveCursorFrame() / sr);
+    menuTFTPrintLine(WAVE_INFO_ROW, buf, 0);
+    if(!all) return;
+    snprintf(buf, sizeof(buf), "View %.2f-%.2f of %.2f s", wave_start / sr,
+             (wave_start + wave_len < wave_pk.frames ? wave_start + wave_len : wave_pk.frames) / sr, wave_pk.frames / sr);
+    menuTFTPrintLine(WAVE_INFO_ROW + 1, buf, 0);
+    menuTFTPrintLine(WAVE_INFO_ROW + 2, wave_zoom_mode ? "Turn: zoom   Press: cursor" : "Turn: cursor   Press: zoom", 0);
+}
+
+static void waveReport(int draw_ms){
+    TH_WAVE(edit_name, wave_pk.frames, wave_start, wave_len, waveCursorFrame(), wave_zoom_mode, draw_ms);
+}
+
+static void waveRedraw(int full){
+    int64_t t0 = esp_timer_get_time();
+    if(wave_columns(edit_name, &wave_pk, wave_start, wave_len, WAVE_COLS, wave_min, wave_max) != 0)
+        ESP_LOGE("MENU", "Waveform of %s: card read failed", edit_name);
+    int64_t t1 = esp_timer_get_time();
+    menuTFTPrintWave(edit_name, wave_min, wave_max, wave_cursor, full);
+    int64_t t2 = esp_timer_get_time();
+    waveInfo(1);
+    int64_t t3 = esp_timer_get_time();
+    int ms = (int)((t3 - t0) / 1000);
+    ESP_LOGI("MENU", "Waveform drawn in %d ms (view %lu frames: data %d, wave %d, text %d ms)", ms,
+             (unsigned long)wave_len, (int)((t1 - t0) / 1000), (int)((t2 - t1) / 1000), (int)((t3 - t2) / 1000));
+    waveReport(ms);
+}
+
+// the whole file in view, or WAVE_COLS frames for a shorter one
+static uint32_t waveFullLen(void){
+    return wave_pk.frames > WAVE_COLS ? wave_pk.frames : WAVE_COLS;
+}
+
+static void peaksProgress(int pct){
+    char buf[40];
+    snprintf(buf, sizeof(buf), "Reading the sound... %d %%", pct);
+    menuTFTPrintLine(1, buf, 0);
+}
+
+static int wave_def_handler(int it_id, int event, void* event_data){
+    int old;
+    switch(event){
+        case EV_ENTERED_MENU:
+            if(wave_peaks_load(edit_name, &wave_pk) != 0){
+                menuTFTFlushMenuDataRect();
+                menuTFTPrintLine(0, edit_name, 0);
+                peaksProgress(0);
+                if(wave_peaks_build(edit_name, peaksProgress) != 0 || wave_peaks_load(edit_name, &wave_pk) != 0){
+                    menuTFTPrintLine(1, "Cannot read this sound", 1);
+                    vTaskDelay(pdMS_TO_TICKS(1500));
+                    return M_REC_FILES;
+                }
+            }
+            wave_start = 0;
+            wave_len = waveFullLen();
+            wave_cursor = 0;
+            wave_zoom_mode = 0;
+            waveRedraw(1);
+            break;
+        case EV_FWD:
+        case EV_BWD: {
+            int dir = event == EV_FWD ? 1 : -1;
+            if(wave_zoom_mode){
+                uint32_t cf = waveCursorFrame(), full = waveFullLen();
+                uint32_t len = dir > 0 ? wave_len / 2 : wave_len * 2;
+                if(len < WAVE_COLS) len = WAVE_COLS;
+                if(len >= full){
+                    len = full;
+                }
+                if(len == wave_len) break;
+                // keep the cursor's frame under the cursor
+                int64_t start = (int64_t)cf - (int64_t)wave_cursor * len / WAVE_COLS;
+                if(start + len > full) start = (int64_t)full - len;
+                if(start < 0) start = 0;
+                wave_start = (uint32_t)start;
+                wave_len = len;
+                wave_cursor = (int)((uint64_t)(cf - wave_start) * WAVE_COLS / wave_len);
+                if(wave_cursor >= WAVE_COLS) wave_cursor = WAVE_COLS - 1;
+                waveRedraw(0);
+                break;
+            }
+            old = wave_cursor;
+            wave_cursor += 2 * dir;
+            uint32_t full = waveFullLen();
+            if(wave_cursor < 0 || wave_cursor >= WAVE_COLS){
+                // at an edge: move the view by half a screen, if there is more
+                int64_t shift = (int64_t)wave_len / 2 * dir, start = (int64_t)wave_start + shift;
+                if(start + wave_len > full) start = (int64_t)full - wave_len;
+                if(start < 0) start = 0;
+                int moved = (int)(((int64_t)start - wave_start) * WAVE_COLS / (int64_t)wave_len);
+                wave_start = (uint32_t)start;
+                wave_cursor -= moved;
+                if(wave_cursor < 0) wave_cursor = 0;
+                if(wave_cursor >= WAVE_COLS) wave_cursor = WAVE_COLS - 1;
+                if(moved != 0){
+                    waveRedraw(0);
+                    break;
+                }
+            }
+            if(wave_cursor != old){
+                menuTFTWaveColumn(old, wave_min, wave_max, -1);
+                menuTFTWaveColumn(wave_cursor, wave_min, wave_max, wave_cursor);
+                waveInfo(0);
+                waveReport(-1);
+            }
+            break;
+        }
+        case EV_SHORT_PRESS:
+            wave_zoom_mode = !wave_zoom_mode;
+            waveInfo(1);
+            waveReport(-1);
+            break;
+        case EV_LONG_PRESS:
+            wave_peaks_free(&wave_pk);
+            TH_WAVE(NULL, 0, 0, 0, 0, 0, -1);
+            return M_REC_FILES;
         default:
             break;
     }
@@ -2804,6 +3129,12 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
 
     menusys_new_item(_ms, M_RECORD);
     menusys_item_set_default_cb(_ms, M_RECORD, record_def_handler);
+        menusys_new_item(_ms, M_REC_FILES);
+        menusys_item_set_default_cb(_ms, M_REC_FILES, rec_files_def_handler);
+            menusys_new_item(_ms, M_REC_COPY);
+            menusys_item_set_default_cb(_ms, M_REC_COPY, rec_copy_def_handler);
+            menusys_new_item(_ms, M_WAVE);
+            menusys_item_set_default_cb(_ms, M_WAVE, wave_def_handler);
 
     menusys_new_item(_ms, M_PRESET);
     menusys_item_set_default_cb(_ms, M_PRESET, preset_def_handler);  

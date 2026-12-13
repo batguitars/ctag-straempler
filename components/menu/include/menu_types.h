@@ -43,7 +43,10 @@ typedef enum{
     M_PRESET_BANK_LOAD,
     M_PRESET_BANK_NEW,
     M_PRESET_BANK_DELETE,
-    M_RECORD
+    M_RECORD,
+    M_REC_FILES,
+    M_REC_COPY,
+    M_WAVE
 } menu_ids_t;
 
 typedef enum{

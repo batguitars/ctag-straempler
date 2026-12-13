@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `feaa131`, the recorder
-(2026-12-13): the Rec tab works on the module. The test build:
+Currently flashed: **release build** of `recording` at `730dbec` plus the uncommitted
+waveform view (2026-12-13): the Rec tab works on the module. The test build:
 `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -144,6 +144,53 @@ are markers stored with the file, slices chosen by CV or trigger, level control 
    - **Screen:** waveform, slice markers, playhead, cursor; encoder moves the cursor,
      zoom reads only the visible part from the card.
    - Measure the TFT's redraw speed.
+   - **Decisions** (2026-12-13, by the user): opened from the Rec tab (an "Edit" row
+     with a list of the USR files; after a recording it starts on the new one); works on
+     USR files only, with copying of sounds (Freesound ones too) into USR, so a copy can
+     be edited.
+   - **Status** (branch `recording`, uncommitted; simulator and module):
+     - `components/audio/wave.c`: peak files `/USR/<name>.PKS` (min/max of L and R per
+       512 frames; "PKS1" header). The recorder fills them in while recording; for other
+       files they are made the first time the file is opened (progress shown). Columns
+       come from the peak file when a column spans 512 frames or more, otherwise from
+       the visible part of the RAW (at most 312 x 512 frames, 640 KB).
+     - Rec > Edit: "+ Copy a sound" and the USR files, sorted. The copy list shows the
+       Freesound sounds (id and name) and the USR files; a copy is `FS_<id>` or
+       `<name>_2`, `_3`..., written as `.TMP` and renamed when complete, its JSN keeping
+       the original's author, URL and license (`tags_s` made from Freesound's tag list,
+       `copied_from` added). A Freesound RAW decoded before sample rate conversion
+       existed is refused ("choose it for a slot first").
+     - The waveform: 312 columns, L and R together; turning moves the cursor 2 columns a
+       step (at an edge the view moves half a screen), a press switches turning to
+       zooming (x2 a step, around the cursor, down to 1 frame per column); long press
+       back. Info: cursor time, view, mode. Columns are stretched to meet their
+       neighbour, so steep slopes stay connected. Each redraw's time is logged (data,
+       waveform, text) and in `state` (`info.wave_draw_ms`).
+     - **TFT speed** (module, 2026-12-13): drawn a column at a time (two SPI transfers
+       each) a screen took 230 ms plus reading. Now the waveform area goes out in 4-row
+       strips from a DMA-capable buffer (the library sends larger buffers by DMA, which
+       cannot read PSRAM): 43 ms, close to the SPI bus's limit for 112 KB; the three info
+       lines 27 ms; opening (clearing the screen) 130 ms. A zoom step: 77 ms deep in,
+       up to 168 ms where the RAW is read (235 KB, 96 ms; the peak file is used down to
+       256 frames a column). A cursor step redraws two columns and one text line.
+     - **Module test** (2026-12-13): the 808 upload (2.66 s) and 909KICK (1.14 s, peak
+       file built on opening: 50411 frames) shown and zoomed down to 1 frame a column;
+       the cursor position exact (60 columns = 9694 frames); a Freesound sound (24940,
+       7.05 s, 1.2 MB) copied to FS_24940 and shown, then deleted. The two uploads keep
+       their new .PKS files. Release build of `recording` flashed (web page 200).
+     - **Bug found on the module:** copying crashed it (heap assert in newlib's
+       `tzset`, from `f_open`). Cause: a FatFS `FIL` is over 4 KB here (4096-byte
+       sectors from wear levelling, a cache per file), and `copy_file` had two on the UI
+       task's 8 KB stack; the overflow overwrote memory below it. The simulator's
+       threads have megabyte stacks, so CI could not see it. Fixed: `wave.c` allocates
+       its `FIL`s on the heap (the recorder's was static already). Older code with
+       `FIL`s on the stack: the upload handler (one) and the MP3 decoder (two); they
+       work, their tasks having larger stacks, but are worth knowing about.
+     - Harness `state`: `wave` (name, frames, start, len, cursor, mode). CI phase 8 (all
+       passing): the list starts on a new recording; length, zoom (x8) and cursor
+       (exact frames); both kinds of peak files equal to the RAW's peaks; the copies
+       identical, the Freesound copy's JSN keeping author, URL, license.
+     - Not yet: slice markers and playhead (with step 3).
 3. **Trimming and chopping:**
    - **Start/end** as markers in the JSN; "Trim" writes a new file, the original stays.
    - **Slices:** up to 32 markers in the JSN. Manual (cursor, press adds, long press
@@ -260,6 +307,11 @@ and on the module.
   `reboot:nowifi` the web server started 3.1 s after boot, `state` offline, 79 s offline
   without a reset or error (retries every 10 s); a normal reboot connected (IP at 5.5 s,
   time set, mDNS started, web page 200). Release build flashed back.
+
+- The screensaver returns to the main menu when it ends. On the module's card its
+  timeout is short, so harness tests on the module that pause between steps can find
+  themselves back on the main menu; keep a module test in one `th.py` call or check
+  `state` first.
 
 - `idle` cannot be used on the slot file browser: its text scrolls, so the screen never
   stays unchanged; use `wait` there.

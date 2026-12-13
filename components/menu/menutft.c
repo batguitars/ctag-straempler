@@ -18,6 +18,7 @@
 #include "freertos/timers.h"
 #include "strampler_version.h"
 #include "recorder.h"
+#include "esp_heap_caps.h"
 #include <math.h>
 
 //definitions for element highlighting and selection
@@ -1691,4 +1692,109 @@ void menuTFTPrintRecordStatus(int first_row, const char *text, int error){
     _fg = error ? TFT_RED : TFT_WHITE;
     TFT_print((char *)text, 4, y);
     _fg = TFT_WHITE;
+}
+
+// ---- Rec > Edit: name lists and the waveform view ----
+
+// a list of names with the selected one framed; scrolls so the selection stays visible.
+// title: the first row (NULL: none)
+void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    TFT_fillWindow(TFT_BLACK);
+    const int rh = TFT_getfontheight() + 3;
+    int y = 3;
+    _bg = TFT_BLACK;
+    if(title){
+        _fg = TFT_LIGHTGREY;
+        TFT_print((char *)title, 4, y);
+        y += rh + 2;
+    }
+    int rows = (_height - (TFT_getfontheight() + 9) - y) / rh;
+    int first = sel - rows / 2;
+    if(first > count - rows) first = count - rows;
+    if(first < 0) first = 0;
+    for(int i = first; i < count && i < first + rows; i++, y += rh){
+        _fg = TFT_WHITE;
+        TFT_print((char *)names[i], 6, y);
+        if(i == sel) TFT_drawRect(2, y - 2, _width - 6, rh + 1, TFT_CYAN);
+    }
+    if(count == 0){
+        _fg = TFT_LIGHTGREY;
+        TFT_print("(empty)", 6, y);
+    }
+}
+
+// one line of text in the menu area, at row (0 = first), cleared first
+void menuTFTPrintLine(int row, const char *text, int error){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    int y = 3 + (TFT_getfontheight() + 3) * row;
+    TFT_fillRect(0, y, _width, TFT_getfontheight() + 2, TFT_BLACK);
+    _bg = TFT_BLACK;
+    _fg = error ? TFT_RED : TFT_WHITE;
+    TFT_print((char *)text, 4, y);
+    _fg = TFT_WHITE;
+}
+
+#define WAVE_TOP 26
+#define WAVE_H   120
+#define WAVE_STRIP_ROWS 4      // rows per transfer: 312 x 4 x 3 bytes fits one DMA descriptor
+
+static int waveY(int v){
+    return WAVE_H / 2 - 1 - (v * (WAVE_H / 2 - 1)) / 32768;    // 0..WAVE_H-1
+}
+
+// The waveform area is sent as pixel strips (a column at a time would take two SPI
+// transfers per column: 230 ms for a screen on the module). From internal RAM: the
+// library sends larger buffers by DMA, which cannot read PSRAM.
+static void waveSend(int col0, int ncols, const int16_t *mins, const int16_t *maxs, int cursor){
+    static color_t *strip;
+    if(strip == NULL) strip = heap_caps_malloc(WAVE_COLS * WAVE_STRIP_ROWS * sizeof(color_t), MALLOC_CAP_DMA);
+    if(strip == NULL) return;
+    int y0[WAVE_COLS], y1[WAVE_COLS];
+    for(int c = 0; c < ncols; c++){
+        int i = col0 + c;
+        if(mins[i] > maxs[i]){ y0[c] = y1[c] = -1; continue; }   // past the end: a dot on the centre line
+        y0[c] = waveY(maxs[i]);
+        y1[c] = waveY(mins[i]);
+        // reach the previous column, so steep slopes stay connected
+        if(i > 0 && mins[i - 1] <= maxs[i - 1]){
+            int p0 = waveY(maxs[i - 1]), p1 = waveY(mins[i - 1]);
+            if(y1[c] < p0) y1[c] = p0;          // all above the previous column
+            if(y0[c] > p1) y0[c] = p1;          // all below it
+        }
+    }
+    const int top = TFT_getfontheight() + 9 + WAVE_TOP;   // screen coordinates
+    const int mid = WAVE_H / 2 - 1;
+    for(int r0 = 0; r0 < WAVE_H; r0 += WAVE_STRIP_ROWS){
+        int rows = WAVE_H - r0 < WAVE_STRIP_ROWS ? WAVE_H - r0 : WAVE_STRIP_ROWS;
+        color_t *p = strip;
+        for(int r = r0; r < r0 + rows; r++){
+            for(int c = 0; c < ncols; c++){
+                if(col0 + c == cursor) *p++ = TFT_YELLOW;
+                else if(y0[c] < 0) *p++ = r == mid ? TFT_DARKGREY : TFT_BLACK;
+                else *p++ = r >= y0[c] && r <= y1[c] ? TFT_GREEN : TFT_BLACK;
+            }
+        }
+        disp_select();
+        send_data(WAVE_X0 + col0, top + r0, WAVE_X0 + col0 + ncols - 1, top + r0 + rows - 1, ncols * rows, strip);
+        disp_deselect();
+    }
+}
+
+// redraws one column (the cursor, if cursor == col)
+void menuTFTWaveColumn(int col, const int16_t *mins, const int16_t *maxs, int cursor){
+    if(col < 0 || col >= WAVE_COLS) return;
+    waveSend(col, 1, mins, maxs, cursor);
+}
+
+// full: clear the menu area and write the name first (when the view opens)
+void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs, int cursor, int full){
+    if(full){
+        TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+        TFT_fillWindow(TFT_BLACK);
+        _bg = TFT_BLACK;
+        _fg = TFT_LIGHTGREY;
+        TFT_print((char *)name, 4, 3);
+    }
+    waveSend(0, WAVE_COLS, mins, maxs, cursor);
 }

@@ -58,6 +58,14 @@ void menuTFTPrintTimezone(const char** items, const int* n_items, const char *la
 void menuTFTPrintSettingValue(const char** items, const int* n_items, const char *row, const char *label);
 void menuTFTPrintRecordMeter(int first_row, float peak_l, float peak_r, int force);
 void menuTFTPrintRecordStatus(int first_row, const char *text, int error);
+// Rec > Edit
+#define WAVE_COLS 312          // waveform columns, from x = WAVE_X0
+#define WAVE_X0   4
+#define WAVE_INFO_ROW 8        // first text row below the waveform
+void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel);
+void menuTFTPrintLine(int row, const char *text, int error);
+void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs, int cursor, int full);
+void menuTFTWaveColumn(int col, const int16_t *mins, const int16_t *maxs, int cursor);
 void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int);
 void menuTFTInitPlaymodeIndicators();
 void menuTFTPrintADSRCurve(adsr_data_t* data);

@@ -28,8 +28,9 @@ static const char *const menu_names[] = {
     "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
+    "rec_files", "rec_copy", "wave",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_RECORD - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_WAVE - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -52,6 +53,27 @@ void th_browser_hook(const char *name, int index, int count)
     portEXIT_CRITICAL(&br_lock);
 }
 
+/* the waveform view (TH_WAVE in menu.c) */
+static portMUX_TYPE wv_lock = portMUX_INITIALIZER_UNLOCKED;
+static char wv_name[72];
+static uint32_t wv_frames, wv_start, wv_len, wv_cursor;
+static int wv_zoom, wv_draw_ms, wv_on;
+
+void th_wave_hook(const char *name, uint32_t frames, uint32_t start, uint32_t len, uint32_t cursor, int zoom_mode,
+                  int draw_ms)
+{
+    portENTER_CRITICAL(&wv_lock);
+    wv_on = name != NULL;
+    snprintf(wv_name, sizeof(wv_name), "%s", name ? name : "");
+    wv_frames = frames;
+    wv_start = start;
+    wv_len = len;
+    wv_cursor = cursor;
+    wv_zoom = zoom_mode;
+    if (draw_ms >= 0) wv_draw_ms = draw_ms;
+    portEXIT_CRITICAL(&wv_lock);
+}
+
 char *th_state_json(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -60,7 +82,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_RECORD ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_WAVE ? menu_names[id - M_MAIN] : "?");
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
 
@@ -97,6 +119,24 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(br, "count", count);
     }
 
+    char wname[72];
+    uint32_t wv[4];
+    int wz, wd, won;
+    portENTER_CRITICAL(&wv_lock);
+    snprintf(wname, sizeof(wname), "%s", wv_name);
+    wv[0] = wv_frames; wv[1] = wv_start; wv[2] = wv_len; wv[3] = wv_cursor;
+    wz = wv_zoom; wd = wv_draw_ms; won = wv_on;
+    portEXIT_CRITICAL(&wv_lock);
+    if (won) {
+        cJSON *w = cJSON_AddObjectToObject(root, "wave");
+        cJSON_AddStringToObject(w, "name", wname);
+        cJSON_AddNumberToObject(w, "frames", wv[0]);
+        cJSON_AddNumberToObject(w, "start", wv[1]);
+        cJSON_AddNumberToObject(w, "len", wv[2]);
+        cJSON_AddNumberToObject(w, "cursor", wv[3]);
+        cJSON_AddStringToObject(w, "mode", wz ? "zoom" : "cursor");
+    }
+
     rec_status_t rs;
     recorder_get_status(&rs);
     cJSON *rec = cJSON_AddObjectToObject(root, "recorder");
@@ -110,6 +150,7 @@ char *th_state_json(void)
     cJSON_AddNumberToObject(info, "uptime_ms", (double)(esp_timer_get_time() / 1000));
     cJSON_AddNumberToObject(info, "heap_free", esp_get_free_heap_size());
     cJSON_AddNumberToObject(info, "heap_min_free", esp_get_minimum_free_heap_size());
+    if (won) cJSON_AddNumberToObject(info, "wave_draw_ms", wd);   /* the waveform view's last full redraw */
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

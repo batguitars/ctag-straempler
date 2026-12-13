@@ -70,8 +70,14 @@ void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 #if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
 void th_browser_hook(const char *name, int index, int count);
 #define TH_BROWSER(name, index, count) th_browser_hook((name), (index), (count))
+/* the waveform view (Rec > Edit): file, its frames, the view, the cursor, the last redraw's time;
+   name NULL: the view was left */
+void th_wave_hook(const char *name, uint32_t frames, uint32_t start, uint32_t len, uint32_t cursor, int zoom_mode, int draw_ms);
+#define TH_WAVE(name, frames, start, len, cursor, zoom_mode, draw_ms) \
+    th_wave_hook((name), (frames), (start), (len), (cursor), (zoom_mode), (draw_ms))
 #else
 #define TH_BROWSER(name, index, count) ((void)0)
+#define TH_WAVE(name, frames, start, len, cursor, zoom_mode, draw_ms) ((void)0)
 #endif
 
 /* Hooks in the audio task (audio.c): in test builds and the simulator only. */

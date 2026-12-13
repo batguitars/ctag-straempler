@@ -18,6 +18,10 @@ and checks:
     stopped by a press, the gate or the maximum length (exact); a threshold not reached and
     cancelled leaves no file; mono; the files' content, names and JSN; the settings kept in
     CONFIG.JSN; a recording chosen for a slot plays
+  - Rec > Edit: the list starts on a new recording; the waveform view's length, zoom and
+    cursor; peak files equal to the RAW's peaks (written while recording, or made when an
+    upload is first opened); copies of a Freesound sound and of a recording, identical,
+    the copy's JSN keeping author, URL and license
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -462,7 +466,7 @@ def main():
     def rms_of(x):
         return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
 
-    # Rec menu rows: 0 Record, 1 Source, 2 Start, 3 Threshold, 4 Format, 5 Max length; a
+    # Rec menu rows: 0 Record, 1 Source, 2 Start, 3 Threshold, 4 Format, 5 Max length, 6 Edit; a
     # press on Record starts/stops, on the others it edits (encoder) and a press ends that
     r = Run(sim, img, "7-record", audio_in=tone)
     r.do("wait:2500 idle")
@@ -477,7 +481,7 @@ def main():
     r.do("press wait:800 state")                                # stays armed: the tone is below
     r.do("press wait:300 state")                                # cancelled: nothing saved
     r.do("fwd:2 press fwd:1 press fwd:2 press fwd:1 press")     # Start -> Press; Format -> Mono
-    r.do("fwd:1 press bwd:4 press fwd:1")                       # Max length 60 -> 5 s; back to Record
+    r.do("fwd:1 press bwd:4 press fwd:2")                       # Max length 60 -> 5 s; past Edit to Record
     r.do("press wait:6000 state")                               # 4: stops by itself after 5 s
     r.do("long idle state")                                     # back to main: settings saved
     # REC_0001 into slot 1 (main is still on Rec), then play it
@@ -534,6 +538,88 @@ def main():
     rec_cfg = cfg.get("settings", {}).get("record")
     check(rec_cfg == {"source": "input", "start": "press", "threshold_db": -6, "mono": True, "max_s": 5},
           f"the Rec settings are kept in CONFIG.JSN ({rec_cfg})")
+
+    print("== 8: Rec > Edit: the file list, the waveform view, peak files, copies of sounds")
+
+    def peaks_of_raw(path, block=512):
+        L, R = read_raw(path)
+        out = []
+        for b in range(0, len(L), block):
+            lo = min(min(L[b:b + block]), min(R[b:b + block]))
+            hi = max(max(L[b:b + block]), max(R[b:b + block]))
+            out.append((lo, hi))
+        return len(L), out
+
+    def read_pks(path):
+        data = open(path, "rb").read()
+        if data[:4] != b"PKS1":
+            return None
+        frames, block, n = struct.unpack("<III", data[4:16])
+        v = struct.unpack("<%dh" % (2 * n), data[16:16 + 4 * n])
+        return frames, list(zip(v[0::2], v[1::2]))
+
+    r = Run(sim, img, "8-edit", audio_in=tone)
+    r.do("wait:2500 idle")
+    r.do("fwd:3 long idle press wait:1000 press wait:600")      # Rec: a new recording, REC_0005
+    r.do("bwd:1 press idle state")                              # Edit (the last row): the list
+    st_list = r.states()[-1] if r.states() else {}
+    found = browse_to(r, "", "REC_0001")
+    r.do("press wait:500 idle state")                           # its waveform
+    r.do("press fwd:3 idle state")                              # zoom in 3 times (x8)
+    r.do("press fwd:10 idle state")                             # cursor: 10 steps of 2 columns
+    r.do("long idle")
+    found_up = browse_to(r, "", "ci_upload")                    # an upload: no peak file yet
+    r.do("press wait:1000 idle state long idle")
+    found_copy = browse_to(r, "", "+ Copy a sound")
+    r.do("press idle")
+    found_fs = browse_to(r, "", "578526")
+    r.do("press wait:1500 idle state")                          # copied: the list, on the copy
+    browse_to(r, "", "+ Copy a sound")
+    r.do("press idle")
+    found_usr = browse_to(r, "", "REC_0001")
+    r.do("press wait:1500 idle state")
+    r.finish()
+    s = r.states()
+    br = st_list.get("browser", {})
+    check(st_list.get("menu_name") == "rec_files" and br.get("name") == "REC_0005",
+          f"Edit opens the list on the new recording ({st_list.get('menu_name')}, {br})")
+    check(found and found_up and found_copy and found_fs and found_usr, "the lists show the sounds")
+    waves = [x["wave"] for x in s if x.get("menu_name") == "wave" and "wave" in x]
+    d = export(sim, img, "card-8")
+    f1 = find(d, "USR/REC_0001.RAW")
+    frames1 = os.path.getsize(f1) // 4 if f1 else -1
+    if len(waves) >= 4:
+        w0, wz, wc, wu = waves[:4]
+        check(w0["name"] == "REC_0001" and w0["frames"] == frames1 and w0["start"] == 0 and w0["len"] == frames1,
+              f"the waveform shows all of REC_0001 ({w0}; {frames1} frames)")
+        check(wz["mode"] == "zoom" and wz["len"] == frames1 // 8 and wz["start"] == 0,
+              f"zoomed in x8 around the cursor ({wz})")
+        check(wc["mode"] == "cursor" and wc["cursor"] == 20 * wz["len"] // 312,
+              f"the cursor moved 20 columns ({wc['cursor']}; {20 * wz['len'] // 312})")
+        check(wu["name"] == "ci_upload" and wu["frames"] == 4410, f"the upload's waveform ({wu})")
+    else:
+        check(False, f"four waveform states ({len(waves)})")
+    for name in ("REC_0005", "ci_upload"):
+        raw, pks = find(d, f"USR/{name}.RAW"), find(d, f"USR/{name}.PKS")
+        got = read_pks(pks) if pks else None
+        check(raw is not None and got is not None and got == peaks_of_raw(raw),
+              f"{name}.PKS holds the RAW's peaks ({'made while recording' if name.startswith('REC') else 'made when opened'})")
+    names = [x.get("browser", {}).get("name") for x in s if x.get("menu_name") == "rec_files"]
+    check("FS_578526" in names and "REC_0001_2" in names, f"the list goes to each copy ({names[-2:]})")
+    fs_raw, fs_copy = find(d, "RAW/578526.RAW"), find(d, "USR/FS_578526.RAW")
+    check(fs_copy is not None and open(fs_copy, "rb").read() == open(fs_raw, "rb").read(),
+          "the Freesound copy USR/FS_578526.RAW is identical to RAW/578526.RAW")
+    jf = find(d, "USR/FS_578526.JSN")
+    j = json.load(open(jf)) if jf else {}
+    pool = json.load(open(find(d, "POOL/578526.JSN")))
+    check(j.get("id") == "FS_578526" and all(j.get(k) == pool.get(k) for k in ("username", "url", "license"))
+          and j.get("tags_s") and j.get("copied_from") == "/RAW/578526.RAW",
+          f"its JSN keeps the author, URL and license, with the new name and tags_s "
+          f"({ {k: j.get(k) for k in ('id', 'username', 'license', 'tags_s')} })")
+    u_copy = find(d, "USR/REC_0001_2.RAW")
+    check(u_copy is not None and open(u_copy, "rb").read() == open(f1, "rb").read() and find(d, "USR/REC_0001_2.JSN"),
+          "the copy of REC_0001 is REC_0001_2, identical, with a JSN")
+    check(not [n for n in os.listdir(os.path.dirname(f1)) if n.upper().endswith(".TMP")], "no .TMP files left")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
