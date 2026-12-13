@@ -78,7 +78,7 @@ Only in test builds (`sdkconfig.test`, `build-test/`); release builds are unchan
 
 ## Open issues
 
-- A clean release build has 7 compiler warnings, down from 14 (uncommitted: unused code
+- A clean release build has 7 compiler warnings, down from 14 (`5035afd`: unused code
   in `audio.c` removed, its machine code byte-identical; `storage.c` unmounts with
   `esp_vfs_fat_sdcard_unmount`). Left: the legacy ADC and I2S drivers (moving to the
   new ones means reworking timing-critical audio code), and in the TFT library
