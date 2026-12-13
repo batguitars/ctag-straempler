@@ -10,7 +10,8 @@
  *   fwd[:N] bwd[:N]   turn the encoder N steps
  *   press long        short / long press
  *   wait:MS           pause
- *   state             reply with the firmware's state as JSON
+ *   state             reply with the firmware's state as JSON (with "browser": the file
+ *                     the last file browser showed)
  *   shot[:FILE]       send the display's contents as the menus drew them (also while the
  *                     screensaver shows); th.py saves them as FILE
  *   idle[:MS]         wait until nothing was drawn for MS ms (default 300; at most 10 s)
@@ -61,6 +62,15 @@ void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
 void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
 void th_audio_report(void);
+
+/* Hook in the file browsers (menu.c): the file shown, reported by "state" as
+ * "browser": {"name", "index", "count"}. In test builds and the simulator only. */
+#if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
+void th_browser_hook(const char *name, int index, int count);
+#define TH_BROWSER(name, index, count) th_browser_hook((name), (index), (count))
+#else
+#define TH_BROWSER(name, index, count) ((void)0)
+#endif
 
 /* Hooks in the audio task (audio.c): in test builds and the simulator only. */
 #if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)

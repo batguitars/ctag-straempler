@@ -28,6 +28,7 @@
 #include "preset.h"
 #include "wifi.h"
 #include "esp_wifi.h"
+#include "testharness.h"
 #include "timer_utils.h"
 #include "rest-api.h"
 #include "menu_config.h"
@@ -1148,6 +1149,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             info = readJSONFileAsCJSON(buf);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(id, currentFile, file_list->count);
             break;
         case EV_FWD:
             currentFile++;
@@ -1158,6 +1160,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             info = readJSONFileAsCJSON(buf);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(id, currentFile, file_list->count);
             break;
         case EV_BWD:
             currentFile--;
@@ -1168,6 +1171,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             info = readJSONFileAsCJSON(buf);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(id, currentFile, file_list->count);
             break;
         case EV_SHORT_PRESS:
             cJSON_Delete(info);
@@ -1240,6 +1244,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             info = readJSONFileAsCJSON(buf);
             //ESP_LOGI("Menu", "JSON String %s", cJSON_Print(info));
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(name, currentFile, file_list->count);
             break;
         case EV_TIMER_REPEATING_FAST:
             if(info)menuTFTAnimateFileBrowser(info);
@@ -1252,6 +1257,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             info = readJSONFileAsCJSON(buf);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(name, currentFile, file_list->count);
             break;
         case EV_BWD:
             currentFile--;
@@ -1261,6 +1267,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             info = readJSONFileAsCJSON(buf);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
+            TH_BROWSER(name, currentFile, file_list->count);
             break;
         case EV_SHORT_PRESS:
             name = (char*)list_get_item(file_list, currentFile)->value;

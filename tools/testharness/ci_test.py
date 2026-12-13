@@ -212,6 +212,21 @@ class Run:
         return [s for r in self.results for s in r.states]
 
 
+def browse_to(run, nav, name):
+    """opens a file browser (nav) and turns the encoder until it shows the sound name (the
+    browser's order is the card's directory order, which tests must not assume); False if
+    it is not there"""
+    r = run.do(nav + " state")
+    for _ in range(64):
+        br = (r.states[-1].get("browser") if r and r.states else None) or {}
+        if br.get("name") == name:
+            return True
+        if not br or br.get("index", 0) >= br.get("count", 0) or not run.ok:
+            return False
+        r = run.do("fwd:1 wait:300 state")
+    return False
+
+
 def sounds(rows):
     return any(row[3] > 0 for row in rows)
 
@@ -361,14 +376,14 @@ def main():
     code, body = web("PUT", "/drop_sample", upload,
                       {"Name": "ci upload", "Description": "from ci_test.py", "Tags": "ci"})
     check(code == 200, f"upload of a sample: {code} {body[:80]!r}")
-    # the downloaded sound in slot 1: its RAW is made (and converted from 48 kHz) when chosen;
-    # the browser starts at slot 1's sound (the first) and wraps back to the newest
-    r.do(SLOT1 + " bwd:1 wait:500 press wait:4000")
+    # the downloaded sound in slot 1: its RAW is made (and converted from 48 kHz) when chosen
+    check(browse_to(r, SLOT1, str(FAKE.SOUND)), f"the slot browser lists {FAKE.SOUND}")
+    r.do("press wait:4000")
     r.do(LEAVE + " state")
     r.do("rec:800 gate:1=400 audio")
     r.finish()
     s = r.states()
-    check(bool(s) and s[0]["slots"][0]["name"] == str(FAKE.SOUND), f"slot 1 holds {FAKE.SOUND}")
+    check(bool(s) and s[-1]["slots"][0]["name"] == str(FAKE.SOUND), f"slot 1 holds {FAKE.SOUND}")
     check(r.logged("Converting 48000 Hz to 44100 Hz"), "the download is converted when chosen")
     check(r.audio() and sounds(r.audio()[0]), "slot 1 plays the download")
     d = export(sim, img, "card-5")

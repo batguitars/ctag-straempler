@@ -4,6 +4,7 @@
  * "info"; everything else should match after the same commands on the same SD card.
  * Never includes the WiFi SSID, password or freesound API key.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
@@ -36,6 +37,20 @@ static void copy_string(cJSON *to, const char *name, const cJSON *from)
     if (cJSON_IsString(it)) cJSON_AddStringToObject(to, name, it->valuestring);
 }
 
+/* the file the last file browser showed (TH_BROWSER in menu.c) */
+static portMUX_TYPE br_lock = portMUX_INITIALIZER_UNLOCKED;
+static char br_name[96];
+static int br_index = -1, br_count;
+
+void th_browser_hook(const char *name, int index, int count)
+{
+    portENTER_CRITICAL(&br_lock);
+    snprintf(br_name, sizeof(br_name), "%s", name ? name : "");
+    br_index = index;
+    br_count = count;
+    portEXIT_CRITICAL(&br_lock);
+}
+
 char *th_state_json(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -65,6 +80,20 @@ char *th_state_json(void)
         copy_string(root, "preset", settings);
         copy_string(root, "timezone", settings);
         cJSON_Delete(cfg);
+    }
+
+    char name[96];
+    int index, count;
+    portENTER_CRITICAL(&br_lock);
+    snprintf(name, sizeof(name), "%s", br_name);
+    index = br_index;
+    count = br_count;
+    portEXIT_CRITICAL(&br_lock);
+    if (index >= 0) {
+        cJSON *br = cJSON_AddObjectToObject(root, "browser");
+        cJSON_AddStringToObject(br, "name", name);
+        cJSON_AddNumberToObject(br, "index", index);
+        cJSON_AddNumberToObject(br, "count", count);
     }
 
     cJSON *info = cJSON_AddObjectToObject(root, "info");
