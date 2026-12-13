@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository and submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Install build dependencies
@@ -36,7 +36,7 @@ jobs:
         run: python3 tools/testharness/ci_test.py --sim-binary sim/build/straempler-sim --out ci-out
       - name: Keep the logs and card images
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-out
           path: ci-out

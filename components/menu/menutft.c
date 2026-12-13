@@ -229,7 +229,7 @@ void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
         snprintf(s, 64, "slot%d", i+1);
         slot = cJSON_GetObjectItemCaseSensitive(slotObj, "name")->valuestring;
         snprintf(s, 64, "Slot #%d: %s", i + 1, slot);
-        bbox_t *bbox = (bbox_t*)calloc(sizeof(bbox_t), 1);
+        bbox_t *bbox = (bbox_t*)calloc(1, sizeof(bbox_t));
         bbox->x = 2; bbox->y = (TFT_getfontheight()+3)*_cur_row;
         bbox->w = TFT_getStringWidth(s) + 4; bbox->h = TFT_getfontheight() + 4;
         list_add_element(_bbox_list, (void*)bbox);
