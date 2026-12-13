@@ -20,9 +20,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake libsdl2-dev zlib1g-dev
+      - name: Get ESP-IDF's FatFS and cJSON (the simulator compiles them)
+        run: |
+          git clone --depth 1 --branch v5.5.6 https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/esp-idf"
+          git -C "$RUNNER_TEMP/esp-idf" submodule update --init --depth 1 components/json/cJSON
       - name: Build the simulator
         run: |
-          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Debug -DIDF_PATH="$RUNNER_TEMP/esp-idf"
           cmake --build sim/build -j"$(nproc)"
       - name: Unit tests
         run: ctest --test-dir sim/build --output-on-failure
