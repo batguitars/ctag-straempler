@@ -535,7 +535,12 @@ and on the module.
   lowest, PSRAM free, uptime, the last start's reason, Freesound (key set, the last
   request's HTTP status; never the key). Figures from `sysinfo.h` (firmware: `wifi.c`;
   simulator: fixed stand-ins). The card is read only when page 2 opens. Release IRAM
-  unchanged.
+  unchanged. On the module page 2 took 2-3 s to appear (the user): `f_getfree` scans the
+  whole FAT when the card's free count is not recorded, and two folders are counted, all
+  before drawing. Now (`101f796`) a task of its own reads the card; the page shows at
+  once with "reading..." and the result follows at the next refresh, kept for the next
+  visit. Lines are rewritten only when their text changes, cleared first (spaces did not
+  cover proportional letters).
 - **Module session step 6** (2026-12-14, test build, WiFi code out of IRAM): 1 MB upload
   2.4 s (434 KB/s); WAV download 3.2 s (323 KB/s), the same bytes; markers round trip
   (cue points 11025, 22050, 33075); Freesound search "piano" 30 results in 2.5 s, a
