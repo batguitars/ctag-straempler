@@ -458,7 +458,7 @@ and on the module.
      IRAM unchanged. Before: recording read the input without sending it to the output
      (nothing muted), heard only with External In on.
 
-- **Web upload of any audio file** (2026-12-14, uncommitted; simulator, Firefox): the page
+- **Web upload of any audio file** (2026-12-14, `a4f1ee3`; simulator, Firefox): the page
   decodes the chosen file in the browser (anything it can play: WAV, MP3, FLAC, OGG,
   M4A...) at 44.1 kHz (`OfflineAudioContext` resamples), writes 16 bit stereo (mono to
   both sides, more than two channels: the first two) and uploads that; a `.raw` file is
@@ -470,7 +470,7 @@ and on the module.
   frames, cues 11025/22050/33075, 1 kHz, level kept, L = R; 44.1 kHz stereo 440 Hz
   unchanged; the CI card's MP3 decoded. CI phase 13: `Slices` "100,50,30000,999999,200"
   stored as [100, 30000]; an upload without it has no markers.
-- **WAV downloads carry the markers** (2026-12-14, uncommitted): a sound's slices go into
+- **WAV downloads carry the markers** (2026-12-14, `a4f1ee3`): a sound's slices go into
   the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
   DAW and come back as slices when the file is uploaded again. The page reads a cue's
   sample offset, or its position when that is 0. Conversion now rounds, so 16 bit
@@ -478,7 +478,7 @@ and on the module.
   intact, the RIFF size right; no cue chunk without markers. In headless Firefox, a WAV
   downloaded from the simulator converts back with slices [100, 30000] and every sample
   unchanged.
-- **Kits** (2026-12-14, uncommitted; the user chose: joined into one file, up to 16
+- **Kits** (2026-12-14, `a4f1ee3`; the user chose: joined into one file, up to 16
   sounds, one slice per sound): Rec > Edit's list has "+ Make a kit" after "+ Copy a
   sound". Its list: "= Make the kit (n sounds)", "< Take the last one out", then the USR
   sounds; a press adds one (the same one may come again), the title shows how many and
@@ -488,7 +488,7 @@ and on the module.
   cancels. CI phase 14: three tones, one with start/end markers, joined byte for byte,
   slices at the joints; in slot 1 in Slice mode a CV picks each and it plays at its own
   pitch. Edit's list starts on the first file (index 2 now).
-- **Harness `tab:NAME`** (2026-12-14, uncommitted): to a main-menu tab from anywhere (long
+- **Harness `tab:NAME`** (2026-12-14, `a4f1ee3`): to a main-menu tab from anywhere (long
   presses to the main menu, then the encoder and a press, as a person would); `state`
   reports the main menu's `tab`. The main menu keeps its tab between visits, which sent a
   module test's `fwd:3` to Sample instead of Rec. CI phase 12 uses it.
@@ -531,7 +531,7 @@ and on the module.
     and the check measured the pitch in the file across both (the slice played right).
     It now measures the longest unbroken stretch; two full runs passed.
 
-- IRAM (2026-12-14, uncommitted; simulator, QEMU): was nearly full (3.7 KB left). With
+- IRAM (2026-12-14, `9574173`; simulator, QEMU): was nearly full (3.7 KB left). With
   the PSRAM cache workaround, ESP-IDF keeps much of libc in IRAM by default
   (`CONFIG_SPIRAM_CACHE_LIB*_IN_IRAM`), only so it can run while the flash cache is off.
   This firmware never calls those functions then (its interrupt handlers call no libc),
