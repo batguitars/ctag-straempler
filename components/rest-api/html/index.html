@@ -49,8 +49,10 @@
 
     <section>
         <h2>Upload your own sample</h2>
-        <p class="note">Only 16 bit 44.1 kHz raw stereo audio files work; create them for example with
-           <a href="https://www.audacityteam.org/" target="_blank" rel="noopener">Audacity</a>.</p>
+        <p class="note">Any audio file this browser can play (WAV, MP3, FLAC, OGG, M4A...) is converted here
+           to the module's format (44.1 kHz, 16 bit, stereo; mono is copied to both sides) before it is sent.
+           Cue markers in a WAV file become slices (Rec &rarr; Edit, Slice play mode).
+           A <code>.raw</code> file (16 bit 44.1 kHz stereo) is sent as it is.</p>
         <p class="note">Uploaded files go to the module's User folder: assign them on the module under
            Slot &rarr; User. The module's top bar shows the upload progress.</p>
         <form id="upload_form">
@@ -67,7 +69,8 @@
                     <td><label for="tags">Tags (max. 32 chars):</label></td>
                     <td><input type="text" id="tags" maxlength="32" placeholder="Lush, warm, long"></td>
                 </tr>
-                <tr><td colspan="2"><input type="file" id="file1"></td></tr>
+                <tr><td colspan="2"><input type="file" id="file1" accept="audio/*,.raw,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff"></td></tr>
+                <tr><td colspan="2"><p id="file_info" class="note"></p></td></tr>
                 <tr><td colspan="2"><input type="button" id="upload_btn" value="Upload"></td></tr>
                 <tr><td colspan="2"><progress id="progressBar" value="0" max="100"></progress></td></tr>
                 <tr><td colspan="2"><h3 id="status"></h3></td></tr>
@@ -231,17 +234,93 @@
 
     /* ---------- upload ---------- */
 
+    /* ---------- conversion to the module's format ---------- */
+
+    var RATE = 44100;
+
+    // a file name as the module stores it: [A-Za-z0-9_-], spaces to _, at most 64
+    function cleanName(n) {
+        return n.replace(/\.[^.]*$/, "").replace(/ /g, "_").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    }
+
+    // the cue points of a WAV file, in its own sample frames, and its sample rate
+    // ({rate, cues: []}; no cues for other files)
+    function wavCues(buf) {
+        var v = new DataView(buf), res = { rate: 0, cues: [] };
+        if (buf.byteLength < 12 || v.getUint32(0, false) !== 0x52494646 || v.getUint32(8, false) !== 0x57415645)
+            return res;                                    // not RIFF....WAVE
+        for (var p = 12; p + 8 <= buf.byteLength;) {
+            var id = v.getUint32(p, false), len = v.getUint32(p + 4, true);
+            if (id === 0x666d7420 && len >= 8) res.rate = v.getUint32(p + 12, true);        // "fmt "
+            if (id === 0x63756520 && len >= 4) {                                         // "cue "
+                var n = v.getUint32(p + 8, true);
+                for (var i = 0; i < n && p + 12 + i * 24 + 24 <= buf.byteLength; i++)
+                    // the sample offset; some programs fill in only the position
+                    res.cues.push(v.getUint32(p + 12 + i * 24 + 20, true) || v.getUint32(p + 12 + i * 24 + 4, true));
+            }
+            p += 8 + len + (len & 1);
+        }
+        return res;
+    }
+
+    // decodes any audio the browser knows, at 44.1 kHz: {raw: Int16Array (L,R,...), frames,
+    // channels and rate of the file, slices: frames at 44.1 kHz}
+    function convertAudio(buf) {
+        var cue = wavCues(buf);
+        var ctx = new OfflineAudioContext(2, RATE, RATE);  // decoding resamples to the context's rate
+        return ctx.decodeAudioData(buf.slice(0)).then(function (ab) {
+            var n = ab.length, out = new Int16Array(n * 2);
+            var l = ab.getChannelData(0), r = ab.numberOfChannels > 1 ? ab.getChannelData(1) : l;
+            for (var i = 0; i < n; i++) {
+                var a = Math.max(-1, Math.min(1, l[i])), b = Math.max(-1, Math.min(1, r[i]));
+                // rounded, so 16 bit audio at 44.1 kHz passes through unchanged
+                out[i * 2] = Math.round(a < 0 ? a * 32768 : a * 32767);
+                out[i * 2 + 1] = Math.round(b < 0 ? b * 32768 : b * 32767);
+            }
+            var srcRate = cue.rate || RATE, slices = [];
+            cue.cues.map(function (c) { return Math.round(c * RATE / srcRate); })
+                .sort(function (x, y) { return x - y; })
+                .forEach(function (f) {
+                    if (f > 0 && f < n && slices.indexOf(f) < 0 && slices.length < 32) slices.push(f);
+                });
+            return { raw: out, frames: n, channels: ab.numberOfChannels, rate: cue.rate, slices: slices };
+        });
+    }
+
+    var converted = null;      // the chosen file, converted: {blob, slices} (null: send the file)
+
     _("file1").addEventListener("change", function () {
-        var file = _("file1").files[0].name;
-        // the module keeps only letters, digits, - and _ (spaces become _)
-        file = file.replace(/\.[^.]*$/, "").replace(/ /g, "_").replace(/[^A-Za-z0-9_-]/g, "").substring(0, 64);
-        _("filename").value = file;
+        var file = _("file1").files[0];
+        converted = null;
+        setText("file_info", "");
+        if (!file) return;
+        _("filename").value = cleanName(file.name);   // the module keeps [A-Za-z0-9_-]
+        if (/\.raw$/i.test(file.name)) {
+            setText("file_info", "Raw file: sent as it is (" + (file.size / 176400).toFixed(1) + " s)");
+            return;
+        }
+        _("upload_btn").disabled = true;
+        setText("file_info", "Converting…");
+        file.arrayBuffer().then(convertAudio).then(function (c) {
+            converted = { blob: new Blob([c.raw.buffer], { type: "audio/raw" }), slices: c.slices };
+            setText("file_info", "Ready: " + (c.frames / RATE).toFixed(2) + " s, " +
+                    (c.channels === 1 ? "mono (to both sides)" : c.channels + " channels" + (c.channels > 2 ? " (the first two used)" : "")) +
+                    (c.rate && c.rate !== RATE ? ", " + c.rate + " Hz converted to 44100 Hz" : "") +
+                    (c.slices.length ? ", " + c.slices.length + " slice marker(s) from its cue points" : ""), "ok");
+        }).catch(function () {
+            setText("file_info", "This browser cannot read that file as audio", "error");
+            _("file1").value = "";
+        }).finally(function () { _("upload_btn").disabled = false; });
     });
 
     _("upload_btn").addEventListener("click", function () {
         var file = _("file1").files[0];
         if (typeof file === "undefined") {
-            setText("status", "Set file first!");
+            setText("status", "Choose a file first");
+            return;
+        }
+        if (!/\.raw$/i.test(file.name) && converted === null) {
+            setText("status", "The file is not converted (see above)", "error");
             return;
         }
         var ajax = new XMLHttpRequest();
@@ -251,11 +330,12 @@
         ajax.addEventListener("abort", function () { setText("status", "Upload aborted"); }, false);
         ajax.open("PUT", "/drop_sample");
         ajax.setRequestHeader("Content-Type", "audio/raw");
-        ajax.setRequestHeader("Name", _("filename").value);
+        ajax.setRequestHeader("Name", _("filename").value || cleanName(file.name));
         ajax.setRequestHeader("Description", _("description").value);
         ajax.setRequestHeader("Tags", _("tags").value);
-        // send the raw file bytes: the module writes the request body to the SD card as-is
-        ajax.send(file);
+        if (converted && converted.slices.length) ajax.setRequestHeader("Slices", converted.slices.join(","));
+        // the module writes the body to the card as it is: the converted audio, or the raw file
+        ajax.send(converted ? converted.blob : file);
     });
 
     function progressHandler(event) {
@@ -276,6 +356,9 @@
         _("description").value = "";
         _("tags").value = "";
         _("file1").value = "";
+        setText("file_info", "");
+        converted = null;
+        loadSounds();
     }
 
     /* ---------- your sounds ---------- */

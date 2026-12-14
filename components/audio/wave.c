@@ -605,3 +605,85 @@ int wave_rename(const char *from, const char *to)
     ESP_LOGI(TAG, "Renamed %s to %s", from, to);
     return 0;
 }
+
+int wave_kit(const char *const *names, int n, char *out, size_t out_sz, wave_progress_t progress)
+{
+    char nn[16], path[96], tmp[96];
+    FILINFO fi;
+    if (n < 1 || n > WAVE_KIT_MAX) return -1;
+    nn[0] = 0;
+    for (int k = 1; k < 10000 && !nn[0]; k++) {
+        snprintf(path, sizeof(path), "/USR/KIT_%04d.RAW", k);
+        if (f_stat(path, &fi) == FR_NO_FILE) snprintf(nn, sizeof(nn), "KIT_%04d", k);
+    }
+    if (!nn[0]) return -1;
+    // the parts: each sound's start..end, and the total for the progress
+    uint32_t from[WAVE_KIT_MAX], len[WAVE_KIT_MAX], total = 0;
+    for (int i = 0; i < n; i++) {
+        snprintf(path, sizeof(path), "/USR/%s.RAW", names[i]);
+        if (!wave_name_ok(names[i]) || f_stat(path, &fi) != FR_OK) return -1;
+        wave_marks_t m;
+        wave_marks_load(names[i], (uint32_t)(fi.fsize / 4), &m);
+        from[i] = m.start;
+        len[i] = m.end - m.start;
+        if (len[i] == 0) return -1;
+        total += len[i];
+    }
+    FIL *src = fil_new(), *dst = fil_new();
+    void *buf = chunk_alloc();
+    snprintf(tmp, sizeof(tmp), "/USR/%s.TMP", nn);
+    int ok = src && dst && buf && f_open(dst, tmp, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK;
+    bool dst_open = ok;
+    wave_marks_t marks = {.start = 0, .end = total, .n = 0};
+    uint32_t done = 0;
+    int last_pct = -1;
+    for (int i = 0; ok && i < n; i++) {
+        if (i > 0) wave_marks_add(&marks, done);
+        snprintf(path, sizeof(path), "/USR/%s.RAW", names[i]);
+        ok = f_open(src, path, FA_READ) == FR_OK;
+        if (!ok) break;
+        ok = f_lseek(src, (FSIZE_t)from[i] * 4) == FR_OK;
+        uint32_t left = len[i] * 4;
+        while (ok && left > 0) {
+            UINT want = left < CHUNK_BYTES ? left : CHUNK_BYTES, br, bw;
+            ok = f_read(src, buf, want, &br) == FR_OK && br == want &&
+                 f_write(dst, buf, br, &bw) == FR_OK && bw == br;
+            left -= br;
+            int pct = (int)(((uint64_t)done * 4 + len[i] * 4 - left) * 100 / ((uint64_t)total * 4));
+            if (progress && pct != last_pct) progress(last_pct = pct);
+        }
+        f_close(src);
+        done += len[i];
+    }
+    if (dst_open) ok = f_close(dst) == FR_OK && ok;
+    heap_caps_free(src);
+    heap_caps_free(dst);
+    free(buf);
+    snprintf(path, sizeof(path), "/USR/%s.RAW", nn);
+    if (!ok || f_rename(tmp, path) != FR_OK) {
+        f_unlink(tmp);
+        return -1;
+    }
+    // its information: the sounds it holds, in order
+    char list[WAVE_KIT_MAX * (USR_NAME_MAX + 2) + 1] = "";
+    for (int i = 0; i < n; i++) {
+        size_t used = strlen(list);
+        snprintf(list + used, sizeof(list) - used, "%s%s", i ? ", " : "", names[i]);
+    }
+    write_new_jsn(NULL, nn, "kit_of", list, &marks);
+    char jsn[96];
+    snprintf(jsn, sizeof(jsn), "/sdcard/USR/%s.JSN", nn);
+    cJSON *j = readJSONFileAsCJSON(jsn);
+    if (cJSON_IsObject(j)) {
+        char d[160];
+        snprintf(d, sizeof(d), "Kit of %d sounds: %s", n, list);
+        cJSON_DeleteItemFromObjectCaseSensitive(j, "description");
+        cJSON_AddStringToObject(j, "description", d);
+        writeJSONObject(jsn, j);
+    }
+    cJSON_Delete(j);
+    wave_peaks_build(nn, NULL);     // if it fails, it is made when the file is opened
+    snprintf(out, out_sz, "%s", nn);
+    ESP_LOGI(TAG, "Kit %s: %d sounds, %lu frames", nn, n, (unsigned long)total);
+    return 0;
+}

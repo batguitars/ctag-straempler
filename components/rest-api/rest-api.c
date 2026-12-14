@@ -33,6 +33,7 @@ static esp_err_t http_404_error_handler(httpd_req_t *req, httpd_err_code_t err){
 // Longest name for an uploaded sample (FatFS has long file names enabled). The player's
 // path buffer (audio_types.h fname) must hold "/USR/" + name + ".RAW".
 #define USR_NAME_MAX 64
+#define UPLOAD_MAX_SLICES 32    // slice markers in an upload or a download (wave.h WAVE_MAX_SLICES)
 
 // Builds a safe file base name from an untrusted header value: only [A-Za-z0-9_-] are
 // kept (spaces become '_'), so the name can't contain path separators or "..", and it is
@@ -71,6 +72,30 @@ static volatile int upload_state = UPLOAD_IDLE, upload_progress = 0;
 void restAPIGetUploadStatus(int *state, int *progress){
     *state = upload_state;
     *progress = upload_progress;
+}
+
+// The optional "Slices" header of an upload: slice markers in frames, comma separated (the
+// web page sends a WAV's cue points). Stored as the JSN's "edit" (as Rec > Edit does);
+// out-of-range or unordered values are dropped, at most 32 (wave.h WAVE_MAX_SLICES).
+static int parseSlices(httpd_req_t *req, uint32_t frames, uint32_t *out){
+    size_t len = httpd_req_get_hdr_value_len(req, "Slices");
+    if(len == 0 || len > 1024) return 0;
+    char *buf = malloc(len + 1);
+    if(buf == NULL) return 0;
+    int n = 0;
+    if(httpd_req_get_hdr_value_str(req, "Slices", buf, len + 1) == ESP_OK){
+        char *p = buf;
+        while(*p && n < UPLOAD_MAX_SLICES){
+            char *end;
+            unsigned long v = strtoul(p, &end, 10);
+            if(end == p) break;
+            if(v > 0 && v < frames && (n == 0 || v > out[n - 1])) out[n++] = (uint32_t)v;
+            p = end;
+            while(*p == ',' || *p == ' ') p++;
+        }
+    }
+    free(buf);
+    return n;
 }
 
 static esp_err_t drop_sample_receive(httpd_req_t *req){
@@ -187,6 +212,19 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     free(buf);
     heap_caps_free(raw_file);
 
+    {
+        uint32_t frames = (uint32_t)(content_len + pad) / 4, slices[UPLOAD_MAX_SLICES];
+        int n = parseSlices(req, frames, slices);
+        if(n > 0){
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "start", 0);
+            cJSON_AddNumberToObject(e, "end", frames);
+            cJSON *a = cJSON_AddArrayToObject(e, "slices");
+            for(int i = 0; i < n; i++) cJSON_AddItemToArray(a, cJSON_CreateNumber(slices[i]));
+            cJSON_AddItemToObject(root, "edit", e);
+            ESP_LOGI(TAG, "Upload with %d slice marker(s)", n);
+        }
+    }
     // these fields may be populated with user values in future
     cJSON_AddStringToObject(root, "username", "myself");
     cJSON_AddStringToObject(root, "url", "local");
@@ -504,20 +542,45 @@ static esp_err_t sound_wav_handler(httpd_req_t *req){
         fclose(f);
         return send_error_json(req, "500 Internal Server Error", "out of memory");
     }
-    uint8_t h[44];
-    const uint32_t data = size, rate = 44100;
-    memcpy(h, "RIFF", 4); h[4] = (36 + data); h[5] = (36 + data) >> 8; h[6] = (36 + data) >> 16; h[7] = (36 + data) >> 24;
-    memcpy(h + 8, "WAVEfmt ", 8);
-    const uint8_t fmt[16] = {16, 0, 0, 0, 1, 0, 2, 0, rate & 0xff, rate >> 8, 0, 0,
-                             (rate * 4) & 0xff, (rate * 4) >> 8, (rate * 4) >> 16, 0};
-    memcpy(h + 16, fmt, 16);
-    h[32] = 4; h[33] = 0; h[34] = 16; h[35] = 0;
-    memcpy(h + 36, "data", 4); h[40] = data; h[41] = data >> 8; h[42] = data >> 16; h[43] = data >> 24;
+    // the sound's slice markers (Rec > Edit) as a cue chunk, so they survive a DAW and come
+    // back as slices when the file is uploaded again
+    uint32_t cues[UPLOAD_MAX_SLICES];
+    int n_cues = 0;
+    {
+        char jpath[sizeof(USR_DIR) + USR_NAME_MAX + 8];
+        snprintf(jpath, sizeof(jpath), USR_DIR "/%s.JSN", name);
+        cJSON *j = readJSONFileAsCJSON(jpath);
+        const cJSON *sl = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "edit"), "slices"), *v;
+        cJSON_ArrayForEach(v, sl){
+            if(n_cues < UPLOAD_MAX_SLICES && cJSON_IsNumber(v) && v->valuedouble > 0 && v->valuedouble < size / 4 &&
+               (n_cues == 0 || (uint32_t)v->valuedouble > cues[n_cues - 1]))
+                cues[n_cues++] = (uint32_t)v->valuedouble;
+        }
+        cJSON_Delete(j);
+    }
+    const uint32_t data = size, rate = 44100, cue_len = n_cues ? 8 + 4 + 24 * n_cues : 0;
+    uint8_t h[44 + 12 + 24 * UPLOAD_MAX_SLICES], *p = h;
+    #define PUT32(v) do { uint32_t _v = (v); *p++ = _v; *p++ = _v >> 8; *p++ = _v >> 16; *p++ = _v >> 24; } while(0)
+    #define PUT16(v) do { uint16_t _v = (v); *p++ = _v; *p++ = _v >> 8; } while(0)
+    memcpy(p, "RIFF", 4); p += 4; PUT32(36 + cue_len + data);
+    memcpy(p, "WAVEfmt ", 8); p += 8; PUT32(16);
+    PUT16(1); PUT16(2); PUT32(rate); PUT32(rate * 4); PUT16(4); PUT16(16);
+    if(n_cues){
+        memcpy(p, "cue ", 4); p += 4; PUT32(4 + 24 * n_cues); PUT32(n_cues);
+        for(int i = 0; i < n_cues; i++){
+            PUT32(i + 1); PUT32(cues[i]);               // id, position
+            memcpy(p, "data", 4); p += 4;               // in the data chunk
+            PUT32(0); PUT32(0); PUT32(cues[i]);         // chunk start, block start, sample offset
+        }
+    }
+    memcpy(p, "data", 4); p += 4; PUT32(data);
+    #undef PUT32
+    #undef PUT16
     char disp[USR_NAME_MAX + 40];
     snprintf(disp, sizeof(disp), "attachment; filename=\"%s.wav\"", name);
     httpd_resp_set_type(req, "audio/wav");
     httpd_resp_set_hdr(req, "Content-Disposition", disp);
-    esp_err_t err = httpd_resp_send_chunk(req, (const char *)h, sizeof(h));
+    esp_err_t err = httpd_resp_send_chunk(req, (const char *)h, p - h);
     long left = size;
     while(err == ESP_OK && left > 0){
         size_t n = fread(buf, 1, left < 4096 ? left : 4096, f);

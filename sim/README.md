@@ -131,6 +131,7 @@ console), plus a few of the simulator's own:
 |---|---|
 | `fwd[:N]`, `bwd[:N]` | turn the encoder N steps (default 1) |
 | `press`, `long` | short press, long press (encoder commands end the screensaver first) |
+| `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |
 | `idle[:MS]` | wait until the display has not changed for MS ms (default 300) |
 | `saver` | start the screensaver |

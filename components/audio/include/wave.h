@@ -65,6 +65,12 @@ void wave_grid(const char *name, wave_marks_t *m, int parts);
 // transients between start and end from the peak file: a block much louder than the ones
 // before it. sensitivity 0 (few) .. 2 (many). Returns the markers found.
 int wave_auto_slices(const char *name, const wave_peaks_t *p, wave_marks_t *m, int sensitivity);
+// a kit: up to WAVE_KIT_MAX USR sounds joined (each from its start to its end marker) into
+// a new /USR/KIT_nnnn, with a slice at each joint, so slice i is sound i. out: its name.
+// 0 on success, -1 on errors.
+#define WAVE_KIT_MAX 16
+int wave_kit(const char *const *names, int n, char *out, size_t out_sz, wave_progress_t progress);
+
 // deletes /USR/<name>.RAW, its JSN and PKS; 0 on success
 int wave_delete(const char *name);
 // renames a USR sound (RAW, PKS, JSN; the JSN's name and id follow); 0 on success, -2 if

@@ -32,7 +32,7 @@ and checks:
     a CV on the matrix destination V0 Slice picks one; each slice sounds at its own pitch
   - managing recordings: the web page's sound list and WAV download (USR sounds only),
     Delete (asks first, refused for a sound in a slot), Rename (the slot and markers follow)
-  - the button rule (short: open/select, long: one step back), Rec > Monitor
+  - the button rule (short: open/select, long: one step back), Rec > Monitor, kits
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -1008,6 +1008,10 @@ def main():
         ("long idle", "settings"),                      # cancelled
         ("long idle", "more"),
         ("long idle", "main"),
+        ("tab:rec idle", "record"),                     # the harness's tab: from anywhere
+        ("press idle tab:more idle", "more"),
+        ("tab:play idle", "play"),
+        ("tab:main idle", "main"),
     ]
     got = []
     for keys, want in steps:
@@ -1041,6 +1045,14 @@ def main():
     r.do("press idle")                                           # back in: the setting kept
     r.do("rec:500 audio state")
     r.do("bwd:2 press fwd:1 press idle long idle")               # Monitor off again
+    # an upload with slice markers (the web page sends a WAV's cue points): kept in order
+    # and in range (50 comes too late, 999999 is past the end, 200 too late)
+    sliced = struct.pack("<hh", 3000, -3000) * 44100
+    code_s, _ = web("PUT", "/drop_sample", sliced, {"Name": "ci_sliced", "Slices": "100,50,30000,999999,200"})
+    code_n, _ = web("PUT", "/drop_sample", sliced[:400], {"Name": "ci_plain"})
+    # downloads carry the markers back as cue points
+    code_ws, wav_s = web("GET", "/api/sounds/wav?name=ci_sliced")
+    code_wp, wav_p = web("GET", "/api/sounds/wav?name=ci_plain")
     r.finish()
     a = r.audio()
     mon = [x.get("recorder", {}).get("monitor") for x in r.states() if "recorder" in x]
@@ -1056,6 +1068,91 @@ def main():
         check(tone_ok(lv[3]) and mon[3] is True, f"Source Input again: monitoring ({lv[3]})")
         check(silent(lv[4]) and mon[4] is False, f"the Rec screen left: no monitoring ({lv[4][:2]})")
         check(tone_ok(lv[5]) and mon[5] is True, f"the setting is kept: on again in the Rec screen ({lv[5]})")
+    d = export(sim, img, "card-13")
+    js = find(d, "USR/ci_sliced.JSN")
+    edit = (json.load(open(js)).get("edit") if js else None)
+    check(code_s == 200 and edit == {"start": 0, "end": 44100, "slices": [100, 30000]},
+          f"an upload's Slices header becomes its markers, ordered and in range ({code_s}, {edit})")
+    jp = find(d, "USR/ci_plain.JSN")
+    check(code_n == 200 and jp is not None and "edit" not in json.load(open(jp)),
+          "an upload without Slices has no markers")
+
+    def wav_chunks(b):
+        """{chunk id: bytes} of a WAV file, and whether the RIFF size matches"""
+        out, p = {}, 12
+        while p + 8 <= len(b):
+            cid, ln = b[p:p + 4], struct.unpack("<I", b[p + 4:p + 8])[0]
+            out[cid] = b[p + 8:p + 8 + ln]
+            p += 8 + ln + (ln & 1)
+        return out, len(b) >= 12 and struct.unpack("<I", b[4:8])[0] == len(b) - 8 and p == len(b)
+    ch_s, ok_s = wav_chunks(wav_s)
+    ch_p, ok_p = wav_chunks(wav_p)
+    cue = ch_s.get(b"cue ", b"")
+    pts = [struct.unpack("<II4sIII", cue[4 + 24 * i:28 + 24 * i]) for i in range(struct.unpack("<I", cue[:4])[0])] if cue else []
+    check(code_ws == 200 and ok_s and [(x[1], x[2], x[5]) for x in pts] == [(100, b"data", 100), (30000, b"data", 30000)]
+          and ch_s.get(b"data") == sliced,
+          f"a download carries the markers as cue points ({[(x[1], x[5]) for x in pts]}), the audio intact")
+    check(code_wp == 200 and ok_p and b"cue " not in ch_p and ch_p.get(b"data") == sliced[:400],
+          "a sound without markers downloads without a cue chunk")
+
+    print("== 14: kits: sounds joined into one file, a slice each (one with start and end markers)")
+    def tone_raw(hz, secs, amp=8000):
+        return b"".join(struct.pack("<hh", v, v) for v in
+                        (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
+    parts = {"kit_a": tone_raw(330, 0.3), "kit_b": tone_raw(550, 0.5), "kit_c": tone_raw(770, 0.3)}
+    # kit_b's start and end markers: 0.1-0.4 s (the kit takes that part)
+    jsn_b = os.path.join(OUT, "kit_b.JSN")
+    with open(jsn_b, "w") as f:
+        json.dump({"name": "kit_b.raw", "id": "kit_b", "description": "", "tags_s": "", "username": "myself",
+                   "url": "local", "license": "own license",
+                   "edit": {"start": 4410, "end": 17640, "slices": []}}, f)
+    r = Run(sim, img, "14-kit")
+    r.do("wait:4000 idle")
+    codes = [web("PUT", "/drop_sample", d, {"Name": n})[0] for n, d in parts.items()]
+    r.do(f"put:/USR/kit_b.JSN={jsn_b}")
+    ok_nav = browse_to(r, "tab:rec bwd:1 press idle", "+ Make a kit")
+    r.do("press idle")
+    added = []
+    for n in parts:
+        added.append(browse_to(r, "idle", n))
+        r.do("press idle")
+    ok_make = browse_to(r, "idle", "= Make the kit (3 sounds)")
+    res = r.do("press wait:2000 idle state")
+    w = (res.states[-1].get("wave") or {}) if res and res.states else {}
+    kit = w.get("name") or "?"
+    found = browse_to(r, "tab:slot idle press idle fwd:1 press wait:800", kit)
+    r.do("press wait:800")
+    r.do(LEAVE)
+    r.do("tab:play idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle")
+    r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle")
+    picked = []
+    for k in (2, 0, 1):
+        res = r.do(f"cv:3={int((k + 0.5) / 3 * 4095)} rec:350 gate:1=250 audio state")
+        picked.append(res.states[-1]["voices"][0]["slice"] if res and res.states else None)
+    r.do("cv:3=off")
+    r.finish()
+    a = r.audio()
+    check(codes == [200, 200, 200] and ok_nav and all(added) and ok_make,
+          f"the kit screen: three sounds added, made ({codes}, {ok_nav}, {added}, {ok_make})")
+    check(kit.startswith("KIT_") and w.get("slices") == [13230, 26460] and w.get("mark_end") == 39690,
+          f"{kit} opens with a slice at each joint ({w.get('slices')}, end {w.get('mark_end')})")
+    d = export(sim, img, "card-14")
+    kraw = find(d, f"USR/{kit}.RAW")
+    want = parts["kit_a"] + parts["kit_b"][4410 * 4:17640 * 4] + parts["kit_c"]
+    check(kraw is not None and open(kraw, "rb").read() == want,
+          "the kit is the sounds joined, kit_b from its start to its end marker, byte for byte")
+    kj = find(d, f"USR/{kit}.JSN")
+    kjs = json.load(open(kj)) if kj else {}
+    check(kjs.get("kit_of") == "kit_a, kit_b, kit_c" and kjs.get("description", "").startswith("Kit of 3 sounds"),
+          f"its information lists the sounds in order ({kjs.get('kit_of')})")
+    check(found and picked == [2, 0, 1], f"in slot 1 in Slice mode, a CV picks each sound ({found}, {picked})")
+    if len(a) == 3:
+        hz = [pitch(x) for x in a]
+        want_hz = [770, 330, 550]
+        check(all(abs(h - w_) <= 0.06 * w_ for h, w_ in zip(hz, want_hz)),
+              f"each plays its own sound ({hz}; {want_hz} expected)")
+    else:
+        check(False, f"three recordings ({len(a)})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

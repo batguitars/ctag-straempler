@@ -81,6 +81,36 @@ int th_exec(const char *cmd, const char *val)
         press(100);
     } else if (strcmp(cmd, "long") == 0) {
         press(800);
+    } else if (strcmp(cmd, "tab") == 0 && val) {
+        /* tab:NAME: back to the main menu (long presses), then to the tab and a press, as a
+         * person would; the main menu keeps its tab between visits, so a plain fwd:N depends
+         * on where it was left. tab:main only goes back. */
+        static const char *const tabs[] = {"play", "slot", "sample", "rec", "preset", "more", "main"};
+        int t = -1;
+        for (int i = 0; i < 7; i++)
+            if (strcmp(val, tabs[i]) == 0) t = i;
+        if (t < 0) {
+            th_reply("err tab: play, slot, sample, rec, preset, more or main");
+            return 1;
+        }
+        for (int i = 0; i < 10 && !th_at_main(); i++) {
+            press(800);
+            sleep_ms(300);
+        }
+        if (!th_at_main()) {
+            th_reply("err tab: the main menu was not reached");
+            return 1;
+        }
+        if (t < 6) {
+            int d = t - th_main_tab();
+            if (d) wake_screen();
+            for (int i = 0; i < (d < 0 ? -d : d); i++) {
+                post(d > 0 ? EV_ENC1_FWD : EV_ENC1_BWD);
+                sleep_ms(60);
+            }
+            sleep_ms(150);
+            press(100);
+        }
     } else if (strcmp(cmd, "wait") == 0) {
         sleep_ms(n);
     } else if (strcmp(cmd, "state") == 0) {

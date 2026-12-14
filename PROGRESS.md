@@ -435,6 +435,13 @@ and on the module.
        try writing the right input register (0x0217) directly. Delete the test
        recordings, flash the release build.
   2. (merged into 1) the meter's missing right channel.
+  5. **HIGH PRIORITY** (on-module, 2026-12-14): run the build with less libc in IRAM
+     (see IRAM below) on the module: boot, clock and timezone (strftime), WiFi, web page,
+     a Freesound search and download, a recording, audio without dropouts; the MP3
+     decoder's stack log. WiFi speed with its IRAM options off: time a 1 MB upload and a
+     Freesound download against the release before (`ddfb370`). And upload a converted
+     file from the web page in a real browser (MP3; a WAV with cue markers), download a
+     WAV with markers into a DAW, and make a kit on the module.
   4. **HIGH PRIORITY** (marked by the user, 2026-12-14; needs the user at the module): try
      Rec > Monitor on the module, together with the input measurement of item 1: the
      input heard at unity with Source Input, not with Output, not after leaving the Rec
@@ -451,6 +458,40 @@ and on the module.
      IRAM unchanged. Before: recording read the input without sending it to the output
      (nothing muted), heard only with External In on.
 
+- **Web upload of any audio file** (2026-12-14, uncommitted; simulator, Firefox): the page
+  decodes the chosen file in the browser (anything it can play: WAV, MP3, FLAC, OGG,
+  M4A...) at 44.1 kHz (`OfflineAudioContext` resamples), writes 16 bit stereo (mono to
+  both sides, more than two channels: the first two) and uploads that; a `.raw` file is
+  sent as before. A WAV's cue points become slice markers: scaled to 44.1 kHz, sent in a
+  `Slices` header (frames, comma separated); the module keeps those in order and in range
+  (at most 32) as the JSN's `edit`. The page shows what it converted (length, channels,
+  rate, markers). Tested: the page's own conversion code run in headless Firefox (a test
+  page served locally): 48 kHz mono 1 kHz with cues at 12000/24000/36000 became 44100
+  frames, cues 11025/22050/33075, 1 kHz, level kept, L = R; 44.1 kHz stereo 440 Hz
+  unchanged; the CI card's MP3 decoded. CI phase 13: `Slices` "100,50,30000,999999,200"
+  stored as [100, 30000]; an upload without it has no markers.
+- **WAV downloads carry the markers** (2026-12-14, uncommitted): a sound's slices go into
+  the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
+  DAW and come back as slices when the file is uploaded again. The page reads a cue's
+  sample offset, or its position when that is 0. Conversion now rounds, so 16 bit
+  44.1 kHz audio passes through bit for bit. CI phase 13: cues at 100 and 30000, the data
+  intact, the RIFF size right; no cue chunk without markers. In headless Firefox, a WAV
+  downloaded from the simulator converts back with slices [100, 30000] and every sample
+  unchanged.
+- **Kits** (2026-12-14, uncommitted; the user chose: joined into one file, up to 16
+  sounds, one slice per sound): Rec > Edit's list has "+ Make a kit" after "+ Copy a
+  sound". Its list: "= Make the kit (n sounds)", "< Take the last one out", then the USR
+  sounds; a press adds one (the same one may come again), the title shows how many and
+  the last three. Making it joins them into `/USR/KIT_nnnn` (each sound from its start to
+  its end marker) with a slice at each joint, so in Slice mode slice N is sound N; the
+  JSN lists them (`kit_of`, description) and the kit's waveform opens. A long press
+  cancels. CI phase 14: three tones, one with start/end markers, joined byte for byte,
+  slices at the joints; in slot 1 in Slice mode a CV picks each and it plays at its own
+  pitch. Edit's list starts on the first file (index 2 now).
+- **Harness `tab:NAME`** (2026-12-14, uncommitted): to a main-menu tab from anywhere (long
+  presses to the main menu, then the encoder and a press, as a person would); `state`
+  reports the main menu's `tab`. The main menu keeps its tab between visits, which sent a
+  module test's `fwd:3` to Sample instead of Rec. CI phase 12 uses it.
 - **Buttons, one rule everywhere** (2026-12-13, asked by the user; `e04cadd`, simulator
   and module): a short press opens or selects, a long press steps back one level.
   - Module (2026-12-13, test build): the 25 steps of CI phase 12 by the harness, each in
@@ -490,11 +531,19 @@ and on the module.
     and the check measured the pitch in the file across both (the slice played right).
     It now measures the longest unbroken stretch; two full runs passed.
 
-- IRAM is nearly full: the release build has 3.5 KB left (127523 of 131072 bytes), the
-  test build 4.1 KB. Code that ends up in IRAM (ISR handlers, and in this PSRAM build
-  parts of libc: atomics helpers, `strftime`, `strtol`...) can overflow it. If it does:
-  `idf.py size-components` shows who uses it; options that move ESP-IDF code to flash
-  (e.g. `CONFIG_ESP_WIFI_IRAM_OPT`) cost speed.
+- IRAM (2026-12-14, uncommitted; simulator, QEMU): was nearly full (3.7 KB left). With
+  the PSRAM cache workaround, ESP-IDF keeps much of libc in IRAM by default
+  (`CONFIG_SPIRAM_CACHE_LIB*_IN_IRAM`), only so it can run while the flash cache is off.
+  This firmware never calls those functions then (its interrupt handlers call no libc),
+  so `sdkconfig.defaults` moves eight groups to flash: time, printf/scanf family, number
+  parsing, environment, files, rand, ctype, misc. Memory and string functions,
+  setjmp/longjmp and math stay in IRAM (speed): 115555 bytes, 15.5 KB free (+11.8 KB).
+  Then, asked by the user, the WiFi library's speed options off
+  (`CONFIG_ESP_WIFI_IRAM_OPT`, `CONFIG_ESP_WIFI_RX_IRAM_OPT`): release build 90283 bytes,
+  **40.8 KB free** (test build 41.2 KB); WiFi throughput is lower by an amount to be
+  measured on the module. A build from scratch with only the defaults gives the same.
+  Left in IRAM: FreeRTOS 17 KB, the flash driver 9 KB, the TFT library 6.6 KB, hardware
+  support, heap. Not yet run on the module (see the to-do list).
 
 - A clean release build has 7 compiler warnings, down from 14 (`5035afd`: unused code
   in `audio.c` removed, its machine code byte-identical; `storage.c` unmounts with

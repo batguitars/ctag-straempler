@@ -31,6 +31,7 @@ At start the harness says `TH> ready`.
 |---|---|
 | `fwd[:N]`, `bwd[:N]` | turn the encoder N steps (default 1) |
 | `press`, `long` | short press; long press (held 0.8 s) |
+| `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |
 | `state` | `TH> state {...}`: the firmware's state as JSON |
 | `shot[:FILE]` | the display's contents as the menus drew them (also while the screensaver shows); `th.py` saves them as FILE |
@@ -54,7 +55,7 @@ Unknown commands answer `TH> err unknown command '...'`. The encoder commands po
 same events into the UI queue as the encoder's GPIO driver, with the timing the UI loop
 expects (button edges at least 120 ms apart, 500 ms for a long press).
 
-`state` reports the active menu (`menu`, `menu_name`), WiFi, the slots' files, bank,
+`state` reports the active menu (`menu`, `menu_name`), the main menu's `tab` (0 Play .. 5 More), WiFi, the slots' files, bank,
 preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/
 error, `frames`, the saved file's `name`, `cut_short`, `error`, `monitor`: the input is heard now), the file browsers'
 `browser` (`name`, `index`, `count`) and, in Rec > Edit's waveform view, `wave` (`name`,

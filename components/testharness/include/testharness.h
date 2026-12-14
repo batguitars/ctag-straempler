@@ -44,6 +44,8 @@ void th_exec_line(const char *line);
 void th_reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* sends the display's contents ("TH> shot ..." lines, th_fb.c) */
 void th_fb_shot(void);
+int th_at_main(void);       /* th_state.c: the main menu is active */
+int th_main_tab(void);      /* its selected tab, 0 Play .. 5 More */
 /* the firmware's state as a JSON string (to be freed) */
 char *th_state_json(void);
 /* firmware only: starts the task reading commands from the serial console */

@@ -84,31 +84,33 @@ static int timer_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+static int main_tab = 0;        // the main menu's selected tab (it stays between visits)
+int menuMainTab(void){ return main_tab; }
+
 static int main_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PLAY, M_SLOT, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
     const int states = sizeof(menu_states)/sizeof(int);
-    static int menu_state_current = 0;
 
     switch(event){
         case EV_ENTERED_MENU:
-            menuTFTSelectMainMenu(menu_state_current, 0);
+            menuTFTSelectMainMenu(main_tab, 0);
             menuTFTUpdatePlayState(0, -1);
             menuTFTUpdatePlayState(1, -1);
             menuTFTPrintCurrentSettings(current_bank, current_preset_name, data);
             break;
         case EV_FWD:
-            menu_state_current++;
-            if(menu_state_current >= states) menu_state_current = 0;
-            menuTFTSelectMainMenu(menu_state_current, 0);
+            main_tab++;
+            if(main_tab >= states) main_tab = 0;
+            menuTFTSelectMainMenu(main_tab, 0);
             break;
         case EV_BWD:
-            menu_state_current--;
-            if(menu_state_current < 0) menu_state_current = states - 1;
-            menuTFTSelectMainMenu(menu_state_current, 0);
+            main_tab--;
+            if(main_tab < 0) main_tab = states - 1;
+            menuTFTSelectMainMenu(main_tab, 0);
             break;
         case EV_SHORT_PRESS:
-            menuTFTSelectMainMenu(menu_state_current, 1);
-            return menu_states[menu_state_current];
+            menuTFTSelectMainMenu(main_tab, 1);
+            return menu_states[main_tab];
             break;
         case EV_UPDATE_V0_POS:
             menuTFTUpdatePlayState(0, (int) event_data);
@@ -354,9 +356,11 @@ static void namesFromDir(names_t *n, const char *dir){
 }
 
 #define EDIT_COPY_ITEM "+ Copy a sound"
+#define EDIT_KIT_ITEM "+ Make a kit"
+#define EDIT_FIRST_FILE 2       // the list's first file, after the two + rows
 
 static int rec_files_def_handler(int it_id, int event, void* event_data){
-    static names_t files;   // [0]: EDIT_COPY_ITEM
+    static names_t files;   // [0]: EDIT_COPY_ITEM, [1]: EDIT_KIT_ITEM
     static int sel = 0;
     rec_status_t st;
 
@@ -364,6 +368,7 @@ static int rec_files_def_handler(int it_id, int event, void* event_data){
         case EV_ENTERED_MENU:
             namesFree(&files);
             namesAdd(&files, EDIT_COPY_ITEM);
+            namesAdd(&files, EDIT_KIT_ITEM);
             namesFromDir(&files, "/sdcard/usr");
             // a new recording: start on it
             recorder_get_status(&st);
@@ -371,8 +376,8 @@ static int rec_files_def_handler(int it_id, int event, void* event_data){
                 snprintf(edit_seen_rec, sizeof(edit_seen_rec), "%s", st.name);
                 snprintf(edit_name, sizeof(edit_name), "%s", st.name);
             }
-            sel = files.count > 1 ? 1 : 0;
-            for(int i = 1; i < files.count; i++)
+            sel = files.count > EDIT_FIRST_FILE ? EDIT_FIRST_FILE : 0;
+            for(int i = EDIT_FIRST_FILE; i < files.count; i++)
                 if(strcasecmp(files.items[i], edit_name) == 0) sel = i;
             menuTFTPrintNameList("Edit: choose a sound", (const char *const *)files.items, files.count, sel);
             TH_BROWSER(files.items[sel], sel, files.count);
@@ -387,6 +392,7 @@ static int rec_files_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(sel == 0) return M_REC_COPY;
+            if(sel == 1) return M_REC_KIT;
             snprintf(edit_name, sizeof(edit_name), "%s", files.items[sel]);
             return M_WAVE;
         case EV_LONG_PRESS:
@@ -488,6 +494,91 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
         default:
             break;
     }
+    return 0;
+}
+
+static void kitProgress(int pct){
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Making the kit... %d %%", pct);
+    menuTFTPrintLine(0, buf, 0);
+}
+
+// A kit: up to WAVE_KIT_MAX sounds joined into one file with a slice at each joint (Slice
+// play mode: slice N is sound N). The list: make it, take the last one out, then the USR
+// sounds; a press on a sound adds it (the same one may come more than once).
+static int rec_kit_def_handler(int it_id, int event, void* event_data){
+    static names_t items;           // [0] make, [1] remove the last, then the sounds
+    static char kit[WAVE_KIT_MAX][USR_NAME_MAX + 1];
+    static int n = 0, sel = 0;
+    char title[64], make[40];
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            n = 0;
+            sel = 2;
+            // fall through
+        case EV_FWD:
+        case EV_BWD:
+        case EV_TIMER_COMPLETE:
+            if(event == EV_ENTERED_MENU){
+                namesFree(&items);
+                namesAdd(&items, "= Make the kit");
+                namesAdd(&items, "< Take the last one out");
+                namesFromDir(&items, "/sdcard/usr");
+                if(sel >= items.count) sel = 0;
+            }else if(event != EV_TIMER_COMPLETE){
+                sel += event == EV_FWD ? 1 : -1;
+                if(sel >= items.count) sel = 0;
+                if(sel < 0) sel = items.count - 1;
+            }
+            break;
+        case EV_SHORT_PRESS:
+            if(sel == 0){
+                if(n < 2){
+                    menuTFTPrintLine(0, "Add two sounds or more first", 1);
+                    return 0;
+                }
+                const char *list[WAVE_KIT_MAX];
+                for(int i = 0; i < n; i++) list[i] = kit[i];
+                char out[16];
+                kitProgress(0);
+                if(wave_kit(list, n, out, sizeof(out), kitProgress) != 0){
+                    menuTFTPrintLine(0, "Making the kit failed", 1);
+                    return 0;
+                }
+                snprintf(edit_name, sizeof(edit_name), "%s", out);
+                namesFree(&items);
+                return M_WAVE;
+            }
+            if(sel == 1){
+                if(n > 0) n--;
+            }else if(n < WAVE_KIT_MAX){
+                snprintf(kit[n++], sizeof(kit[0]), "%s", items.items[sel]);
+            }else{
+                menuTFTPrintLine(0, "A kit holds 16 sounds", 1);
+                return 0;
+            }
+            break;
+        case EV_LONG_PRESS:
+            namesFree(&items);
+            return M_REC_FILES;
+        default:
+            return 0;
+    }
+    // the title: how many, and the last ones added
+    snprintf(title, sizeof(title), "Kit %d/%d%s", n, WAVE_KIT_MAX, n ? ":" : ": add sounds");
+    for(int i = n > 3 ? n - 3 : 0; i < n; i++){
+        size_t used = strlen(title);
+        snprintf(title + used, sizeof(title) - used, "%s%.12s", i == (n > 3 ? n - 3 : 0) ? " " : ", ", kit[i]);
+    }
+    snprintf(make, sizeof(make), "= Make the kit (%d sounds)", n);
+    char *m = strdup(make);
+    if(m){
+        free(items.items[0]);
+        items.items[0] = m;
+    }
+    menuTFTPrintNameList(title, (const char *const *)items.items, items.count, sel);
+    TH_BROWSER(items.items[sel], sel, items.count);
     return 0;
 }
 
@@ -3642,6 +3733,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_WAVE, wave_def_handler);
                 menusys_new_item(_ms, M_REC_RENAME);
                 menusys_item_set_default_cb(_ms, M_REC_RENAME, rec_rename_def_handler);
+            menusys_new_item(_ms, M_REC_KIT);
+            menusys_item_set_default_cb(_ms, M_REC_KIT, rec_kit_def_handler);
 
     menusys_new_item(_ms, M_PRESET);
     menusys_item_set_default_cb(_ms, M_PRESET, preset_def_handler);  
