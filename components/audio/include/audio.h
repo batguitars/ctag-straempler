@@ -22,6 +22,8 @@ void audioSlicesChanged(const char *name);
 // Slice mode: the slice a voice plays (0-based; -1 before the first trigger), and how many
 int audioGetSlice(int vid, int *count);
 int audioGetPlayMode(int vid);      // voice_play_state_t
+// a voice's file size, read position, start and end, in bytes (test harness state)
+void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *start, uint32_t *end);
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);
 

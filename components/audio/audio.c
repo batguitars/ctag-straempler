@@ -1337,6 +1337,15 @@ int audioGetPlayMode(int vid)
     return voice[vid].playback_engine.mode;
 }
 
+// a voice's file and where it plays, in bytes (test harness state)
+void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *start, uint32_t *end)
+{
+    *fsize = audio_files[vid].fsize;
+    *fpos = audio_files[vid].fpos;
+    *start = voice[vid].playback_engine.sample_start;
+    *end = voice[vid].playback_engine.loop_end;
+}
+
 int audioGetSlice(int vid, int *count)
 {
     if (count) *count = slice_n[vid];

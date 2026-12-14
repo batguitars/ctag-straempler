@@ -145,6 +145,18 @@ char *th_state_json(void)
         cJSON_AddStringToObject(o, "mode", m >= 0 && m < 4 ? modes[m] : "?");
         cJSON_AddNumberToObject(o, "slice", k);
         cJSON_AddNumberToObject(o, "slices", n);
+        uint32_t fsize, fpos, start, end;
+        audioGetPlayBounds(v, &fsize, &fpos, &start, &end);
+        cJSON_AddNumberToObject(o, "fsize", fsize);
+        cJSON_AddNumberToObject(o, "fpos", fpos);
+        cJSON_AddNumberToObject(o, "start", start);
+        cJSON_AddNumberToObject(o, "end", end);
+        int tl;
+        uint32_t te, ts;
+        th_trig_stats(v, &tl, &te, &ts);
+        cJSON_AddBoolToObject(o, "trig_high", tl == 0);     /* the input is inverted on the board */
+        cJSON_AddNumberToObject(o, "trig_edges", te);
+        cJSON_AddNumberToObject(o, "trig_short", ts);
         cJSON_AddItemToArray(voices, o);
     }
 

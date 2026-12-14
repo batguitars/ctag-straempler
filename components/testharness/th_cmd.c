@@ -150,6 +150,12 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(10);
         th_trig_set(n - 1, -1);
         sleep_ms(10);
+    } else if (strcmp(cmd, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2
+               && (strcmp(strchr(val, '=') + 1, "on") == 0 || strcmp(strchr(val, '=') + 1, "off") == 0)) {
+        // gate:N=on / gate:N=off: high (low) until changed, without waiting, so long sounds
+        // can be held while rec: records them in pieces
+        th_trig_set(n - 1, strcmp(strchr(val, '=') + 1, "on") == 0 ? 1 : -1);
+        sleep_ms(10);
     } else if (strcmp(cmd, "gate") == 0 && val && strchr(val, '=') && n >= 1 && n <= 2) {
         th_trig_set(n - 1, 1);
         sleep_ms(atoi(strchr(val, '=') + 1));

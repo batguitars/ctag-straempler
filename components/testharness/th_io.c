@@ -53,9 +53,32 @@ void th_cv_set(int ch, int value)
     cv_override[ch] = value < 0 ? -1 : value > 4095 ? 4095 : value;
 }
 
+/* the physical inputs' edges, as the audio task polls them (once a block, 0.73 ms): how
+ * many, and how many after a level that lasted under 5 ms (a glitch or contact bounce) */
+static volatile int trig_level[2] = { -1, -1 };
+static volatile uint32_t trig_edges[2], trig_short[2], trig_polls_same[2];
+#define TRIG_SHORT_POLLS 7      /* 7 blocks of 32 frames: 5 ms */
+
+void th_trig_stats(int vid, int *level, uint32_t *edges, uint32_t *short_pulses)
+{
+    *level = trig_level[vid];
+    *edges = trig_edges[vid];
+    *short_pulses = trig_short[vid];
+}
+
 /* the input is inverted on the board: a high gate reads 0 */
 int th_trig_hook(int vid, int level)
 {
+    if (vid == 0 || vid == 1) {
+        if (trig_level[vid] >= 0 && level != trig_level[vid]) {
+            trig_edges[vid]++;
+            if (trig_polls_same[vid] < TRIG_SHORT_POLLS) trig_short[vid]++;
+            trig_polls_same[vid] = 0;
+        } else if (trig_polls_same[vid] < 0xffffffffu) {
+            trig_polls_same[vid]++;
+        }
+        trig_level[vid] = level;
+    }
     int o = (vid == 0 || vid == 1) ? trig_override[vid] : -1;
     return o < 0 ? level : !o;
 }
