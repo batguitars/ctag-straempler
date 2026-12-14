@@ -435,6 +435,36 @@ and on the module.
        try writing the right input register (0x0217) directly. Delete the test
        recordings, flash the release build.
   2. (merged into 1) the meter's missing right channel.
+  **Module session** (prepared 2026-12-14, `5502ac0`; for to-dos 1, 4 and 5): the steps of
+  `tools/testharness/module_session.py` (each prints a verdict and adds to
+  `module-out/results.json`; tried in the simulator). Harness `inlevel:MS` measures the raw
+  input per channel (so no recordings or `get:` needed), `codec:HEX` writes a codec register
+  at runtime through the ULP (test builds only), so no second firmware is needed for the
+  register tries. `S="module_session.py --port /dev/ttyUSB0 --host <module address>"`:
+  1. Flash the test build (`build-test`); `$S check`.
+  2. Nothing in the inputs: `$S input unplugged`.
+  3. The input Level knob fully clockwise. One signal (e.g. a 1 kHz tone, a steady synth
+     note) into both inputs (a mult or Y cable: the jacks are not normalled, see below):
+     `$S input both`; into the left only: `$S input left`; the right only: `$S input right`.
+     Then once more `$S input both` with the Level knob at its middle.
+  4. Signal in both again: `$S codec` (right input written on its own, +12 dB, back);
+     `$S i2s` (the ESP32's receive bit rx_msb_right at 1, then 0 as in ESP-IDF v4.1).
+  5. Signal into the LEFT input only, listening on the outputs: `$S monitor`; note which
+     output jack it comes out of (the inlevel line says which input slot it arrived on).
+  6. `$S web`, `$S freesound piano`, `$S kit`. In a real browser: upload an MP3 and a WAV
+     with cue markers from the page, download a WAV with slices into a DAW. Watch: the
+     clock, audio without dropouts, CVs and pots.
+  7. Flash `build-wifiopt` (the test build with the WiFi IRAM options on, for comparison):
+     `$S web`, `$S freesound piano` again.
+  8. `$S clean`; flash the release build; the web page answers.
+  Reading step 4's i2s: if R appears (or L/R change places) with rx_msb_right 0, the
+  ESP-IDF 5 port is the cause: the fix is to set it to 0 after `i2s_driver_install`.
+  Reading step 5: arrived on L and out of the left jack: right. Out of the right jack: the
+  output channels are swapped (tx_msb_right, the same v4.1/v5 difference).
+  Reading step 2/3: R exactly 0 (`zeros` = n) even unplugged: no data reaches the ESP32 on
+  that slot (I2S or codec setup: firmware). R noise but no signal, L weak: lost before the
+  codec (the module's input circuit or jacks). Signal on the wrong side: firmware. Step 4:
+  if R appears after 0x0217, the start-up sequence is the cause (firmware fix).
   5. **HIGH PRIORITY** (on-module, 2026-12-14): run the build with less libc in IRAM
      (see IRAM below) on the module: boot, clock and timezone (strftime), WiFi, web page,
      a Freesound search and download, a recording, audio without dropouts; the MP3
@@ -470,6 +500,44 @@ and on the module.
   frames, cues 11025/22050/33075, 1 kHz, level kept, L = R; 44.1 kHz stereo 440 Hz
   unchanged; the CI card's MP3 decoded. CI phase 13: `Slices` "100,50,30000,999999,200"
   stored as [100, 30000]; an upload without it has no markers.
+- **The audio input, reviewed from jack to recorder** (2026-12-14, asked by the user):
+  - Hardware (both designs in `hardware/`, CTAG rev C and Antumbra v2.2, same circuit):
+    each input jack goes through an inverting TL07x stage, gain (3k3 + pot)/22k, with the
+    front-panel **Level** pot (dual gang, 50k audio taper per the CTAG BOM) in its
+    feedback, then a 5k6/5k6 divider, 10 uF, to the codec's line in. Overall gain -22.5 dB
+    (knob at minimum) to +1.7 dB (maximum); with an audio taper most of the travel is near
+    the bottom. A low level is expected with the knob low, most of all for line-level
+    sources. The jacks are **not normalled**: an empty jack's switch contact is grounded
+    (the CTAG jack labelled "LIN/MONO" too), so one cable gives silence on the other side.
+  - Codec (WM8731, `spi-bb.S`, decoded): line in to the ADC, both inputs 0 dB unmuted (the
+    right via LRINBOTH), ADC high-pass on, I2S (Philips) format, 32 bit, master, 44.1 kHz
+    from the 11.2896 MHz crystal (BCLK 64 fs). Matches the ESP32 side.
+  - ESP32 I2S (`i2s_per.c`): slave, 32 bit, both slots (rx_chan_mod 0, rx_fifo_mod 2),
+    Philips (msb_shift). One difference from the original firmware's ESP-IDF v4.1:
+    v5.5's legacy driver sets `rx_msb_right` (and `tx_msb_right`) to 1 for every width;
+    v4.1 left them 0, and v5's own default for 32 bit on the ESP32 is 0. Its effect in 32
+    bit mode is not documented (ESP-IDF notes the TX bit acts opposite to the manual); it
+    could swap or lose a channel. Measured on the module with `rxmsb:N` (session step 4).
+  - Reading (`audio.c`): 256 bytes = 32 frames per block, the size of a DMA buffer, so L/R
+    stay paired; read only while External In, the recorder or the meter need it (while
+    not read, the driver drops whole old buffers; on resuming, at most 4 buffers, 2.9 ms,
+    of latency).
+  - Use: External In, Monitor, the recorder, its meter and peak file, and `inlevel` treat
+    the even words as L and the odd as R, with the same arithmetic on both (top 16 bits,
+    or x / 2^31 as float). No code path drops R. Mono recording halves (L+R)/2.
+  - Simulator and CI cannot check the I2S peripheral or the analogue path; the session
+    measures both.
+- **Review of the changes since master** (2026-12-14; `665e8cd`, `9574173`, `a4f1ee3`):
+  no firmware bugs found (Monitor's exits from the Rec screen, kits' file handling and
+  limits, the Slices header and cue chunk bounds, `tab:`). Fixed in the web page: a
+  conversion still running when another file was chosen could overwrite the newer one's
+  result; a file name with no usable characters (e.g. all in another script) sent an empty
+  Name (refused): now "upload". Not changed: on card errors the kit's name search tries
+  all 9999 names before giving up (slow, harmless). Local `master` is stale (the remote's
+  is current; only `origin/master` is used). One CI run in the simulator failed seven checks in
+  the decoding and copy phases (5b, 8: a slot's sound decoded again, the Edit copy list);
+  the two runs after it, with the same code, passed everything. Its logs were overwritten,
+  so the cause is unknown: if it comes back, keep `ci-out` and look there.
 - **WAV downloads carry the markers** (2026-12-14, `a4f1ee3`): a sound's slices go into
   the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
   DAW and come back as slices when the file is uploaded again. The page reads a cue's
