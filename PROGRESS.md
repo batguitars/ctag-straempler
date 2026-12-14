@@ -549,6 +549,13 @@ Braids shows ">C2", ">C4"; none has a reset.
    - Cleaned up (2026-12-14): slot 1 back to 865371, the session's sounds deleted;
      **release `a5234ff` flashed** (verified; web page 200, sounds listed), with the
      module's CVCAL.JSN kept. Step 4 done.
+   - Release (2026-12-14): `master` fast-forwarded to `e8f81f1`; the workflow made draft
+     **bleeding-edge-e8f81f1** (the short tag worked, first run of `ba43340`), release
+     notes put in. Its own binaries flashed on the module (verified): web page 200, 9
+     sounds, WAV download 373 KB/s, Freesound search 2.6 s with 30 results. The module's
+     controls checked by the user (both slots play; Calibrate CV shows "calibrated
+     (CVCAL.JSN)", so the release loads the saved calibration). **Published as a
+     pre-release**: https://github.com/batguitars/ctag-straempler/releases/tag/bleeding-edge-e8f81f1
    - Found on the way: **the simulator's playback has an occasional discontinuity**
      (about one in 4-5 s at speed 1: a period 2 % or more off, an extra or missing zero
      crossing), which moved the first `freq` (first to last crossing) by up to 8 cents.
