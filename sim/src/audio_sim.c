@@ -218,7 +218,11 @@ esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes
     }
     pthread_mutex_lock(&ring_m);
     while (ring_wr - ring_rd + n > TARGET_FRAMES) pthread_cond_wait(&ring_c, &ring_m);
-    for (unsigned i = 0; i < n; i++) memcpy(ring[(ring_wr + i) & (RING_FRAMES - 1)], in[i], sizeof(in[i]));
+    /* as on the ESP32, each pair holds the codec's right channel first (i2s_per.h) */
+    for (unsigned i = 0; i < n; i++) {
+        ring[(ring_wr + i) & (RING_FRAMES - 1)][0] = in[i][1];
+        ring[(ring_wr + i) & (RING_FRAMES - 1)][1] = in[i][0];
+    }
     ring_wr += n;
     started = 1;
     if (wav) {
@@ -226,8 +230,8 @@ esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes
         for (unsigned i = 0; i < n; i += 64) {
             unsigned k = n - i < 64 ? n - i : 64;
             for (unsigned j = 0; j < k; j++) {
-                s[2 * j] = (int16_t)(in[i + j][0] >> 16);
-                s[2 * j + 1] = (int16_t)(in[i + j][1] >> 16);
+                s[2 * j] = (int16_t)(in[i + j][1] >> 16);
+                s[2 * j + 1] = (int16_t)(in[i + j][0] >> 16);
             }
             fwrite(s, 4, k, wav);
         }
@@ -316,7 +320,8 @@ esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read,
         memcpy(dest, loop_last, (n < loop_n ? n : loop_n) * sizeof(*out));
     } else if (!in_count) memset(dest, 0, size);
     else for (size_t i = 0; i < n; i++) {
-        memcpy(out[i], in_frames[in_pos], sizeof(out[i]));
+        out[i][0] = in_frames[in_pos][1];   /* right first, as on the ESP32 */
+        out[i][1] = in_frames[in_pos][0];
         if (++in_pos == in_count) in_pos = 0;
     }
     if (bytes_read) *bytes_read = size;
@@ -363,15 +368,15 @@ static void adc_task(void *arg)
 }
 
 /* no I2S peripheral here: the bits are only kept, to be read back */
-static int sim_format_bits[4] = {1, 1, 1, 1};   /* as ESP-IDF v5.5 sets them */
-void i2sPerSetFormatBits(const int bits[4])
+static int sim_format_bits[6] = {1, 1, 1, 1, 0, 0};   /* as ESP-IDF v5.5 sets them */
+void i2sPerSetFormatBits(const int bits[6])
 {
-    for (int i = 0; i < 4; i++) if (bits[i] >= 0) sim_format_bits[i] = bits[i] != 0;
+    for (int i = 0; i < 6; i++) if (bits[i] >= 0) sim_format_bits[i] = bits[i] != 0;
 }
 
-void i2sPerGetFormatBits(int bits[4])
+void i2sPerGetFormatBits(int bits[6])
 {
-    for (int i = 0; i < 4; i++) bits[i] = sim_format_bits[i];
+    for (int i = 0; i < 6; i++) bits[i] = sim_format_bits[i];
 }
 
 /* the codec has no registers here: the word is only logged */

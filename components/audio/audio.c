@@ -1046,7 +1046,8 @@ static void audio_task(void *pvParams)
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read){
             i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
-            TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the raw input
+            i2sPerSwapPairs(in, BUF_SZ);     // the codec's right channel comes first (i2s_per.h)
+            TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the input
         }
         if (effectData.extInData.is_active)
         {
@@ -1212,6 +1213,7 @@ static void audio_task(void *pvParams)
             recorder_audio_block(in_read ? in : NULL, out, BUF_SZ, gate);
         }
 
+        i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }
 }

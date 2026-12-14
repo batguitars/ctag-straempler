@@ -1156,7 +1156,7 @@ def main():
     # the inputs (--loopback), measured by inlevel; the format bits read back as set
     r = Run(sim, img, "13-loopback", loopback=True)
     r.do("wait:2500 idle")
-    rl = r.do("i2s tone:440/1000 inlevel:500 i2s:0101 i2s tone:off inlevel:300 i2s:1111")
+    rl = r.do("i2s tone:440/1000 inlevel:500 i2s:010110 i2s tone:off inlevel:300 i2s:111100")
     r.finish()
     reps = rl.replies if rl else []
     lvl = [dict(re.findall(r"(\w+)=(\S+)", x)) for x in reps if x.startswith("inlevel ")]
@@ -1165,8 +1165,8 @@ def main():
           and all(abs(float(x["crest"]) - 3.0) <= 0.2 and abs(float(x["peak"]) + 24) <= 0.5 for x in lvl[:2])
           and all(x["zeros"] == x["n"] for x in lvl[2:]),
           f"tone: 440 Hz left, 1000 Hz right at -24 dBFS, clean, through the loopback; off: silence ({lvl})")
-    check(bits[:2] == ["rx_msb_right=1 rx_msb_shift=1 tx_msb_right=1 tx_msb_shift=1",
-                       "rx_msb_right=0 rx_msb_shift=1 tx_msb_right=0 tx_msb_shift=1"],
+    check(bits[:2] == ["rx_msb_right=1 rx_msb_shift=1 tx_msb_right=1 tx_msb_shift=1 rx_right_first=0 tx_right_first=0",
+                       "rx_msb_right=0 rx_msb_shift=1 tx_msb_right=0 tx_msb_shift=1 rx_right_first=1 tx_right_first=0"],
           f"i2s: the format bits start as ESP-IDF v5.5 sets them and read back as set ({bits[:2]})")
     d = export(sim, img, "card-13")
     js = find(d, "USR/ci_sliced.JSN")
