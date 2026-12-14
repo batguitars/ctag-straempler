@@ -419,8 +419,39 @@ and on the module.
 ## Open issues
 
 - **To do** (reported by the user on the module, 2026-12-13):
-  1. **HIGH PRIORITY** (marked by the user, 2026-12-13): the codec input's left channel is
-     very low, and the right never shows a level (Rec meter), even with both inputs in use.
+  1. **Fixed** (`645479d`) (module session 2026-12-14, test build): **left and right were
+     swapped, in and out.** Measured with `inlevel` and `tone` (Level knob, cables):
+     - Unplugged: noise only, about -71 dBFS peak on both, DC -100 dBFS. Both slots carry
+       data; the right channel is not missing.
+     - A Eurorack sine into both, knob fully clockwise: both full scale (clipping); knob
+       at the middle: both -2.6 dBFS peak, crest 3.2 (clean), within 0.1 dB. The input
+       has plenty of gain: the "very low" level was the Level knob or the swap.
+     - Left jack only: the signal in word 1 (right); right jack only: word 0 (left).
+       Muting the codec's right input (0x0280) removes it from word 0: the jacks are
+       wired right, the ESP32 puts the codec's right channel first in each pair.
+     - Output: the firmware's word 1 (its right) came out of the left jack.
+     - I2S format bits: `rx_msb_shift` 1 (v5.5, Philips) is right; 0 (v4.1's) reads
+       full-scale garbage even from silence. `rx_msb_right` changes nothing here; the TX
+       bits as v5.5 sets them pass the tone clean (-24 dBFS out, -20.4 in, crest 3.0).
+       The slot-order bits `rx_right_first`/`tx_right_first` (0 in v4.1 and v5.5, so the
+       original firmware was swapped too) change nothing in this mode; the codec's LRP
+       bit (0x0E5E) flips only the DAC.
+     - Fix: `audio.c` swaps each word pair after `i2s_read` and before `i2s_write`
+       (`i2sPerSwapPairs`, `i2s_per.h`); the simulator models the ESP32's order. On the
+       module, outputs patched into the inputs: 440 Hz left and 1000 Hz right arrive on
+       their own sides, -20.5/-20.3 dBFS, crest 3.0; each alone: the other side noise
+       (-72/-75 dBFS). The harness `i2s:` takes six bits now (the slot order too).
+     - After `idf.py flash` the harness seemed not to answer until a power cycle. Cause:
+       a race in `th.py`, which sent its line at once while the module was still
+       starting after the flash's reset; the line was lost before the harness listened,
+       then "TH> ready" came and `th.py` waited for a "done" that never came. Fixed
+       (`b6e8159`): a "ready" during a line sends it again (twice at most). Checked on
+       the module: a software reboot, then `state` at once: "the module just started;
+       the line sent again", answered (uptime 5.3 s). The first time (17:3x) was
+       different: no answer for minutes until the USB adapter re-enumerated at a power
+       cycle; not seen again.
+     Was: the codec input's left channel is very low, and the right never shows a level
+     (Rec meter), even with both inputs in use.
      - Checked in the code, no cause found: the WM8731 setup (`components/drivers/ulp/
        spi-bb.S`, decoded) sets both line inputs to 0 dB, unmuted, line in to the ADC,
        32 bit I2S, 44.1 kHz; the right input only through LRINBOTH on the left register
@@ -460,12 +491,9 @@ and on the module.
   7. Flash `build-wifiopt` (the test build with the WiFi IRAM options on, for comparison):
      `$S web`, `$S freesound piano` again.
   8. `$S clean`; flash the release build; the web page answers.
-  Reading step 4's i2s: the settings marked RIGHT are the ones the chip needs. If the
-  start value (1111, as ESP-IDF v5.5 sets it) is not among them, the port is the cause:
-  the fix is the one marked RIGHT (0000 if it is v4.1's) in `format_bits` in
-  `components/drivers/i2s_per.c` (prepared, all -1: unchanged); `$S i2s` again with it.
-  Reading step 5: arrived on L and out of the left jack: right. Out of the right jack: the
-  output channels are swapped (tx_msb_right, the same v4.1/v5 difference).
+  Steps 1-4 done 2026-12-14 (see item 1): the bits as v5.5 sets them are right; the
+  channels were swapped and are fixed. A loopback `$S i2s` now marks a swapped module
+  RIGHT too (both directions swap alike); with the fix it is not needed again.
   Reading step 2/3: R exactly 0 (`zeros` = n) even unplugged: no data reaches the ESP32 on
   that slot (I2S or codec setup: firmware). R noise but no signal, L weak: lost before the
   codec (the module's input circuit or jacks). Signal on the wrong side: firmware. Step 4:
@@ -477,8 +505,13 @@ and on the module.
      Freesound download against the release before (`ddfb370`). And upload a converted
      file from the web page in a real browser (MP3; a WAV with cue markers), download a
      WAV with markers into a DAW, and make a kit on the module.
-  4. **HIGH PRIORITY** (marked by the user, 2026-12-14; needs the user at the module): try
-     Rec > Monitor on the module, together with the input measurement of item 1: the
+  4. **Done on the module** (2026-12-14, test build with the channel fix): a sine into the
+     left input, the left output patched into the right input. Monitor on with Source
+     Input: the left output jack plays the left input (159 Hz arrives on the right input,
+     clipping there only because the loop adds about 3.6 dB to a -2.3 dBFS input); the
+     firmware's output equals the input at unity (RMS -5.4 against -5.5 dBFS on the left);
+     settings put back: monitoring off, output silent, the right input back to noise.
+     Was: try Rec > Monitor on the module, together with the input measurement of item 1: the
      input heard at unity with Source Input, not with Output, not after leaving the Rec
      screen, not doubled with External In on.
   3. **Monitor** on the Rec screen: done (2026-12-14, `665e8cd`, simulator only). A row
@@ -493,6 +526,24 @@ and on the module.
      IRAM unchanged. Before: recording read the input without sending it to the output
      (nothing muted), heard only with External In on.
 
+- **More > About** (2026-12-14, `9670d0d`; simulator, then the module): two pages, turned with the
+  encoder, refreshed each second. Page 1: version, "Forestcaver" (the original credits
+  and the "Freesound Sampler Version" title removed, at the user's request), the web
+  page's address (`wifiGetIP`, kept from the got-IP event) and `ctag-modular.local`, the
+  WiFi network's name (shown on the screen only, never logged) and signal, the MAC.
+  Page 2: build date, card space, sounds (POOL and USR `.JSN`), internal RAM free and
+  lowest, PSRAM free, uptime, the last start's reason, Freesound (key set, the last
+  request's HTTP status; never the key). Figures from `sysinfo.h` (firmware: `wifi.c`;
+  simulator: fixed stand-ins). The card is read only when page 2 opens. Release IRAM
+  unchanged.
+- **Module session step 6** (2026-12-14, test build, WiFi code out of IRAM): 1 MB upload
+  2.4 s (434 KB/s); WAV download 3.2 s (323 KB/s), the same bytes; markers round trip
+  (cue points 11025, 22050, 33075); Freesound search "piano" 30 results in 2.5 s, a
+  download into the pool 32.1 s; kit KIT_0001 of two sounds, slice at 13230.
+- **Module session step 7** (2026-12-14, `build-wifiopt`: the test build with WiFi's IRAM
+  options on): 1 MB upload 2.4 s (425 KB/s); WAV download 2.8 s (361 KB/s); search 2.7 s;
+  Freesound download 31.4 s. Against step 6 (options off: 434 KB/s, 323 KB/s, 2.5 s,
+  32.1 s): no difference beyond run-to-run spread, so WiFi stays out of IRAM.
 - **Web upload of any audio file** (2026-12-14, `a4f1ee3`; simulator, Firefox): the page
   decodes the chosen file in the browser (anything it can play: WAV, MP3, FLAC, OGG,
   M4A...) at 44.1 kHz (`OfflineAudioContext` resamples), writes 16 bit stereo (mono to
@@ -557,7 +608,7 @@ and on the module.
   again did not start its decode (no "Decode MP3"), though the RAW had been moved away
   and the slot was silent; the later failures followed from the missing RAW. That phase
   presses through the menus with fixed waits and does not check where it is. Hardened
-  (uncommitted): phase 4b now walks to slot 1's browser with `walk()`, checking the screen
+  (`63b07ef`): phase 4b now walks to slot 1's browser with `walk()`, checking the screen
   (and the browser's sound, 578526) after each step, waits for the decode to end in the
   Slot menu instead of a fixed 4 s, and on a wrong screen stops with one failing check
   saying where it ended up (tried with a run that lands in the User browser). Found on
