@@ -17,6 +17,7 @@
 #include "audio_luts.h"
 #include "list.h"
 #include "freertos/timers.h"
+#include "freertos/task.h"
 #include "strampler_version.h"
 #include "recorder.h"
 #include "wifi.h"
@@ -107,18 +108,28 @@ void menuTFTPrintMainMenus(){
 }
 
 // More > About, two pages (turning the encoder switches): the module, the system.
-// full: clear first (a new page); otherwise the lines are written over the old ones (once a
-// second, for uptime, memory and signal), each padded with spaces to cover a longer old line.
+// full: clear first (a new page); otherwise (once a second, for uptime, memory and signal)
+// only lines whose text changed are cleared and written again, so nothing flickers.
+#define ABOUT_LINES 12
+static char about_last[ABOUT_LINES][48];
+static int about_idx;
+
 static void about_line(const char *fmt, ...)
 {
     char line[48];
     va_list ap;
     va_start(ap, fmt);
-    int n = vsnprintf(line, sizeof(line) - 6, fmt, ap);
+    vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-    if (n < 0) n = 0;
-    if (n > (int)sizeof(line) - 7) n = sizeof(line) - 7;
-    memcpy(line + n, "      ", 7);
+    int i = about_idx++;
+    if (i < ABOUT_LINES) {
+        if (strcmp(about_last[i], line) == 0) {   // unchanged: skip, but keep the position
+            TFT_Y += dispWin.y1;   // as TFT_print(line, 4, TFT_Y) would: y is relative to the window
+            return;
+        }
+        strcpy(about_last[i], line);
+    }
+    TFT_fillRect(0, TFT_Y, _width, TFT_getfontheight() + 4, TFT_BLACK);
     TFT_print(line, 4, TFT_Y);
 }
 
@@ -142,12 +153,56 @@ static void fmt_bytes(char *buf, size_t n, uint64_t b)
     else snprintf(buf, n, "%.0f MB", b / 1e6);
 }
 
+// About page 2's card figures: f_getfree may scan the whole FAT (seconds on a large card when
+// its free count is not recorded) and the counts read two folders, so a task of its own does
+// it and the once-a-second refresh shows the result. The figures stay for the next visit.
+typedef struct { char card[56]; int n_pool, n_usr; } card_info_t;
+static card_info_t card_info;
+static volatile bool card_ready, card_busy;
+
+static void card_scan_task(void *arg)
+{
+    (void)arg;
+    card_info_t ci = {0};   // zeroed: the string's last byte stays 0 even if read mid-copy
+    FATFS *fs;
+    DWORD free_cl;
+    if (f_getfree("", &free_cl, &fs) == FR_OK) {
+#if FF_MAX_SS != FF_MIN_SS
+        uint64_t cl = (uint64_t)fs->csize * fs->ssize;
+#else
+        uint64_t cl = (uint64_t)fs->csize * FF_MAX_SS;
+#endif
+        char a[16], b[16];
+        fmt_bytes(a, sizeof(a), free_cl * cl);
+        fmt_bytes(b, sizeof(b), (uint64_t)(fs->n_fatent - 2) * cl);
+        snprintf(ci.card, sizeof(ci.card), "Card: %s of %s free", a, b);
+    } else {
+        snprintf(ci.card, sizeof(ci.card), "Card: not readable");
+    }
+    ci.n_pool = count_jsn("/POOL");
+    ci.n_usr = count_jsn("/USR");
+    card_ready = false;     // the menu reads card_info only while card_ready
+    card_info = ci;
+    card_ready = true;
+    card_busy = false;
+    vTaskDelete(NULL);
+}
+
+static void card_scan_start(void)
+{
+    if (card_busy) return;
+    card_busy = true;
+    if (xTaskCreate(card_scan_task, "about_card", 4096, NULL, 2, NULL) != pdPASS) card_busy = false;
+}
+
 void menuTFTPrintAbout(int page, bool full){
     // the card's figures change rarely and take a moment: read on a new page only
-    static char card[56];
-    static int n_pool = -1, n_usr = -1;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    if (full) TFT_fillWindow(TFT_BLACK);
+    if (full) {
+        TFT_fillWindow(TFT_BLACK);
+        memset(about_last, 0, sizeof(about_last));
+    }
+    about_idx = 0;
     _fg = TFT_WHITE;
 	_bg = TFT_BLACK;
     TFT_Y = 4;
@@ -173,28 +228,16 @@ void menuTFTPrintAbout(int page, bool full){
         _fg = TFT_LIGHTGREY;
         about_line("Turn for system info");
     } else {
-        if (full) {
-            FATFS *fs;
-            DWORD free_cl;
-            if (f_getfree("", &free_cl, &fs) == FR_OK) {
-#if FF_MAX_SS != FF_MIN_SS
-                uint64_t cl = (uint64_t)fs->csize * fs->ssize;
-#else
-                uint64_t cl = (uint64_t)fs->csize * FF_MAX_SS;
-#endif
-                char a[16], b[16];
-                fmt_bytes(a, sizeof(a), free_cl * cl);
-                fmt_bytes(b, sizeof(b), (uint64_t)(fs->n_fatent - 2) * cl);
-                snprintf(card, sizeof(card), "Card: %s of %s free", a, b);
-            } else {
-                snprintf(card, sizeof(card), "Card: not readable");
-            }
-            n_pool = count_jsn("/POOL");
-            n_usr = count_jsn("/USR");
-        }
+        if (full) card_scan_start();
         about_line("Built %s", sysinfoBuildDate());
-        about_line("%s", card);
-        about_line("Sounds: %d Freesound, %d own", n_pool < 0 ? 0 : n_pool, n_usr < 0 ? 0 : n_usr);
+        if (card_ready) {
+            about_line("%s", card_info.card);
+            about_line("Sounds: %d Freesound, %d own", card_info.n_pool < 0 ? 0 : card_info.n_pool,
+                       card_info.n_usr < 0 ? 0 : card_info.n_usr);
+        } else {
+            about_line("Card: reading...");
+            about_line("Sounds: counting...");
+        }
         size_t ifree, imin, pfree;
         sysinfoMemory(&ifree, &imin, &pfree);
         about_line("RAM %u KB free (lowest %u)", (unsigned)(ifree / 1024), (unsigned)(imin / 1024));
