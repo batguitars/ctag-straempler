@@ -53,6 +53,9 @@
            to the module's format (44.1 kHz, 16 bit, stereo; mono is copied to both sides) before it is sent.
            Cue markers in a WAV file become slices (Rec &rarr; Edit, Slice play mode).
            A <code>.raw</code> file (16 bit 44.1 kHz stereo) is sent as it is.</p>
+        <p class="note">Choose several files (2 to 16) to make a <b>kit</b>: they are joined, in the
+           order of their names, into one sound with a slice at each joint, so in Slice play mode
+           slice 1 is the first file, slice 2 the second and so on (a CV picks one).</p>
         <p class="note">Uploaded files go to the module's User folder: assign them on the module under
            Slot &rarr; User. The module's top bar shows the upload progress.</p>
         <form id="upload_form">
@@ -69,7 +72,7 @@
                     <td><label for="tags">Tags (max. 32 chars):</label></td>
                     <td><input type="text" id="tags" maxlength="32" placeholder="Lush, warm, long"></td>
                 </tr>
-                <tr><td colspan="2"><input type="file" id="file1" accept="audio/*,.raw,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff"></td></tr>
+                <tr><td colspan="2"><input type="file" id="file1" multiple accept="audio/*,.raw,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff"></td></tr>
                 <tr><td colspan="2"><p id="file_info" class="note"></p></td></tr>
                 <tr><td colspan="2"><input type="button" id="upload_btn" value="Upload"></td></tr>
                 <tr><td colspan="2"><progress id="progressBar" value="0" max="100"></progress></td></tr>
@@ -288,13 +291,80 @@
         });
     }
 
-    var converted = null;      // the chosen file, converted: {blob, slices} (null: send the file)
+    var KIT_MAX = 16;          // as a kit made on the module (wave.h WAVE_KIT_MAX)
+
+    // a raw file's audio: 16 bit stereo frames as they are (a stray last byte or half frame dropped)
+    function rawAudio(buf) {
+        var n = Math.floor(buf.byteLength / 4);
+        return { raw: new Int16Array(buf.slice(0, n * 4)), frames: n };
+    }
+
+    // a kit: the parts ({raw, frames}) one after another, a slice at each joint
+    // ({raw, frames, slices}); a part's own markers are not kept, so slice N is part N
+    function joinKit(parts) {
+        var frames = 0, slices = [];
+        parts.forEach(function (p, i) {
+            if (i > 0) slices.push(frames);
+            frames += p.frames;
+        });
+        var raw = new Int16Array(frames * 2), at = 0;
+        parts.forEach(function (p) { raw.set(p.raw.subarray(0, p.frames * 2), at); at += p.frames * 2; });
+        return { raw: raw, frames: frames, slices: slices };
+    }
+
+    // the files of a kit in the order of their names (numbers by value: 2 before 10)
+    function kitOrder(files) {
+        return Array.prototype.slice.call(files).sort(function (a, b) {
+            return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+        });
+    }
+
+    var converted = null;      // the chosen file(s), converted: {blob, slices} (null: send the file)
+    var choice = 0;            // counts the choices, so a conversion finishing late is ignored
+
+    function chooseKit(files, mine) {
+        var list = kitOrder(files);
+        if (list.length > KIT_MAX) {
+            setText("file_info", "A kit holds at most " + KIT_MAX + " files; " + list.length + " chosen", "error");
+            _("file1").value = "";
+            return;
+        }
+        _("filename").value = cleanName("KIT_" + list[0].name);
+        if (!_("description").value)
+            _("description").value = ("Kit: " + list.map(function (f) { return f.name.replace(/\.[^.]*$/, ""); })
+                                      .join(", ")).slice(0, 128);
+        _("upload_btn").disabled = true;
+        var parts = [], i = 0;
+        function next() {
+            if (mine !== choice) return null;
+            if (i === list.length) return null;
+            var f = list[i++];
+            setText("file_info", "Converting " + i + " of " + list.length + ": " + f.name + "…");
+            return f.arrayBuffer().then(/\.raw$/i.test(f.name) ? rawAudio : convertAudio).then(function (c) {
+                parts.push(c);
+                return next();
+            }, function () { throw f.name; });
+        }
+        Promise.resolve().then(next).then(function () {
+            if (mine !== choice) return;
+            var k = joinKit(parts);
+            converted = { blob: new Blob([k.raw.buffer], { type: "audio/raw" }), slices: k.slices };
+            setText("file_info", "Kit ready: " + list.length + " files, " + (k.frames / RATE).toFixed(2) + " s: " +
+                    list.map(function (f, j) { return (j + 1) + " " + f.name + " " + (parts[j].frames / RATE).toFixed(2) + " s"; })
+                        .join(", "), "ok");
+        }).catch(function (name) {
+            if (mine !== choice) return;
+            setText("file_info", "This browser cannot read " + name + " as audio", "error");
+            _("file1").value = "";
+        }).finally(function () { if (mine === choice) _("upload_btn").disabled = false; });
+    }
 
     _("file1").addEventListener("change", function () {
-        var file = _("file1").files[0];
+        var file = _("file1").files[0], mine = ++choice;
         converted = null;
         setText("file_info", "");
         if (!file) return;
+        if (_("file1").files.length > 1) return chooseKit(_("file1").files, mine);
         _("filename").value = cleanName(file.name);   // the module keeps [A-Za-z0-9_-]
         if (/\.raw$/i.test(file.name)) {
             setText("file_info", "Raw file: sent as it is (" + (file.size / 176400).toFixed(1) + " s)");
@@ -303,17 +373,17 @@
         _("upload_btn").disabled = true;
         setText("file_info", "Converting…");
         file.arrayBuffer().then(convertAudio).then(function (c) {
-            if (_("file1").files[0] !== file) return;      // another file was chosen meanwhile
+            if (mine !== choice) return;                   // another file was chosen meanwhile
             converted = { blob: new Blob([c.raw.buffer], { type: "audio/raw" }), slices: c.slices };
             setText("file_info", "Ready: " + (c.frames / RATE).toFixed(2) + " s, " +
                     (c.channels === 1 ? "mono (to both sides)" : c.channels + " channels" + (c.channels > 2 ? " (the first two used)" : "")) +
                     (c.rate && c.rate !== RATE ? ", " + c.rate + " Hz converted to 44100 Hz" : "") +
                     (c.slices.length ? ", " + c.slices.length + " slice marker(s) from its cue points" : ""), "ok");
         }).catch(function () {
-            if (_("file1").files[0] !== file) return;
+            if (mine !== choice) return;
             setText("file_info", "This browser cannot read that file as audio", "error");
             _("file1").value = "";
-        }).finally(function () { _("upload_btn").disabled = false; });
+        }).finally(function () { if (mine === choice) _("upload_btn").disabled = false; });
     });
 
     _("upload_btn").addEventListener("click", function () {
@@ -322,7 +392,7 @@
             setText("status", "Choose a file first");
             return;
         }
-        if (!/\.raw$/i.test(file.name) && converted === null) {
+        if ((_("file1").files.length > 1 || !/\.raw$/i.test(file.name)) && converted === null) {
             setText("status", "The file is not converted (see above)", "error");
             return;
         }
