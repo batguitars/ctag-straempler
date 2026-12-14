@@ -548,7 +548,13 @@ and on the module.
   Slot menu instead of a fixed 4 s, and on a wrong screen stops with one failing check
   saying where it ended up (tried with a run that lands in the User browser). Found on
   the way: `idle` never finishes in the Freesound file browser (it animates), so that
-  step uses a fixed wait. Phases 1-3 and others still use the unchecked SLOT1/SLOT2.
+  step uses a fixed wait. Then (uncommitted) every slot assignment in CI (phases 2,
+  3a, 3b, 4b, 5, 7, 10, 14) goes through `choose_for_slot()`: from anywhere to the slot's
+  Freesound or User browser, each screen checked, turning to the sound by name (not
+  assuming where the browser opens), waiting for a decode to end in the Slot menu, back to
+  main; one check per assignment names where it went astray. The unchecked SLOT1/SLOT2
+  paths are gone. Full CI passes. Other menu steps (Rec settings, Edit, Play) still use
+  fixed paths, but their phases already check the resulting screens or states.
 - **WAV downloads carry the markers** (2026-12-14, `a4f1ee3`): a sound's slices go into
   the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
   DAW and come back as slices when the file is uploaded again. The page reads a cue's

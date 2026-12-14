@@ -60,8 +60,6 @@ import th          # noqa: E402
 import compare     # noqa: E402
 
 OUT_RATE = 44100
-SLOT1 = "fwd:1 press idle press idle press wait:800"            # main -> slot 1's Freesound browser
-SLOT2 = "fwd:1 press idle fwd:1 idle press idle press wait:800"  # main -> slot 2's Freesound browser
 LEAVE = "long idle"                                             # leave the Slot menu (assigns the files)
 
 failures = []
@@ -257,6 +255,39 @@ def wait_menu(run, menu, secs):
     return False
 
 
+def choose_for_slot(run, slot, kind, name):
+    """from anywhere, chooses the sound name for slot (1, 2) in its Freesound or User
+    browser (kind "fs"/"user") and leaves to the main menu, checking each screen on the
+    way: (True, "") or (False, where it went astray). A Freesound sound may be decoded
+    first: that is waited for (up to 30 s) until the Slot menu is back."""
+    steps = [("tab:slot idle", "slot", None)]
+    if slot == 2:
+        steps.append(("fwd:1 idle", "slot", None))
+    steps.append(("press idle", "slot_typeselect", None))
+    # the file browsers animate, so idle would not end there: a fixed wait
+    steps.append(("press wait:800", "slot_filebrowser", None) if kind == "fs" else
+                 ("fwd:1 press wait:800", "slot_user", None))
+    ok, where = walk(run, steps)
+    if not ok:
+        return ok, where
+    browser = steps[-1][1]
+    res = run.do("state")
+    for _ in range(80):        # the browser opens on the slot's sound: turn to name
+        st = res.states[-1] if res and res.states else {}
+        br = st.get("browser") or {}
+        if st.get("menu_name") != browser:
+            return False, f"browsing for {name}: on {st.get('menu_name')}, expected {browser}"
+        if br.get("name") == name:
+            break
+        res = run.do("fwd:1 wait:300 state")
+    else:
+        return False, f"{name} is not in the {browser} list"
+    run.do("press wait:300")
+    if not wait_menu(run, "slot", 30):
+        return False, f"choosing {name} did not end in the Slot menu within 30 s"
+    return walk(run, [(LEAVE, "main", None)])
+
+
 def browse_to(run, nav, name):
     """opens a file browser (nav) and turns the encoder until it shows the sound name (the
     browser's order is the card's directory order, which tests must not assume); False if
@@ -351,8 +382,12 @@ def main():
     check(len(rec) == 2 and not sounds(rec[1]), "missing RAW: slot 2 is silent")
 
     print("== 2: choose 578526 for slot 1 again: decoded again, converted")
-    r = Run(sim, img, "2-redecode", ["wait:2500 idle", SLOT1 + " press wait:4000", LEAVE,
-                                     "rec:800 gate:1=400 audio"])
+    r = Run(sim, img, "2-redecode")
+    r.do("wait:2500 idle")
+    chosen = choose_for_slot(r, 1, "fs", "578526")
+    r.do("rec:800 gate:1=400 audio")
+    r.finish()
+    check(chosen[0], f"578526 chosen for slot 1 ({chosen[1] or 'each screen as expected'})")
     check(r.logged("578526 is 48000 Hz and was decoded without conversion: decoding again"), "old RAW detected")
     check(r.logged("Voice 0 lets go of /RAW/578526.RAW"), "voice 0 lets go of the file first")
     check(r.logged("Converting 48000 Hz to 44100 Hz"), "converted from 48 kHz")
@@ -362,12 +397,21 @@ def main():
     check(raw_rate(d, "578526") == OUT_RATE, "578526.JSN is marked raw_rate 44100")
 
     print("== 3: choose it again: not decoded again; slot 2: 610124 (44.1 kHz mono, RAW missing)")
-    r = Run(sim, img, "3a-again", ["wait:2500 idle", SLOT1 + " press wait:2000", LEAVE, "state"])
+    r = Run(sim, img, "3a-again")
+    r.do("wait:2500 idle")
+    chosen = choose_for_slot(r, 1, "fs", "578526")
+    r.do("state")
+    r.finish()
+    check(chosen[0], f"578526 chosen for slot 1 again ({chosen[1] or 'each screen as expected'})")
     check(not r.logged("Decode MP3"), "578526 is not decoded again")
     s = r.states()
-    check(bool(s) and s[0]["slots"][0]["name"] == "578526", "slot 1 still names 578526")
-    r = Run(sim, img, "3b-slot2", ["wait:2500 idle", SLOT2 + " press wait:4000", LEAVE,
-                                   "rec:800 gate:2=400 audio"])
+    check(bool(s) and s[-1]["slots"][0]["name"] == "578526", "slot 1 still names 578526")
+    r = Run(sim, img, "3b-slot2")
+    r.do("wait:2500 idle")
+    chosen = choose_for_slot(r, 2, "fs", "610124")
+    r.do("rec:800 gate:2=400 audio")
+    r.finish()
+    check(chosen[0], f"610124 chosen for slot 2 ({chosen[1] or 'each screen as expected'})")
     check(r.logged("Decode MP3"), "610124 is decoded (its RAW is missing)")
     check(not r.logged("Converting"), "44.1 kHz is not converted")
     check(r.audio() and sounds(r.audio()[0]), "slot 2 plays 610124 now")
@@ -382,15 +426,7 @@ def main():
     r = Run(sim, img, "4b-missing")
     r.do("wait:2500 idle")
     r.do("rec:800 gate:1=400 audio")
-    walked, where = walk(r, [("tab:slot idle", "slot", None),
-                             ("press idle", "slot_typeselect", None),
-                             ("press wait:800", "slot_filebrowser", "578526")])
-    if walked:
-        r.do("press wait:300")                                  # chosen: decoding starts
-        walked = wait_menu(r, "slot", 30)
-        where = "" if walked else "the decode did not end in the Slot menu within 30 s"
-    if walked:
-        walked, where = walk(r, [(LEAVE, "main", None)])
+    walked, where = choose_for_slot(r, 1, "fs", "578526")
     r.do("rec:800 gate:1=400 audio")
     r.finish()
     check(walked, f"slot 1's Freesound browser reached on 578526, chosen, decoded, left ({where or 'each screen as expected'})")
@@ -437,9 +473,9 @@ def main():
                       {"Name": "ci upload", "Description": "from ci_test.py", "Tags": "ci"})
     check(code == 200, f"upload of a sample: {code} {body[:80]!r}")
     # the downloaded sound in slot 1: its RAW is made (and converted from 48 kHz) when chosen
-    check(browse_to(r, SLOT1, str(FAKE.SOUND)), f"the slot browser lists {FAKE.SOUND}")
-    r.do("press wait:4000")
-    r.do(LEAVE + " state")
+    chosen = choose_for_slot(r, 1, "fs", str(FAKE.SOUND))
+    check(chosen[0], f"the slot browser lists {FAKE.SOUND}, chosen ({chosen[1] or 'each screen as expected'})")
+    r.do("state")
     r.do("rec:800 gate:1=400 audio")
     r.finish()
     s = r.states()
@@ -599,22 +635,22 @@ def main():
     r.do("press wait:6000 state")                               # 4: stops by itself after 5 s
     r.do("long idle state")                                     # back to main: settings saved
     # REC_0001 into slot 1 (main is still on Rec), then play it
-    found = browse_to(r, "bwd:2 press idle press idle fwd:1 press wait:800", "REC_0001")
-    r.do("press wait:800")
-    r.do(LEAVE + " state")
+    n_rec_states = len(r.states())
+    found = choose_for_slot(r, 1, "user", "REC_0001")
+    r.do("state")
     r.do("rec:800 gate:1=400 audio")
     r.finish()
     s = r.states()
     recs = [x.get("recorder", {}) for x in s]
     want = [("record", "idle"), ("record", "done"), ("record", "armed"), ("record", "done"),
             ("record", "done"), ("record", "armed"), ("record", "idle"), ("record", "done"), ("main", None)]
-    got = [(x["menu_name"], x.get("recorder", {}).get("state")) for x in s[:len(want)]]
+    got = [(x["menu_name"], x.get("recorder", {}).get("state")) for x in s[:n_rec_states]]
     check(len(got) == len(want) and all(g[0] == w[0] and (w[1] is None or g[1] == w[1]) for g, w in zip(got, want)),
           f"the recorder's states: {got}")
     names = list(dict.fromkeys(x.get("name") for x in recs if x.get("state") == "done"))
     check(names == ["REC_0001", "REC_0002", "REC_0003", "REC_0004"],
           f"recordings named REC_0001 on ({names})")
-    check(found, "the User browser lists REC_0001")
+    check(found[0], f"REC_0001 chosen for slot 1 in the User browser ({found[1] or 'each screen as expected'})")
     check(bool(s) and s[-1]["slots"][0]["name"] == "REC_0001", "slot 1 holds REC_0001")
     a = r.audio()
     if a and sounds(a[0]):
@@ -882,9 +918,8 @@ def main():
     r.do("press fwd:9 press idle state")                         # Auto slices: more
     marks = (r.states()[-1].get("wave") or {}) if r.states() else {}
     r.do("long idle long idle long idle")                        # back to main (on Rec)
-    found = browse_to(r, "bwd:2 press idle press idle fwd:1 press wait:800", name or "?")
-    r.do("press wait:800")
-    r.do(LEAVE + " bwd:1 idle")                                  # main, on Play
+    found, where = choose_for_slot(r, 1, "user", name or "?")
+    r.do("bwd:1 idle")                                           # main, from Slot to Play
     res = r.do(SLICE_MODE + " state")
     st_mode = res.states[-1]["voices"][0] if res and res.states else None
     n_sl = len(marks.get("slices", [])) + 1
@@ -900,7 +935,8 @@ def main():
     r.do("cv:3=off")
     r.finish()
     a = r.audio()
-    check(name is not None and name.startswith("REC_") and found, f"the steps recorded and put in slot 1 ({name})")
+    check(name is not None and name.startswith("REC_") and found,
+          f"the steps recorded and put in slot 1 ({name}; {where or 'each screen as expected'})")
     check(st_mode is not None and st_mode["mode"] == "slice" and st_mode["slices"] == n_sl,
           f"voice 0 in Slice mode with the recording's {n_sl} slices ({st_mode})")
     check(played == list(range(n_sl)) + [0], f"each trigger plays the next slice, then the first again ({played})")
@@ -1166,9 +1202,7 @@ def main():
     res = r.do("press wait:2000 idle state")
     w = (res.states[-1].get("wave") or {}) if res and res.states else {}
     kit = w.get("name") or "?"
-    found = browse_to(r, "tab:slot idle press idle fwd:1 press wait:800", kit)
-    r.do("press wait:800")
-    r.do(LEAVE)
+    found, where = choose_for_slot(r, 1, "user", kit)
     r.do("tab:play idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle")
     r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle")
     picked = []
@@ -1191,7 +1225,7 @@ def main():
     kjs = json.load(open(kj)) if kj else {}
     check(kjs.get("kit_of") == "kit_a, kit_b, kit_c" and kjs.get("description", "").startswith("Kit of 3 sounds"),
           f"its information lists the sounds in order ({kjs.get('kit_of')})")
-    check(found and picked == [2, 0, 1], f"in slot 1 in Slice mode, a CV picks each sound ({found}, {picked})")
+    check(found and picked == [2, 0, 1], f"in slot 1 in Slice mode, a CV picks each sound ({where or 'chosen'}, {picked})")
     if len(a) == 3:
         hz = [pitch(x) for x in a]
         want_hz = [770, 330, 550]
