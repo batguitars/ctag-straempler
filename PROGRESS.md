@@ -541,6 +541,22 @@ and on the module.
   once with "reading..." and the result follows at the next refresh, kept for the next
   visit. Lines are rewritten only when their text changes, cleared first (spaces did not
   cover proportional letters).
+- **"The piano stops after about 6 s"** (user, 2026-12-14, release `31bce43`; not
+  reproduced; harness additions `1cfb808`): slot 1 (voice 0) plays the Freesound piano
+  865371, 83 s. Measured on the module with the test build: the RAW is complete
+  (14,644,020 bytes = 83.0 s; start 0, end = file size); held by the harness the whole
+  file plays (read position to the end, level -5 to -19 dBFS throughout). Watching the
+  user play: every early end was a release fade (about 1.5 s), the read position kept
+  going until then and start/end never changed, i.e. the voice saw its gate end (gate
+  mode) or a second press (latch mode). With an edge counter on the trigger inputs: a
+  20 s button hold gave 2 edges, 0 short pulses (< 5 ms), and played 21 s; 67 edges in
+  6 minutes of playing, no short pulse, every stop matching a release (gate) or a second
+  press (latch). The user then found it working. Cause not found: no glitch on the
+  button now; the earlier boot's state is gone. The firmware takes every trigger edge
+  at once (no debounce, `audio.c` around line 1082), a candidate if it comes back (a
+  sequencer's or a noisy gate). Test build additions: `gate:N=on|off`; the state's
+  voices report `fsize`, `fpos`, `start`, `end` and the trigger's level, edges and
+  short pulses.
 - **Review of the day's changes** (2026-12-14, after `007f86c`; fixes `221b561`):
   - About: when a refresh draws fewer lines than before (WiFi lost: the address, network,
     signal lines go), the old last lines stayed on the screen; now a full redraw.
