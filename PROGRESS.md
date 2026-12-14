@@ -541,6 +541,23 @@ and on the module.
   once with "reading..." and the result follows at the next refresh, kept for the next
   visit. Lines are rewritten only when their text changes, cleared first (spaces did not
   cover proportional letters).
+- **Review of the day's changes** (2026-12-14, after `007f86c`; fixes `221b561`):
+  - About: when a refresh draws fewer lines than before (WiFi lost: the address, network,
+    signal lines go), the old last lines stayed on the screen; now a full redraw.
+  - About page 2: the card figures' copy could be reordered past its ready flag (the
+    menu runs on the other core); barriers added. A torn read could only show a mixed
+    line for a second (the strings are zeroed, so always terminated).
+  - th.py: a "ready" after a reply means the module restarted during the line (a
+    crash): reported as a failure, not sent again; only a line with no reply yet is
+    sent again.
+  - Checked, no change: the pair swap covers the only I2S read and write; every read
+    and write is a whole number of frames (256 bytes, DMA buffers of 32 frames; the
+    driver drops whole buffers), so the pairs never slip; the recorder gets the input
+    after the swap and the output before it; the harness taps see left as left; the
+    simulator models the ESP32's order on both sides and in the loopback. `ip_str` is
+    written by the WiFi task and read by the menu; it always holds a terminator. FatFS is
+    re-entrant in both builds (the card task). `text_wrap` is 0: a long network name is
+    cut off, not wrapped onto the next line.
 - **Module session step 6** (2026-12-14, test build, WiFi code out of IRAM): 1 MB upload
   2.4 s (434 KB/s); WAV download 3.2 s (323 KB/s), the same bytes; markers round trip
   (cue points 11025, 22050, 33075); Freesound search "piano" 30 results in 2.5 s, a
