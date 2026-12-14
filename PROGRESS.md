@@ -448,7 +448,10 @@ and on the module.
      `$S input both`; into the left only: `$S input left`; the right only: `$S input right`.
      Then once more `$S input both` with the Level knob at its middle.
   4. Signal in both again: `$S codec` (right input written on its own, +12 dB, back);
-     `$S i2s` (the ESP32's receive bit rx_msb_right at 1, then 0 as in ESP-IDF v4.1).
+     `$S i2s rx` (the four receive settings of the I2S format bits). Then two patch
+     cables, left output to left input and right output to right input, Level knob at
+     the middle: `$S i2s` plays 440 Hz left and 1000 Hz right (-24 dBFS) through all 16
+     settings of the four format bits and says which arrive on their own side, clean.
   5. Signal into the LEFT input only, listening on the outputs: `$S monitor`; note which
      output jack it comes out of (the inlevel line says which input slot it arrived on).
   6. `$S web`, `$S freesound piano`, `$S kit`. In a real browser: upload an MP3 and a WAV
@@ -457,8 +460,10 @@ and on the module.
   7. Flash `build-wifiopt` (the test build with the WiFi IRAM options on, for comparison):
      `$S web`, `$S freesound piano` again.
   8. `$S clean`; flash the release build; the web page answers.
-  Reading step 4's i2s: if R appears (or L/R change places) with rx_msb_right 0, the
-  ESP-IDF 5 port is the cause: the fix is to set it to 0 after `i2s_driver_install`.
+  Reading step 4's i2s: the settings marked RIGHT are the ones the chip needs. If the
+  start value (1111, as ESP-IDF v5.5 sets it) is not among them, the port is the cause:
+  the fix is the one marked RIGHT (0000 if it is v4.1's) in `format_bits` in
+  `components/drivers/i2s_per.c` (prepared, all -1: unchanged); `$S i2s` again with it.
   Reading step 5: arrived on L and out of the left jack: right. Out of the right jack: the
   output channels are swapped (tx_msb_right, the same v4.1/v5 difference).
   Reading step 2/3: R exactly 0 (`zeros` = n) even unplugged: no data reaches the ESP32 on
@@ -512,12 +517,21 @@ and on the module.
   - Codec (WM8731, `spi-bb.S`, decoded): line in to the ADC, both inputs 0 dB unmuted (the
     right via LRINBOTH), ADC high-pass on, I2S (Philips) format, 32 bit, master, 44.1 kHz
     from the 11.2896 MHz crystal (BCLK 64 fs). Matches the ESP32 side.
-  - ESP32 I2S (`i2s_per.c`): slave, 32 bit, both slots (rx_chan_mod 0, rx_fifo_mod 2),
-    Philips (msb_shift). One difference from the original firmware's ESP-IDF v4.1:
-    v5.5's legacy driver sets `rx_msb_right` (and `tx_msb_right`) to 1 for every width;
-    v4.1 left them 0, and v5's own default for 32 bit on the ESP32 is 0. Its effect in 32
-    bit mode is not documented (ESP-IDF notes the TX bit acts opposite to the manual); it
-    could swap or lose a channel. Measured on the module with `rxmsb:N` (session step 4).
+  - ESP32 I2S (`i2s_per.c`): slave, 32 bit, both slots (rx_chan_mod 0, rx_fifo_mod 2).
+    **Four bits differ from the original firmware's ESP-IDF v4.1** (the same i2s_config,
+    both drivers read register by register): `rx_msb_right` and `tx_msb_right` (v4.1 0,
+    v5.5's legacy driver 1 for every width, v5's own default for 32 bit on the ESP32 0),
+    and `rx_msb_shift` and `tx_msb_shift`, the Philips one-bit delay: the firmware asks
+    for `I2S_COMM_FORMAT_I2S | I2S_COMM_FORMAT_I2S_MSB`, two flags in v4.1 (0x01, 0x02),
+    for which v4.1 turned the delay off (0); in v5.5 both names are 0x01, standard
+    Philips, delay on (1). The chip manual says msb_shift 1 is Philips (what the codec
+    sends), but ESP-IDF notes the TX msb_right bit acts opposite to the manual, so which
+    of the 16 settings is right is measured, not read: the harness's `i2s:ABCD` sets them
+    at runtime, `tone:` plays a test tone, `inlevel` gives each channel's frequency and
+    crest factor (a word one bit off is distorted), and session step 4 tries all 16 with
+    the outputs patched into the inputs (`327f9dd`). The fix has its place in `init_i2s`
+    (`format_bits`, all -1 until measured). The simulator's `--loopback` runs the same
+    test (CI phase 13); it cannot show the bits' effect.
   - Reading (`audio.c`): 256 bytes = 32 frames per block, the size of a DMA buffer, so L/R
     stay paired; read only while External In, the recorder or the meter need it (while
     not read, the driver drops whole old buffers; on resuming, at most 4 buffers, 2.9 ms,
@@ -548,13 +562,18 @@ and on the module.
   Slot menu instead of a fixed 4 s, and on a wrong screen stops with one failing check
   saying where it ended up (tried with a run that lands in the User browser). Found on
   the way: `idle` never finishes in the Freesound file browser (it animates), so that
-  step uses a fixed wait. Then (uncommitted) every slot assignment in CI (phases 2,
+  step uses a fixed wait. Then every slot assignment in CI (phases 2,
   3a, 3b, 4b, 5, 7, 10, 14) goes through `choose_for_slot()`: from anywhere to the slot's
   Freesound or User browser, each screen checked, turning to the sound by name (not
   assuming where the browser opens), waiting for a decode to end in the Slot menu, back to
   main; one check per assignment names where it went astray. The unchecked SLOT1/SLOT2
   paths are gone. Full CI passes. Other menu steps (Rec settings, Edit, Play) still use
-  fixed paths, but their phases already check the resulting screens or states.
+  fixed paths, but their phases already check the resulting screens or states. GitHub CI
+  on `f80ff2a` then failed one check, unrelated to it: phase 13, Monitor on, read the right
+  channel as 980 Hz where it wanted exactly 1000. Pitches are counted zero crossings per
+  50 ms window, exactly 50 cycles of 1000 Hz, and a crossing on a window's first sample is
+  not counted, so 980 or 1000 by timing. All five exact pitch comparisons (phases 6, 7,
+  10, 13) now allow 3 %, as the others did (`327f9dd`).
 - **WAV downloads carry the markers** (2026-12-14, `a4f1ee3`): a sound's slices go into
   the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
   DAW and come back as slices when the file is uploaded again. The page reads a cue's
