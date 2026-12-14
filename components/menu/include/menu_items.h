@@ -6,6 +6,7 @@
  */
 
 extern const char* toggle_items[];
+extern const char* pitch_cv_items[];
 extern const int n_toggle_items;
 
 extern const char* trig_items[];

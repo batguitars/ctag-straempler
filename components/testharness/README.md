@@ -68,7 +68,11 @@ error, `frames`, the saved file's `name`, `cut_short`, `error`, `monitor`: the i
 (`confirm_no`/`confirm_yes` while Delete asks), the Rename screen's text in `browser`,
 the markers `mark_start`/`mark_end`/`slices`, `playing` and `play_pos` of the slice
 preview), the voices' `voices` (`mode` single/loop/pipo/slice, the `slice` playing
-(-1: none yet) and their number of `slices`); `info` has values that differ between module and simulator by
+(-1: none yet) and their number of `slices`; the file's `fsize`, read position `fpos`, `start`
+and `end` in bytes; the trigger input's `trig_high`, `trig_edges` and `trig_short` (pulses under
+5 ms); with Pitch CV on, `pitch_cv_volts` (smoothed), `pitch_cv_semis` played and the playback
+`speed`), `cv` (each of the 8 CV readings as the audio task used them, `reading`, and for
+CV 1-4 `volts` through the calibration); `info` has values that differ between module and simulator by
 nature (uptime, heap). It never includes the WiFi SSID, password or freesound API key.
 
 Screenshots come from the copy of the screen in `components/display`, which every

@@ -416,6 +416,56 @@ and on the module.
   [MusicRadar review](https://www.musicradar.com/reviews/erica-synths-sample-drum),
   [VoltPages](https://ogabrielluiz.github.io/voltpages/modules/erica-synths--sample-drum/)
 
+## Plan: V/oct calibration of the CV inputs (2026-12-14)
+
+Asked by the user ("see Mutable Instruments modules for ideas"); the user agreed to the
+defaults below. **Status:** step 1 done (simulator), step 2 in progress.
+
+**Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
+(gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
+read by the ULP): about 583 counts/V by the schematic (2 cents a count), about -3.4 to
++3.5 V. CV 3/4: gain 0.33 (about +-5 V); CV 5-8 are the pots. The firmware
+(`calculate_keyboard_pitch`) takes 49 counts a semitone (588/V), 0 V at 2012, semitone
+steps only, +-1 octave (clamped), no smoothing; the Pitch setting and Playback Speed are
+ignored with Pitch CV on. The engine reads at most two samples per output sample: pitch can
+rise one octave at most.
+
+**Mutable Instruments** (Plaits, Braids, Rings, Elements, Clouds manuals; Plaits `ui.cc`):
+two points, 1 V (C1) and 3 V (C3), a press each, after unplugging the CV inputs; scale =
+24 semitones / (C3 - C1), offset from C1; Plaits stores every other CV input's offset at the
+first step and rejects a C3 - C1 outside about +-50 % of nominal (LEDs red, nothing saved);
+Braids shows ">C2", ">C4"; none has a reset.
+
+**Steps:**
+1. Engine: continuous V/oct: semitones = (reading - zero) / (counts per volt / 12), speed
+   2^(semitones/12), clamped to the engine's range (up one octave); a one-pole low-pass and,
+   when quantized, hysteresis. Voice > Pitch CV becomes Off / Semitones / V/oct (the old
+   "On" loads as Semitones, so presets keep their sound); the Pitch setting transposes on
+   top of the CV. Defaults while uncalibrated: 0 V at 2012, 588 counts/V (as before).
+   Harness: `state` reports each CV's reading and volts.
+   **Done** (2026-12-14, simulator; `cv_cal.c`, `audio.c` `pitch_cv_update`): tested on a
+   220 Hz tone with the gate held, the CV set by the harness: V/oct 0 V 1.0, +1 V 2.0, -1 V
+   0.5, -2 V 0.25, +2 V held at 2.0, +0.5 V 1.4142, +7/12 V 1.4983, -3.3 V 0.1016 (the
+   engine's speed to 0.001; the output's zero-crossing pitch agrees); Semitones +0.3 st
+   note 0, +0.6 st still 0 and back at +0.4 st still 1 (hysteresis), +0.8 st note 1, 1 V +
+   0.1 st an octave; Pitch -12 st on top: 0 V 0.5, +1 V 1.0. The screen shows Off /
+   Semitones / V/oct. Full CI passed (202 checks) on the second run; on the first, phase
+   10's simulator never said "ready" (it started, then waited 10 minutes; the CI waited
+   for it until stopped); 10 boots on the same card and the rerun answered at once: an
+   intermittent start-up hang of the simulator, cause not found. Rounding: a note is now
+   centred on its voltage (the old table switched notes exactly at each semitone's
+   voltage, so a correct CV sat on an edge).
+2. Calibration data per jack: zero (CV 1-4), counts per volt (CV 1/2), in `CVCAL.JSN` (a
+   settings reset keeps it); defaults without it.
+3. More > Calibrate CV: unplug all CV (zeros, 0.5 s each), CV 1 at 1 V then 3 V (a live
+   reading in volts), result (counts/V against nominal, the 0 V error in cents), Save or
+   Cancel; CV 2 the same or skipped. Rejected: scale outside +-10 %, a clipped reading, an
+   unsteady input, a zero off the 1 V/3 V line. A long press cancels; "Reset calibration".
+4. Tests: the simulated ADC given a gain and offset error; a CI phase runs the procedure
+   and checks octaves to a few cents (a finer pitch measurement than the 3 % checks);
+   on the module: raw readings at 0/1/3 V, calibrate, record the tracking over octaves.
+   Source: the user's keyboard or MIDI-to-CV at C1/C3.
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where

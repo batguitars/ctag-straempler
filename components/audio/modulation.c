@@ -7,6 +7,7 @@ void init_ui_params(ui_param_holder_t* params){
     params->filter_width_index = 255;
     params->pan = 0.0f;
     params->is_pitch_cv_active = false;
+    params->is_pitch_cv_quantized = true;
     params->is_shaper_active = false;
     params->playback_speed = 1;
     params->resonance = 1.0f;
@@ -43,7 +44,9 @@ void parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
             
             //Scale fixed params appropriately
             ui_params->volume = params->volume * 0.01;
-            ui_params->is_pitch_cv_active = params->pitch_cv_active;
+            ui_params->is_pitch_cv_active = params->pitch_cv_active != PITCH_CV_OFF;
+            ui_params->is_pitch_cv_quantized = params->pitch_cv_active != PITCH_CV_VOCT;
+            ui_params->pitch = (int8_t)params->pitch;      // with Pitch CV: a transposition (12: none)
             if(!ui_params->is_pitch_cv_active){
                 ui_params->playback_speed = params->pitch;
                 voice->playback_engine.pitch_increment = pitch_lut_24[params->pitch];

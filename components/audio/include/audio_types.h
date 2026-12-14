@@ -175,6 +175,7 @@ typedef struct
 typedef struct{
     bool is_shaper_active;
     bool is_pitch_cv_active;
+    bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
     float playback_speed;
     uint32_t filter_base_index, filter_width_index;
@@ -242,9 +243,12 @@ typedef struct{
     ext_in_data_t extInData;
 } effect_data_t;
 
+// Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)
+enum { PITCH_CV_OFF = 0, PITCH_CV_SEMITONES = 1, PITCH_CV_VOCT = 2, PITCH_CV_MODES };
+
 typedef struct 
 {
-    bool pitch_cv_active;
+    uint8_t pitch_cv_active;    // PITCH_CV_OFF, _SEMITONES, _VOCT
     bool trig_mode_latch;
     uint8_t volume;         
     uint8_t pitch;          

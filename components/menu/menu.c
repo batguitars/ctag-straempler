@@ -3512,7 +3512,8 @@ void loadParams(cJSON* preset){
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pitch");
         data[i].pitch = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pitch_cv_active");
-        data[i].pitch_cv_active = atoi(val->valuestring);  
+        data[i].pitch_cv_active = atoi(val->valuestring);   // "1" (the old On): Semitones
+        if(data[i].pitch_cv_active >= PITCH_CV_MODES) data[i].pitch_cv_active = PITCH_CV_SEMITONES;
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "playback_speed");
         data[i].playback_speed = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "delay_send");

@@ -95,6 +95,8 @@ void th_wave_edit_hook(const char *action, uint32_t start, uint32_t end, int n, 
 /* Hooks in the audio task (audio.c): in test builds and the simulator only. */
 #if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
 int th_trig_hook(int vid, int level);
+/* CV ch's reading as the audio task used it last (overrides applied) */
+uint16_t th_cv_reading(int ch);
 /* the physical trigger input vid: its level (0: high gate), edges and short pulses (< 5 ms) */
 void th_trig_stats(int vid, int *level, uint32_t *edges, uint32_t *short_pulses);
 void th_cv_hook(uint16_t *ctrl);

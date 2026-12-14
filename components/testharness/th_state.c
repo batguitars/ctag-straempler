@@ -19,6 +19,7 @@
 #include "testharness.h"
 #include "recorder.h"
 #include "audio.h"
+#include "cv_cal.h"
 #include "preview.h"
 
 extern menusys_t *_ms;   /* menu.c */
@@ -157,7 +158,24 @@ char *th_state_json(void)
         cJSON_AddBoolToObject(o, "trig_high", tl == 0);     /* the input is inverted on the board */
         cJSON_AddNumberToObject(o, "trig_edges", te);
         cJSON_AddNumberToObject(o, "trig_short", ts);
+        float pv, ps, sp;
+        audioPitchCV(v, &pv, &ps, &sp);
+        if (sp > 0.0f) {                /* Pitch CV on: what it plays */
+            cJSON_AddNumberToObject(o, "pitch_cv_volts", (double)pv);
+            cJSON_AddNumberToObject(o, "pitch_cv_semis", (double)ps);
+            cJSON_AddNumberToObject(o, "speed", (double)sp);
+        }
         cJSON_AddItemToArray(voices, o);
+    }
+
+    /* the CV inputs as the audio task read them; CV 1-4 in volts with the calibration */
+    cJSON *cvs = cJSON_AddArrayToObject(root, "cv");
+    for (int ch = 0; ch < 8; ch++) {
+        cJSON *o = cJSON_CreateObject();
+        uint16_t rd = th_cv_reading(ch);
+        cJSON_AddNumberToObject(o, "reading", rd);
+        if (ch < CV_CAL_JACKS) cJSON_AddNumberToObject(o, "volts", (double)((int)(cv_volts(ch, rd) * 1000.0f)) / 1000.0);
+        cJSON_AddItemToArray(cvs, o);
     }
 
     char name[96];

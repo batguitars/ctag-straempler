@@ -26,6 +26,7 @@
 #include "recorder.h"
 #include "preview.h"
 #include "wave.h"
+#include "cv_cal.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -320,13 +321,50 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
         xTaskNotify(*file_reader_task_handle, 1 << vid, eSetBits);
 }
 
-static float calculate_keyboard_pitch(uint16_t ctrl_data)
+// Pitch CV (CV 1 for voice 0, CV 2 for voice 1): V/oct through the jack's calibration
+// (cv_cal.h), worked out once a block. A one-pole low-pass (about 7 ms) takes out the ADC's
+// noise; Semitones rounds to the nearest note with hysteresis, so a reading on a note's
+// edge does not flicker. The Pitch setting transposes on top. The engine reads at most two
+// samples per output sample: one octave up at most; down to five octaves.
+#define PITCH_CV_LP 0.1f            // per block of 32 frames
+#define PITCH_CV_HYST 0.2f          // semitones beyond the half-way point before the note changes
+#define PITCH_CV_MIN_SEMIS (-60.0f)
+#define PITCH_CV_MAX_SEMIS 12.0f
+static float pitch_cv_semis[2];     // smoothed, unquantized
+static float pitch_cv_note[2];      // the quantized note
+static float pitch_cv_inc[2] = {1.0f, 1.0f};
+static bool pitch_cv_started[2];
+
+static void pitch_cv_update(int vid, uint16_t reading)
 {
-    if (ctrl_data <= 1426)
-        return pitch_lut_24[0];
-    if (ctrl_data >= 2599)
-        return pitch_lut_24[24];
-    return pitch_lut_24[(ctrl_data - 1424) / 49];
+    if (!ui_params[vid].is_pitch_cv_active) {
+        pitch_cv_started[vid] = false;
+        return;
+    }
+    float semis = cv_volts(vid, reading) * 12.0f;
+    if (!pitch_cv_started[vid]) {
+        pitch_cv_started[vid] = true;
+        pitch_cv_semis[vid] = semis;
+        pitch_cv_note[vid] = roundf(semis);
+    } else {
+        pitch_cv_semis[vid] += PITCH_CV_LP * (semis - pitch_cv_semis[vid]);
+    }
+    float s = pitch_cv_semis[vid];
+    if (ui_params[vid].is_pitch_cv_quantized) {
+        if (fabsf(s - pitch_cv_note[vid]) > 0.5f + PITCH_CV_HYST) pitch_cv_note[vid] = roundf(s);
+        s = pitch_cv_note[vid];
+    }
+    s += (float)(ui_params[vid].pitch - 12);
+    if (s < PITCH_CV_MIN_SEMIS) s = PITCH_CV_MIN_SEMIS;
+    if (s > PITCH_CV_MAX_SEMIS) s = PITCH_CV_MAX_SEMIS;
+    pitch_cv_inc[vid] = exp2f(s / 12.0f);
+}
+
+void audioPitchCV(int vid, float *volts, float *semis, float *speed)
+{
+    *volts = pitch_cv_semis[vid] / 12.0f;
+    *semis = ui_params[vid].is_pitch_cv_quantized ? pitch_cv_note[vid] : pitch_cv_semis[vid];
+    *speed = ui_params[vid].is_pitch_cv_active ? pitch_cv_inc[vid] : 0.0f;
 }
 
 static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
@@ -453,7 +491,7 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     if (!ui_params[vid].is_pitch_cv_active)
         pitch_increment = voice[vid].playback_engine.pitch_increment;
     if (ui_params[vid].is_pitch_cv_active)
-        pitch_increment = calculate_keyboard_pitch(ctrl_data[vid]) * matrix[vid].amt;
+        pitch_increment = pitch_cv_inc[vid];
     pitch_increment *= modulatePitchParams(vid, ctrl_data);
     int32_t pos = (int32_t)(voice[vid].playback_engine.phase);
     float alpha = (float)(voice[vid].playback_engine.phase - pos);
@@ -1151,6 +1189,7 @@ static void audio_task(void *pvParams)
             }
             if (sl && slice_n[vid] > 0) slice_bounds(vid);
             else modulatePlaymodeParameters(vid, ctrlData);
+            pitch_cv_update(vid, ctrlData[vid]);
         }
 
         // do the DSP

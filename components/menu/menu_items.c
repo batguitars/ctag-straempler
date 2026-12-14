@@ -1,6 +1,7 @@
 #include "menu_items.h"
 
 const char* toggle_items[] = {"OFF", "ON"};
+const char* pitch_cv_items[] = {"OFF", "Semitones", "V/oct"};   // PITCH_CV_OFF, _SEMITONES, _VOCT
 const int n_toggle_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 
 const char* trig_items[] = {"Gate", "Latch"};

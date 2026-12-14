@@ -773,7 +773,7 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             break;
         case SID_PITCH_CV_ACTIVE:
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->pitch_cv_active]);
+            snprintf(tmp, sizeof(tmp), "%s", pitch_cv_items[data->pitch_cv_active < PITCH_CV_MODES ? data->pitch_cv_active : 0]);
             menuTFTFlush(4, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
             break;
@@ -824,7 +824,7 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
             y++;
 
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->pitch_cv_active]);
+            snprintf(tmp, sizeof(tmp), "%s", pitch_cv_items[data->pitch_cv_active < PITCH_CV_MODES ? data->pitch_cv_active : 0]);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 

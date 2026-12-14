@@ -83,13 +83,18 @@ int th_trig_hook(int vid, int level)
     return o < 0 ? level : !o;
 }
 
+static volatile uint16_t cv_seen[TH_CV_CHANNELS];     /* what the audio task used last */
+
 void th_cv_hook(uint16_t *ctrl)
 {
     for (int ch = 0; ch < TH_CV_CHANNELS; ch++) {
         int v = cv_override[ch];
         if (v >= 0) ctrl[ch] = (uint16_t)v;
+        cv_seen[ch] = ctrl[ch];
     }
 }
+
+uint16_t th_cv_reading(int ch) { return ch >= 0 && ch < TH_CV_CHANNELS ? cv_seen[ch] : 0; }
 
 /* ------------------------------------------------------------------ audio recording */
 

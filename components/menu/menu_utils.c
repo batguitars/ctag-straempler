@@ -32,27 +32,9 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             //ESP_LOGI("UI","Incremented volupitchme %u", data->pitch);
             break;
         case SID_PITCH_CV_ACTIVE:
-            
-            data->pitch_cv_active = !(data->pitch_cv_active);
-            if(data->pitch_cv_active == 0){
-                if(vid)
-                    matrix[1].amt = 0;
-                else
-                {
-                    matrix[0].amt = 0;
-                }
-                
-            }
-            else if(data->pitch_cv_active == 1){
-                if(vid)
-                    matrix[1].amt = 100;
-                else
-                {
-                    matrix[0].amt = 100;
-                }
-                
-            } 
-            //ESP_LOGI("UI","Changed pitch_cv_active %u", data->pitch_cv_active);
+            // Off, Semitones, V/oct; the matrix row (CV 1/2 to the pitch) follows
+            if(data->pitch_cv_active < PITCH_CV_VOCT) data->pitch_cv_active++;
+            matrix[vid ? 1 : 0].amt = data->pitch_cv_active != PITCH_CV_OFF ? 100 : 0;
             break;
         case SID_PBSPEED:
             if((data->playback_speed + 16) >= 16384){
@@ -120,26 +102,8 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             //ESP_LOGI("UI","Decremented pitch %u", data->pitch);
             break;
         case SID_PITCH_CV_ACTIVE:
-            data->pitch_cv_active = !(data->pitch_cv_active);
-            if(data->pitch_cv_active == 0){
-                if(vid)
-                    matrix[1].amt = 0;
-                else
-                {
-                    matrix[0].amt = 0;
-                }
-                
-            }
-            else if(data->pitch_cv_active == 1){
-                if(vid)
-                    matrix[1].amt = 100;
-                else
-                {
-                    matrix[0].amt = 100;
-                }
-                
-            }
-            //ESP_LOGI("UI","Changed pitch_cv_active %d", data->volume);
+            if(data->pitch_cv_active > PITCH_CV_OFF) data->pitch_cv_active--;
+            matrix[vid ? 1 : 0].amt = data->pitch_cv_active != PITCH_CV_OFF ? 100 : 0;
             break;
         case SID_PBSPEED:
             if((data->playback_speed - 16) <= -16384){
