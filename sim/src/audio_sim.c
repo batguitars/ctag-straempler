@@ -202,11 +202,20 @@ void sim_audio_stats(unsigned long long *frames, unsigned *n_underruns, double *
     pthread_mutex_unlock(&ring_m);
 }
 
+/* --loopback: the outputs patched into the inputs; i2s_read gets the last block written */
+int sim_loopback;
+static int32_t loop_last[64][2];
+static unsigned loop_n;
+
 esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes_written, TickType_t ticks)
 {
     (void)port; (void)ticks;
     const int32_t (*in)[2] = src;
     unsigned n = (unsigned)(size / 8);
+    if (sim_loopback) {
+        loop_n = n < 64 ? n : 64;
+        memcpy(loop_last, in, loop_n * sizeof(loop_last[0]));
+    }
     pthread_mutex_lock(&ring_m);
     while (ring_wr - ring_rd + n > TARGET_FRAMES) pthread_cond_wait(&ring_c, &ring_m);
     for (unsigned i = 0; i < n; i++) memcpy(ring[(ring_wr + i) & (RING_FRAMES - 1)], in[i], sizeof(in[i]));
@@ -302,7 +311,10 @@ esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read,
     (void)port; (void)ticks;
     int32_t (*out)[2] = dest;
     size_t n = size / sizeof(*out);
-    if (!in_count) memset(dest, 0, size);
+    if (sim_loopback) {
+        memset(dest, 0, size);
+        memcpy(dest, loop_last, (n < loop_n ? n : loop_n) * sizeof(*out));
+    } else if (!in_count) memset(dest, 0, size);
     else for (size_t i = 0; i < n; i++) {
         memcpy(out[i], in_frames[in_pos], sizeof(out[i]));
         if (++in_pos == in_count) in_pos = 0;
@@ -350,10 +362,16 @@ static void adc_task(void *arg)
     }
 }
 
-/* no I2S peripheral here */
-void i2sPerSetRxMsbRight(int on)
+/* no I2S peripheral here: the bits are only kept, to be read back */
+static int sim_format_bits[4] = {1, 1, 1, 1};   /* as ESP-IDF v5.5 sets them */
+void i2sPerSetFormatBits(const int bits[4])
 {
-    fprintf(stderr, "sim: rx_msb_right %d\n", on);
+    for (int i = 0; i < 4; i++) if (bits[i] >= 0) sim_format_bits[i] = bits[i] != 0;
+}
+
+void i2sPerGetFormatBits(int bits[4])
+{
+    for (int i = 0; i < 4; i++) bits[i] = sim_format_bits[i];
 }
 
 /* the codec has no registers here: the word is only logged */

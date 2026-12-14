@@ -12,8 +12,11 @@ Steps:
                         "input unplugged", "input both", "input left", "input right"
   codec                 the input with codec register writes: right line in set on its
                         own (0x0217), both at +12 dB, then the start-up values again
-  i2s                   the input with the ESP32's rx_msb_right bit at 1 (as the firmware
-                        starts) and 0 (as ESP-IDF v4.1, the original firmware, had it)
+  i2s                   with both outputs patched into the inputs (L out -> L in, R out ->
+                        R in): a test tone (440 Hz left, 1000 Hz right) through all 16
+                        settings of the four I2S format bits in which ESP-IDF v5.5 and v4.1
+                        differ; says which arrive on the right side, clean (put back after)
+  i2s rx                with a signal in the inputs: the 4 receive settings
   monitor               Rec > Monitor on with Source Input (the settings are put back):
                         the output's level against the input's; Monitor off: silence
   web                   1 MB upload and WAV download over WiFi (timed, checked byte for
@@ -56,6 +59,8 @@ class Session:
                 sim_args += ["--sd", args.sd]
             if args.audio_in:
                 sim_args += ["--audio-in", args.audio_in]
+            if args.loopback:
+                sim_args += ["--loopback"]
         self.t = th.open_target(port=args.port, sim_binary=args.sim_binary, sim_args=sim_args)
         self.counter = [0]
         self.host = f"127.0.0.1:{args.http_port}" if args.sim else args.host
@@ -108,10 +113,12 @@ def inlevel(s, ms=2000):
     r = s.do(f"inlevel:{ms}")
     out = {}
     for rep in r.replies:
-        m = re.match(r"inlevel ([LR]) n=(\d+) peak=(\S+) rms=(\S+) dc=(\S+) zeros=(\d+) lowbits=(\S+)", rep)
+        m = re.match(r"inlevel ([LR]) n=(\d+) peak=(\S+) rms=(\S+) dc=(\S+) zeros=(\d+) lowbits=(\S+)"
+                     r" hz=(\S+) crest=(\S+)", rep)
         if m:
             out[m.group(1)] = {"n": int(m.group(2)), "peak_db": float(m.group(3)), "rms_db": float(m.group(4)),
-                               "dc_db": float(m.group(5)), "zeros": int(m.group(6)), "lowbits": m.group(7)}
+                               "dc_db": float(m.group(5)), "zeros": int(m.group(6)), "lowbits": m.group(7),
+                               "hz": float(m.group(8)), "crest": float(m.group(9))}
     return out
 
 
@@ -122,7 +129,8 @@ def channel_verdict(c):
         return "exactly 0: no data reaches the ESP32 on this slot"
     if c["peak_db"] < -60:
         return f"noise only (peak {c['peak_db']:.1f} dBFS)"
-    return f"signal: peak {c['peak_db']:.1f} dBFS, RMS {c['rms_db']:.1f} dBFS"
+    return (f"signal: peak {c['peak_db']:.1f} dBFS, RMS {c['rms_db']:.1f} dBFS, {c['hz']:.0f} Hz, "
+            f"crest {c['crest']:.1f} dB (3.0: a clean sine)")
 
 
 def print_levels(lv, label):
@@ -203,14 +211,53 @@ def step_codec(s, args):
     s.save("codec", {"tries": res})
 
 
+def i2s_bits(s, setting=None):
+    r = s.do("i2s" + (f":{setting}" if setting else ""))
+    for rep in r.replies:
+        m = re.match(r"i2s rx_msb_right=(\d) rx_msb_shift=(\d) tx_msb_right=(\d) tx_msb_shift=(\d)", rep)
+        if m:
+            return "".join(m.groups())
+    return None
+
+
+def clean(c, hz):
+    """a channel that carries a clean sine of hz: within 3 %, crest about 3 dB, not quiet"""
+    return bool(c) and c["peak_db"] > -60 and abs(c["hz"] - hz) <= 0.03 * hz and abs(c["crest"] - 3.0) <= 0.4
+
+
 def step_i2s(s, args):
+    start = i2s_bits(s)
+    print(f"  the firmware starts with rx_msb_right rx_msb_shift tx_msb_right tx_msb_shift = {start}"
+          " (ESP-IDF v4.1 had 0000)")
     res = []
-    for v in (1, 0, 1):
-        s.do(f"rxmsb:{v}")
-        lv = inlevel(s)
-        print_levels(lv, f"rx_msb_right = {v}" + (" (as the firmware starts)" if v else " (as ESP-IDF v4.1 had it)"))
-        res.append({"rx_msb_right": v, "levels": lv})
-    s.save("i2s", {"tries": res})
+    if args.arg == "rx":
+        settings = [f"{a}{b}xx" for a in "10" for b in "10"]
+    else:
+        settings = [f"{a}{b}{c}{d}" for a in "10" for b in "10" for c in "10" for d in "10"]
+        s.do("tone:440/1000")
+    for setting in settings:
+        got = i2s_bits(s, setting)
+        lv = inlevel(s, 700)
+        L, R = lv.get("L"), lv.get("R")
+        if args.arg == "rx":
+            verdict = " ".join(f"{ch}: {c['hz']:.0f} Hz crest {c['crest']:.1f} peak {c['peak_db']:.1f}"
+                               for ch, c in (("L", L), ("R", R)) if c)
+        elif clean(L, 440) and clean(R, 1000):
+            verdict = "RIGHT: 440 Hz left, 1000 Hz right, both clean"
+        elif clean(L, 1000) and clean(R, 440):
+            verdict = "swapped: clean, but left and right change places"
+        else:
+            verdict = "wrong: " + ", ".join(
+                f"{ch} {c['hz']:.0f} Hz crest {c['crest']:.1f} peak {c['peak_db']:.1f}" if c else f"{ch} none"
+                for ch, c in (("L", L), ("R", R)))
+        print(f"  {got}: {verdict}")
+        res.append({"bits": got, "levels": lv, "verdict": verdict})
+    s.do("tone:off")
+    i2s_bits(s, start)
+    right = [x["bits"] for x in res if x["verdict"].startswith("RIGHT")]
+    if args.arg != "rx":
+        print(f"  right: {', '.join(right) or 'none'}; put back to {start}")
+    s.save("i2s", {"start": start, "mode": args.arg or "loopback", "tries": res, "right": right})
 
 
 def step_monitor(s, args):
@@ -373,6 +420,7 @@ def main():
     ap.add_argument("--sim-binary", default=os.path.join(here, "..", "..", "sim", "build", "straempler-sim"))
     ap.add_argument("--sd", help="simulator: SD card image")
     ap.add_argument("--audio-in", help="simulator: WAV file as the codec input")
+    ap.add_argument("--loopback", action="store_true", help="simulator: the outputs patched into the inputs")
     ap.add_argument("--http-port", type=int, default=8098, help="simulator: web server port")
     ap.add_argument("step", choices=sorted(STEPS))
     ap.add_argument("arg", nargs="?", help="input: a label; freesound: the search")

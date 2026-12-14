@@ -65,6 +65,7 @@ void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
 void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
 void th_inlevel(int ms);
+void th_tone(const char *val);
 void th_audio_report(void);
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
@@ -101,6 +102,9 @@ bool th_input_wanted(void);
 void th_input_hook(const int32_t *in, int n_samples);
 #define TH_INPUT_WANTED() th_input_wanted()
 #define TH_INPUT_TAP(in, n_samples) th_input_hook((in), (n_samples))
+/* "tone": a test tone replaces the output (before the recorder and the DAC) */
+void th_tone_hook(int32_t *out, int n_samples);
+#define TH_OUTPUT_TONE(out, n_samples) th_tone_hook((out), (n_samples))
 #define TH_TRIG_LEVEL(vid, level) th_trig_hook((vid), (level))
 #define TH_CV(ctrl) th_cv_hook(ctrl)
 #define TH_AUDIO_TAP(out, n_samples) th_audio_hook((out), (n_samples))
@@ -117,4 +121,5 @@ void th_sd_read_hook(int64_t t0);
 #define TH_AUDIO_TAP(out, n_samples) ((void)0)
 #define TH_INPUT_WANTED() false
 #define TH_INPUT_TAP(in, n_samples) ((void)0)
+#define TH_OUTPUT_TONE(out, n_samples) ((void)0)
 #endif

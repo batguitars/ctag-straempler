@@ -56,6 +56,7 @@ static void usage(const char *prog)
            "  --mute           no sound output (the audio engine still runs)\n"
            "  --wav FILE       record the audio output as a WAV file (16 bit stereo, 44.1 kHz)\n"
            "  --audio-in FILE  feed a WAV file into the audio input (External In), in a loop\n"
+           "  --loopback       the outputs patched into the inputs (instead of --audio-in)\n"
            "                   (PCM 16/24/32 bit, mono or stereo, 44.1 kHz; default: silence)\n"
            "  --headless       no window and no sound; with --script or --stdin\n"
            "\n"
@@ -175,7 +176,7 @@ int main(int argc, char **argv)
         { "scale", required_argument, 0, 'x' },  { "headless", no_argument, 0, 'H' },
         { "script", required_argument, 0, 'S' }, { "no-wifi", no_argument, 0, 'W' },
         { "mute", no_argument, 0, 'm' },         { "stdin", no_argument, 0, 'I' },         { "wav", required_argument, 0, 'w' },
-        { "audio-in", required_argument, 0, 'a' },
+        { "audio-in", required_argument, 0, 'a' }, { "loopback", no_argument, 0, 'L' },
         { "http-port", required_argument, 0, 'P' }, { "freesound", required_argument, 0, 'F' },
         { "help", no_argument, 0, 'h' },
         { 0, 0, 0, 0 },
@@ -197,6 +198,7 @@ int main(int argc, char **argv)
         case 'I': use_stdin = 1; break;
         case 'w': wav_path = optarg; break;
         case 'a': audio_in = optarg; break;
+        case 'L': { extern int sim_loopback; sim_loopback = 1; break; }
         default: usage(argv[0]); return c == 'h' ? 0 : 2;
         }
     }

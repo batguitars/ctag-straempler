@@ -188,12 +188,12 @@ class Run:
     """one simulator session on the card image: command lines (do), HTTP requests in between,
     then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
 
-    def __init__(self, sim, img, name, lines=None, audio_in=None):
+    def __init__(self, sim, img, name, lines=None, audio_in=None, loopback=False):
         self.name, self.log, self.results, self.ok = name, [], [], True
         self.counter = [0]
         self.t = th.open_target(sim_binary=sim, timeout=60, sim_args=[
             "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url]
-            + (["--audio-in", audio_in] if audio_in else []))
+            + (["--audio-in", audio_in] if audio_in else []) + (["--loopback"] if loopback else []))
         if lines is not None:
             for cmd in lines:
                 self.do(cmd)
@@ -574,6 +574,8 @@ def main():
                 med([w[4] for w in rows]), med([w[5] for w in rows]))
 
     def near(v, want, tol=0.03):
+        # pitches are counted zero crossings: a window of exactly 50 cycles of 1000 Hz holds 49
+        # or 50 by where it starts (980 or 1000 Hz), so they are compared within 3 % too
         return abs(v - want) <= tol * want
 
     # Main (on Play) -> long: Play -> Effects -> External In; "EXTIN Active" selected and on
@@ -594,7 +596,7 @@ def main():
     if len(a) == 4:
         off, on, vol, pan = (level(x) for x in a)
         check(off[0] == 0 and off[1] == 0, f"External In off: silence (RMS {off[0]}, {off[1]})")
-        check(near(on[0], rms) and near(on[1], rms) and on[2] == 440 and on[3] == 1000,
+        check(near(on[0], rms) and near(on[1], rms) and near(on[2], 440) and near(on[3], 1000),
               f"on: the input at unity gain (RMS {on[0]}, {on[1]}; {rms:.0f} expected), "
               f"440 Hz left, 1000 Hz right ({on[2]}, {on[3]})")
         check(near(vol[0], rms / 2) and near(vol[1], rms / 2),
@@ -655,7 +657,7 @@ def main():
     a = r.audio()
     if a and sounds(a[0]):
         pl = level(a[0])
-        check(pl[2] == 440 and pl[3] == 1000, f"slot 1 plays the recording: 440 Hz left, 1000 Hz right ({pl[2]}, {pl[3]})")
+        check(near(pl[2], 440) and near(pl[3], 1000), f"slot 1 plays the recording: 440 Hz left, 1000 Hz right ({pl[2]}, {pl[3]})")
     else:
         check(False, "slot 1 plays the recording")
 
@@ -672,7 +674,7 @@ def main():
     check(lengths[4] == 5.0, f"REC_0004 stops at the maximum length, 5 s exactly ({lengths[4]})")
     if lengths[1]:
         L, R = read_raw(find(d, "USR/REC_0001.RAW"))
-        check(near(rms_of(L), rms) and near(rms_of(R), rms) and zc_hz(L) == 440 and zc_hz(R) == 1000,
+        check(near(rms_of(L), rms) and near(rms_of(R), rms) and near(zc_hz(L), 440) and near(zc_hz(R), 1000),
               f"REC_0001 is the input: RMS {rms_of(L):.0f}, {rms_of(R):.0f} ({rms:.0f}); "
               f"{zc_hz(L)} Hz, {zc_hz(R)} Hz (440, 1000)")
     if lengths[4]:
@@ -817,7 +819,7 @@ def main():
         a = r.audio()
         if a:
             pl = level(a[0])
-            check(near(pl[0], rms) and near(pl[1], rms) and pl[2] == 440 and pl[3] == 1000,
+            check(near(pl[0], rms) and near(pl[1], rms) and near(pl[2], 440) and near(pl[3], 1000),
                   f"the slice sounds at the output, unchanged: RMS {pl[0]}, {pl[1]} ({rms:.0f}); "
                   f"{pl[2]} Hz, {pl[3]} Hz (440, 1000)")
         else:
@@ -1136,7 +1138,7 @@ def main():
     if len(a) == 6:
         lv = [level(x) for x in a]
         silent = lambda v: v[0] == 0 and v[1] == 0
-        tone_ok = lambda v: near(v[0], rms) and near(v[1], rms) and v[2] == 440 and v[3] == 1000
+        tone_ok = lambda v: near(v[0], rms) and near(v[1], rms) and near(v[2], 440) and near(v[3], 1000)
         check(silent(lv[0]) and mon[0] is False, f"Monitor off: silence ({lv[0][:2]})")
         check(tone_ok(lv[1]) and mon[1] is True,
               f"Monitor on: the input at unity, 440 Hz left, 1000 Hz right ({lv[1]})")
@@ -1150,6 +1152,22 @@ def main():
     check(set(inl) == {"L", "R"} and all(abs(float(v[2]) - want_db) < 0.5 and int(v[0]) > 10000 for v in inl.values())
           and any(x == "codec 0217 sent" for x in rin.replies),
           f"inlevel measures both input channels at the tone's level ({want_db:.1f} dBFS: {inl}); codec: answers")
+    # the module session's I2S test: a tone per output channel, the outputs patched into
+    # the inputs (--loopback), measured by inlevel; the format bits read back as set
+    r = Run(sim, img, "13-loopback", loopback=True)
+    r.do("wait:2500 idle")
+    rl = r.do("i2s tone:440/1000 inlevel:500 i2s:0101 i2s tone:off inlevel:300 i2s:1111")
+    r.finish()
+    reps = rl.replies if rl else []
+    lvl = [dict(re.findall(r"(\w+)=(\S+)", x)) for x in reps if x.startswith("inlevel ")]
+    bits = [x.split(" ", 1)[1] for x in reps if x.startswith("i2s ")]
+    check(len(lvl) == 4 and abs(float(lvl[0]["hz"]) - 440) <= 5 and abs(float(lvl[1]["hz"]) - 1000) <= 5
+          and all(abs(float(x["crest"]) - 3.0) <= 0.2 and abs(float(x["peak"]) + 24) <= 0.5 for x in lvl[:2])
+          and all(x["zeros"] == x["n"] for x in lvl[2:]),
+          f"tone: 440 Hz left, 1000 Hz right at -24 dBFS, clean, through the loopback; off: silence ({lvl})")
+    check(bits[:2] == ["rx_msb_right=1 rx_msb_shift=1 tx_msb_right=1 tx_msb_shift=1",
+                       "rx_msb_right=0 rx_msb_shift=1 tx_msb_right=0 tx_msb_shift=1"],
+          f"i2s: the format bits start as ESP-IDF v5.5 sets them and read back as set ({bits[:2]})")
     d = export(sim, img, "card-13")
     js = find(d, "USR/ci_sliced.JSN")
     edit = (json.load(open(js)).get("edit") if js else None)

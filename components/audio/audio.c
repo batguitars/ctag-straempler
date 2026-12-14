@@ -1205,6 +1205,7 @@ static void audio_task(void *pvParams)
 
         // send of to dac
         float_to_int(out, float_sum, BUF_SZ);
+        TH_OUTPUT_TONE(out, BUF_SZ);  // test builds: "tone" replaces the output
         TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording
         {
             const bool gate[2] = {trigVal[0] == 0, trigVal[1] == 0};   // as EV_TRG_DOWN

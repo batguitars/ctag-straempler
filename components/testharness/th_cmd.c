@@ -17,8 +17,9 @@
 
 // from spi_per.h (drivers component): a codec register write through the ULP
 int spiPerCodecWrite(uint16_t word);
-// from i2s_per.h: the receive FIFO's rx_msb_right bit
-void i2sPerSetRxMsbRight(int on);
+// from i2s_per.h: the format bits ESP-IDF v4.1 and v5.5 set differently
+void i2sPerSetFormatBits(const int bits[4]);
+void i2sPerGetFormatBits(int bits[4]);
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
 
@@ -162,10 +163,25 @@ int th_exec(const char *cmd, const char *val)
         th_rec_start(n);
     } else if (strcmp(cmd, "inlevel") == 0 && val) {
         th_inlevel(n);
-    } else if (strcmp(cmd, "rxmsb") == 0 && val && (n == 0 || n == 1)) {
-        i2sPerSetRxMsbRight(n);
-        sleep_ms(20);
-        th_reply("rxmsb %d", n);
+    } else if (strcmp(cmd, "i2s") == 0) {
+        // i2s:ABCD sets rx_msb_right, rx_msb_shift, tx_msb_right, tx_msb_shift (0, 1, or x:
+        // keep); i2s alone reports them
+        int bits[4] = {-1, -1, -1, -1};
+        if (val) {
+            if (strlen(val) != 4 || strspn(val, "01x") != 4) {
+                th_reply("err i2s: four of 0, 1 or x (rx_msb_right rx_msb_shift tx_msb_right tx_msb_shift)");
+                return 1;
+            }
+            for (int i = 0; i < 4; i++) bits[i] = val[i] == 'x' ? -1 : val[i] - '0';
+            i2sPerSetFormatBits(bits);
+            sleep_ms(20);
+        }
+        i2sPerGetFormatBits(bits);
+        th_reply("i2s rx_msb_right=%d rx_msb_shift=%d tx_msb_right=%d tx_msb_shift=%d",
+                 bits[0], bits[1], bits[2], bits[3]);
+    } else if (strcmp(cmd, "tone") == 0 && val) {
+        th_tone(val);
+        sleep_ms(30);
     } else if (strcmp(cmd, "codec") == 0 && val) {
         // a WM8731 register write, e.g. codec:0217 (right line in, 0 dB, unmuted)
         unsigned long w = strtoul(val, NULL, 16);

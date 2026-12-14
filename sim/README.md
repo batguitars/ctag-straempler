@@ -12,7 +12,7 @@ run in CI (below). How some parts are simulated:
 
 | Part | In the simulator |
 |---|---|
-| Codec audio input | a WAV file in a loop (`--audio-in`), otherwise silence |
+| Codec audio input | a WAV file in a loop (`--audio-in`), the output (`--loopback`), otherwise silence |
 | WiFi | connected, to the desktop's network (`--no-wifi`: offline) |
 | Freesound search/download | the firmware's code (`components/freesound`), its HTTPS requests made by the `curl` tool; `--freesound URL` sends them to a stand-in |
 | Web page, REST API, upload | the firmware's code (`components/rest-api`) on http://127.0.0.1:8080/ (`--http-port`); not reachable from other machines |
@@ -52,6 +52,7 @@ straempler-sim [options]
 | `--mute` | no sound output; the audio engine still runs |
 | `--wav FILE` | record the audio output as a WAV file (16 bit stereo, 44.1 kHz) |
 | `--audio-in FILE` | feed a WAV file into the audio input (External In), in a loop from the start: PCM 16, 24 or 32 bit, mono (on both channels) or stereo, 44.1 kHz |
+| `--loopback` | the outputs patched into the inputs: the input reads the last block written to the output (with the harness's `tone`, a test of the whole path); the I2S format bits (`i2s:`) change nothing here |
 | `--headless` | no window and no sound, for `--script` or `--stdin` |
 | **Firmware** | |
 | `--no-wifi` | simulate a module that is not connected to WiFi |

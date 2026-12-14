@@ -15,7 +15,12 @@
  * - Input: "inlevel:MS" measures the codec input as it arrives (32 bit words, before any
  *   processing) for MS ms and replies, per channel (slot 0 = L, slot 1 = R as the audio
  *   code uses them): peak and RMS in dBFS, DC offset, how many words were exactly 0 and
- *   the lowest 8 bits' activity (a channel with no data at all stays exactly 0).
+ *   the lowest 8 bits' activity (a channel with no data at all stays exactly 0), the
+ *   frequency (rising zero crossings per second) and the crest factor (peak / RMS in dB,
+ *   3.0 for a clean sine; a word received one bit off is distorted and differs).
+ * - Tone: "tone:LHZ/RHZ[/DBFS]" (e.g. tone:440/1000) replaces the output with a sine per channel (default
+ *   -24 dBFS; 0 Hz: silence), "tone:off" ends it: with the outputs patched into the inputs,
+ *   inlevel shows where each arrives and whether it arrives clean.
  *
  *   The windows start at the onset, the first sample above ONSET_LEVEL (none: at 0), so
  *   recordings of the same sound line up whatever the delay before it. Hz: rising zero
@@ -153,8 +158,8 @@ void th_audio_report(void)
 typedef struct {
     double sum, sq;
     int64_t peak;
-    uint32_t zeros, n;
-    int32_t or_bits;
+    uint32_t zeros, n, crossings;
+    int32_t or_bits, prev;
 } in_stat_t;
 
 static in_stat_t in_st[2];
@@ -172,6 +177,8 @@ void th_input_hook(const int32_t *in, int n_samples)
         s->sq += (double)v * (double)v;
         if (llabs(v) > s->peak) s->peak = llabs(v);
         if (v == 0) s->zeros++;
+        if (s->n > 0 && s->prev < 0 && in[i] >= 0) s->crossings++;
+        s->prev = in[i];
         s->or_bits |= in[i];
         s->n++;
     }
@@ -199,8 +206,47 @@ void th_inlevel(int ms)
     for (int c = 0; c < 2; c++) {
         in_stat_t *s = &in_st[c];
         double mean = s->sum / s->n, rms = sqrt(s->sq / s->n - mean * mean);
-        th_reply("inlevel %s n=%u peak=%.1f rms=%.1f dc=%.1f zeros=%u lowbits=%02x",
+        double secs = (double)s->n / SAMPLE_RATE;
+        th_reply("inlevel %s n=%u peak=%.1f rms=%.1f dc=%.1f zeros=%u lowbits=%02x hz=%.0f crest=%.1f",
                  c ? "R" : "L", (unsigned)s->n, dbfs((double)s->peak), dbfs(rms), dbfs(fabs(mean)),
-                 (unsigned)s->zeros, (unsigned)(s->or_bits & 0xff));
+                 (unsigned)s->zeros, (unsigned)(s->or_bits & 0xff), s->crossings / secs,
+                 rms > 0 ? dbfs((double)s->peak) - dbfs(rms) : 0.0);
     }
+}
+
+/* ------------------------------------------------------------------ test tone */
+
+static volatile float tone_inc[2], tone_amp;     /* phase step per sample (cycles); 0: off */
+static volatile bool tone_on;
+static float tone_ph[2];
+
+void th_tone_hook(int32_t *out, int n_samples)
+{
+    if (!tone_on) return;
+    for (int i = 0; i < n_samples; i++) {
+        int c = i & 1;
+        float v = tone_inc[c] > 0 ? sinf(2.0f * (float)M_PI * tone_ph[c]) * tone_amp : 0.0f;
+        out[i] = (int32_t)(v * 2147483647.0f) & ~0xFF;      /* the codec takes 24 bits */
+        tone_ph[c] += tone_inc[c];
+        if (tone_ph[c] >= 1.0f) tone_ph[c] -= 1.0f;
+    }
+}
+
+void th_tone(const char *val)
+{
+    if (strcmp(val, "off") == 0) {
+        tone_on = false;
+        th_reply("tone off");
+        return;
+    }
+    float l = -1, r = -1, db = -24;
+    if (sscanf(val, "%f/%f/%f", &l, &r, &db) < 2 || l < 0 || r < 0 || l > 20000 || r > 20000 || db > 0) {
+        th_reply("err tone: LHZ/RHZ[/DBFS] or off");
+        return;
+    }
+    tone_amp = powf(10.0f, db / 20.0f);
+    tone_inc[0] = l / SAMPLE_RATE;
+    tone_inc[1] = r / SAMPLE_RATE;
+    tone_on = true;
+    th_reply("tone L=%.0f R=%.0f %.0f dBFS", l, r, db);
 }
