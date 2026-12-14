@@ -235,6 +235,7 @@ def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
     deadline = time.time() + timeout
     shot = audio = None
     resent = 0
+    answered = False     # a reply to this line has come
     while True:
         line = t.readline(deadline)
         if line is None:
@@ -243,9 +244,10 @@ def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
             break
         if line == end_marker or line == PREFIX + "done":   # "done": the reboot failed
             break
-        if line == PREFIX + "ready" and resent < 2:
-            # the module (re)started after the line was sent, e.g. just after a flash's reset:
-            # its harness was not listening yet and the line is lost; send it again
+        if line == PREFIX + "ready" and resent < 2 and not answered:
+            # the module (re)started after the line was sent and before any reply, e.g. just
+            # after a flash's reset: its harness was not listening yet and the line is lost;
+            # send it again. (After a reply it started during the line: a crash, reported.)
             resent += 1
             t.send(cmd)
             deadline = time.time() + timeout
@@ -256,6 +258,12 @@ def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
                 on_line(line, log=True)
             continue
         body = line[len(PREFIX):]
+        if body == "ready":
+            r.replies.append("the module restarted during the line")
+            r.ok = False
+            on_line and on_line(r.replies[-1])
+            continue
+        answered = True
         if body.startswith("shot "):
             shot = Shot(body)
         elif body.startswith("shotdata ") and shot:

@@ -112,7 +112,7 @@ void menuTFTPrintMainMenus(){
 // only lines whose text changed are cleared and written again, so nothing flickers.
 #define ABOUT_LINES 12
 static char about_last[ABOUT_LINES][48];
-static int about_idx;
+static int about_idx, about_count;  // lines drawn now, and in the last drawing
 
 static void about_line(const char *fmt, ...)
 {
@@ -182,7 +182,9 @@ static void card_scan_task(void *arg)
     ci.n_pool = count_jsn("/POOL");
     ci.n_usr = count_jsn("/USR");
     card_ready = false;     // the menu reads card_info only while card_ready
+    __sync_synchronize();   // the copy stays between the two flag writes (the menu runs on the other core)
     card_info = ci;
+    __sync_synchronize();
     card_ready = true;
     card_busy = false;
     vTaskDelete(NULL);
@@ -256,6 +258,12 @@ void menuTFTPrintAbout(int page, bool full){
         _fg = TFT_LIGHTGREY;
         about_line("Turn back");
     }
+    // fewer lines than last time (WiFi lost, say): the old last lines would stay on the screen
+    if (!full && about_idx != about_count) {
+        menuTFTPrintAbout(page, true);
+        return;
+    }
+    about_count = about_idx;
 }
 
 void menuTFTPrintVoiceMenu(){
