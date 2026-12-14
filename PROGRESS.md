@@ -419,7 +419,7 @@ and on the module.
 ## Plan: V/oct calibration of the CV inputs (2026-12-14)
 
 Asked by the user ("see Mutable Instruments modules for ideas"); the user agreed to the
-defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`), 3 (`020c0f9`) and step 4's CI part done; step 4 on the module next.
+defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`), 3 (`020c0f9`) and 4 (`ab0188f`, `a5234ff`) done; tested on the module (Rev. B2).
 
 **Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
 (gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
@@ -544,6 +544,9 @@ Braids shows ">C2", ">C4"; none has a reset.
      extra cent is within the input's resolution: one ADC count on CV 1 is 2.07 cents.
      Uncalibrated the same notes played 56/39/22 cents sharp. No discontinuities in any
      recording (1.9 s each, speeds 0.5/1/2): the simulator's are the simulator's.
+   - Cleaned up (2026-12-14): slot 1 back to 865371, the session's sounds deleted;
+     **release `a5234ff` flashed** (verified; web page 200, sounds listed), with the
+     module's CVCAL.JSN kept. Step 4 done.
    - Found on the way: **the simulator's playback has an occasional discontinuity**
      (about one in 4-5 s at speed 1: a period 2 % or more off, an extra or missing zero
      crossing), which moved the first `freq` (first to last crossing) by up to 8 cents.
