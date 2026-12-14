@@ -20,6 +20,7 @@
 #include "recorder.h"
 #include "audio.h"
 #include "cv_cal.h"
+#include "menu_cvcal.h"
 #include "preview.h"
 
 extern menusys_t *_ms;   /* menu.c */
@@ -32,9 +33,9 @@ static const char *const menu_names[] = {
     "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
-    "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit",
+    "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_REC_KIT - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_CV_CAL - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -113,7 +114,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_REC_KIT ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_CV_CAL ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
@@ -166,6 +167,24 @@ char *th_state_json(void)
             cJSON_AddNumberToObject(o, "speed", (double)sp);
         }
         cJSON_AddItemToArray(voices, o);
+    }
+
+    /* More > Calibrate CV: its step, and the calibration in use */
+    {
+        const char *step, *message;
+        int pj, meas;
+        menuCVCalState(&step, &pj, &message, &meas);
+        cJSON *o = cJSON_AddObjectToObject(root, "cvcal");
+        cJSON_AddStringToObject(o, "step", step);
+        cJSON_AddNumberToObject(o, "jack", pj + 1);
+        cJSON_AddStringToObject(o, "message", message);
+        cJSON_AddBoolToObject(o, "measuring", meas);
+        cJSON_AddNumberToObject(o, "from_file", cv_cal_from_file());
+        cJSON *z = cJSON_AddArrayToObject(o, "zero"), *k = cJSON_AddArrayToObject(o, "counts_per_volt");
+        for (int ch = 0; ch < CV_CAL_JACKS; ch++) {
+            cJSON_AddItemToArray(z, cJSON_CreateNumber((double)((int)(cv_cal.zero[ch] * 10.0f)) / 10.0));
+            cJSON_AddItemToArray(k, cJSON_CreateNumber((double)((int)(cv_cal.counts_per_volt[ch] * 10.0f)) / 10.0));
+        }
     }
 
     /* the CV inputs as the audio task read them; CV 1-4 in volts with the calibration */

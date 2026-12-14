@@ -419,7 +419,7 @@ and on the module.
 ## Plan: V/oct calibration of the CV inputs (2026-12-14)
 
 Asked by the user ("see Mutable Instruments modules for ideas"); the user agreed to the
-defaults below. **Status:** steps 1 (`c3a1dae`) and 2 done in the simulator; step 3 next.
+defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`) and 3 done in the simulator; step 4 next.
 
 **Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
 (gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
@@ -471,6 +471,24 @@ Braids shows ">C2", ">C4"; none has a reset.
    reading in volts), result (counts/V against nominal, the 0 V error in cents), Save or
    Cancel; CV 2 the same or skipped. Rejected: scale outside +-10 %, a clipped reading, an
    unsteady input, a zero off the 1 V/3 V line. A long press cancels; "Reset calibration".
+   **Done, uncommitted** (2026-12-14, simulator; `menu_cvcal.c`, More's list now
+   Settings, Calibrate CV, About): Start / Reset to the defaults; step 1 measures CV 1-4
+   unplugged (0.5 s; the audio task sums each block's readings: `audioCVMeasureStart/End`,
+   mean, SD, min, max); steps 2-5 CV 1 then CV 2 at C1 and C3 (Skip CV n at its C1), a
+   live reading in volts redrawn only when it changes (so the harness's `idle` settles);
+   each jack's result (counts/V against 588, its 0 V, the unplugged reading's distance in
+   cents); a summary, Save or Cancel. CV 1/2: counts/V = (C3 - C1) / 2, 0 V = C1 - that;
+   CV 3/4: the unplugged reading, counts/V kept. Caught, with a red message and the step
+   kept or repeated: a jack not near 0 V when unplugged (+-0.5 V), an unsteady input (SD
+   over 6 counts), a clipped reading, counts/V more than 10 % off (C2 for C3), a 1 V/3 V
+   line missing the unplugged 0 V by over 0.25 V. A long press leaves, nothing saved.
+   `state` reports `cvcal` (step, jack, message, measuring, from_file, the zero and counts
+   per volt in use). Tested (22 checks) on a simulated module with CV 1 600 counts/V and
+   0 V at 2030, CV 2 576 and 1995, CV 3/4 0 V at 2060/2040, the CVs set by the harness:
+   each mistake above caught; Save put 2030/1995/2060/2040 and 600/576/410/410 in use at
+   once (1 V, 2 V, 1 V, 0 V read as such) and kept them over a restart; CV 2 skipped;
+   Cancel changed nothing; Reset brought the defaults back at once and after a restart;
+   a long press leaves. The screens checked from screenshots.
 4. Tests: the simulated ADC given a gain and offset error; a CI phase runs the procedure
    and checks octaves to a few cents (a finer pitch measurement than the 3 % checks);
    on the module: raw readings at 0/1/3 V, calibrate, record the tracking over octaves.

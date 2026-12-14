@@ -23,6 +23,10 @@ float cv_volts(int ch, uint16_t reading)
     return ((float)reading - cv_cal.zero[ch]) / cv_cal.counts_per_volt[ch];
 }
 
+static int from_file;
+
+int cv_cal_from_file(void) { return from_file; }
+
 static float default_cpv(int ch) { return ch < 2 ? CV_CAL_PITCH_CPV : CV_CAL_OTHER_CPV; }
 
 bool cv_cal_valid(const cv_cal_t *c, int ch)
@@ -63,6 +67,7 @@ int cv_cal_load(void)
         cJSON_Delete(root);
     }
     cv_cal = c;
+    from_file = taken;
     ESP_LOGI("CVCAL", "CV calibration: %d of %d jacks from %s", taken, CV_CAL_JACKS, CV_CAL_FILE);
     return taken;
 }
@@ -81,6 +86,7 @@ int cv_cal_save(void)
     FILE *f = fopen(CV_CAL_FILE, "r");          /* writeJSONObject does not say whether it worked */
     if (!f) return -1;
     fclose(f);
+    from_file = CV_CAL_JACKS;
     return 0;
 }
 
@@ -89,6 +95,7 @@ int cv_cal_reset(void)
     cv_cal_t c;
     cv_cal_defaults(&c);
     cv_cal = c;
+    from_file = 0;
     if (remove(CV_CAL_FILE) != 0) {
         FILE *f = fopen(CV_CAL_FILE, "r");
         if (f) { fclose(f); return -1; }        /* still there */

@@ -27,6 +27,17 @@ typedef struct {
 
 extern cv_cal_t cv_cal;
 
+// a measurement of CV 1-4 over a while (audioCVMeasureStart/End in audio.c)
+typedef struct {
+    float mean[CV_CAL_JACKS], sd[CV_CAL_JACKS];
+    uint16_t min[CV_CAL_JACKS], max[CV_CAL_JACKS];
+    int n;                                  // readings taken (one per audio block)
+} cv_measure_t;
+
+uint16_t audioCVReading(int ch);            // CV ch (0-7) as the audio task read it last
+void audioCVMeasureStart(void);
+int audioCVMeasureEnd(cv_measure_t *m);     // the readings taken since the start
+
 void cv_cal_defaults(cv_cal_t *c);
 // jack ch's reading in volts (0 for the pots)
 float cv_volts(int ch, uint16_t reading);
@@ -40,3 +51,5 @@ int cv_cal_load(void);
 int cv_cal_save(void);
 // cv_cal back to the defaults, the file deleted: 0, or -1
 int cv_cal_reset(void);
+// how many jacks the calibration in use came from CVCAL.JSN (0: all defaults)
+int cv_cal_from_file(void);

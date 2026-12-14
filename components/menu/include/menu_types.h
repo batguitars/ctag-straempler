@@ -48,7 +48,8 @@ typedef enum{
     M_REC_COPY,
     M_WAVE,
     M_REC_RENAME,
-    M_REC_KIT
+    M_REC_KIT,
+    M_CV_CAL
 } menu_ids_t;
 
 typedef enum{

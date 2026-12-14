@@ -67,7 +67,7 @@ const int n_bank_choices = sizeof(bank_choices) / sizeof(bank_choices[0]);
 const char* choices[] = {"Actually No:(", "Totally Sure!"};
 const int n_choices = sizeof(choices) / sizeof(choices[0]);
 
-const char* more_menus[] = {"Settings", "About"};
+const char* more_menus[] = {"Settings", "Calibrate CV", "About"};
 const int n_more_menus = sizeof(more_menus) / sizeof(more_menus[0]);
 
 const char* slot_menus[] = {"Freesound", "User"};

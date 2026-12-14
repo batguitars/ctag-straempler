@@ -22,6 +22,7 @@
 #include "adsr.h"
 #include "modulation.h"
 #include <strings.h>
+#include <math.h>
 #include "testharness.h"
 #include "recorder.h"
 #include "preview.h"
@@ -358,6 +359,61 @@ static void pitch_cv_update(int vid, uint16_t reading)
     if (s < PITCH_CV_MIN_SEMIS) s = PITCH_CV_MIN_SEMIS;
     if (s > PITCH_CV_MAX_SEMIS) s = PITCH_CV_MAX_SEMIS;
     pitch_cv_inc[vid] = exp2f(s / 12.0f);
+}
+
+// The CV inputs as the audio task reads them, and a measurement for the calibration
+// (More > Calibrate CV): the mean and spread of each jack's readings over a while
+static volatile uint16_t cv_now[8];
+static volatile int cv_meas_on;
+static uint32_t cv_meas_n;
+static uint64_t cv_meas_sum[CV_CAL_JACKS], cv_meas_sq[CV_CAL_JACKS];
+static uint16_t cv_meas_min[CV_CAL_JACKS], cv_meas_max[CV_CAL_JACKS];
+
+static void cv_take(const uint16_t *ctrl)
+{
+    for (int ch = 0; ch < 8; ch++) cv_now[ch] = ctrl[ch];
+    if (!cv_meas_on) return;
+    for (int ch = 0; ch < CV_CAL_JACKS; ch++) {
+        uint16_t v = ctrl[ch];
+        cv_meas_sum[ch] += v;
+        cv_meas_sq[ch] += (uint64_t)v * v;
+        if (v < cv_meas_min[ch]) cv_meas_min[ch] = v;
+        if (v > cv_meas_max[ch]) cv_meas_max[ch] = v;
+    }
+    cv_meas_n++;
+}
+
+uint16_t audioCVReading(int ch) { return ch >= 0 && ch < 8 ? cv_now[ch] : 0; }
+
+void audioCVMeasureStart(void)
+{
+    cv_meas_on = 0;
+    __sync_synchronize();
+    cv_meas_n = 0;
+    for (int ch = 0; ch < CV_CAL_JACKS; ch++) {
+        cv_meas_sum[ch] = cv_meas_sq[ch] = 0;
+        cv_meas_min[ch] = 0xffff;
+        cv_meas_max[ch] = 0;
+    }
+    __sync_synchronize();
+    cv_meas_on = 1;
+}
+
+int audioCVMeasureEnd(cv_measure_t *m)
+{
+    cv_meas_on = 0;
+    __sync_synchronize();
+    uint32_t n = cv_meas_n;
+    for (int ch = 0; ch < CV_CAL_JACKS; ch++) {
+        double mean = n ? (double)cv_meas_sum[ch] / n : 0.0;
+        double var = n ? (double)cv_meas_sq[ch] / n - mean * mean : 0.0;
+        m->mean[ch] = (float)mean;
+        m->sd[ch] = var > 0.0 ? (float)sqrt(var) : 0.0f;
+        m->min[ch] = cv_meas_min[ch];
+        m->max[ch] = cv_meas_max[ch];
+    }
+    m->n = (int)n;
+    return (int)n;
 }
 
 void audioPitchCV(int vid, float *volts, float *semis, float *speed)
@@ -1074,6 +1130,7 @@ static void audio_task(void *pvParams)
         // get control data
         xQueueReceive(control_queue, &ctrlData, 0);
         TH_CV(ctrlData);   // test builds: CV values set by the test harness
+        cv_take(ctrlData);
 
         // init buf
         memset(out, 0, 64 * 2);

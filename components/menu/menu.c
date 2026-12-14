@@ -34,6 +34,7 @@
 #include "menu_config.h"
 #include "recorder.h"
 #include "wave.h"
+#include "menu_cvcal.h"
 #include "preview.h"
 #include "mp3.h"
 #include "esp_timer.h"
@@ -1175,7 +1176,7 @@ static int about_def_handler(int it_id, int event, void* event_data){
 }
 
 static int more_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_SETTINGS, M_ABOUT};
+    const int menu_states[] = {M_SETTINGS, M_CV_CAL, M_ABOUT};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
 
@@ -3761,6 +3762,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     menusys_item_set_default_cb(_ms, M_MORE, more_def_handler);
         menusys_new_item(_ms, M_ABOUT);
         menusys_item_set_default_cb(_ms, M_ABOUT, about_def_handler);
+        menusys_new_item(_ms, M_CV_CAL);
+        menusys_item_set_default_cb(_ms, M_CV_CAL, cvcal_def_handler);
         menusys_new_item(_ms, M_SETTINGS);
         menusys_item_set_default_cb(_ms, M_SETTINGS, settings_def_handler);
             menusys_new_item(_ms, M_SETTINGS_INPUT);
