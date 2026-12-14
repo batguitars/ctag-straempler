@@ -35,13 +35,13 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - One ADSR per voice to control sample amplitude.
 - One band pass filter per voice with controllable base, width and Q. Can be used as low / high pass (biquad implmentation).
 - Arbitrary playback speed adjustment (+/- 100%). 
-- Pitching +/- 12 halftones, samples can be played e.g. using external gate / CV keyboard.
+- Pitching +/- 12 halftones, samples can be played e.g. using external gate / CV keyboard: pitch CV in semitones or continuous 1 V/octave, with a calibration of the CV inputs on the module (see [Pitch CV and calibration](#pitch-cv-and-calibration)).
 - Distortion per voice (tanh() saturation).
 - Delay as send effect (stereo, ping pong, max delay time 1.5s).
 - External stereo input, with delay send, mix with voices.
 - Modulation matrix, where many parameters can be modulated using external CV.
 - Gate and latch modes for sample playback.
-- REST-API for user file upload (service discovery by MDNS / bonjour).
+- REST-API and web page for user file upload (service discovery by MDNS / bonjour); several files upload as one kit, a slice per file.
 - 44.1kHz, 32 bit float internal resolution, 24 bit codec resolution, 12 bit CV input resolution sampled at 2KHz (yes, modulation in the audio range is possible to a certain extend), approx. 1ms DSP buffer latency  (32 words per channel).
 - Approx. 100mA +12V / 10mA -12V power draw.
 
@@ -74,6 +74,26 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 
 ## How to get started / user manual:
 See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of this project.
+
+## Pitch CV and calibration
+CV 1 sets the pitch of Voice 0, CV 2 that of Voice 1. Choose how under Play > Voice 0 (or 1) > Pitch CV:
+- **OFF**: the CV does not change the pitch.
+- **Semitones**: the pitch moves in whole semitones (1 V/octave, rounded to the nearest note), as the original firmware did.
+- **V/oct**: continuous 1 V/octave, for glides and microtonal playing.
+
+At **+2 V** (a keyboard's C2) a sample plays at its own pitch; +3 V plays it an octave up, +1 V an octave down. The CV 1/2 inputs read about -1.5 V to +5.5 V. The playback goes up one octave at most (+3 V; higher voltages stay there) and down to 3½ octaves at -1.5 V. The Pitch setting transposes on top of the CV, down to five octaves in all.
+
+Every module's CV inputs are a little off (resistor tolerances), typically by 1-2 % in scale and some tens of millivolts at 0 V: uncalibrated, notes can be tens of cents out. To calibrate, you need a keyboard or MIDI-to-CV that puts out 1 V at C1 and 3 V at C3:
+1. More > Calibrate CV > Start.
+2. Unplug CV 1, 2, 3 and 4 and press Measure (this measures each input's 0 V).
+3. Patch the pitch CV into CV 1, hold C1 and press Measure; then hold C3 and press Measure. The module shows CV 1's result.
+4. Do the same for CV 2, or choose Skip CV 2.
+5. Choose Save.
+
+The module rejects a measurement that does not fit (a jack not unplugged, a note not held steadily, an input clipped, a scale more than 10 % from the expected one) and says why; a long press leaves without saving. The calibration is stored on the SD card as `CVCAL.JSN`, loaded at every start, and independent of the presets. More > Calibrate CV > Reset to the defaults removes it. Calibrated, a module tracked C1 to C3 within 2 cents (the input's resolution is about 2 cents a step).
+
+## Uploading sounds and kits
+The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Assign uploaded sounds under Slot > User.
 
 ## Build instructions
 The easiest way is to create a fork on Github from this repository. Then make sure GitHub Actions are activated for your fork by going to the corresponding tab at your fork and clicking on the green button.

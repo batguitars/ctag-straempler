@@ -444,6 +444,8 @@ Braids shows ">C2", ">C4"; none has a reset.
    when quantized, hysteresis. Voice > Pitch CV becomes Off / Semitones / V/oct (the old
    "On" loads as Semitones, so presets keep their sound); the Pitch setting transposes on
    top of the CV. Defaults while uncalibrated: 0 V at 2012, 588 counts/V (as before).
+   (Corrected in step 4, `a5234ff`: 2012 is +2 V, not 0 V; the defaults are 0 V at 836,
+   588 counts/V, and +2 V is the root.)
    Harness: `state` reports each CV's reading and volts.
    **Done** (2026-12-14, simulator; `cv_cal.c`, `audio.c` `pitch_cv_update`): tested on a
    220 Hz tone with the gate held, the CV set by the harness: V/oct 0 V 1.0, +1 V 2.0, -1 V
@@ -459,7 +461,7 @@ Braids shows ">C2", ">C4"; none has a reset.
    voltage, so a correct CV sat on an edge).
 2. Calibration data per jack: zero (CV 1-4), counts per volt (CV 1/2), in `CVCAL.JSN` (a
    settings reset keeps it); defaults without it.
-   **Done, uncommitted** (2026-12-14, simulator): `cv_cal_load` at the audio's start
+   **Done** (`1811a37`, 2026-12-14, simulator): `cv_cal_load` at the audio's start
    (`{"jacks": [{"zero", "counts_per_volt"} x4]}`); a jack is taken only with its zero on
    the ADC's scale and counts per volt within 10 % of its default (Mutable's +-50 % window,
    narrowed: the hardware is known), else its default stays, with a warning;
@@ -473,7 +475,7 @@ Braids shows ">C2", ">C4"; none has a reset.
    reading in volts), result (counts/V against nominal, the 0 V error in cents), Save or
    Cancel; CV 2 the same or skipped. Rejected: scale outside +-10 %, a clipped reading, an
    unsteady input, a zero off the 1 V/3 V line. A long press cancels; "Reset calibration".
-   **Done, uncommitted** (2026-12-14, simulator; `menu_cvcal.c`, More's list now
+   **Done** (`020c0f9`, 2026-12-14, simulator; `menu_cvcal.c`, More's list now
    Settings, Calibrate CV, About): Start / Reset to the defaults; step 1 measures CV 1-4
    unplugged (0.5 s; the audio task sums each block's readings: `audioCVMeasureStart/End`,
    mean, SD, min, max); steps 2-5 CV 1 then CV 2 at C1 and C3 (Skip CV n at its C1), a
@@ -495,7 +497,7 @@ Braids shows ">C2", ">C4"; none has a reset.
    and checks octaves to a few cents (a finer pitch measurement than the 3 % checks);
    on the module: raw readings at 0/1/3 V, calibrate, record the tracking over octaves.
    Source: the user's keyboard or MIDI-to-CV at C1/C3.
-   **CI part done, uncommitted** (2026-12-14): harness `freq` (each channel's frequency of
+   **Done** (CI `ab0188f`, module `a5234ff`, 2026-12-14): harness `freq` (each channel's frequency of
    the recording from its rising zero crossings placed between samples: the mean of the
    periods within 2 % of their median, plus `glitches`, the periods further off) and
    `cvstat:MS` (CV 1-4's mean, SD, min, max, volts as the menu measures them). CI phase
