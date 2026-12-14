@@ -439,7 +439,7 @@ and on the module.
      Rec > Monitor on the module, together with the input measurement of item 1: the
      input heard at unity with Source Input, not with Output, not after leaving the Rec
      screen, not doubled with External In on.
-  3. **Monitor** on the Rec screen: done (2026-12-14, uncommitted, simulator only). A row
+  3. **Monitor** on the Rec screen: done (2026-12-14, `665e8cd`, simulator only). A row
      "Monitor" (Off/On, default Off) before Edit, saved with the Rec settings
      (`monitor` in CONFIG.JSN). While the Rec screen is open with Source Input, the input
      is added to the output at unity, dry (no delay send); recording or not. Not with
