@@ -419,7 +419,7 @@ and on the module.
 ## Plan: V/oct calibration of the CV inputs (2026-12-14)
 
 Asked by the user ("see Mutable Instruments modules for ideas"); the user agreed to the
-defaults below. **Status:** step 1 done (simulator), step 2 in progress.
+defaults below. **Status:** steps 1 (`c3a1dae`) and 2 done in the simulator; step 3 next.
 
 **Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
 (gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
@@ -457,6 +457,16 @@ Braids shows ">C2", ">C4"; none has a reset.
    voltage, so a correct CV sat on an edge).
 2. Calibration data per jack: zero (CV 1-4), counts per volt (CV 1/2), in `CVCAL.JSN` (a
    settings reset keeps it); defaults without it.
+   **Done, uncommitted** (2026-12-14, simulator): `cv_cal_load` at the audio's start
+   (`{"jacks": [{"zero", "counts_per_volt"} x4]}`); a jack is taken only with its zero on
+   the ADC's scale and counts per volt within 10 % of its default (Mutable's +-50 % window,
+   narrowed: the hardware is known), else its default stays, with a warning;
+   `cv_cal_save`, `cv_cal_reset` (default values, the file deleted) for step 3. Tested
+   (CV readings set by the harness, `state`'s volts): no file: the defaults, "0 of 4"; a
+   file with two good jacks (2000/580, 2100/400) and two bad (700 counts/V, zero 5000): the
+   good ones used (1.034 V, 0.895 V), the bad on their defaults, "2 of 4" and two warnings;
+   a broken file: the defaults, running; the file deleted: the defaults. Save and reset
+   are tested with step 3's menu.
 3. More > Calibrate CV: unplug all CV (zeros, 0.5 s each), CV 1 at 1 V then 3 V (a live
    reading in volts), result (counts/V against nominal, the 0 V error in cents), Save or
    Cancel; CV 2 the same or skipped. Rejected: scale outside +-10 %, a clipped reading, an

@@ -1578,6 +1578,8 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
     QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_handle_v0, QueueHandle_t _mode_handle_v1, 
     QueueHandle_t matrix_event_queue, QueueHandle_t ui_ev_q)
 {
+    cv_cal_load();                              // the CV inputs' calibration (CVCAL.JSN)
+
     // create and start audio task
     ui_parameter_queue_v0 = ui_queue_v0;        //get ui parameter queueHandle
     ui_parameter_queue_v1 = ui_queue_v1;        //get ui parameter queueHandle

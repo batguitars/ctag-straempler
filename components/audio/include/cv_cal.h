@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 
 // The CV inputs' calibration: each jack's reading at 0 V and its counts per volt (the
 // ADC is 12 bit, already inverted by the ULP). CV 1/2 are the voices' pitch inputs (V/oct);
@@ -19,8 +20,23 @@ typedef struct {
 #define CV_CAL_OTHER_ZERO 2048.0f
 #define CV_CAL_OTHER_CPV 410.0f
 
+// a calibrated counts per volt must be within this of the default (Mutable's modules allow
+// about +-50 %; the hardware here is known, so a reading this far off is a mistake)
+#define CV_CAL_CPV_TOLERANCE 0.10f
+#define CV_CAL_FILE "/sdcard/CVCAL.JSN"
+
 extern cv_cal_t cv_cal;
 
 void cv_cal_defaults(cv_cal_t *c);
 // jack ch's reading in volts (0 for the pots)
 float cv_volts(int ch, uint16_t reading);
+// is jack ch's calibration within range (zero on the ADC's scale, counts per volt within
+// CV_CAL_CPV_TOLERANCE of its default)?
+bool cv_cal_valid(const cv_cal_t *c, int ch);
+// CV_CAL_FILE into cv_cal; a missing file or an implausible jack keeps that jack's default.
+// Returns how many jacks it took from the file.
+int cv_cal_load(void);
+// cv_cal to CV_CAL_FILE: 0, or -1
+int cv_cal_save(void);
+// cv_cal back to the defaults, the file deleted: 0, or -1
+int cv_cal_reset(void);
