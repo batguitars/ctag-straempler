@@ -1042,10 +1042,12 @@ static void audio_task(void *pvParams)
         memset(fx_buf, 0, sizeof(float) * BUF_SZ);
 
         // read the codec input if External In or the recorder needs it
-        bool in_read = effectData.extInData.is_active || recorder_needs_input();
+        bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
-        if (in_read)
+        if (in_read){
             i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
+            TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the raw input
+        }
         if (effectData.extInData.is_active)
         {
             float bl = extInCfg.pan < 0.0f ? 1.0f : 1.0f - extInCfg.pan;

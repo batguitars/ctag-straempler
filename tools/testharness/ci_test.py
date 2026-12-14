@@ -40,6 +40,7 @@ and checks:
 import argparse
 import http.server
 import json
+import re
 import math
 import os
 import shutil
@@ -1045,6 +1046,8 @@ def main():
     r.do("press idle")                                           # back in: the setting kept
     r.do("rec:500 audio state")
     r.do("bwd:2 press fwd:1 press idle long idle")               # Monitor off again
+    # the harness's raw input measurement and codec writes (the module session's tools)
+    rin = r.do("inlevel:300 codec:0217")
     # an upload with slice markers (the web page sends a WAV's cue points): kept in order
     # and in range (50 comes too late, 999999 is past the end, 200 too late)
     sliced = struct.pack("<hh", 3000, -3000) * 44100
@@ -1068,6 +1071,12 @@ def main():
         check(tone_ok(lv[3]) and mon[3] is True, f"Source Input again: monitoring ({lv[3]})")
         check(silent(lv[4]) and mon[4] is False, f"the Rec screen left: no monitoring ({lv[4][:2]})")
         check(tone_ok(lv[5]) and mon[5] is True, f"the setting is kept: on again in the Rec screen ({lv[5]})")
+    inl = {m[0]: m[1:] for m in (re.match(r"inlevel ([LR]) n=(\d+) peak=(\S+) rms=(\S+)", x).groups()
+                                 for x in (rin.replies if rin else []) if x.startswith("inlevel "))}
+    want_db = 20 * math.log10(rms / 32768)
+    check(set(inl) == {"L", "R"} and all(abs(float(v[2]) - want_db) < 0.5 and int(v[0]) > 10000 for v in inl.values())
+          and any(x == "codec 0217 sent" for x in rin.replies),
+          f"inlevel measures both input channels at the tone's level ({want_db:.1f} dBFS: {inl}); codec: answers")
     d = export(sim, img, "card-13")
     js = find(d, "USR/ci_sliced.JSN")
     edit = (json.load(open(js)).get("edit") if js else None)

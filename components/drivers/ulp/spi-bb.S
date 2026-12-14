@@ -1,3 +1,4 @@
+#include "sdkconfig.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/rtc_io_reg.h"
 #include "soc/soc_ulp.h"
@@ -74,6 +75,12 @@ adc_data:
 
     .global adc_data_offset
 adc_data_offset:
+    .long 0
+
+    // a codec word from the main CPU (spiPerCodecWrite, test harness): sent between two
+    // ADC rounds, then cleared; 0: none
+    .global codec_cmd
+codec_cmd:
     .long 0
 
 
@@ -421,6 +428,21 @@ adc_read_loop7:
     st r1, r0, 0
     // send interrupt and restart loop
     wake
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+    // test builds: a codec word waiting? (r1 and r3 are free here: r1 is reloaded, r3 is
+    // the stack)
+    move r0, codec_cmd
+    ld r0, r0, 0
+    jumpr no_codec_cmd, 1, lt
+    move r2, r0
+    move r3, stackEnd
+    transmitWM8731 r2
+    move r0, codec_cmd
+    move r1, 0
+    st r1, r0, 0
+no_codec_cmd:
+    move r1, 0
+#endif
     // change offset
     //add r1, r1, 32
     //and r1, r1, 0x20 // remove all bits except for 32

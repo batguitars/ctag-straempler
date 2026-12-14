@@ -10,3 +10,5 @@ __pycache__/
 ci-out/
 build-qemu/
 qemu-out/
+module-out/
+build-wifiopt/

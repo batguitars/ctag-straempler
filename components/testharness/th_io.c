@@ -12,6 +12,11 @@
  *     TH> audiowin <start ms> <rms L> <rms R> <peak> <Hz L> <Hz R>     (repeated)
  *     TH> audioend
  *
+ * - Input: "inlevel:MS" measures the codec input as it arrives (32 bit words, before any
+ *   processing) for MS ms and replies, per channel (slot 0 = L, slot 1 = R as the audio
+ *   code uses them): peak and RMS in dBFS, DC offset, how many words were exactly 0 and
+ *   the lowest 8 bits' activity (a channel with no data at all stays exactly 0).
+ *
  *   The windows start at the onset, the first sample above ONSET_LEVEL (none: at 0), so
  *   recordings of the same sound line up whatever the delay before it. Hz: rising zero
  *   crossings per second, a rough pitch for simple sounds.
@@ -141,4 +146,61 @@ void th_audio_report(void)
     }
     printf("TH> audioend\n");
     fflush(stdout);
+}
+
+/* ------------------------------------------------------------------ input level */
+
+typedef struct {
+    double sum, sq;
+    int64_t peak;
+    uint32_t zeros, n;
+    int32_t or_bits;
+} in_stat_t;
+
+static in_stat_t in_st[2];
+static atomic_bool in_measuring;
+
+bool th_input_wanted(void) { return in_measuring; }
+
+void th_input_hook(const int32_t *in, int n_samples)
+{
+    if (!in_measuring) return;
+    for (int i = 0; i < n_samples; i++) {
+        in_stat_t *s = &in_st[i & 1];
+        int64_t v = in[i];
+        s->sum += (double)v;
+        s->sq += (double)v * (double)v;
+        if (llabs(v) > s->peak) s->peak = llabs(v);
+        if (v == 0) s->zeros++;
+        s->or_bits |= in[i];
+        s->n++;
+    }
+}
+
+static double dbfs(double v) { return v > 0 ? 20.0 * log10(v / 2147483648.0) : -999.0; }
+
+void th_inlevel(int ms)
+{
+    if (ms <= 0 || ms > MAX_REC_MS) {
+        th_reply("err inlevel: 1-%d ms", MAX_REC_MS);
+        return;
+    }
+    in_measuring = false;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    memset(in_st, 0, sizeof(in_st));
+    in_measuring = true;
+    vTaskDelay(pdMS_TO_TICKS(ms));
+    in_measuring = false;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    if (in_st[0].n == 0) {
+        th_reply("err inlevel: no input arrived (is the audio engine running?)");
+        return;
+    }
+    for (int c = 0; c < 2; c++) {
+        in_stat_t *s = &in_st[c];
+        double mean = s->sum / s->n, rms = sqrt(s->sq / s->n - mean * mean);
+        th_reply("inlevel %s n=%u peak=%.1f rms=%.1f dc=%.1f zeros=%u lowbits=%02x",
+                 c ? "R" : "L", (unsigned)s->n, dbfs((double)s->peak), dbfs(rms), dbfs(fabs(mean)),
+                 (unsigned)s->zeros, (unsigned)(s->or_bits & 0xff));
+    }
 }

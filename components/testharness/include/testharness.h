@@ -64,6 +64,7 @@ void th_platform_reboot(void);
 void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
 void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
+void th_inlevel(int ms);
 void th_audio_report(void);
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
@@ -95,6 +96,11 @@ void th_wave_edit_hook(const char *action, uint32_t start, uint32_t end, int n, 
 int th_trig_hook(int vid, int level);
 void th_cv_hook(uint16_t *ctrl);
 void th_audio_hook(const int32_t *out, int n_samples);
+/* "inlevel": the codec input, measured raw */
+bool th_input_wanted(void);
+void th_input_hook(const int32_t *in, int n_samples);
+#define TH_INPUT_WANTED() th_input_wanted()
+#define TH_INPUT_TAP(in, n_samples) th_input_hook((in), (n_samples))
 #define TH_TRIG_LEVEL(vid, level) th_trig_hook((vid), (level))
 #define TH_CV(ctrl) th_cv_hook(ctrl)
 #define TH_AUDIO_TAP(out, n_samples) th_audio_hook((out), (n_samples))
@@ -109,4 +115,6 @@ void th_sd_read_hook(int64_t t0);
 #define TH_TRIG_LEVEL(vid, level) (level)
 #define TH_CV(ctrl) ((void)0)
 #define TH_AUDIO_TAP(out, n_samples) ((void)0)
+#define TH_INPUT_WANTED() false
+#define TH_INPUT_TAP(in, n_samples) ((void)0)
 #endif

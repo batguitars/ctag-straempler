@@ -240,7 +240,8 @@
 
     // a file name as the module stores it: [A-Za-z0-9_-], spaces to _, at most 64
     function cleanName(n) {
-        return n.replace(/\.[^.]*$/, "").replace(/ /g, "_").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+        // a name with none of those (e.g. all in another script): "upload"
+        return n.replace(/\.[^.]*$/, "").replace(/ /g, "_").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "upload";
     }
 
     // the cue points of a WAV file, in its own sample frames, and its sample rate
@@ -302,12 +303,14 @@
         _("upload_btn").disabled = true;
         setText("file_info", "Converting…");
         file.arrayBuffer().then(convertAudio).then(function (c) {
+            if (_("file1").files[0] !== file) return;      // another file was chosen meanwhile
             converted = { blob: new Blob([c.raw.buffer], { type: "audio/raw" }), slices: c.slices };
             setText("file_info", "Ready: " + (c.frames / RATE).toFixed(2) + " s, " +
                     (c.channels === 1 ? "mono (to both sides)" : c.channels + " channels" + (c.channels > 2 ? " (the first two used)" : "")) +
                     (c.rate && c.rate !== RATE ? ", " + c.rate + " Hz converted to 44100 Hz" : "") +
                     (c.slices.length ? ", " + c.slices.length + " slice marker(s) from its cue points" : ""), "ok");
         }).catch(function () {
+            if (_("file1").files[0] !== file) return;
             setText("file_info", "This browser cannot read that file as audio", "error");
             _("file1").value = "";
         }).finally(function () { _("upload_btn").disabled = false; });

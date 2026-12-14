@@ -350,6 +350,19 @@ static void adc_task(void *arg)
     }
 }
 
+/* no I2S peripheral here */
+void i2sPerSetRxMsbRight(int on)
+{
+    fprintf(stderr, "sim: rx_msb_right %d\n", on);
+}
+
+/* the codec has no registers here: the word is only logged */
+int spiPerCodecWrite(uint16_t word)
+{
+    fprintf(stderr, "sim: codec word 0x%04x (register %d, data 0x%03x)\n", word, word >> 9, word & 0x1ff);
+    return word ? 0 : -1;
+}
+
 void initSpiPer(QueueHandle_t queue)
 {
     xTaskCreate(adc_task, "sim_adc", 2048, queue, 10, NULL);

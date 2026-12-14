@@ -92,6 +92,18 @@ void blink_task(void *pvParameter)
 }
 
 
+int spiPerCodecWrite(uint16_t word)
+{
+    if (word == 0) return -1;
+    ulp_codec_cmd = word;
+    for (int i = 0; i < 50; i++) {      // the ULP's loop takes well under 1 ms
+        vTaskDelay(1);
+        if ((ulp_codec_cmd & 0xffff) == 0) return 0;
+    }
+    ulp_codec_cmd = 0;
+    return -1;
+}
+
 void initSpiPer(QueueHandle_t queue)
 {
     esp_err_t err;
