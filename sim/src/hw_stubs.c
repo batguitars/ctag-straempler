@@ -13,6 +13,7 @@
 #include "ui_events.h"
 #include "audio.h"
 #include "wifi.h"
+#include "sysinfo.h"
 #include "rest-api.h"
 #include "freesound.h"
 #include "storage.h"
@@ -83,6 +84,31 @@ bool wifiWaitForConnectedTimeout(uint32_t timeout_ms)
 }
 
 int isWiFiConnected(void) { return sim_wifi_connected; }
+/* More > About (sysinfo.h): fixed figures, the build's own date */
+bool sysinfoRSSI(int *dbm) { *dbm = -55; return sim_wifi_connected; }
+bool sysinfoSSID(char *buf, size_t n)
+{
+    snprintf(buf, n, "%s", sim_wifi_connected ? "SimNet" : "");
+    return sim_wifi_connected;
+}
+bool sysinfoMAC(uint8_t mac[6])
+{
+    static const uint8_t m[6] = {0x02, 0x00, 0x00, 0x5e, 0x00, 0x01};   /* locally administered */
+    memcpy(mac, m, 6);
+    return true;
+}
+void sysinfoMemory(size_t *int_free, size_t *int_min, size_t *psram_free)
+{
+    *int_free = 90 * 1024; *int_min = 80 * 1024; *psram_free = 3500 * 1024;
+}
+const char *sysinfoResetReason(void) { return "power on"; }
+const char *sysinfoBuildDate(void) { return __DATE__ " " __TIME__; }
+
+bool wifiGetIP(char *buf, size_t n)
+{
+    snprintf(buf, n, "%s", sim_wifi_connected ? "127.0.0.1" : "");
+    return sim_wifi_connected;
+}
 void wifiTestUnreachableOnce(void) {}   /* the simulator cannot reboot; --no-wifi instead */
 void restartWifi(wifi_config_t *cfg) { (void)cfg; ESP_LOGI("WIFI", "restartWifi (not simulated)"); }
 

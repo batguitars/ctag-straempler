@@ -14,7 +14,7 @@ void menuTFTPrintMenu(const char** items, const int* n_items);
 void menuTFTPrintMenuH(const char** items, const int* n_items);
 void menuTFTPrintMenuHSpaced(const char** items, const int* n_items);
 void menuTFTPrintMainMenus();
-void menuTFTPrintAbout();
+void menuTFTPrintAbout(int page, bool full);   // page 0: the module, 1: the system
 void menuTFTPrintVoiceMenu();
 void menuTFTPrintADSRMenu();
 void menuTFTPrintPlaymodeMenu();

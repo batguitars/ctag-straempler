@@ -36,6 +36,7 @@ static const char *TAG = "FREESOUND";
 
 static QueueHandle_t ui_ev_queue = NULL;
 static char freesound_token[48];
+static volatile int last_status;    // the last request's HTTP status; -1: no connection (About)
 
 /* ---------------------------------------------------------------------------------------
  * helpers
@@ -108,12 +109,14 @@ static char *https_get(const char *url, int max_len, int *status, char *err, siz
         ESP_LOGE(TAG, "Connecting to freesound.org failed after %lld ms: %s",
                  (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
         snprintf(err, err_sz, "connection failed (%s)", esp_err_to_name(e));
+        last_status = -1;
         goto out;
     }
     ESP_LOGI(TAG, "Connected to freesound.org in %lld ms", (esp_timer_get_time() - t_start) / 1000);
 
     int64_t len = esp_http_client_fetch_headers(client);
     *status = esp_http_client_get_status_code(client);
+    last_status = *status;
     if (len > max_len) {
         snprintf(err, err_sz, "response too large");
         goto out;
@@ -293,11 +296,13 @@ static void download_task(void *pvParameters)
         ESP_LOGE(TAG, "Connecting for the mp3 preview failed after %lld ms: %s",
                  (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
         snprintf(err, sizeof(err), "preview connection failed (%s)", esp_err_to_name(e));
+        last_status = -1;
         goto done;
     }
     ESP_LOGI(TAG, "Connected for the mp3 preview in %lld ms, downloading", (esp_timer_get_time() - t_start) / 1000);
     int64_t content_length = esp_http_client_fetch_headers(client);
     status = esp_http_client_get_status_code(client);
+    last_status = status;
     if (status != 200 || content_length <= 0) {
         ESP_LOGE(TAG, "Preview download failed (HTTP %d, length %lld)", status, content_length);
         snprintf(err, sizeof(err), "preview download failed (HTTP %d)", status);
@@ -592,6 +597,9 @@ void freesoundInit(QueueHandle_t queueui)
     ui_ev_queue = queueui;
     init_token();
 }
+
+bool freesoundHasToken(void) { return freesound_token[0] != 0; }
+int freesoundLastStatus(void) { return last_status; }
 
 void freesoundSetToken(const char *token)
 {

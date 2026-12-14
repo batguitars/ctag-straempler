@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
@@ -18,6 +19,11 @@
 #include "freertos/timers.h"
 #include "strampler_version.h"
 #include "recorder.h"
+#include "wifi.h"
+#include "sysinfo.h"
+#include <stdarg.h>
+#include "ff.h"
+#include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include <math.h>
 
@@ -100,18 +106,113 @@ void menuTFTPrintMainMenus(){
     }
 }
 
-void menuTFTPrintAbout(){
+// More > About, two pages (turning the encoder switches): the module, the system.
+// full: clear first (a new page); otherwise the lines are written over the old ones (once a
+// second, for uptime, memory and signal), each padded with spaces to cover a longer old line.
+static void about_line(const char *fmt, ...)
+{
+    char line[48];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof(line) - 6, fmt, ap);
+    va_end(ap);
+    if (n < 0) n = 0;
+    if (n > (int)sizeof(line) - 7) n = sizeof(line) - 7;
+    memcpy(line + n, "      ", 7);
+    TFT_print(line, 4, TFT_Y);
+}
+
+static int count_jsn(const char *dir)
+{
+    FF_DIR d;
+    FILINFO fi;
+    int n = 0;
+    if (f_opendir(&d, dir) != FR_OK) return -1;
+    while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+        size_t l = strlen(fi.fname);
+        if (!(fi.fattrib & AM_DIR) && l > 4 && strcasecmp(fi.fname + l - 4, ".JSN") == 0) n++;
+    }
+    f_closedir(&d);
+    return n;
+}
+
+static void fmt_bytes(char *buf, size_t n, uint64_t b)
+{
+    if (b >= 1000ULL * 1000 * 1000) snprintf(buf, n, "%.1f GB", b / 1e9);
+    else snprintf(buf, n, "%.0f MB", b / 1e6);
+}
+
+void menuTFTPrintAbout(int page, bool full){
+    // the card's figures change rarely and take a moment: read on a new page only
+    static char card[56];
+    static int n_pool = -1, n_usr = -1;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    if (full) TFT_fillWindow(TFT_BLACK);
     _fg = TFT_WHITE;
 	_bg = TFT_BLACK;
-    TFT_print("Freesound Sampler Version:", 4, 4);
-    TFT_print(STRAMPLER_FW_VERSION, 4, TFT_Y);
-    TFT_Y += TFT_getfontheight();
-    TFT_print("Created by: ", 4, TFT_Y);
-    TFT_print("Niklas Wantrupp", 4, TFT_Y);
-    TFT_print("Phillip Lamp", 4, TFT_Y);
-    TFT_print("Robert Manzke", 4, TFT_Y);
+    TFT_Y = 4;
+    if (page == 0) {
+        about_line("Version: %s", STRAMPLER_FW_VERSION);
+        TFT_Y += TFT_getfontheight();
+        about_line("Forestcaver");
+        TFT_Y += TFT_getfontheight();
+        char ip[16];
+        int rssi;
+        uint8_t mac[6];
+        if (wifiGetIP(ip, sizeof(ip))) {
+            about_line("Web: http://%s", ip);   // at most 27 characters
+            about_line("or http://ctag-modular.local");
+            char ssid[33];
+            if (sysinfoSSID(ssid, sizeof(ssid))) about_line("WiFi: %s", ssid);
+            if (sysinfoRSSI(&rssi)) about_line("Signal: %d dBm", rssi);
+        } else {
+            about_line("WiFi: not connected");
+        }
+        if (sysinfoMAC(mac))
+            about_line("MAC %02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        _fg = TFT_LIGHTGREY;
+        about_line("Turn for system info");
+    } else {
+        if (full) {
+            FATFS *fs;
+            DWORD free_cl;
+            if (f_getfree("", &free_cl, &fs) == FR_OK) {
+#if FF_MAX_SS != FF_MIN_SS
+                uint64_t cl = (uint64_t)fs->csize * fs->ssize;
+#else
+                uint64_t cl = (uint64_t)fs->csize * FF_MAX_SS;
+#endif
+                char a[16], b[16];
+                fmt_bytes(a, sizeof(a), free_cl * cl);
+                fmt_bytes(b, sizeof(b), (uint64_t)(fs->n_fatent - 2) * cl);
+                snprintf(card, sizeof(card), "Card: %s of %s free", a, b);
+            } else {
+                snprintf(card, sizeof(card), "Card: not readable");
+            }
+            n_pool = count_jsn("/POOL");
+            n_usr = count_jsn("/USR");
+        }
+        about_line("Built %s", sysinfoBuildDate());
+        about_line("%s", card);
+        about_line("Sounds: %d Freesound, %d own", n_pool < 0 ? 0 : n_pool, n_usr < 0 ? 0 : n_usr);
+        size_t ifree, imin, pfree;
+        sysinfoMemory(&ifree, &imin, &pfree);
+        about_line("RAM %u KB free (lowest %u)", (unsigned)(ifree / 1024), (unsigned)(imin / 1024));
+        about_line("PSRAM %.1f MB free", pfree / (1024.0 * 1024.0));
+        int64_t up = esp_timer_get_time() / 1000000;
+        if (up >= 86400) about_line("Up %d d %02d:%02d:%02d", (int)(up / 86400), (int)(up / 3600 % 24),
+                                    (int)(up / 60 % 60), (int)(up % 60));
+        else about_line("Up %02d:%02d:%02d", (int)(up / 3600), (int)(up / 60 % 60), (int)(up % 60));
+        about_line("Last start: %s", sysinfoResetReason());
+        int st = freesoundLastStatus();
+        if (!freesoundHasToken()) about_line("Freesound: no API key");
+        else if (st == 0) about_line("Freesound: key set, unused");
+        else if (st == 200) about_line("Freesound: key set, last OK");
+        else if (st < 0) about_line("Freesound: no connection");
+        else about_line("Freesound: last HTTP %d", st);
+        _fg = TFT_LIGHTGREY;
+        about_line("Turn back");
+    }
 }
 
 void menuTFTPrintVoiceMenu(){

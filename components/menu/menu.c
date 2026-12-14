@@ -79,8 +79,11 @@ void *_state_json = NULL;
 void *_fb_state = NULL;
 
 // handler has format caller_id, caller_name, caller_item data, event, event data
+static int about_page;           // More > About: 0 the module, 1 the system
+
 static int timer_handler(int it_id, int event, void* event_data){
     menuTFTPrintTime();
+    if (it_id == M_ABOUT) menuTFTPrintAbout(about_page, false);   // uptime, memory, signal
     return 0; // remain in current menu
 }
 
@@ -1150,7 +1153,13 @@ static int rec_rename_def_handler(int it_id, int event, void* event_data){
 static int about_def_handler(int it_id, int event, void* event_data){
     switch(event){
         case EV_ENTERED_MENU:
-            menuTFTPrintAbout();
+            about_page = 0;
+            menuTFTPrintAbout(about_page, true);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            about_page = !about_page;
+            menuTFTPrintAbout(about_page, true);
             //unmountSDStorage();
             break;
         case EV_LONG_PRESS:

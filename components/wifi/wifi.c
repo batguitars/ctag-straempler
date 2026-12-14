@@ -1,4 +1,5 @@
 #include <time.h>
+#include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,8 @@
 #include "mdns.h"
 #include "esp_log.h"
 #include "wifi.h"
+#include "sysinfo.h"
+#include "esp_app_desc.h"
 #include "fileio.h"
 
 /* FreeRTOS event group to signal when we are connected & ready to make a request */
@@ -27,6 +30,7 @@ static EventGroupHandle_t wifi_event_group;
    to the AP with an IP? */
 const int CONNECTED_BIT = BIT0;
 static const char *TAG = "WIFI";
+static char ip_str[16];     // the address while connected, "" otherwise (More > About)
 
 static struct tm* tm_info;
 static time_t time_now;
@@ -139,6 +143,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
         }
         last_reason = ev->reason;
         xEventGroupClearBits(wifi_event_group, CONNECTED_BIT);
+        ip_str[0] = 0;
         if (attempts <= WIFI_FAST_RETRIES) {
             wifi_try_connect();
         } else {
@@ -153,8 +158,15 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
         esp_timer_stop(reconnect_timer);
         attempts = 0;
         last_reason = 0;
+        snprintf(ip_str, sizeof(ip_str), IPSTR, IP2STR(&ev->ip_info.ip));
         xEventGroupSetBits(wifi_event_group, CONNECTED_BIT);
     }
+}
+
+bool wifiGetIP(char *buf, size_t n)
+{
+    snprintf(buf, n, "%s", ip_str);
+    return buf[0] != 0;
 }
 
 // returns true once connected, false if not connected within timeout_ms
@@ -311,4 +323,61 @@ void restartWifi(wifi_config_t *cfg){
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, cfg);
     if(err != ESP_OK) ESP_LOGE(TAG, "Setting WiFi config failed: %s", esp_err_to_name(err));
     ESP_ERROR_CHECK_WITHOUT_ABORT( esp_wifi_start() );
+}
+
+/* ---- figures for More > About (sysinfo.h; the simulator: sim/src/hw_stubs.c). Here, not in
+ * a file of their own: only the menu uses them, and the linker reads this library first. */
+
+bool sysinfoRSSI(int *dbm)
+{
+    wifi_ap_record_t ap;
+    if (!isWiFiConnected() || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+    *dbm = ap.rssi;
+    return true;
+}
+
+bool sysinfoSSID(char *buf, size_t n)
+{
+    wifi_ap_record_t ap;
+    buf[0] = 0;
+    if (!isWiFiConnected() || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+    snprintf(buf, n, "%.32s", (const char *)ap.ssid);
+    return buf[0] != 0;
+}
+
+bool sysinfoMAC(uint8_t mac[6])
+{
+    return esp_wifi_get_mac(WIFI_IF_STA, mac) == ESP_OK;
+}
+
+void sysinfoMemory(size_t *int_free, size_t *int_min, size_t *psram_free)
+{
+    *int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    *int_min = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    *psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+}
+
+const char *sysinfoResetReason(void)
+{
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:   return "power on";
+        case ESP_RST_EXT:       return "reset pin";
+        case ESP_RST_SW:        return "restart";
+        case ESP_RST_PANIC:     return "crash";
+        case ESP_RST_INT_WDT:   return "watchdog (interrupt)";
+        case ESP_RST_TASK_WDT:  return "watchdog (task)";
+        case ESP_RST_WDT:       return "watchdog";
+        case ESP_RST_DEEPSLEEP: return "deep sleep";
+        case ESP_RST_BROWNOUT:  return "brownout";
+        case ESP_RST_SDIO:      return "SDIO";
+        default:                return "unknown";
+    }
+}
+
+const char *sysinfoBuildDate(void)
+{
+    static char s[32];
+    const esp_app_desc_t *d = esp_app_get_description();
+    snprintf(s, sizeof(s), "%s %.5s", d->date, d->time);
+    return s;
 }

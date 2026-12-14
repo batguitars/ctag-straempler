@@ -34,6 +34,9 @@ typedef struct {
 
 void freesoundInit(QueueHandle_t);
 void freesoundSetToken(const char *token);
+bool freesoundHasToken(void);
+// the last request's HTTP status (200: fine), -1 if it could not connect, 0 if none yet
+int freesoundLastStatus(void);
 
 // Downloads the mp3 preview of sound `id` into /pool and sends EV_PROGRESS_UPDATE and
 // EV_FREESND_MP3_COMPLETE / EV_FREESND_NOT_FOUND to the UI. `id` is copied.
