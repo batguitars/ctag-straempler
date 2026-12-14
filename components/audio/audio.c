@@ -1043,6 +1043,7 @@ static void audio_task(void *pvParams)
 
         // read the codec input if External In or the recorder needs it
         bool in_read = effectData.extInData.is_active || recorder_needs_input();
+        bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read)
             i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
         if (effectData.extInData.is_active)
@@ -1064,6 +1065,8 @@ static void audio_task(void *pvParams)
         {
             memset(float_sum, 0, sizeof(float) * BUF_SZ);
             memset(dly_send, 0, sizeof(float) * BUF_SZ);
+            if (listen && in_read)
+                for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
 
         // check for trigs -> polling gpios

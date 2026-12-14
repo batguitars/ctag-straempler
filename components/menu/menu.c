@@ -129,7 +129,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 // recording goes on; the top bar shows it). Settings are saved to CONFIG.JSN on leaving.
 static rec_cfg_t rec_cfg;
 static const char *const rec_start_labels[] = {"Press", "Gate 0", "Gate 1", "Threshold"};
-enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_EDIT };
+enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_MONITOR, REC_ROW_EDIT };
 
 static void recordPrintValue(int row){
     char buf[24];
@@ -148,6 +148,8 @@ static void recordPrintValue(int row){
         case REC_ROW_THRESHOLD: snprintf(buf, sizeof(buf), "%d dB", rec_cfg.threshold_db); break;
         case REC_ROW_FORMAT:    snprintf(buf, sizeof(buf), "%s", rec_cfg.mono ? "Mono" : "Stereo"); break;
         case REC_ROW_MAXLEN:    snprintf(buf, sizeof(buf), "%d s", rec_cfg.max_s); break;
+        case REC_ROW_MONITOR:   snprintf(buf, sizeof(buf), "%s", !rec_cfg.monitor ? "Off" :
+                                         rec_cfg.source == REC_SRC_INPUT ? "On" : "On (Input only)"); break;
         case REC_ROW_EDIT:      snprintf(buf, sizeof(buf), "Press: open"); break;
         default: return;
     }
@@ -159,6 +161,11 @@ static void recordChangeValue(int row, int dir){
         case REC_ROW_SOURCE:
             rec_cfg.source = rec_cfg.source == REC_SRC_INPUT ? REC_SRC_OUTPUT : REC_SRC_INPUT;
             recorder_set_monitor(true, rec_cfg.source);
+            recordPrintValue(REC_ROW_MONITOR);
+            break;
+        case REC_ROW_MONITOR:
+            rec_cfg.monitor = !rec_cfg.monitor;
+            recorder_set_listen(rec_cfg.monitor);
             break;
         case REC_ROW_START:
             rec_cfg.start = (rec_start_t)((rec_cfg.start + 4 + dir) % 4);
@@ -250,6 +257,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
             for(int i = 0; i < n_record_menus; i++) recordPrintValue(i);
             recorder_set_monitor(true, rec_cfg.source);
+            recorder_set_listen(rec_cfg.monitor);
             recorder_get_peaks(&pl, &pr);
             menuTFTPrintRecordMeter(n_record_menus, pl, pr, 1);
             recordPrintStatus(1);
@@ -277,6 +285,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
                 recordPrintStatus(0);
             }else if(menu_pos == REC_ROW_EDIT){
                 recorder_set_monitor(false, rec_cfg.source);
+                recorder_set_listen(false);
                 recordSaveSettings();
                 return M_REC_FILES;
             }else{
@@ -298,6 +307,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
             selected = 0;
             menu_pos = 0;
             recorder_set_monitor(false, rec_cfg.source);
+            recorder_set_listen(false);
             recordSaveSettings();
             menuTFTFlushMenuDataRect();
             return M_MAIN;

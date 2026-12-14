@@ -56,7 +56,7 @@ expects (button edges at least 120 ms apart, 500 ms for a long press).
 
 `state` reports the active menu (`menu`, `menu_name`), WiFi, the slots' files, bank,
 preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/
-error, `frames`, the saved file's `name`, `cut_short`, `error`), the file browsers'
+error, `frames`, the saved file's `name`, `cut_short`, `error`, `monitor`: the input is heard now), the file browsers'
 `browser` (`name`, `index`, `count`) and, in Rec > Edit's waveform view, `wave` (`name`,
 `frames`, the view `start`/`len`, `cursor` frame, turning `mode`, the open `action` or ""
 (`confirm_no`/`confirm_yes` while Delete asks), the Rename screen's text in `browser`,

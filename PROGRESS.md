@@ -435,11 +435,21 @@ and on the module.
        try writing the right input register (0x0217) directly. Delete the test
        recordings, flash the release build.
   2. (merged into 1) the meter's missing right channel.
-  3. A **Monitor** setting on the Rec screen: the input goes to the output while the Rec
-     screen is open. Today recording reads the input without sending it to the output
-     (nothing is muted: voices, delay and preview play as usual); the input is heard only
-     with Effects > External In on. Monitoring is part of the output, so a recording of the
-     output mix would include it.
+  4. **HIGH PRIORITY** (marked by the user, 2026-12-14; needs the user at the module): try
+     Rec > Monitor on the module, together with the input measurement of item 1: the
+     input heard at unity with Source Input, not with Output, not after leaving the Rec
+     screen, not doubled with External In on.
+  3. **Monitor** on the Rec screen: done (2026-12-14, uncommitted, simulator only). A row
+     "Monitor" (Off/On, default Off) before Edit, saved with the Rec settings
+     (`monitor` in CONFIG.JSN). While the Rec screen is open with Source Input, the input
+     is added to the output at unity, dry (no delay send); recording or not. Not with
+     Source Output (it would end up in the recording: the row shows "On (Input only)"),
+     not after leaving the screen, not twice when Effects > External In already sends the
+     input. Harness `state`: `recorder.monitor` (monitoring now). CI phase 13 (all
+     passing): off silent; on 440/1000 Hz at unity; Output silent; Input again; left the
+     screen silent; back in, still on. Phase 7's row count and settings check updated.
+     IRAM unchanged. Before: recording read the input without sending it to the output
+     (nothing muted), heard only with External In on.
 
 - **Buttons, one rule everywhere** (2026-12-13, asked by the user; `e04cadd`, simulator
   and module): a short press opens or selects, a long press steps back one level.

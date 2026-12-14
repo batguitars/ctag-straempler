@@ -41,7 +41,7 @@ static int16_t *peaks;
 static atomic_uint head, tail;          // in samples, wrapping at 2^32 (RING_SAMPLES divides it)
 static atomic_int state = REC_IDLE;
 static atomic_uint stop_seq, stop_ack;  // recorder_stop() counts up; the audio task acknowledges
-static atomic_int write_failed, monitor_on;
+static atomic_int write_failed, monitor_on, listen_on;
 static atomic_int monitor_src = REC_SRC_INPUT;
 static atomic_uint rec_frames;          // audio task: frames recorded so far
 static atomic_uint peak_l, peak_r;      // 0..32767
@@ -112,6 +112,16 @@ void recorder_get_status(rec_status_t *st)
         st->frames = atomic_load(&rec_frames);
         st->name[0] = '\0';
     }
+}
+
+void recorder_set_listen(bool on)
+{
+    atomic_store(&listen_on, on);
+}
+
+bool recorder_listening(void)
+{
+    return atomic_load(&listen_on) && atomic_load(&monitor_on) && atomic_load(&monitor_src) == REC_SRC_INPUT;
 }
 
 void recorder_set_monitor(bool on, rec_source_t src)

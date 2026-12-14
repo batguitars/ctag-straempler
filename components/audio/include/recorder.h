@@ -19,6 +19,7 @@ typedef struct {
     int threshold_db;       // dBFS, e.g. -30
     bool mono;              // L+R mixed (still stored as two channels, see PROGRESS.md)
     int max_s;              // the recording stops after this many seconds
+    bool monitor;           // Rec screen setting: hear the input while the screen is open
 } rec_cfg_t;
 
 typedef enum {
@@ -50,9 +51,13 @@ const char *recorder_state_name(rec_state_t s);
 // Level meter: shows the source while monitor is on (the Record menu is open) or while
 // armed or recording. Peaks are 0..1 full scale, the highest since the last call.
 void recorder_set_monitor(bool on, rec_source_t src);
+// Monitor (the Rec screen's setting): while the screen is open with the source on Input,
+// the input goes to the output, at unity, unless External In already sends it there.
+void recorder_set_listen(bool on);
 void recorder_get_peaks(float *l, float *r);
 
 // Audio task only. recorder_needs_input(): the codec input must be read even if External
 // In is off. in is NULL when it was not read; gate[i] is true while trigger input i is high.
 bool recorder_needs_input(void);
+bool recorder_listening(void);      // add the input to the output (Monitor)
 void recorder_audio_block(const int32_t *in, const int32_t *out, int n_samples, const bool gate[2]);

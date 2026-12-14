@@ -188,6 +188,7 @@ char *th_state_json(void)
     cJSON_AddNumberToObject(rec, "frames", rs.frames);
     cJSON_AddStringToObject(rec, "name", rs.name);
     cJSON_AddBoolToObject(rec, "cut_short", rs.cut_short);
+    cJSON_AddBoolToObject(rec, "monitor", recorder_listening());
     if (rs.error) cJSON_AddStringToObject(rec, "error", rs.error);
 
     cJSON *info = cJSON_AddObjectToObject(root, "info");

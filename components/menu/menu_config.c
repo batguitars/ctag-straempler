@@ -239,6 +239,7 @@ void initRecordSettings(rec_cfg_t *cfg){
     cfg->threshold_db = -30;
     cfg->mono = false;
     cfg->max_s = 60;
+    cfg->monitor = false;
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
     cJSON *rec = cJSON_GetObjectItemCaseSensitive(settings, "record");
@@ -256,6 +257,8 @@ void initRecordSettings(rec_cfg_t *cfg){
         if(cJSON_IsBool(v)) cfg->mono = cJSON_IsTrue(v);
         v = cJSON_GetObjectItemCaseSensitive(rec, "max_s");
         if(cJSON_IsNumber(v)) cfg->max_s = recordMaxLength(recordMaxLengthIndex(v->valueint));
+        v = cJSON_GetObjectItemCaseSensitive(rec, "monitor");
+        if(cJSON_IsBool(v)) cfg->monitor = cJSON_IsTrue(v);
     }
     cJSON_Delete(root);
 }
@@ -268,6 +271,7 @@ void storeRecordSettings(cJSON *settings, const rec_cfg_t *cfg){
     cJSON_AddNumberToObject(rec, "threshold_db", cfg->threshold_db);
     cJSON_AddBoolToObject(rec, "mono", cfg->mono);
     cJSON_AddNumberToObject(rec, "max_s", cfg->max_s);
+    cJSON_AddBoolToObject(rec, "monitor", cfg->monitor);
     if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "record", rec))
         cJSON_AddItemToObject(settings, "record", rec);
 }

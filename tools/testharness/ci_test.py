@@ -32,6 +32,7 @@ and checks:
     a CV on the matrix destination V0 Slice picks one; each slice sounds at its own pitch
   - managing recordings: the web page's sound list and WAV download (USR sounds only),
     Delete (asks first, refused for a sound in a slot), Rename (the slot and markers follow)
+  - the button rule (short: open/select, long: one step back), Rec > Monitor
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -556,7 +557,7 @@ def main():
     r.do("press wait:800 state")                                # stays armed: the tone is below
     r.do("press wait:300 state")                                # cancelled: nothing saved
     r.do("fwd:2 press fwd:1 press fwd:2 press fwd:1 press")     # Start -> Press; Format -> Mono
-    r.do("fwd:1 press bwd:4 press fwd:2")                       # Max length 60 -> 5 s; past Edit to Record
+    r.do("fwd:1 press bwd:4 press fwd:3")                       # Max length 60 -> 5 s; past Monitor, Edit to Record
     r.do("press wait:6000 state")                               # 4: stops by itself after 5 s
     r.do("long idle state")                                     # back to main: settings saved
     # REC_0001 into slot 1 (main is still on Rec), then play it
@@ -611,7 +612,8 @@ def main():
           f"REC_0004.JSN describes it, with every key the browser shows ({j})")
     cfg = json.load(open(find(d, "CONFIG.JSN")))
     rec_cfg = cfg.get("settings", {}).get("record")
-    check(rec_cfg == {"source": "input", "start": "press", "threshold_db": -6, "mono": True, "max_s": 5},
+    check(rec_cfg == {"source": "input", "start": "press", "threshold_db": -6, "mono": True, "max_s": 5,
+                     "monitor": False},
           f"the Rec settings are kept in CONFIG.JSN ({rec_cfg})")
 
     print("== 8: Rec > Edit: the file list, the waveform view, peak files, copies of sounds")
@@ -1022,6 +1024,38 @@ def main():
     check(cfg.get("settings", {}).get("ssid") == ssid_before, "a cancelled input leaves the setting as it was")
     check(slots_after == [{k: v for k, v in sl.items() if k in ("name", "file")} for sl in cfg.get("slots", [])],
           "leaving the Freesound list with a long press leaves the slot unchanged")
+
+    print("== 13: Rec > Monitor: the input in the output while the Rec screen is open (Source Input)")
+    r = Run(sim, img, "13-monitor", audio_in=tone)
+    r.do("wait:2500 idle")
+    r.do("fwd:3 press idle")                                     # main -> Rec (on Record)
+    r.do("rec:500 audio state")                                  # Monitor off
+    r.do("bwd:2 press fwd:1 press idle")                         # Monitor (2nd last row) on
+    r.do("rec:500 audio state")
+    r.do("bwd:5 press fwd:1 press idle")                         # Source: Input -> Output
+    r.do("rec:500 audio state")
+    r.do("press fwd:1 press idle")                               # Source back to Input
+    r.do("rec:500 audio state")
+    r.do("long idle")                                            # leave the Rec screen
+    r.do("rec:500 audio state")
+    r.do("press idle")                                           # back in: the setting kept
+    r.do("rec:500 audio state")
+    r.do("bwd:2 press fwd:1 press idle long idle")               # Monitor off again
+    r.finish()
+    a = r.audio()
+    mon = [x.get("recorder", {}).get("monitor") for x in r.states() if "recorder" in x]
+    check(len(a) == 6 and len(mon) == 6, f"six recordings ({len(a)}) and states ({len(mon)})")
+    if len(a) == 6:
+        lv = [level(x) for x in a]
+        silent = lambda v: v[0] == 0 and v[1] == 0
+        tone_ok = lambda v: near(v[0], rms) and near(v[1], rms) and v[2] == 440 and v[3] == 1000
+        check(silent(lv[0]) and mon[0] is False, f"Monitor off: silence ({lv[0][:2]})")
+        check(tone_ok(lv[1]) and mon[1] is True,
+              f"Monitor on: the input at unity, 440 Hz left, 1000 Hz right ({lv[1]})")
+        check(silent(lv[2]) and mon[2] is False, f"Source Output: no monitoring ({lv[2][:2]})")
+        check(tone_ok(lv[3]) and mon[3] is True, f"Source Input again: monitoring ({lv[3]})")
+        check(silent(lv[4]) and mon[4] is False, f"the Rec screen left: no monitoring ({lv[4][:2]})")
+        check(tone_ok(lv[5]) and mon[5] is True, f"the setting is kept: on again in the Rec screen ({lv[5]})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
