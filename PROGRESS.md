@@ -583,6 +583,18 @@ Braids shows ">C2", ">C4"; none has a reset.
     debounce on the trigger inputs is the candidate fix.
   - The USB serial adapter dropped off twice (17:3x, 18:39) and came back only with a
     power cycle; esptool failed once because of it. Watch the cable and the USB link.
+  - Simulator only (the module has neither): an occasional playback discontinuity (about
+    one in 4-5 s at speed 1; `freq` ignores it and counts it as `glitches`) and an
+    intermittent start-up hang (the simulator never says ready; seen once in a full CI
+    run, gone on the rerun). See the V/oct plan's steps 4 and 1.
+- **Next, proposed** (2026-12-14, not started): a wider Pitch CV range upwards. Pitch CV
+  stops at +3 V (one octave up) because the engine reads at most 2 samples per output
+  sample; a keyboard's 0-5 V needs 3 octaves. Changes the engine's reading and buffering
+  from the card, so plan first: how far up the card keeps up with both voices playing,
+  measured in the simulator and on the module. The user has not decided yet.
+- **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
+  `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
+  runs, with its CV calibration (CVCAL.JSN) on the card.
 - **Done: the module's to-do list of 2026-12-13/14**, kept for the record:
   1. **Fixed** (`645479d`) (module session 2026-12-14, test build): **left and right were
      swapped, in and out.** Measured with `inlevel` and `tone` (Level knob, cables):
