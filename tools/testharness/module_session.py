@@ -84,6 +84,12 @@ class Session:
         r = self.do("state")
         return r.states[-1] if r.states else {}
 
+    def load(self, step):
+        """the latest saved results of step ({} if none), without their step and time"""
+        allr = json.load(open(self.results_path)) if os.path.exists(self.results_path) else []
+        last = next((x for x in reversed(allr) if x.get("step") == step), {})
+        return {k: v for k, v in last.items() if k not in ("step", "time")}
+
     def save(self, step, data):
         allr = json.load(open(self.results_path)) if os.path.exists(self.results_path) else []
         allr.append({"step": step, "time": time.strftime("%Y-%m-%d %H:%M:%S"), **data})
@@ -389,8 +395,83 @@ def step_kit(s, args):
     s.save("kit", {"kit": kit, "slices": w.get("slices"), "ok": good})
 
 
+def cvstat(s, ms=2000):
+    r = s.do(f"cvstat:{ms}")
+    out = {}
+    for rep in r.replies:
+        m = re.match(r"cvstat (\d) n=(\d+) mean=(\S+) sd=(\S+) min=(\d+) max=(\d+) volts=(\S+)", rep)
+        if m:
+            out[int(m.group(1))] = {"n": int(m.group(2)), "mean": float(m.group(3)), "sd": float(m.group(4)),
+                                    "min": int(m.group(5)), "max": int(m.group(6)), "volts": float(m.group(7))}
+    return out
+
+
+CV_STEADY_SD = 6.0          # menu_cvcal.c STEADY_SD: an input noisier than this is refused
+
+
+def step_cv(s, args):
+    """the CV inputs' readings over 2 s: "cv unplugged" (all four), or "cv c1" / "cv c3" with that
+    note held on CV 1; after c1 and c3, what they say about CV 1's scale and 0 V"""
+    label = args.arg or "unplugged"
+    st = cvstat(s)
+    for ch, c in sorted(st.items()):
+        print(f"  CV {ch}: mean {c['mean']:.2f} (min {c['min']}, max {c['max']}), SD {c['sd']:.2f} counts"
+              f" {'(steady)' if c['sd'] <= CV_STEADY_SD else '(NOT steady for the menu)'}, {c['volts']:+.4f} V now")
+    res = s.load("cv")
+    res[label] = st
+    s.save("cv", res)
+    c1, c3 = res.get("c1", {}).get("1") or res.get("c1", {}).get(1), res.get("c3", {}).get("1") or res.get("c3", {}).get(1)
+    if c1 and c3:
+        cpv = (c3["mean"] - c1["mean"]) / 2
+        zero = c1["mean"] - cpv
+        print(f"  CV 1 from C1 and C3: {cpv:.2f} counts/V ({(cpv / 588 - 1) * 100:+.2f} % from the default 588), "
+              f"0 V at {zero:.1f} (default 2012: {(zero - 2012) / cpv * 1000:+.0f} mV)")
+        print(f"  uncalibrated, an octave plays {(588 / cpv - 1) * 1200:+.1f} cents off"
+              f" (in the default's scale: {cpv / 588 * 1200:.1f} cents a volt)")
+        un = res.get("unplugged", {}).get("1") or res.get("unplugged", {}).get(1)
+        if un:
+            print(f"  unplugged CV 1 read {un['mean']:.1f}: {(un['mean'] - zero) / cpv * 1200:+.1f} cents from that line")
+
+
+def step_voct(s, args):
+    """"voct setup": a 220 Hz tone (VOCT_TONE, 20 s) in slot 1, Voice 0's Pitch CV on V/oct; then
+    "voct NAME" with a note held on CV 1: the gate held, what plays (Hz), and its distance in
+    cents from the earlier notes"""
+    if args.arg == "setup":
+        tone = os.path.join(s.args.out, "VOCT_TONE.RAW")
+        with open(tone, "wb") as f:
+            f.write(tone_raw(220, 20, 10000))
+        s.do(f"put:/USR/VOCT_TONE.RAW={tone}", timeout=600)
+        ok = browse_to(s, "tab:slot idle press idle fwd:1 press wait:800", "VOCT_TONE")
+        if ok:
+            s.do("press wait:1000 long idle long idle")
+        # Pitch CV two steps up from wherever it is: V/oct (it stops there)
+        s.do("tab:play idle press idle fwd:4 press fwd:2 press idle long idle long idle long idle")
+        v0 = (s.state().get("voices") or [{}])[0]
+        print(f"  VOCT_TONE in slot 1: {'yes' if ok else 'NOT FOUND'}; Pitch CV on: "
+              f"{'yes' if v0.get('speed') is not None else 'NO'} (speed {v0.get('speed')})")
+        s.save("voct-setup", {"slot": ok, "speed": v0.get("speed")})
+        return
+    name = args.arg or "note"
+    r = s.do("gate:1=on wait:300 rec:2000 freq gate:1=off state")
+    f = [x for x in r.replies if x.startswith("freq ")]
+    hz = float(f[0].split()[1][2:]) if f else 0.0
+    gl = re.search(r"glitches=(\d+)/(\d+)", f[0]) if f else None
+    v0 = (r.states[-1]["voices"][0] if r.states else {})
+    res = s.load("voct")
+    res[name] = {"hz": hz, "pitch_cv_volts": v0.get("pitch_cv_volts"), "speed": v0.get("speed"),
+                 "glitches": int(gl.group(1)) if gl else None}
+    s.save("voct", res)
+    print(f"  {name}: {hz:.3f} Hz (speed {v0.get('speed')}, CV 1 {v0.get('pitch_cv_volts')} V; "
+          f"discontinuities in 1.9 s: {gl.group(1) if gl else '?'})")
+    for other, o in res.items():
+        if other != name and o.get("hz") and hz:
+            c = 1200 * math.log2(hz / o["hz"])
+            print(f"    from {other}: {c:+.1f} cents ({c / 1200:+.3f} octaves; nearest whole: {c - 1200 * round(c / 1200):+.1f} cents off)")
+
+
 def step_clean(s, args):
-    names = ["SESSION_1MB", "SESSION_cues", "SESSION_ka", "SESSION_kb"]
+    names = ["SESSION_1MB", "SESSION_cues", "SESSION_ka", "SESSION_kb", "VOCT_TONE"]
     kp = os.path.join(s.args.out, "kits.txt")
     if os.path.exists(kp):
         names += [n.strip() for n in open(kp) if n.strip()]
@@ -406,7 +487,8 @@ def step_clean(s, args):
 
 
 STEPS = {"check": step_check, "input": step_input, "codec": step_codec, "i2s": step_i2s, "monitor": step_monitor,
-         "web": step_web, "freesound": step_freesound, "kit": step_kit, "clean": step_clean}
+         "web": step_web, "freesound": step_freesound, "kit": step_kit, "cv": step_cv, "voct": step_voct,
+         "clean": step_clean}
 
 
 def main():

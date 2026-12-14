@@ -2307,6 +2307,18 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+// a USR sound's description for the browser; a RAW without its JSN gets a stand-in with
+// its file name, so the browser shows it (and can choose it) instead of falling over
+static cJSON *usrInfo(const char *jsn_path, const char *name){
+    cJSON *info = readJSONFileAsCJSON(jsn_path);
+    if(info) return info;
+    info = cJSON_CreateObject();
+    cJSON_AddStringToObject(info, "id", name);
+    cJSON_AddStringToObject(info, "name", name);
+    cJSON_AddStringToObject(info, "description", "(no description file)");
+    return info;
+}
+
 static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
     static list_t *file_list;
     static int currentFile = 0, activeSlot = 0;
@@ -2337,7 +2349,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             name = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
             //ESP_LOGI("Menu", "jsn file %s", buf);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             //ESP_LOGI("Menu", "JSON String %s", cJSON_Print(info));
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             TH_BROWSER(name, currentFile, file_list->count);
@@ -2351,7 +2363,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_Delete(info);
             name = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             TH_BROWSER(name, currentFile, file_list->count);
             break;
@@ -2361,7 +2373,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_Delete(info);
             name = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             TH_BROWSER(name, currentFile, file_list->count);
             break;
@@ -2402,7 +2414,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             if(currentFile == -1) currentFile = 0;
             id = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             break;
@@ -2412,7 +2424,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_Delete(info);
             id = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             break;
@@ -2422,7 +2434,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_Delete(info);
             id = (char*)list_get_item(file_list, currentFile)->value;
             snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
+            info = usrInfo(buf, name);
             parseJSONAudioTags(info);
             menuTFTPrintFileBrowser(currentFile, file_list->count, info);
             break;

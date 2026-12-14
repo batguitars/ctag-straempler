@@ -419,7 +419,7 @@ and on the module.
 ## Plan: V/oct calibration of the CV inputs (2026-12-14)
 
 Asked by the user ("see Mutable Instruments modules for ideas"); the user agreed to the
-defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`) and 3 done in the simulator; step 4 next.
+defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`), 3 (`020c0f9`) and step 4's CI part done; step 4 on the module next.
 
 **Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
 (gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
@@ -493,6 +493,28 @@ Braids shows ">C2", ">C4"; none has a reset.
    and checks octaves to a few cents (a finer pitch measurement than the 3 % checks);
    on the module: raw readings at 0/1/3 V, calibrate, record the tracking over octaves.
    Source: the user's keyboard or MIDI-to-CV at C1/C3.
+   **CI part done, uncommitted** (2026-12-14): harness `freq` (each channel's frequency of
+   the recording from its rising zero crossings placed between samples: the mean of the
+   periods within 2 % of their median, plus `glitches`, the periods further off) and
+   `cvstat:MS` (CV 1-4's mean, SD, min, max, volts as the menu measures them). CI phase
+   15: a 220 Hz tone in slot 1, Pitch CV V/oct, the harness's CV readings as a module
+   whose CV 1 reads 600 counts/V with 0 V at 2030: uncalibrated, the -1/0 V octave is
+   +24.5 cents wide (as predicted; +1 V is held at the engine's octave up, so it is
+   measured below); More > Calibrate CV run through the menu (CV 2 skipped); then 0 V
+   plays 220.000 Hz and -2/-1/0/+1 V are octaves to +-0.00 cents. Full CI passed.
+   Session steps for the module: `cv [unplugged|c1|c3]` (readings over 2 s, steadiness
+   against the menu's limit; after c1 and c3, CV 1's counts/V and 0 V and how far an
+   uncalibrated octave is off), `voct setup` (VOCT_TONE in slot 1, Pitch CV V/oct) and
+   `voct NAME` per held note (Hz, cents from the other notes, discontinuities);
+   `clean` deletes VOCT_TONE.
+   - Found on the way: **a USR RAW without its JSN crashed the User browser** (NULL
+     description fields read as strings, `menutft.c`): fixed, the browser shows the file
+     name with "(no description file)"; CI phase 15 browses past one.
+   - Found on the way: **the simulator's playback has an occasional discontinuity**
+     (about one in 4-5 s at speed 1: a period 2 % or more off, an extra or missing zero
+     crossing), which moved the first `freq` (first to last crossing) by up to 8 cents.
+     Not yet known whether the module does it (an audible click) or only the simulator's
+     timing; the session's `voct` counts them on the module.
 
 ## Decisions
 

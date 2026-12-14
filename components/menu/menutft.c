@@ -1628,6 +1628,15 @@ int menuTFTPrintAllCharSettings(char* str){
     return i;
 }
 
+// a sound description's string field, "" when the description or the field is missing (a
+// RAW without its JSN, or a JSN written elsewhere): the browser must not fall over it
+static char *descStr(const cJSON *desc, const char *key){
+    static char none[1];
+    const cJSON *v = cJSON_GetObjectItem(desc, key);
+    none[0] = 0;
+    return cJSON_IsString(v) && v->valuestring ? v->valuestring : none;
+}
+
 void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     TFT_fillWindow(TFT_BLACK);
@@ -1640,31 +1649,31 @@ void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc){
     if(cJSON_IsNumber(cJSON_GetObjectItem(desc, "id")))
         snprintf(buf, 64, "File %d out of %d, id: %d", currentFile + 1, maxFiles, cJSON_GetObjectItem(desc, "id")->valueint);
     else
-        snprintf(buf, 64, "File %d out of %d, id: %s", currentFile + 1, maxFiles, cJSON_GetObjectItem(desc, "id")->valuestring);
+        snprintf(buf, 64, "File %d out of %d, id: %s", currentFile + 1, maxFiles, descStr(desc, "id"));
     TFT_print(buf, 3, (TFT_getfontheight() + 3) * _cur_row++);
     TFT_print("Name:", 3, 3 + (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "name")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "name")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "name"));
+    TFT_print(descStr(desc, "name"), 3, (TFT_getfontheight() + 3) * _cur_row++);
 
     TFT_print("Description:", 3, (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "description")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "description")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "description"));
+    TFT_print(descStr(desc, "description"), 3, (TFT_getfontheight() + 3) * _cur_row++);
 
     TFT_print("Tags:", 3, (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "tags_s")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "tags_s")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "tags_s"));
+    TFT_print(descStr(desc, "tags_s"), 3, (TFT_getfontheight() + 3) * _cur_row++);
 
     TFT_print("User:", 3, (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "username")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "username")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "username"));
+    TFT_print(descStr(desc, "username"), 3, (TFT_getfontheight() + 3) * _cur_row++);
     
     TFT_print("Url:", 3, (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "url")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "url")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "url"));
+    TFT_print(descStr(desc, "url"), 3, (TFT_getfontheight() + 3) * _cur_row++);
     
     TFT_print("License:", 3, (TFT_getfontheight() + 3) * _cur_row++);
-    cleanString(cJSON_GetObjectItem(desc, "license")->valuestring);
-    TFT_print(cJSON_GetObjectItem(desc, "license")->valuestring, 3, (TFT_getfontheight() + 3) * _cur_row++);
+    cleanString(descStr(desc, "license"));
+    TFT_print(descStr(desc, "license"), 3, (TFT_getfontheight() + 3) * _cur_row++);
 }
 
 void menuTFTPrintDecoding(){
@@ -1683,22 +1692,22 @@ void menuTFTAnimateFileBrowser(const cJSON* desc){
     int tooWide = 0;
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
-    s = cJSON_GetObjectItem(desc, "name")->valuestring;
+    s = descStr(desc, "name");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     _cur_row += 2;
-    s = cJSON_GetObjectItem(desc, "description")->valuestring;
+    s = descStr(desc, "description");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     _cur_row += 2;
-    s = cJSON_GetObjectItem(desc, "tags_s")->valuestring;
+    s = descStr(desc, "tags_s");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     _cur_row += 2;
-    s = cJSON_GetObjectItem(desc, "username")->valuestring;
+    s = descStr(desc, "username");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     _cur_row += 2;
-    s = cJSON_GetObjectItem(desc, "url")->valuestring;
+    s = descStr(desc, "url");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     _cur_row += 2;
-    s = cJSON_GetObjectItem(desc, "license")->valuestring;
+    s = descStr(desc, "license");
     tooWide |= printSubStringIfTooWide(s, 3, (TFT_getfontheight() + 3) * _cur_row, _cur_el);
     if(!tooWide) _cur_el = 0;
 }

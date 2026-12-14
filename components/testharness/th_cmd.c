@@ -12,6 +12,7 @@
 #include "ui_events.h"
 #include "esp_timer.h"
 #include "testharness.h"
+#include "cv_cal.h"
 #include "display.h"
 #include "wifi.h"
 
@@ -167,6 +168,16 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(5);
     } else if (strcmp(cmd, "rec") == 0 && val) {
         th_rec_start(n);
+    } else if (strcmp(cmd, "cvstat") == 0 && val && n >= 10 && n <= 10000) {
+        // CV 1-4 over n ms, measured as More > Calibrate CV measures: mean, SD, min, max
+        cv_measure_t m;
+        audioCVMeasureStart();
+        sleep_ms(n);
+        audioCVMeasureEnd(&m);
+        for (int ch = 0; ch < CV_CAL_JACKS; ch++)
+            th_reply("cvstat %d n=%d mean=%.2f sd=%.2f min=%u max=%u volts=%.4f", ch + 1, m.n, (double)m.mean[ch],
+                     (double)m.sd[ch], m.min[ch], m.max[ch],
+                     (double)((m.mean[ch] - cv_cal.zero[ch]) / cv_cal.counts_per_volt[ch]));
     } else if (strcmp(cmd, "inlevel") == 0 && val) {
         th_inlevel(n);
     } else if (strcmp(cmd, "i2s") == 0) {
@@ -198,6 +209,8 @@ int th_exec(const char *cmd, const char *val)
         else th_reply("codec %04lx sent", w);
     } else if (strcmp(cmd, "sdbench") == 0 && val) {
         th_sdbench(val);
+    } else if (strcmp(cmd, "freq") == 0) {
+        th_freq_report();
     } else if (strcmp(cmd, "audio") == 0) {
         th_audio_report();
     } else if (strcmp(cmd, "saver") == 0) {

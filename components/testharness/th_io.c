@@ -181,6 +181,85 @@ void th_audio_report(void)
     fflush(stdout);
 }
 
+/* the frequency of each channel of the recording, precisely: the rising zero crossings
+ * placed between samples (linear), after the sound's start and a settling time; the median
+ * period, so one discontinuity (a dropped or repeated piece) does not move it; for a steady
+ * tone a fraction of a cent. glitches: periods more than 2 % off the median */
+#define FREQ_SETTLE_MS 100
+
+static int cmp_float(const void *a, const void *b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+static double freq_of(int ch, size_t from, size_t frames, int *crossings, int *glitches)
+{
+    size_t cap = 4096, n = 0;
+    float *per = malloc(cap * sizeof(float));
+    double prev = -1.0;
+    *crossings = 0;
+    *glitches = 0;
+    if (!per) return 0.0;
+    for (size_t i = from + 1; i < frames; i++) {
+        int a = rec[2 * (i - 1) + ch], b = rec[2 * i + ch];
+        if (a < 0 && b >= 0) {
+            double t = (double)(i - 1) + (double)(-a) / (double)(b - a);
+            if (prev >= 0.0) {
+                if (n == cap) {
+                    float *more = realloc(per, 2 * cap * sizeof(float));
+                    if (!more) break;
+                    per = more;
+                    cap *= 2;
+                }
+                per[n++] = (float)(t - prev);
+            }
+            prev = t;
+            (*crossings)++;
+        }
+    }
+    double hz = 0.0;
+    if (n > 0) {
+        qsort(per, n, sizeof(float), cmp_float);
+        double med = n % 2 ? per[n / 2] : 0.5 * (per[n / 2 - 1] + per[n / 2]);
+        /* the mean of the periods within 2 % of the median: as exact as the median, finer */
+        double sum = 0.0;
+        size_t used = 0;
+        for (size_t k = 0; k < n; k++) {
+            if (fabs(per[k] - med) <= 0.02 * med) { sum += per[k]; used++; }
+            else (*glitches)++;
+        }
+        hz = used ? SAMPLE_RATE / (sum / used) : 0.0;
+    }
+    free(per);
+    return hz;
+}
+
+void th_freq_report(void)
+{
+    if (!rec) {
+        th_reply("err freq: nothing recorded (rec:MS first)");
+        return;
+    }
+    int waited = 0;
+    while (recording && waited < MAX_REC_MS + 2000) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        waited += 20;
+    }
+    size_t frames = rec_pos, onset = 0;
+    while (onset < frames && abs(rec[2 * onset]) <= ONSET_LEVEL && abs(rec[2 * onset + 1]) <= ONSET_LEVEL)
+        onset++;
+    size_t from = onset + (size_t)FREQ_SETTLE_MS * SAMPLE_RATE / 1000;
+    if (from >= frames) {
+        th_reply("err freq: no sound after the first %d ms", FREQ_SETTLE_MS);
+        return;
+    }
+    int nl, nr, gl, gr;
+    double fl = freq_of(0, from, frames, &nl, &gl), fr = freq_of(1, from, frames, &nr, &gr);
+    th_reply("freq L=%.4f R=%.4f crossings=%d/%d glitches=%d/%d from_ms=%u", fl, fr, nl, nr, gl, gr,
+             (unsigned)(from * 1000 / SAMPLE_RATE));
+}
+
 /* ------------------------------------------------------------------ input level */
 
 typedef struct {
