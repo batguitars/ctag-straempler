@@ -235,6 +235,28 @@ class Run:
         return [s for r in self.results for s in r.states]
 
 
+def walk(run, steps):
+    """runs (command, expected menu_name, expected browser name or None) steps, each with a
+    state, and stops at the first screen that is not the expected one: (True, "") or
+    (False, where it ended up), so a step that goes astray is reported where it happens"""
+    for cmd, menu, name in steps:
+        res = run.do(cmd + " state")
+        st = res.states[-1] if res and res.states else {}
+        got, br = st.get("menu_name"), (st.get("browser") or {}).get("name")
+        if got != menu or (name and br != name):
+            return False, f"after '{cmd}': on {got} (browser {br}), expected {menu}" + (f" ({name})" if name else "")
+    return True, ""
+
+
+def wait_menu(run, menu, secs):
+    """polls the state until the menu is menu (e.g. the end of a decode); False after secs"""
+    for _ in range(int(secs * 2)):
+        res = run.do("wait:500 state")
+        if res and res.states and res.states[-1].get("menu_name") == menu:
+            return True
+    return False
+
+
 def browse_to(run, nav, name):
     """opens a file browser (nav) and turns the encoder until it shows the sound name (the
     browser's order is the card's directory order, which tests must not assume); False if
@@ -355,8 +377,23 @@ def main():
 
     print("== 4: take slot 1's RAW away, boot, choose the sound again")
     Run(sim, img, "4a-mv", ["wait:2500 idle mv:/RAW/578526.RAW=/RAW/578526.OLD"])
-    r = Run(sim, img, "4b-missing", ["wait:2500 idle", "rec:800 gate:1=400 audio",
-                                     SLOT1 + " press wait:4000", LEAVE, "rec:800 gate:1=400 audio"])
+    # each screen checked on the way (a CI run once failed here without saying where; the
+    # file browser animates, so it is waited for, not "idle")
+    r = Run(sim, img, "4b-missing")
+    r.do("wait:2500 idle")
+    r.do("rec:800 gate:1=400 audio")
+    walked, where = walk(r, [("tab:slot idle", "slot", None),
+                             ("press idle", "slot_typeselect", None),
+                             ("press wait:800", "slot_filebrowser", "578526")])
+    if walked:
+        r.do("press wait:300")                                  # chosen: decoding starts
+        walked = wait_menu(r, "slot", 30)
+        where = "" if walked else "the decode did not end in the Slot menu within 30 s"
+    if walked:
+        walked, where = walk(r, [(LEAVE, "main", None)])
+    r.do("rec:800 gate:1=400 audio")
+    r.finish()
+    check(walked, f"slot 1's Freesound browser reached on 578526, chosen, decoded, left ({where or 'each screen as expected'})")
     check(r.logged("Voice 0 cannot play /RAW/578526.RAW"), "missing RAW: logged, voice 0 plays silence")
     rec = r.audio()
     check(len(rec) == 2 and not sounds(rec[0]), "slot 1 is silent without its RAW")

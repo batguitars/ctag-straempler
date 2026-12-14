@@ -537,7 +537,18 @@ and on the module.
   is current; only `origin/master` is used). One CI run in the simulator failed seven checks in
   the decoding and copy phases (5b, 8: a slot's sound decoded again, the Edit copy list);
   the two runs after it, with the same code, passed everything. Its logs were overwritten,
-  so the cause is unknown: if it comes back, keep `ci-out` and look there.
+  so the cause is unknown: if it comes back, keep `ci-out` and look there. Hunted on 2026-12-14
+  (`9705eaa`): six full runs, three of them with one of the machine's two cores kept busy,
+  all passed (about 410 s each). The failure began in phase 4b: choosing slot 1's sound
+  again did not start its decode (no "Decode MP3"), though the RAW had been moved away
+  and the slot was silent; the later failures followed from the missing RAW. That phase
+  presses through the menus with fixed waits and does not check where it is. Hardened
+  (uncommitted): phase 4b now walks to slot 1's browser with `walk()`, checking the screen
+  (and the browser's sound, 578526) after each step, waits for the decode to end in the
+  Slot menu instead of a fixed 4 s, and on a wrong screen stops with one failing check
+  saying where it ended up (tried with a run that lands in the User browser). Found on
+  the way: `idle` never finishes in the Freesound file browser (it animates), so that
+  step uses a fixed wait. Phases 1-3 and others still use the unchecked SLOT1/SLOT2.
 - **WAV downloads carry the markers** (2026-12-14, `a4f1ee3`): a sound's slices go into
   the downloaded WAV as a `cue ` chunk (position and sample offset), so they survive a
   DAW and come back as slices when the file is uploaded again. The page reads a cue's
