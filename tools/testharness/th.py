@@ -234,6 +234,7 @@ def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
     end_marker = PREFIX + ("ready" if rebooting else "done")
     deadline = time.time() + timeout
     shot = audio = None
+    resent = 0
     while True:
         line = t.readline(deadline)
         if line is None:
@@ -242,6 +243,14 @@ def _run_line(t, cmd, counter, timeout=60, save=True, on_line=None):
             break
         if line == end_marker or line == PREFIX + "done":   # "done": the reboot failed
             break
+        if line == PREFIX + "ready" and resent < 2:
+            # the module (re)started after the line was sent, e.g. just after a flash's reset:
+            # its harness was not listening yet and the line is lost; send it again
+            resent += 1
+            t.send(cmd)
+            deadline = time.time() + timeout
+            on_line and on_line("the module just started; the line sent again", log=True)
+            continue
         if not line.startswith(PREFIX):
             if on_line:
                 on_line(line, log=True)
