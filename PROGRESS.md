@@ -15,8 +15,8 @@ section.
 
 ## On the module
 
-Currently flashed: the published release `bleeding-edge-7760fd4` (2026-12-14), its own
-files from GitHub. The test
+Currently flashed: **release build** of `recording` at `6100daa` (2026-12-14): the published
+release `bleeding-edge-7760fd4` plus kits from the web page. The test
 build: `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -601,6 +601,22 @@ and on the module.
   options on): 1 MB upload 2.4 s (425 KB/s); WAV download 2.8 s (361 KB/s); search 2.7 s;
   Freesound download 31.4 s. Against step 6 (options off: 434 KB/s, 323 KB/s, 2.5 s,
   32.1 s): no difference beyond run-to-run spread, so WiFi stays out of IRAM.
+- **Kits from the web page** (2026-12-14, `6100daa`; simulator, Firefox): choosing 2 to
+  16 files in the upload's file box makes a kit, as one made on the module: the files in
+  the order of their names (numbers by value: kick2 before kick10), each converted as a
+  single upload is (a `.raw` as it is), joined into one sound with a slice at each joint
+  (a file's own cue markers dropped, so slice N is file N), sent with the `Slices` header.
+  The name field becomes `KIT_<first file>`, an empty description "Kit: <names>"; the
+  page lists each file's number and length. Only the page changed (the firmware embeds
+  it). Tested in headless Firefox on the real page, the file box given four files the
+  way a person picks them, uploading to the simulator through a test proxy: hat (48 kHz
+  mono, a cue), kick2 (mono), kick10 (44.1 kHz stereo), Snare.raw (and a stray 2 bytes)
+  given out of order became KIT_hat, 46305 frames, slices 4410/13230/24255 (hat's cue
+  dropped), kick10 bit for bit, the raw as it is, mono on both sides, "Kit: hat, kick2,
+  kick10, Snare". 17 files: refused ("at most 16"); a file it cannot decode: named, no
+  upload; one file: as before; 16 files: joined. Not in CI (the Firefox runs are local).
+  The user asked about zooming: that and transient auto-slicing were there already
+  (Rec > Edit, actions "Turning: cursor > zoom", "Auto slices").
 - **Web upload of any audio file** (2026-12-14, `a4f1ee3`; simulator, Firefox): the page
   decodes the chosen file in the browser (anything it can play: WAV, MP3, FLAC, OGG,
   M4A...) at 44.1 kHz (`OfflineAudioContext` resamples), writes 16 bit stereo (mono to
