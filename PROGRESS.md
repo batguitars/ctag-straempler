@@ -556,6 +556,10 @@ Braids shows ">C2", ">C4"; none has a reset.
      controls checked by the user (both slots play; Calibrate CV shows "calibrated
      (CVCAL.JSN)", so the release loads the saved calibration). **Published as a
      pre-release**: https://github.com/batguitars/ctag-straempler/releases/tag/bleeding-edge-e8f81f1
+   - readme (2026-12-14): sections "Pitch CV and calibration" and "Uploading sounds and
+     kits" (`e8f81f1`, in the release), then "Recording and slicing" (Rec's settings,
+     Rec > Edit's actions, Slice play mode; checked against the menus); "Sampling of
+     external input" no longer listed as a future feature.
    - Found on the way: **the simulator's playback has an occasional discontinuity**
      (about one in 4-5 s at speed 1: a period 2 % or more off, an extra or missing zero
      crossing), which moved the first `freq` (first to last crossing) by up to 8 cents.

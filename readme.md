@@ -39,6 +39,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - Distortion per voice (tanh() saturation).
 - Delay as send effect (stereo, ping pong, max delay time 1.5s).
 - External stereo input, with delay send, mix with voices.
+- Recording of the input or the output to the SD card, a waveform editor with slices, and a Slice play mode (see [Recording and slicing](#recording-and-slicing)).
 - Modulation matrix, where many parameters can be modulated using external CV.
 - Gate and latch modes for sample playback.
 - REST-API and web page for user file upload (service discovery by MDNS / bonjour); several files upload as one kit, a slice per file.
@@ -46,7 +47,6 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - Approx. 100mA +12V / 10mA -12V power draw.
 
 ## Potential new features / current limitations / work to be done:
-- Sampling of external input. 
 - Upload to freesound.org.
 - Improved sound browser, browse by tag, browse by search.
 - More testing of modulation.
@@ -91,6 +91,26 @@ Every module's CV inputs are a little off (resistor tolerances), typically by 1-
 5. Choose Save.
 
 The module rejects a measurement that does not fit (a jack not unplugged, a note not held steadily, an input clipped, a scale more than 10 % from the expected one) and says why; a long press leaves without saving. The calibration is stored on the SD card as `CVCAL.JSN`, loaded at every start, and independent of the presets. More > Calibrate CV > Reset to the defaults removes it. Calibrated, a module tracked C1 to C3 within 2 cents (the input's resolution is about 2 cents a step).
+
+## Recording and slicing
+**Rec** records to the SD card's User folder as `REC_0001`, `REC_0002` and so on; nothing is overwritten, and a recording appears under Slot > User once it is finished. The Rec screen shows a level meter of the source. Its settings:
+- **Record**: press to start (or, with a gate or threshold start, to arm), press again to stop or cancel. A recording goes on when you leave the screen; the top bar shows it.
+- **Source**: **Input** (the stereo input jacks) or **Output** (the module's own mix, for resampling).
+- **Start**: **Press**, **Gate 0** or **Gate 1** (records while the gate is high), or **Threshold** (starts when the source gets louder than the Threshold setting, in dB).
+- **Format**: **Stereo** or **Mono**.
+- **Max length**: 5 s to 300 s; the recording stops there.
+- **Monitor**: hear the input on the outputs while the Rec screen is open (Source Input only).
+- **Edit**: the sound editor (below).
+
+**Rec > Edit** lists your User sounds in name order (after a recording it opens on the new one), and two more entries: **+ Copy a sound** (copies a Freesound or User sound into the User folder, to edit it without touching the original) and **+ Make a kit** (joins up to 16 sounds into one, with a slice at each joint). Choose a sound to see its waveform: turning moves the cursor; pressing opens the actions:
+- **Turning: cursor > zoom** switches turning to zoom (each step halves or doubles the view around the cursor) and back.
+- **Play the slice** under the cursor.
+- **Add a slice here**, **Delete the nearest slice**, **Clear the slices**.
+- **Set the start here**, **Set the end here**, **Reset start and end**.
+- **Grid: 4, 8 or 16 slices** (equal parts), **Auto slices: few, more or many** (at the sound's attacks).
+- **Trim to a new file** (start to end, slices kept), **Rename the file**, **Delete the file**.
+
+A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 0/1 > Playmodes > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V0 Slice** or **V1 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
 
 ## Uploading sounds and kits
 The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Assign uploaded sounds under Slot > User.
