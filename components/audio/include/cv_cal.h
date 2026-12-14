@@ -12,13 +12,18 @@ typedef struct {
     float counts_per_volt[CV_CAL_JACKS];
 } cv_cal_t;
 
-// what an uncalibrated module uses: for CV 1/2 the values the firmware always assumed
-// (0 V at 2012, 49 counts a semitone; the schematic gives about 583 counts/V), for CV 3/4
-// the ADC's middle and the schematic's gain (0.33: about 410 counts/V)
-#define CV_CAL_PITCH_ZERO 2012.0f
+// what an uncalibrated module uses: for CV 1/2 the scale the firmware always assumed (49
+// counts a semitone: 588 counts/V; the schematic gives about 583) and its root, 2012, taken
+// as +2 V: 0 V at 836 (the schematic's input stage puts 0 V near 856; a module measured
+// 872 and 848 unplugged); for CV 3/4 the ADC's middle and the schematic's gain (0.33: about
+// 410 counts/V)
+#define CV_CAL_PITCH_ZERO 836.0f
 #define CV_CAL_PITCH_CPV 588.0f
 #define CV_CAL_OTHER_ZERO 2048.0f
 #define CV_CAL_OTHER_CPV 410.0f
+// Pitch CV plays the sample at its own pitch at this voltage (the old firmware's root:
+// a keyboard's C2), an octave up at +1 V more
+#define CV_PITCH_ROOT_V 2.0f
 
 // a calibrated counts per volt must be within this of the default (Mutable's modules allow
 // about +-50 %; the hardware here is known, so a reading this far off is a mistake)

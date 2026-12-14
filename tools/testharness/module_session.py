@@ -425,9 +425,10 @@ def step_cv(s, args):
         cpv = (c3["mean"] - c1["mean"]) / 2
         zero = c1["mean"] - cpv
         print(f"  CV 1 from C1 and C3: {cpv:.2f} counts/V ({(cpv / 588 - 1) * 100:+.2f} % from the default 588), "
-              f"0 V at {zero:.1f} (default 2012: {(zero - 2012) / cpv * 1000:+.0f} mV)")
-        print(f"  uncalibrated, an octave plays {(588 / cpv - 1) * 1200:+.1f} cents off"
-              f" (in the default's scale: {cpv / 588 * 1200:.1f} cents a volt)")
+              f"0 V at {zero:.1f} (default 836: {(zero - 836) / cpv * 1000:+.0f} mV)")
+        # uncalibrated, a real volt reads as cpv/588 volts: an octave plays that much of 1200 cents
+        print(f"  uncalibrated, an octave plays {(cpv / 588 - 1) * 1200:+.1f} cents off"
+              f" ({cpv / 588 * 1200:.1f} cents a volt; - narrow, + wide)")
         un = res.get("unplugged", {}).get("1") or res.get("unplugged", {}).get(1)
         if un:
             print(f"  unplugged CV 1 read {un['mean']:.1f}: {(un['mean'] - zero) / cpv * 1200:+.1f} cents from that line")
@@ -441,7 +442,13 @@ def step_voct(s, args):
         tone = os.path.join(s.args.out, "VOCT_TONE.RAW")
         with open(tone, "wb") as f:
             f.write(tone_raw(220, 20, 10000))
-        s.do(f"put:/USR/VOCT_TONE.RAW={tone}", timeout=600)
+        s.do("rm:/USR/VOCT_TONE.RAW")      # a copy cut short earlier
+        if s.host:     # over WiFi: seconds; over the serial link 3.5 MB takes 7 minutes or more
+            code, _, secs = s.http("PUT", "/drop_sample", open(tone, "rb").read(), {"Name": "VOCT_TONE"},
+                                   timeout=300)
+            print(f"  VOCT_TONE over the web: HTTP {code} in {secs:.1f} s")
+        else:
+            s.do(f"put:/USR/VOCT_TONE.RAW={tone}", timeout=1200)
         ok = browse_to(s, "tab:slot idle press idle fwd:1 press wait:800", "VOCT_TONE")
         if ok:
             s.do("press wait:1000 long idle long idle")

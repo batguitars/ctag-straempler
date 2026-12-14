@@ -325,8 +325,9 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
 // Pitch CV (CV 1 for voice 0, CV 2 for voice 1): V/oct through the jack's calibration
 // (cv_cal.h), worked out once a block. A one-pole low-pass (about 7 ms) takes out the ADC's
 // noise; Semitones rounds to the nearest note with hysteresis, so a reading on a note's
-// edge does not flicker. The Pitch setting transposes on top. The engine reads at most two
-// samples per output sample: one octave up at most; down to five octaves.
+// edge does not flicker. At CV_PITCH_ROOT_V (+2 V) the sample plays at its own pitch, as
+// with the old firmware; the Pitch setting transposes on top. The engine reads at most two
+// samples per output sample: one octave up at most (+3 V); down to five octaves.
 #define PITCH_CV_LP 0.1f            // per block of 32 frames
 #define PITCH_CV_HYST 0.2f          // semitones beyond the half-way point before the note changes
 #define PITCH_CV_MIN_SEMIS (-60.0f)
@@ -342,7 +343,7 @@ static void pitch_cv_update(int vid, uint16_t reading)
         pitch_cv_started[vid] = false;
         return;
     }
-    float semis = cv_volts(vid, reading) * 12.0f;
+    float semis = (cv_volts(vid, reading) - CV_PITCH_ROOT_V) * 12.0f;
     if (!pitch_cv_started[vid]) {
         pitch_cv_started[vid] = true;
         pitch_cv_semis[vid] = semis;
@@ -418,7 +419,7 @@ int audioCVMeasureEnd(cv_measure_t *m)
 
 void audioPitchCV(int vid, float *volts, float *semis, float *speed)
 {
-    *volts = pitch_cv_semis[vid] / 12.0f;
+    *volts = pitch_cv_semis[vid] / 12.0f + CV_PITCH_ROOT_V;
     *semis = ui_params[vid].is_pitch_cv_quantized ? pitch_cv_note[vid] : pitch_cv_semis[vid];
     *speed = ui_params[vid].is_pitch_cv_active ? pitch_cv_inc[vid] : 0.0f;
 }

@@ -423,8 +423,10 @@ defaults below. **Status:** steps 1 (`c3a1dae`), 2 (`1811a37`), 3 (`020c0f9`) an
 
 **Now:** CV 1/2 (voice 0/1 pitch with Voice > Pitch CV on) go through an inverting stage
 (gain 47k/100k = 0.47, an offset from the -10 V rail through 180k) into the MCP3208 (12 bit,
-read by the ULP): about 583 counts/V by the schematic (2 cents a count), about -3.4 to
-+3.5 V. CV 3/4: gain 0.33 (about +-5 V); CV 5-8 are the pots. The firmware
+read by the ULP): about 583 counts/V by the schematic (2 cents a count), about -1.5 to
++5.5 V (0 V near 856; corrected 2026-12-14). Same values in every CTAG revision in
+hardware/ctag (Rev. B2, the first commit 2baeebe, to Rev. D; B2 differs only in the gate
+inputs, a 10k each on TRG0/1, removed in C) and in Antumbra V2.2. CV 3/4: gain 0.33 (about +-5 V); CV 5-8 are the pots. The firmware
 (`calculate_keyboard_pitch`) takes 49 counts a semitone (588/V), 0 V at 2012, semitone
 steps only, +-1 octave (clamped), no smoothing; the Pitch setting and Playback Speed are
 ignored with Pitch CV on. The engine reads at most two samples per output sample: pitch can
@@ -510,6 +512,38 @@ Braids shows ">C2", ">C4"; none has a reset.
    - Found on the way: **a USR RAW without its JSN crashed the User browser** (NULL
      description fields read as strings, `menutft.c`): fixed, the browser shows the file
      name with "(no description file)"; CI phase 15 browses past one.
+   - Found on the module (2026-12-14, test build `ab0188f`): **0 V is not 2012.** CV 1/2
+     read 872 and 848 unplugged, as the schematic's input stage predicts (0 V near 856);
+     the old firmware's root, 2012, is about +2 V (its +-1 octave was +1 to +3 V). The
+     calibration now holds true volts (CV 1/2's default 0 V: 836 = 2012 - 2 x 588) and
+     Pitch CV plays the sample at its own pitch at +2 V (`CV_PITCH_ROOT_V`, a keyboard's
+     C2), so an uncalibrated module plays as before; up to +3 V, down to -3 V. Before
+     this the menu's step 1 would have refused every real module ("not at 0 V"). CI
+     phase 15 moved to true volts (a module with 0 V at 850, 600 counts/V): uncalibrated
+     +24.5 cents an octave; calibrated, +2 V plays 220.000 Hz, 0-3 V octaves within 0.4
+     cents.
+   - Module, unplugged (test build with the +2 V root, flashed 2026-12-14): CV 1 872, CV 2
+     848, CV 3 2053, CV 4 2058-2059; over 2 s (2752 readings) SD 0.00/0.00/0.00/0.3
+     counts: the ADC is quiet here, so the menu's STEADY_SD 6 is generous; a source's
+     own noise (keyboard, MIDI-to-CV) decides it, measured at C1/C3 next.
+   - Module, CV 1 from the user's source: C1 1451.7 (SD 0.46), C3 2610.8 (SD 0.41):
+     **579.55 counts/V** (-1.44 % from 588; the schematic gives 583), 0 V at 872.1; the
+     unplugged jack read 872.0, 0.3 cents off that line, so the source's C1/C3 sit at 1 V
+     and 3 V as the jack sees them. Uncalibrated, an octave is 17.2 cents narrow and the
+     0 V offset adds +62 mV: C1 plays 56 cents sharp, C2 39, C3 22 (with the +2 V root).
+     Source noise 0.5 counts: STEADY_SD 6 is fine. (`module_session.py` printed the
+     octave error's sign the wrong way round; fixed.)
+   - Module, More > Calibrate CV run by the user (2026-12-14), saved: CV 1 0 V 871.1,
+     579.9 counts/V (the session's C1/C3: 872.1, 579.55); CV 2 0 V 847.9, 582.0; CV 3/4
+     unplugged 2053/2058. Read back: CV 1 unplugged +0.0015 V, CV 2 with C3 held
+     3.0001 V, CV 3/4 0.000/0.001 V. Next: `voct` (what the notes play).
+   - Module, tracking after the calibration (`voct`, VOCT_TONE 220 Hz in slot 1, sent over
+     WiFi in 7.7 s; the serial `put` of 3.5 MB at 115200 baud needs 7+ minutes, so the
+     session uses `/drop_sample` when given `--host`): C1 109.990 Hz (-0.16 cents), C2
+     219.771 Hz (-1.8 cents), C3 439.974 Hz (-0.1 cents); C1 to C3 2400.1 cents. C2's
+     extra cent is within the input's resolution: one ADC count on CV 1 is 2.07 cents.
+     Uncalibrated the same notes played 56/39/22 cents sharp. No discontinuities in any
+     recording (1.9 s each, speeds 0.5/1/2): the simulator's are the simulator's.
    - Found on the way: **the simulator's playback has an occasional discontinuity**
      (about one in 4-5 s at speed 1: a period 2 % or more off, an extra or missing zero
      crossing), which moved the first `freq` (first to last crossing) by up to 8 cents.

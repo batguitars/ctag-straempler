@@ -34,7 +34,7 @@ and checks:
     Delete (asks first, refused for a sound in a slot), Rename (the slot and markers follow)
   - the button rule (short: open/select, long: one step back), Rec > Monitor, kits
   - V/oct: Pitch CV on a module whose CV 1 reads 2 % high with 0 V shifted, More > Calibrate
-    CV (0 V, C1, C3), then each volt an octave to a cent (the harness's freq)
+    CV (0 V, C1, C3), then each volt an octave to a cent and +2 V the sample's own pitch
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -1255,13 +1255,13 @@ def main():
         check(False, f"three recordings ({len(a)})")
 
     print("== 15: V/oct: Pitch CV and More > Calibrate CV on a module whose CV 1 reads 2 % high with 0 V shifted")
-    Z1, K1 = 2030, 600          # this module's CV 1: 0 V reads 2030, 600 counts/V (the default: 2012, 588)
+    Z1, K1 = 850, 600           # this module's CV 1: 0 V reads 850, 600 counts/V (the default: 836, 588)
     r = Run(sim, img, "15-voct")
     r.do("wait:4000 idle")
     code = web("PUT", "/drop_sample", tone_raw(220, 20, 10000), {"Name": "voct_tone"})[0]
     found, where = choose_for_slot(r, 1, "user", "voct_tone")
     res = r.do("tab:play idle press idle fwd:4 press fwd:2 press idle long idle long idle long idle "   # Pitch CV: V/oct
-               f"cv:1={Z1} wait:100 state")
+               f"cv:1={Z1 + 2 * K1} wait:100 state")
     v0 = (res.states[-1]["voices"][0] if res and res.states else {})
 
     def freq_at(v):
@@ -1273,14 +1273,14 @@ def main():
         return 1200 * math.log2(a / b) if a > 0 and b > 0 else 9999.0
 
     r.do("gate:1=on wait:100")
-    before = {v: freq_at(v) for v in (-1, 0)}     # +1 V would read over 1 V: held at the engine's octave up
+    before = {v: freq_at(v) for v in (1, 2)}     # +2 V is the root; +3 V would read over 3 V: held at an octave up
     r.do("gate:1=off wait:300")
     m = "press wait:900 idle"
-    res = r.do(f"tab:more fwd:1 press idle press idle cv:1={Z1} cv:2=2012 cv:3=2048 cv:4=2048 {m} "
+    res = r.do(f"tab:more fwd:1 press idle press idle cv:1={Z1} cv:2=836 cv:3=2048 cv:4=2048 {m} "
                f"cv:1={Z1 + K1} {m} cv:1={Z1 + 3 * K1} {m} press idle fwd:1 press idle press idle state")
     cal = (res.states[-1].get("cvcal") or {}) if res and res.states else {}
     r.do("press idle gate:1=on wait:100")
-    after = {v: freq_at(v) for v in (-2, -1, 0, 1)}
+    after = {v: freq_at(v) for v in (0, 1, 2, 3)}
     r.do("gate:1=off cv:1=off cv:2=off cv:3=off cv:4=off")
     # a RAW without its JSN (copied onto the card by hand) in the User browser: it used to
     # crash the browser (a missing description read as a string)
@@ -1295,15 +1295,15 @@ def main():
     check(shown and alive, f"a USR RAW without its JSN shows in the User browser, which goes on past it ({shown}, {alive})")
     check(code == 200 and found and v0.get("speed") is not None,
           f"a 220 Hz tone in slot 1, Voice 0's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")
-    check(15 < cents(before[0], before[-1]) - 1200 < 35,
-          f"uncalibrated, this module's octave is about 24 cents too wide ({cents(before[0], before[-1]) - 1200:+.1f} cents)")
-    check(cal.get("message") == "Saved" and cal.get("zero") == [Z1, 2012, 2048, 2048]
+    check(15 < cents(before[2], before[1]) - 1200 < 35,
+          f"uncalibrated, this module's octave is about 24 cents too wide ({cents(before[2], before[1]) - 1200:+.1f} cents)")
+    check(cal.get("message") == "Saved" and cal.get("zero") == [Z1, 836, 2048, 2048]
           and cal.get("counts_per_volt") == [K1, 588, 410, 410],
           f"More > Calibrate CV: 0 V, C1, C3 on CV 1, CV 2 skipped, saved ({cal})")
-    check(abs(cents(after[0], 220)) < 1, f"calibrated: 0 V plays the tone as recorded ({after[0]:.3f} Hz)")
-    octs = [cents(after[v + 1], after[v]) - 1200 for v in (-2, -1, 0)]
+    check(abs(cents(after[2], 220)) < 1, f"calibrated: +2 V plays the tone as recorded ({after[2]:.3f} Hz)")
+    octs = [cents(after[v + 1], after[v]) - 1200 for v in (0, 1, 2)]
     check(all(abs(c) < 1 for c in octs),
-          f"calibrated: each volt an octave to a cent (-2/-1/0/+1 V: {', '.join(f'{c:+.2f}' for c in octs)} cents)")
+          f"calibrated: each volt an octave to a cent (0/1/2/3 V: {', '.join(f'{c:+.2f}' for c in octs)} cents)")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

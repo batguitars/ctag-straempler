@@ -24,8 +24,8 @@ int audioGetSlice(int vid, int *count);
 int audioGetPlayMode(int vid);      // voice_play_state_t
 // a voice's file size, read position, start and end, in bytes (test harness state)
 void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *start, uint32_t *end);
-// voice vid's pitch CV: the smoothed reading in volts, the semitones played (before the Pitch
-// setting) and the playback speed (0 with Pitch CV off)
+// voice vid's pitch CV: the smoothed reading in volts, the semitones played from the root
+// (CV_PITCH_ROOT_V, before the Pitch setting) and the playback speed (0 with Pitch CV off)
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);
