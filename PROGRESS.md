@@ -10,14 +10,13 @@ section.
 |---|---|---|
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
-| `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule | yes; PR #1 merged into `master` (2026-12-13) |
+| `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); about 25 commits ahead of `master` since (2026-12-14) |
 | `master` | fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: only `559e081`'s (the older ones deleted 2026-12-13; none had a tag) | yes |
 
 ## On the module
 
-Currently flashed: **release build** of `recording` at `e04cadd`: step 5, its loose
-ends and the button rule (2026-12-13): the Rec tab works on the module. The test build:
-`idf.py -B build-test ... flash` (see `sdkconfig.test`).
+Currently flashed: **release build** of `recording` at `ab70d49` (2026-12-14). The test
+build: `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
 (incl. GMT/BST), uploads at any time with names up to 64 characters, freesound tag and
@@ -25,9 +24,15 @@ text search on the module and the web page, download notifications, screensaver,
 harness steps 1-4, mono MP3 conversion (freesound 469252, 1 channel: left = right, full
 length), sample rate conversion (all four 48 kHz sounds on the card converted: 578526,
 575174, 513898, 469252), a missing slot file, recording from the codec input with press, gate and threshold
-starts (reported working by the user, 2026-12-13).
+starts (reported working by the user, 2026-12-13). Since 2026-12-14 (module session):
+the left/right fix (in and out, outputs patched into the inputs), the input's level and
+noise, Rec > Monitor, the web page (upload, WAV download, markers round trip), a
+Freesound search and download, a kit, the build with less libc and WiFi out of IRAM
+(boot, clock and timezone, WiFi, MP3 decoding with 9.7 KB of its 16 KB stack to spare,
+playback), More > About (both pages), long sounds played to the end (83 s).
 
-Not yet tested on the hardware: nothing outstanding.
+Not yet tested on the hardware: an upload from a real browser (MP3; a WAV with cue
+markers) and a downloaded WAV's markers in a DAW (skipped by the user, 2026-12-14).
 
 ## Firmware fixes and features (`idf-v5-port`, `simulator`)
 
@@ -418,7 +423,16 @@ and on the module.
 
 ## Open issues
 
-- **To do** (reported by the user on the module, 2026-12-13):
+- **Open** (2026-12-14):
+  - In a real browser: upload an MP3 and a WAV with cue markers; download a WAV with
+    slices into a DAW (the module checks 4 and 5, skipped by the user; the simulator and
+    headless Firefox cover both).
+  - "The piano stops after about 6 s" (see below): not reproduced; if it comes back, the
+    test build's trigger edge counters show at once whether the gate glitches. A short
+    debounce on the trigger inputs is the candidate fix.
+  - The USB serial adapter dropped off twice (17:3x, 18:39) and came back only with a
+    power cycle; esptool failed once because of it. Watch the cable and the USB link.
+- **Done: the module's to-do list of 2026-12-13/14**, kept for the record:
   1. **Fixed** (`645479d`) (module session 2026-12-14, test build): **left and right were
      swapped, in and out.** Measured with `inlevel` and `tone` (Level knob, cables):
      - Unplugged: noise only, about -71 dBFS peak on both, DC -100 dBFS. Both slots carry
@@ -466,7 +480,8 @@ and on the module.
        try writing the right input register (0x0217) directly. Delete the test
        recordings, flash the release build.
   2. (merged into 1) the meter's missing right channel.
-  **Module session** (prepared 2026-12-14, `5502ac0`; for to-dos 1, 4 and 5): the steps of
+  **Module session** (prepared 2026-12-14, `5502ac0`; for to-dos 1, 4 and 5; all eight
+  steps run on 2026-12-14, results under the items and the session's steps below): the steps of
   `tools/testharness/module_session.py` (each prints a verdict and adds to
   `module-out/results.json`; tried in the simulator). Harness `inlevel:MS` measures the raw
   input per channel (so no recordings or `get:` needed), `codec:HEX` writes a codec register
@@ -498,7 +513,10 @@ and on the module.
   that slot (I2S or codec setup: firmware). R noise but no signal, L weak: lost before the
   codec (the module's input circuit or jacks). Signal on the wrong side: firmware. Step 4:
   if R appears after 0x0217, the start-up sequence is the cause (firmware fix).
-  5. **HIGH PRIORITY** (on-module, 2026-12-14): run the build with less libc in IRAM
+  5. **Done on the module** (2026-12-14) apart from the real-browser checks (see Open):
+     boot, clock and timezone, WiFi, web page, Freesound search and download, recording,
+     playback without dropouts, the decoder's stack (9708 of 16384 bytes never used),
+     WiFi speed (steps 6/7), a kit. Was: run the build with less libc in IRAM
      (see IRAM below) on the module: boot, clock and timezone (strftime), WiFi, web page,
      a Freesound search and download, a recording, audio without dropouts; the MP3
      decoder's stack log. WiFi speed with its IRAM options off: time a 1 MB upload and a
