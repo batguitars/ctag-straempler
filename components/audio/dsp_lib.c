@@ -1,5 +1,6 @@
 #include "dsp_lib.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 
 void init_filter(Filter_t* filter, filtertype_t f_type){
     filter->filter_left = (BiQuad_t*) malloc(sizeof(BiQuad_t));
@@ -109,14 +110,14 @@ void reset_filter(Filter_t *filter){
     filter->filter_right->z2 = 0;
 }
 
-int32_t round_float_int(float in){
+IRAM_ATTR int32_t round_float_int(float in){
     if(in >= 0.5)
         return (int32_t) in + 1;
     else
         return (int32_t) in;
 }
 
-int32_t hard_limit(int32_t val)
+IRAM_ATTR int32_t hard_limit(int32_t val)
 {
         if (val > 8388607)
             val = 8388607;
@@ -126,7 +127,7 @@ int32_t hard_limit(int32_t val)
         return  val;
 }
 
-void filter_sound(Filter_t *filter, float* out_left, float* out_right){
+IRAM_ATTR void filter_sound(Filter_t *filter, float* out_left, float* out_right){
 
     // Get Filters for both Channels
     BiQuad_t* filter_left = filter->filter_left;
@@ -144,6 +145,15 @@ void filter_sound(Filter_t *filter, float* out_left, float* out_right){
     filter_right->z1 = in_right * filter_right->coeffs->b1 + filter_right->z2 - filter_right->coeffs->a1 * *out_right;
     filter_right->z2 = in_right * filter_right->coeffs->b2 - filter_right->coeffs->a2 * *out_right;
    
+}
+
+// one channel (a mono engine): the left channel's filter
+IRAM_ATTR void filter_sound_mono(Filter_t *filter, float* out){
+    BiQuad_t* f = filter->filter_left;
+    float in = *out;
+    *out = in * f->coeffs->b0 + f->z1;
+    f->z1 = in * f->coeffs->b1 + f->z2 - f->coeffs->a1 * *out;
+    f->z2 = in * f->coeffs->b2 - f->coeffs->a2 * *out;
 }
 
 void set_resonance(Filter_t* filter, float resonance){
@@ -192,7 +202,7 @@ float fasttan(float x){
     return v;
 }
 
-float fasttanh(float x){     
+IRAM_ATTR float fasttanh(float x){     
     float x2 = x*x;
     return x * ( 27.f + x2 ) / ( 27.f + 9.f * x2 );
 }
@@ -327,7 +337,7 @@ inline void apply_voice_fx(float* buf, int len, voice_t* voice, uint16_t* ctrl_d
     }
 }
 
-void stereo_balance(float pan_val, float* sample_left, float* sample_right){
+IRAM_ATTR void stereo_balance(float pan_val, float* sample_left, float* sample_right){
     if(pan_val < 0.0f)
     {
         pan_val *= -1.0f;

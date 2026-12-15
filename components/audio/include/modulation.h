@@ -28,7 +28,8 @@ void init_ui_params(ui_param_holder_t* params);
  * @param params pointer to parameter object
  */
 
-void parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params);
+// true when new parameters came from the menu
+bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params);
 
 
 /**

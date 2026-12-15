@@ -34,9 +34,9 @@ static const char *const menu_names[] = {
     "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
-    "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal",
+    "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_CV_CAL - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_MACRO_OSC - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -115,7 +115,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_CV_CAL ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_MACRO_OSC ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
@@ -190,6 +190,11 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rd, "read_errors", d.read_errors);
         cJSON_AddNumberToObject(rd, "reopens", d.reopens);
         cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
+        cJSON_AddStringToObject(o, "panel_macro", playViewMacro(v));  /* its panel: the Macro Osc's model */
+        cJSON_AddStringToObject(o, "engine", audioEngineName(v));
+        if (v == 0) cJSON_AddBoolToObject(root, "overload", audioOverload());
+        if (strcmp(audioEngineName(v), "Macro Osc") == 0)
+            cJSON_AddNumberToObject(o, "note", (double)audioMacroNote(v));
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
         if (sp > 0.0f) {                /* Pitch CV on: what it plays */

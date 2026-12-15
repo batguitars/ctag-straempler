@@ -31,6 +31,12 @@ int audioVoiceFile(int vid, char *path, size_t size, uint32_t *fsize);
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 // output samples voice vid played with its FIFO run dry (the file reader behind, or the end)
 uint32_t audioFifoDry(int vid);
+// the voice's engine ("Sampler", "Macro Osc") and the Macro Osc's note (MIDI, 60 = C4)
+const char *audioEngineName(int vid);
+// the overload guard has paused the Macro Osc voices (the audio work past the block)
+bool audioOverload(void);
+void audioForceOverload(void);      // test builds: the harness's "overload"
+float audioMacroNote(int vid);
 // a voice's reader task and buffers (the test harness's state, for a voice whose reader
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
 // the buffer in use and the three buffers' lengths, the FIFO, envelope and the last read

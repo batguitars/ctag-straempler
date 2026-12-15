@@ -5,6 +5,7 @@
 #include "delay.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 
 
 void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg_t cfg){
@@ -62,7 +63,7 @@ void delay_clear(delay_t *delay){
     memset(delay->bufR, delay->bufLen, sizeof(float));
 }
 
-void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
+IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
     float tempL, tempR;
     float pan = 2.0 * delay->pan;
     float negPan = 2.0 * (1.0 - delay->pan);

@@ -10,3 +10,7 @@ int playViewReady(int vid);                 // the voice's waveform is there to 
 void playViewDraw(int vid);                 // the voice's panel, waveform and playhead
 void playViewPlayhead(int vid, int pos);    // the playhead to pos (0-300; -1: where it was)
 int playViewLabelY(int vid);                // y of the line above the voice's panel
+// the voice plays the Macro Osc: its panel shows the model's name (NULL: the sample's
+// waveform and playhead again)
+void playViewSetMacro(int vid, const char *model);
+const char *playViewMacro(int vid);         // what it shows ("" the sample's waveform)

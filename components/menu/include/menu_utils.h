@@ -17,6 +17,7 @@
  * @param handle    QueueHandle to playback speed queue
  */
 void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state , matrix_ui_row_t* matrix, QueueHandle_t handle);
+void stepMacroValue(macro_osc_data_t* data, int index, int dir);
 void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle);
 
 /**

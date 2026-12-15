@@ -6,7 +6,7 @@
 # FatFS and cJSON are taken from ESP-IDF (IDF_PATH), so the simulator uses the same
 # versions as the firmware. See sim/README.md.
 cmake_minimum_required(VERSION 3.16)
-project(straempler_sim C)
+project(straempler_sim C CXX)
 
 set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(IDF_PATH "$ENV{IDF_PATH}" CACHE PATH "ESP-IDF v5.5 (FatFS and cJSON are taken from it)")
@@ -84,7 +84,18 @@ file(WRITE ${GEN}/index_html.c
     "const char index_html_sim[] __asm__(\"_binary_index_html_start\") = { ${INDEX_HEX} 0x00 };\n")
 list(APPEND SIM_SRCS ${GEN}/index_html.c)
 
-add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS})
+# the Macro Osc voice engine (components/macro_osc): Plaits and stmlib (C++), as in its
+# CMakeLists.txt: TEST, their warnings off; its own wrapper checked
+set(MO ${FW}/components/macro_osc)
+file(GLOB_RECURSE MO_THIRD_PARTY ${MO}/third_party/plaits/*.cc)
+list(APPEND MO_THIRD_PARTY ${MO}/third_party/stmlib/dsp/units.cc ${MO}/third_party/stmlib/utils/random.cc)
+set(MO_SRCS ${MO}/macro_osc.cc)
+set_source_files_properties(${MO_THIRD_PARTY} PROPERTIES COMPILE_OPTIONS "-w;-include;cstdio")
+# (stmlib's STATIC_ASSERT leaves unused typedefs in the headers it includes)
+set_source_files_properties(${MO_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter;-Wno-unused-local-typedefs")
+
+add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS} ${MO_THIRD_PARTY} ${MO_SRCS})
+set_property(SOURCE ${MO_THIRD_PARTY} ${MO_SRCS} APPEND PROPERTY COMPILE_DEFINITIONS TEST)
 add_dependencies(straempler-sim sdkconfig_gen)
 set_property(TARGET straempler-sim PROPERTY C_STANDARD 11)
 set_property(TARGET straempler-sim PROPERTY C_EXTENSIONS ON)
@@ -100,6 +111,8 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/audio/include
     ${FW}/components/drivers/include
     ${FW}/components/testharness/include
+    ${FW}/components/macro_osc/include
+    ${FW}/components/macro_osc/third_party
     ${FW}/components/display/include
     ${FW}/components/freesound/include
     ${FW}/components/rest-api/include
@@ -122,6 +135,8 @@ set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS)
 # certain aspects of signed '<<' as undefined"), so only that check is off for it
 if(SIM_SANITIZE)
     set_property(SOURCE ${HELIX_SRCS} APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=shift)
+    # Plaits' 6-op FM (dx_units.h) shifts negative values left in the same way
+    set_property(SOURCE ${MO_THIRD_PARTY} APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=shift)
 endif()
 # the test harness's hooks in the audio engine (testharness.h) are on in the simulator
 target_compile_definitions(straempler-sim PRIVATE STRAEMPLER_SIM=1)

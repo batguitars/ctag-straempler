@@ -27,8 +27,8 @@ const char *const kModelNames[MACRO_OSC_MODELS] = {
     "additive", "wavetable", "chord", "speech", "swarm", "noise", "particle",
     "string", "modal", "bass_drum", "snare_drum", "hi_hat"};
 
-const size_t kWorkBuffer = 16384;   // Plaits' shared buffer (the module's own size)
-const int kHalf = 16;               // frames per render: our block of 32 in two
+const size_t kWorkBuffer = 20480;   // as macro_osc.cc
+const int kBlock = 32;              // frames per render: our block, as the engine renders it
 
 struct BenchArgs {
     int blocks;
@@ -81,17 +81,16 @@ void bench_task(void *arg)
         memset(&mod, 0, sizeof(mod));
         mod.trigger_patched = true;    // struck by a trigger, as a voice slot would be
 
-        plaits::Voice::Frame frames[kHalf];
+        plaits::Voice::Frame frames[kBlock];
         uint64_t total = 0;
         uint32_t slowest = 0;
         int peak = 0, counted = 0;
         for (int b = 0; b < a->blocks + 10; b++) {
             mod.trigger = (b % 100) < 5 ? 1.0f : 0.0f;
             uint32_t c0 = esp_cpu_get_cycle_count();
-            voice->Render(patch, mod, frames, kHalf);
-            voice->Render(patch, mod, frames, kHalf);       // the block's second half
+            voice->Render(patch, mod, frames, kBlock);
             uint32_t c = esp_cpu_get_cycle_count() - c0;
-            for (int i = 0; i < kHalf; i++) {
+            for (int i = 0; i < kBlock; i++) {
                 int v = frames[i].out < 0 ? -frames[i].out : frames[i].out;
                 if (v > peak) peak = v;
             }

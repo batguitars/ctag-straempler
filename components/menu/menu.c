@@ -23,6 +23,7 @@
 #include "menu_types.h"
 #include "audio_luts.h"
 #include "menu_items.h"
+#include "macro_osc.h"
 #include "menutft_utils.h"
 #include "gpio.h"
 #include "audio.h"
@@ -1521,7 +1522,7 @@ static int play_def_handler(int it_id, int event, void* event_data){
 }
 
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_FILTER, M_ADSR, M_PLAYMODE};
+    const int menu_states[] = {M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
     const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DIST_ACTIVE, SID_DIST, SID_DELAY_SEND};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
@@ -1627,6 +1628,53 @@ static int voice_def_handler(int it_id, int event, void* event_data){
     }
 
     return 0; // remain in current menu
+}
+
+// Voice > Macro Osc: what the voice plays (Source: Sample or Macro Osc) and the Macro Osc's
+// settings. Like the Filter page: press selects a row, turning changes it, press again
+// or a long press releases it; a long press goes back to the Voice page.
+static int macro_def_handler(int it_id, int event, void* event_data){
+    static int menu_pos = 0;
+    static int vid = 0;
+    static int selected = 0;
+    const int items = n_macro_menus;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            vid = (int) _state_voice;
+            menuTFTPrintMenu(macro_menus, &n_macro_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+            menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos += event == EV_FWD ? 1 : -1;
+                if(menu_pos >= items) menu_pos = 0;
+                if(menu_pos < 0) menu_pos = items - 1;
+                menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+            }else{
+                stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
+                menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + menu_pos);
+                xQueueSend(vid ? v1_queue : v0_queue, (void*) &data[vid], portMAX_DELAY);
+            }
+            break;
+        case EV_SHORT_PRESS:
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+                break;
+            }
+            menu_pos = 0;
+            return M_VOICE;
+        default:
+            break;
+    }
+    return 0;
 }
 
 static int filter_def_handler(int it_id, int event, void* event_data){
@@ -3294,6 +3342,20 @@ void menuProcessEvent(int ev, void * ev_data){
     menusys_process_ev(_ms, ev, ev_data);
 }
 
+// Voice > Macro Osc's defaults: at start-up and on Reset Preset (not in presets yet, so
+// loading one leaves them as they are; Sample at each start)
+static void macroDefaults(macro_osc_data_t *m){
+    m->source = VOICE_SOURCE_SAMPLE;
+    m->model = MACRO_OSC_DEFAULT_MODEL;
+    m->harmonics = 50;
+    m->timbre = 50;
+    m->morph = 50;
+    m->decay = 50;
+    m->lpg_colour = 50;
+    m->lpg = true;
+    m->aux = false;     // mono: cheaper
+}
+
 void initParams(){
     memset(envelopeIndex,0,sizeof(envelopeIndex));
 
@@ -3347,6 +3409,7 @@ void initParams(){
         data[i].play_state.loop_end = 800;  // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
         data[i].play_state.loop_position = 0;
         data[i].play_state.loop_length = data[i].play_state.loop_end - data[i].play_state.loop_start;
+        macroDefaults(&data[i].macro);
 
     }
 
@@ -3715,6 +3778,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     ui_ev_queue = ev_queue;
     playViewInit(ev_queue);
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
+    for(int i = 0; i < 2; i++) macroDefaults(&data[i].macro);
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();
@@ -3737,6 +3801,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
                 menusys_item_set_default_cb(_ms, M_ADSR, adsr_def_handler);
                 menusys_new_item(_ms, M_PLAYMODE);
                 menusys_item_set_default_cb(_ms, M_PLAYMODE, playmode_def_handler);
+                menusys_new_item(_ms, M_MACRO_OSC);
+                menusys_item_set_default_cb(_ms, M_MACRO_OSC, macro_def_handler);
                 menusys_new_item(_ms, M_CV_MATRIX);
                 menusys_item_set_default_cb(_ms, M_CV_MATRIX, matrix_def_handler);
             menusys_new_item(_ms, M_EFFECTS);

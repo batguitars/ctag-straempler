@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "tft.h"
 #include "string_tools.h"
+#include "macro_osc.h"
 #include "menutft.h"
 #include "freesound.h"
 #include "rest-api.h"
@@ -267,20 +268,26 @@ void menuTFTPrintAbout(int page, bool full){
     about_count = about_idx;
 }
 
+// The Voice page: its values, then (from row VOICE_FIRST_SUB) the pages it opens, below a
+// line in a gap of VOICE_SUB_GAP pixels (a whole row until the Macro Osc row, 2026-12)
+#define VOICE_FIRST_SUB 9
+#define VOICE_SUB_GAP 8
+
 void menuTFTPrintVoiceMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     int x = 4;
     _bg = TFT_BLACK;
     TFT_fillWindow(_bg);
     int i;
+    const int row_h = TFT_getfontheight() + 3;
     _cur_row = 0;
     _fg = TFT_LIGHTGREY;
     for(i=0; i<n_voice_menus; i++){
-        if(i == 9){
-            TFT_drawFastHLine(2, ((TFT_getfontheight() + 3) *_cur_row) + (TFT_getfontheight() / 2) + 1, _width - 2, TFT_WHITE);
-            _cur_row++;   
-        }
-        TFT_print((char *)voice_menus[i], x, 3 + (TFT_getfontheight() + 3) *_cur_row);
+        int gap = 0;
+        if(i >= VOICE_FIRST_SUB) gap = VOICE_SUB_GAP;
+        if(i == VOICE_FIRST_SUB)
+            TFT_drawFastHLine(2, row_h * i + VOICE_SUB_GAP / 2, _width - 2, TFT_WHITE);
+        TFT_print((char *)voice_menus[i], x, 3 + row_h * _cur_row + gap);
         _cur_row++;
     }
 }
@@ -634,7 +641,7 @@ void menuTFTSelectVoiceMenu(int active, int select){
         }
         TFT_drawRect(2, y, TFT_getStringWidth((char*)voice_menus[i]) + 4, h + 3 , _bg);
         y += h + 3;
-        if(i == 8) y += h + 3;
+        if(i == VOICE_FIRST_SUB - 1) y += VOICE_SUB_GAP;
     }
 }
 
@@ -902,6 +909,46 @@ void menuTFTPrintADSRValues(adsr_data_t* data, int r){
             break;
     }    
     
+}
+
+// Voice > Macro Osc: one row (its SID_...) or PRINT_ALL
+void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
+    char tmp[24];
+    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_LIGHTGREY;
+    int first = r, last = r;
+    if(r == PRINT_ALL){
+        first = SID_SOURCE;
+        last = SID_MO_AUX;
+    }
+    if(first < SID_SOURCE || last > SID_MO_AUX) return;
+    for(int sid = first; sid <= last; sid++){
+        int row = sid - SID_SOURCE;
+        switch(sid){
+            case SID_SOURCE:
+                snprintf(tmp, sizeof(tmp), "%s", source_items[data->source < VOICE_SOURCES ? data->source : 0]);
+                break;
+            case SID_MO_MODEL:
+                snprintf(tmp, sizeof(tmp), "%s", macro_osc_model_name(data->model));
+                break;
+            case SID_MO_HARMONICS: snprintf(tmp, sizeof(tmp), "%d %%", data->harmonics); break;
+            case SID_MO_TIMBRE: snprintf(tmp, sizeof(tmp), "%d %%", data->timbre); break;
+            case SID_MO_MORPH: snprintf(tmp, sizeof(tmp), "%d %%", data->morph); break;
+            case SID_MO_DECAY: snprintf(tmp, sizeof(tmp), "%d %%", data->decay); break;
+            case SID_MO_LPG_COLOUR: snprintf(tmp, sizeof(tmp), "%d %%", data->lpg_colour); break;
+            case SID_MO_LPG:
+                snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->lpg ? 1 : 0]);
+                break;
+            case SID_MO_AUX:
+                snprintf(tmp, sizeof(tmp), "%s", aux_items[data->aux ? 1 : 0]);
+                break;
+            default:
+                continue;
+        }
+        if(r != PRINT_ALL) menuTFTFlush(row, &_bg);
+        TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * row);
+    }
 }
 
 void menuTFTPrintFilterValues(filter_data_t* data, int r){
@@ -1317,7 +1364,10 @@ void menuTFTPrintTime(void){
     }
     rec_status_t rec;
     recorder_get_status(&rec);
-    if(rec.state == REC_RECORDING){
+    if(audioOverload()){            // the Macro Osc paused: the audio work past the block
+        snprintf(s, sizeof(s), "Overload");
+        fg = TFT_RED;
+    }else if(rec.state == REC_RECORDING){
         snprintf(s, sizeof(s), "REC %lus", (unsigned long)(rec.frames / REC_SAMPLE_RATE));
         fg = TFT_RED;
     }else if(rec.state == REC_ARMED){
@@ -1478,10 +1528,16 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
     char buf[64];
     for(int v = 0; v < 2; v++){
         int y = playViewLabelY(v);
+        const int macro = data[v].macro.source == VOICE_SOURCE_MACRO_OSC;
         snprintf(buf, sizeof(buf), "Voice: %d", v);
         TFT_print(buf, 10, y);
-        snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
+        if(macro) snprintf(buf, sizeof(buf), "%s", source_items[VOICE_SOURCE_MACRO_OSC]);
+        else snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
+        // (the line's old text cleared: "Mode: Single" and "Macro Osc" differ in width)
+        TFT_fillRect(TFT_getStringWidth("Voice: 0") + 40, y, _width - TFT_getStringWidth("Voice: 0") - 40,
+                     TFT_getfontheight(), _bg);
         TFT_print(buf, TFT_getStringWidth("Voice: 0") + 40, y);
+        playViewSetMacro(v, macro ? macro_osc_model_name(data[v].macro.model) : NULL);
     }
     TFT_restoreClipWin();
     playViewDraw(0);

@@ -45,6 +45,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected);
 void menuTFTPrintVoiceValues(param_data_t* data, int);
 void menuTFTPrintADSRValues(adsr_data_t* data, int);
 void menuTFTPrintFilterValues(filter_data_t* data, int);
+void menuTFTPrintMacroValues(macro_osc_data_t* data, int);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);

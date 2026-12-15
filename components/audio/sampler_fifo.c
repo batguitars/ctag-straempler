@@ -1,3 +1,4 @@
+#include "esp_attr.h"     // the per-sample reads in IRAM (the audio path)
 #include "sampler_fifo.h"
 #include "stdio.h"
 
@@ -9,7 +10,7 @@ void fifo_init(fifo_t* f, int32_t* buf, size_t size){
 }
 
 
-int fifo_pop_element(fifo_t* f, int32_t* sample){
+IRAM_ATTR int fifo_pop_element(fifo_t* f, int32_t* sample){
     int i = 0;
 
     if(f->free_slots < f->size) // check if it is possible to get an element
@@ -46,7 +47,7 @@ int fifo_write(fifo_t* f, const int32_t* buf, int n_int_32_elements){
 }
 
 
-int fifo_read_element(fifo_t* f, int32_t* sample)
+IRAM_ATTR int fifo_read_element(fifo_t* f, int32_t* sample)
 {
     int i = 0;
     
@@ -59,7 +60,7 @@ int fifo_read_element(fifo_t* f, int32_t* sample)
     return i; //number of elements read, is 0 or 1
 }
 
-void fifo_drop_samples(fifo_t* f, int32_t num_samples)
+IRAM_ATTR void fifo_drop_samples(fifo_t* f, int32_t num_samples)
 {
     
     for(int i = 0; i < num_samples; i++)

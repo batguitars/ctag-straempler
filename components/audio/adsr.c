@@ -1,4 +1,5 @@
 #include "adsr.h"
+#include "esp_attr.h"
 
 /* The envelope table, interpolated. A phase past the end of the table (an envelope stage
  * ends just after the last entry, and an idle fade keeps counting) reads the last entry,
@@ -59,7 +60,9 @@ void update_eg_state(adsr_t* adsr, int ev)
     }
 }
 
-void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right)
+// per sample, in IRAM (as the rest of the audio path's per-sample code: the flash cache is
+// shared with the Macro Osc's code and tables)
+IRAM_ATTR void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right)
 {
     
     float eg_value = 0.0;
@@ -127,7 +130,7 @@ void process_fade(voice_t* voice, float* buffer, int buffer_size){
     
 }
 
-float fade(fade_t* fade){
+IRAM_ATTR float fade(fade_t* fade){
     float interpolated_eg = env_lut_interp(fade->phase);
     float eg_value = 1.0f;
 

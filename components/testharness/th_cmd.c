@@ -24,6 +24,7 @@ void i2sPerGetFormatBits(int bits[6]);
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
 void audioInjectReadError(int vid);
+void audioForceOverload(void);
 #ifndef STRAEMPLER_SIM
 #include "macro_osc.h"
 #endif
@@ -224,6 +225,10 @@ int th_exec(const char *cmd, const char *val)
 #else
         macro_osc_bench(val ? atoi(val) : 1000, val && strchr(val, 'p') != NULL);
 #endif
+    } else if (strcmp(cmd, "overload") == 0) {
+        // the overload guard trips as if the audio work ran past the block
+        audioForceOverload();
+        th_reply("overload set");
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');

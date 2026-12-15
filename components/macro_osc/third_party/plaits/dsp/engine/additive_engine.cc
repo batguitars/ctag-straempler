@@ -145,7 +145,9 @@ void AdditiveEngine::Render(
       organ_harmonics,
       8);
 
-  harmonic_oscillator_[2].Render<1>(f0, &amplitudes_[24], aux, size);
+  if (parameters.aux) {   // straempler: aux only
+    harmonic_oscillator_[2].Render<1>(f0, &amplitudes_[24], aux, size);
+  }
 }
 
 }  // namespace plaits

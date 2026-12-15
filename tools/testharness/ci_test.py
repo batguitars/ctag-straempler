@@ -912,7 +912,8 @@ def main():
             out.append(struct.pack("<hh", v, v))
         f.write(b"".join(out))
     # Play > Voice 0 > Playmodes (the last row), Mode one step back: Single -> Slice
-    SLICE_MODE = "press idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle"
+    # (two rows back from the top: the last row is Macro Osc since 2026-12)
+    SLICE_MODE = "press idle press idle bwd:2 press idle press bwd:1 press idle long idle long idle long idle"
     # Play > CV Matrix, CV 3 (row 3): destination V0 Slice (the last; 35 steps past the
     # destinations rows 1-2 use), amount 100 %
     CV3_SLICE = "press idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle"
@@ -1067,7 +1068,7 @@ def main():
         ("long idle", "main"),                          # the top: nothing to step back to
         ("press idle", "play"),                         # a short press opens the tab
         ("press idle", "voice"),
-        ("bwd:1 press idle", "playmode"),
+        ("bwd:2 press idle", "playmode"),               # (the last row: Macro Osc)
         ("press idle", "playmode"),                     # Mode selected for turning
         ("long idle", "playmode"),                      # released, still on the page
         ("long idle", "voice"),
@@ -1226,7 +1227,7 @@ def main():
     w = (res.states[-1].get("wave") or {}) if res and res.states else {}
     kit = w.get("name") or "?"
     found, where = choose_for_slot(r, 1, "user", kit)
-    r.do("tab:play idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle")
+    r.do("tab:play idle press idle bwd:2 press idle press bwd:1 press idle long idle long idle long idle")   # Playmodes: Slice
     r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle")
     picked = []
     for k in (2, 0, 1):
@@ -1418,6 +1419,107 @@ def main():
     check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
           f"CV 3 on V1 F. Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V0 F. Width "
           f"before, so stayed the same)")
+
+    print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
+    r = Run(sim, img, "19-macro-osc")
+    r.do("wait:4000 idle")
+    code_mo = web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "mo_tone"})[0]
+    found_mo, _ = choose_for_slot(r, 1, "user", "mo_tone")
+    MO = "tab:play idle press idle bwd:1 press idle"        # Voice 0 > Macro Osc (the last row)
+    BACK = "long idle long idle long idle"
+    VOCT = "tab:play idle press idle fwd:4 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
+    PCV_OFF = "tab:play idle press idle fwd:4 press bwd:2 press idle " + BACK
+
+    def mo_freq(cmd):
+        res = r.do(cmd + " rec:1000 freq")
+        f = [x for x in (res.replies if res else []) if x.startswith("freq ")]
+        return float(f[0].split()[1][2:]) if f else 0.0
+
+    def cents(a, b):
+        return 1200 * math.log2(a / b) if a > 0 and b > 0 else 9999.0
+
+    def engine():
+        res = r.do("state")
+        st = res.states[-1] if res and res.states else {}
+        return (st.get("voices") or [{}])[0].get("engine")
+
+    def voct(cv):
+        """(measured Hz, the Hz the sampler's speed at this CV gives C4): the Macro Osc
+        follows Pitch CV as a sample does (speed 1 = C4)"""
+        res = r.do(f"cv:1={cv} {STRIKE} state")
+        sp = ((res.states[-1].get("voices") or [{}])[0].get("speed", 0.0)) if res and res.states else 0.0
+        return mo_freq(""), 261.63 * sp
+
+    r.do(f"{MO} press fwd:1 press {BACK}")                  # Source: Macro Osc
+    eng_mo = engine()
+    res = r.do(f"idle state shot:{OUT}/19-play-screen.png")     # the main menu (BACK ends there)
+    panel_mo = (res.states[-1].get("voices") or [{}])[0].get("panel_macro") if res and res.states else None
+    # (its low-pass gate, on: each strike pings it and it dies away, gate held or not)
+    STRIKE = "gate:1=off wait:100 gate:1=on wait:200"
+    c4 = mo_freq(STRIKE)                                    # Virtual Analog, Pitch 0 st: C4
+
+    def lr(cmd):
+        """the median RMS of the left and right channels, and how far apart the samples are"""
+        res = r.do(cmd + f" {STRIKE} rec:500 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        med = lambda xs: sorted(xs)[len(xs) // 2] if xs else 0
+        return med([x[1] for x in rows]), med([x[2] for x in rows])
+
+    mono_l, mono_r = lr("")                                 # Aux OFF: the same on both sides
+    aux_l, aux_r = lr(f"{MO} fwd:8 press fwd:1 press {BACK}")   # Aux: Right
+    r.do(f"{MO} fwd:8 press bwd:1 press {BACK}")            # Aux OFF again
+    # the overload guard: tripped, the Macro Osc is silent; a setting (Harmonics up and
+    # down again) ends the pause
+    res = r.do(f"{STRIKE} overload wait:100 rec:300 audio state")
+    rows = [a[2] for a in res.audio][0] if res and res.audio else []
+    ov_on = (res.states[-1].get("overload") if res and res.states else None), max((x[1] for x in rows), default=-1)
+    res = r.do(f"{MO} fwd:2 press fwd:1 bwd:1 press {BACK} {STRIKE} rec:300 audio state")
+    rows = [a[2] for a in res.audio][0] if res and res.audio else []
+    ov_off = (res.states[-1].get("overload") if res and res.states else None), max((x[1] for x in rows), default=-1)
+    r.do(VOCT)
+    # about +2 V and +3 V (the simulator's CV 1 is not the default calibration's exactly)
+    f2, e2 = voct(2012)
+    f3, e3 = voct(2600)
+    r.do("cv:1=off " + PCV_OFF)
+    # every model: a strike (the gate off and on again), its loudest moment
+    peaks = []
+    for m in range(24):
+        # (6-Op FM 3: Harmonics picks its patch; at 50 % one that stays near silent when
+        # struck, so Harmonics 0 % for it, then 50 % again)
+        harm = " fwd:1 press bwd:60 press" if m == 4 else ""
+        r.do(f"{MO} fwd:1 press bwd:30 fwd:{m} press{harm} {BACK}")
+        res = r.do("gate:1=off wait:100 gate:1=on wait:50 rec:600 audio")
+        if m == 4:
+            r.do(f"{MO} fwd:2 press fwd:50 press {BACK}")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        peaks.append(max((x[3] for x in rows), default=0))
+    r.do(f"gate:1=off {MO} press bwd:1 press {BACK}")       # Source: Sample again (the gate off:
+                                                            # a playing sample moves the screen)
+    eng_back = engine()
+    res = r.do("idle state")
+    panel_back = (res.states[-1].get("voices") or [{}])[0].get("panel_macro") if res and res.states else None
+    tone = mo_freq("gate:1=off wait:100 gate:1=on wait:200")
+    r.do("gate:1=off")
+    r.finish()
+    check(eng_mo == "Macro Osc" and abs(cents(c4, 261.63)) < 5,
+          f"Source Macro Osc: the voice plays Virtual Analog at C4 ({eng_mo}, {c4:.2f} Hz, 261.63 expected)")
+    check(mono_l > 500 and mono_l == mono_r and aux_l > 500 and aux_r > 500 and aux_r != aux_l,
+          f"Macro Osc Aux: OFF the same on both channels ({mono_l}, {mono_r}), Right its AUX on the "
+          f"right ({aux_l}, {aux_r})")
+    check(ov_on[0] is True and ov_on[1] == 0 and ov_off[0] is False and ov_off[1] > 500,
+          f"the overload guard: the Macro Osc silent while it holds (overload {ov_on[0]}, level {ov_on[1]}), "
+          f"playing again after a setting changes (overload {ov_off[0]}, level {ov_off[1]})")
+    check(abs(cents(f2, e2)) < 10 and abs(cents(f3, e3)) < 10 and abs(cents(f3, 2 * f2)) < 40,
+          f"Macro Osc with Pitch CV V/oct: the pitch a sample would play at the same CV, about +2 V and "
+          f"+3 V an octave apart ({f2:.2f} Hz for {e2:.2f}, {f3:.2f} Hz for {e3:.2f})")
+    quiet = [m for m, p in enumerate(peaks) if p < 100]
+    check(len(peaks) == 24 and not quiet,
+          f"Macro Osc: all 24 models sound when struck (quiet: {quiet or 'none'}; peaks {peaks})")
+    check(panel_mo == "Virtual Analog" and panel_back == "",
+          f"the play screen: a Macro Osc slot's panel shows its model ({panel_mo!r}), a sample slot "
+          f"its waveform again ({panel_back!r})")
+    check(code_mo == 200 and found_mo and eng_back == "Sampler" and abs(cents(tone, 440.0)) < 10,
+          f"Source Sample again: the voice plays its sample ({eng_back}, {tone:.2f} Hz, 440 expected)")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

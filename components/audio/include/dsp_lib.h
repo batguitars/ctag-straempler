@@ -40,6 +40,7 @@ void stereo_balance(float pan_val, float* sample_left, float* sample_right);
 void buffer_copy(float* dst, int dst_start, float* src, int src_start, int len);
 void set_cutoff_values(voice_t* voice, uint16_t* ctrl_data, int vid);
 void filter_sound(Filter_t *filter, float* out_left, float* out_rights);
+void filter_sound_mono(Filter_t *filter, float* out);
 void init_filter(Filter_t* filter, filtertype_t f_type);
 void buffer_add(float* dst, int dst_start,float* src, int src_start, int len);
 void buffer_copy_stereo(float* dst, int32_t dst_start,float* src, int32_t src_start, int32_t len, int32_t channel);

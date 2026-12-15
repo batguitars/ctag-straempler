@@ -1095,6 +1095,98 @@ microseconds per block of 32 frames (budget 725), averages; each voice's numbers
   silent while the module ran normally; a USB replug (the user, 2026-12-15) brought it
   back. Cause not known (see Open issues).
 
+**Step 3, the engine (2026-12-15, `synth-engines`, uncommitted):** each voice's source,
+Sample or Macro Osc (the user's choice: per voice, no third source).
+- **Menu:** Play > Voice > **Macro Osc** (a 13th row; the blank row above Filter became an
+  8-pixel gap with the line, so it fits): Source (Sample / Macro Osc), Model (the 24, by
+  their own names), Harmonics, Timbre, Morph, Decay, LPG Colour (0-100 %), LPG (On/Off).
+  Not in presets yet: defaults at start-up and on Reset Preset (Sample, Virtual Analog,
+  50 %, LPG on).
+- **Engine** (`components/macro_osc/macro_osc.cc`): one Plaits Voice per voice in PSRAM;
+  two renders of 16 per block; Plaits' trigger input = the voice's gate (envelope in
+  attack, decay or sustain: Latch mode too), low for one render at each strike; LPG off =
+  a constant level patched in (held open). Plaits' `dsp.h` at 44100 Hz.
+- **Pitch:** what sets a sample's speed sets the note; speed 1 (Pitch 0 st, +2 V on Pitch
+  CV) = C4; Pitch CV without the sampler's +2 octave limit; the matrix's PB Speed read
+  without the sampler's side effects (`pitch_mod_factor`).
+- **Chain:** a mono engine runs envelope, volume, distortion and filters on one channel
+  up to the pan (`filter_sound_mono`).
+- **Release build:** 1.63 MB of the 2 MB partition. Simulator: C++, Plaits built in.
+- **CI phase 19:** Source Macro Osc plays Virtual Analog at C4 (261.63 Hz); V/oct follows
+  the sampler's speed at the same CV; all 24 models sound when struck; Source Sample
+  again plays the sample. Navigation in three older phases moved (Playmodes is now two
+  rows up from the top).
+- **Module, `blocktime` (2026-12-15, first try):** voice 0 Macro Osc at C4, voice 1 its
+  sample at 4x; microseconds per block (budget 725):
+
+  | model | render | no effects | everything on |
+  |---|---|---|---|
+  | Speech | 77-79 | 362 | 502 |
+  | Chiptune | 128-135 | 431 | 609 |
+  | 6-Op FM 1 | 156-238 | 449 | 630 (max 1335) |
+  | Chords | 156 | 435 | - |
+  | Granular | 220 | 512 | (console stopped) |
+  | Virtual Analog | 243 | 538 | 676 (max 1468) |
+
+  - **Overload:** with everything on, the expensive models need more than the block:
+    the screen slowed and the harness console stopped answering (gates still held); a
+    power cycle (the user) brought it back. A guard against overload is needed.
+  - **Plaits slows the rest:** with it playing, the shared chain took 65-69 us (mono!)
+    instead of 56, the output 28-30 instead of 19: probably its 169 KB of code and
+    tables in flash evicting the audio path from the flash cache.
+  - Renders differ from the benchmark (Chiptune 128 vs 53, Virtual Analog 243 vs 335 at
+    C3): pitch and the cache.
+- **Optimisation steps 1-3 (2026-12-15, measured on the module):** (1) the audio path's
+  per-sample code in IRAM (chain, envelope, fade, filters, pan, tanh, delay, output
+  conversion, the sampler's resampler and FIFO reads; the envelope table in DRAM: IRAM
+  +2.2 KB, 38.7 KB free); (2) one Plaits render of 32 per block (`kBlockSize` and
+  `kMaxBlockSize` 32: its envelopes ran a third fast with renders of 16 and its time
+  constants of 12; trigger delay 2 renders; work buffer 20 KB); (3) the aux work only
+  with the new **Aux** setting (Macro Osc page: OFF mono and cheaper; Right: OUT left,
+  AUX right, the chain stereo). Renders: Virtual Analog 243 -> 145 us, Granular 220 ->
+  188, 6-Op FM 156 -> 142, Speech 77 -> 71, Chiptune 128 -> 122. Totals without effects
+  350-485 us. Everything on still 533-661 us average (slowest over 1000): IRAM barely
+  helped (mono chain 60 us vs 56 without Plaits; the delay 75-90 vs 64-69): flash code,
+  flash tables and PSRAM data share one cache, so Plaits and the delay's PSRAM buffers
+  push each other out.
+- **Overload guard (2026-12-15):** the audio task times each block (esp_timer); average
+  over about 0.1 s past 80 % of 725 us, or 8 blocks in a row past 725: the Macro Osc
+  voices pause (silent, not rendered); any voice or effect setting from the menu ends the
+  pause. "Overload" in red in the clock's place. Harness `overload`, state `overload`.
+  On the module: everything on + Granular tripped it, the block fell to 420 us, screen
+  and console stayed responsive.
+- **Play screen (the user, 2026-12-15):** a Macro Osc slot reads "Macro Osc" and shows its
+  model's name in its panel (no waveform or playhead); state `panel_macro`.
+- **Committed (2026-12-15):** full simulator CI passed (239 checks; phase 19: C4, Aux,
+  the overload guard, V/oct, all 24 models, the play screen, back to Sample). On the
+  module: "Overload" (red, in the clock's place) fits beside the More tab. Seen once: a
+  forced trip right after boot cleared within 1.5 s (likely the menu's start-up settings:
+  any setting ends the pause); later trips held.
+- **Next: Plaits on core 0, a block ahead (designed, not built).** Each ESP32 core has its
+  own cache, so this takes Plaits' time and its cache use off the audio core (core 1).
+  Design: a render task pinned to core 0 does all Plaits work; per voice a state
+  IDLE -> REQUESTED -> DONE (atomics, release/acquire): the audio task, once a block,
+  swaps in the DONE back buffer, and if IDLE posts the next request (note, gate, strike,
+  changed settings: written only in IDLE, read only in REQUESTED), then notifies the
+  task; the task renders REQUESTED voices into the back buffer and marks them DONE.
+  Late (still REQUESTED at the next block): silence for that block, counted; 8 in a row
+  trip the overload guard. Latency one block (0.7 ms); a retrigger's restart sounds from
+  the next block. Core 0 today: ui_ev_loop (11), timers (10), mp3 decoder (10), recorder
+  writer (10), playview (3), network/freesound (5), WiFi (23, ESP-IDF); the file reader
+  tasks (22) are not pinned. The render task at 22 or 23; measure lates with WiFi on.
+- **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
+  Source: Output records it already (with the other voice and the delay). To build:
+  the recorder's source a single voice (before or after its effects); one step from a
+  Macro Osc voice to a sample in its slot (a length or the gate held; the slot's Source
+  then Sample); recorded at a known note (C4: speed 1 in both engines) so it plays in tune
+  with Pitch CV.
+- **Optimisation options (estimates):** (1) the audio path's hot code in IRAM (40 KB
+  free) and Plaits' small hot tables in RAM; (2) one Plaits render of 32 per block
+  (kMaxBlockSize 24 -> 32); (3) no aux output stage, aux cut in Virtual Analog and
+  Additive; (4) a tighter shared chain (per-block gains, no fade outside retriggers, no
+  send at 0 %); (5) a faster delay (64-69 us); (6) Plaits rendered on core 0 a block
+  ahead (latency +0.7 ms; core 0's pauses need a buffer or a fallback).
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
@@ -1102,6 +1194,11 @@ microseconds per block of 32 frames (budget 725), averages; each voice's numbers
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **Overload with a Macro Osc voice (2026-12-15):** everything on plus an expensive model
+  (Virtual Analog, Granular, 6-Op FM) runs over the 725 us block: the screen slows and
+  the harness console stops answering until a power cycle. Needs the optimisations and an
+  overload guard (see the Macro Osc plan).
 
 - **The harness console went silent once (2026-12-15)** during a long `blocktime` run
   (the step 3b build, after about 20 minutes of rounds): the module played and its menu

@@ -29,6 +29,9 @@
 #include "wave.h"
 #include "cv_cal.h"
 #include "voice_engine.h"
+#include "esp_attr.h"
+#include "esp_timer.h"
+#include "macro_osc.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -349,6 +352,7 @@ static inline void fill_FiFo(int vid)
 static float pitch_cv_semis[2];     // smoothed, unquantized
 static float pitch_cv_note[2];      // the quantized note
 static float pitch_cv_inc[2] = {1.0f, 1.0f};
+static float pitch_cv_free[2];      // semitones before the sampler's limits (the Macro Osc's)
 static bool pitch_cv_started[2];
 
 static void pitch_cv_update(int vid, uint16_t reading)
@@ -371,6 +375,7 @@ static void pitch_cv_update(int vid, uint16_t reading)
         s = pitch_cv_note[vid];
     }
     s += (float)(ui_params[vid].pitch - 12);
+    pitch_cv_free[vid] = s;
     if (s < PITCH_CV_MIN_SEMIS) s = PITCH_CV_MIN_SEMIS;
     if (s > PITCH_CV_MAX_SEMIS) s = PITCH_CV_MAX_SEMIS;
     pitch_cv_inc[vid] = exp2f(s / 12.0f);
@@ -534,6 +539,24 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
     return 1.0;
 }
 
+// The matrix's PB Speed as modulate_pitch gives it, without its effects on the sampler
+// (direction, buffer reload): for the Macro Osc, which has no direction
+static float pitch_mod_factor(int vid, const uint16_t *ctrl_data)
+{
+    const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
+    for (size_t i = 0; i < 8; i++)
+    {
+        if (matrix[i].dst != index)
+            continue;
+        float amount = matrix[i].amt;
+        if (amount == 0.0f)
+            return fabsf(ui_params[vid].playback_speed);
+        float v = fabsf(FixedToFloat_8((ctrl_data[i] >> 3)) - 1.0f);
+        return v >= amount ? amount : v;
+    }
+    return 1.0f;
+}
+
 static float modulatePitchParams(int vid, uint16_t *ctrl_data)
 {
     float pitch_increment = 0.0;
@@ -611,7 +634,7 @@ static float sampler_speed(int vid, const uint16_t *ctrl_data)
     return pitch_increment;
 }
 
-static inline void interpolate_buffer(int vid, float *sample_left, float *sample_right, float pitch_increment)
+static inline IRAM_ATTR void interpolate_buffer(int vid, float *sample_left, float *sample_right, float pitch_increment)
 {
     float left_sample, right_sample, left_sample_next, right_sample_next;
     const uint32_t bit_mask_left = 0xFFFF, bit_mask_right = 0xFFFF0000;
@@ -693,7 +716,7 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
 #endif
 }
 
-static void float_to_int(int32_t *out, float *in, int32_t len)
+static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
 {
     const float mul = (8388608.0f);
     float sample;
@@ -1112,7 +1135,7 @@ static void sampler_block(int vid, const uint16_t *ctrl)
     fill_FiFo(vid);             // from the card buffers, every block
 }
 
-static void sampler_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+static IRAM_ATTR void sampler_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     const float speed = sampler_speed(vid, ctrl);
     for (int i = 0; i < frames; i++)
@@ -1121,17 +1144,166 @@ static void sampler_render(int vid, float *left, float *right, int frames, const
 
 static const voice_engine_t sampler_engine = {
     .name = "Sampler",
+    .mono = false,
     .start = sampler_start,
     .block = sampler_block,
     .render = sampler_render,
 };
 
+// ---- the Macro Osc (components/macro_osc): Plaits' models, mono. Its note follows what
+// sets the sampler's speed: speed 1 (the sample at its own pitch: Pitch 0 st, or +2 V on
+// Pitch CV) is C4; Pitch, Pitch CV, Playback Speed and the matrix's PB Speed move it as
+// they move a sample's pitch, without the sampler's limits.
+static bool macro_osc_ok[2];
+static float macro_note[2] = {60.0f, 60.0f};
+
+// ---- the overload guard: the audio task's work per block, timed. Past GUARD_AVG of the
+// block on average (over about 0.1 s), or GUARD_RUN blocks in a row past the whole block,
+// the Macro Osc voices pause (silent, not worked out): beyond that the other tasks on this
+// core (the screen, the console) starve. Any setting from the menu (a voice's, the
+// effects') ends the pause; if the load is still too high it comes back. The screen
+// shows "Overload" meanwhile (menuTFTPrintTime).
+#define GUARD_BLOCK_US 725.0f       // 32 frames at 44100 Hz
+#define GUARD_AVG 0.80f
+#define GUARD_ALPHA (1.0f / 128.0f)
+#define GUARD_RUN 8
+static volatile bool macro_paused;
+static float guard_avg_us;
+static bool voice_engine_is_macro(int vid);
+static int guard_run;
+
+bool audioOverload(void) { return macro_paused; }
+void audioForceOverload(void) { macro_paused = true; }     // test builds: "overload"
+
+static void guard_block(int64_t us)
+{
+    guard_avg_us += GUARD_ALPHA * ((float)us - guard_avg_us);
+    guard_run = us > GUARD_BLOCK_US ? guard_run + 1 : 0;
+    if (!macro_paused && (voice_engine_is_macro(0) || voice_engine_is_macro(1))
+        && (guard_avg_us > GUARD_AVG * GUARD_BLOCK_US || guard_run >= GUARD_RUN))
+    {
+        macro_paused = true;
+        ESP_LOGW("AUDIO", "overload: %.0f us a block on average, %d over: the Macro Osc pauses",
+                 guard_avg_us, guard_run);
+    }
+}
+
+static void guard_clear(void)
+{
+    macro_paused = false;
+    guard_avg_us = 0.0f;
+    guard_run = 0;
+}
+
+static float macro_osc_note(int vid, const uint16_t *ctrl)
+{
+    float semis = ui_params[vid].is_pitch_cv_active ? pitch_cv_free[vid]
+                                                    : 12.0f * log2f(voice[vid].playback_engine.pitch_increment);
+    const float m = pitch_mod_factor(vid, ctrl);
+    semis += m > 0.0f ? 12.0f * log2f(m) : -120.0f;
+    if (!(semis > -120.0f)) semis = -120.0f;    // speed 0 (and NaN): far below hearing
+    return 60.0f + semis;
+}
+
+static void macro_start(int vid)
+{
+    macro_osc_trigger(vid);
+}
+
+static void macro_block(int vid, const uint16_t *ctrl)
+{
+    macro_note[vid] = macro_osc_note(vid, ctrl);
+}
+
+static void macro_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+{
+    (void)right;
+    (void)ctrl;
+    if (macro_paused) {
+        memset(left, 0, sizeof(float) * frames);
+        return;
+    }
+    const int st = voice[vid].adsr.adsr_state;     // the gate: until the envelope's release
+    macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, NULL, frames);
+}
+
+// Aux on: OUT on the left, AUX on the right (the chain in stereo, Pan balances them)
+static void macro_render_aux(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+{
+    (void)ctrl;
+    if (macro_paused) {
+        memset(left, 0, sizeof(float) * frames);
+        memset(right, 0, sizeof(float) * frames);
+        return;
+    }
+    const int st = voice[vid].adsr.adsr_state;
+    macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, right, frames);
+}
+
+static const voice_engine_t macro_engine = {
+    .name = "Macro Osc",
+    .mono = true,
+    .start = macro_start,
+    .block = macro_block,
+    .render = macro_render,
+};
+
+static const voice_engine_t macro_engine_aux = {
+    .name = "Macro Osc",
+    .mono = false,
+    .start = macro_start,
+    .block = macro_block,
+    .render = macro_render_aux,
+};
+
 static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
+static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == macro_start; }
+
+// Voice > Macro Osc: the voice's source and the Macro Osc's settings, from the menu's
+// parameters (once a block: a comparison unless they changed). A voice that is playing
+// goes on with its new source from the start (the filters cleared: the sampler's right
+// channel was not run by the Macro Osc).
+static macro_osc_data_t macro_applied[2];
+static bool macro_applied_once[2];
+
+static void apply_source(int vid, const macro_osc_data_t *m)
+{
+    if (!macro_applied_once[vid] || memcmp(m, &macro_applied[vid], sizeof(*m)) != 0)
+    {
+        macro_applied[vid] = *m;
+        macro_applied_once[vid] = true;
+        const macro_osc_params_t p = {
+            .model = m->model,
+            .harmonics = m->harmonics * 0.01f,
+            .timbre = m->timbre * 0.01f,
+            .morph = m->morph * 0.01f,
+            .decay = m->decay * 0.01f,
+            .lpg_colour = m->lpg_colour * 0.01f,
+            .lpg = m->lpg,
+            .aux = m->aux,
+        };
+        macro_osc_set(vid, &p);
+    }
+    const voice_engine_t *want = &sampler_engine;
+    if (m->source == VOICE_SOURCE_MACRO_OSC && macro_osc_ok[vid])
+        want = m->aux ? &macro_engine_aux : &macro_engine;
+    if (want == voice_engine[vid])
+        return;
+    const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart
+    voice_engine[vid] = want;
+    reset_filter(voice[vid].highpass_filter);
+    reset_filter(voice[vid].lowpass_filter);
+    if (voice[vid].adsr.adsr_state != OFF && !same_source)
+        want->start(vid);
+}
+
+const char *audioEngineName(int vid) { return vid >= 0 && vid < 2 ? voice_engine[vid]->name : "?"; }
+float audioMacroNote(int vid) { return vid >= 0 && vid < 2 ? macro_note[vid] : 0.0f; }
 
 // A voice's block: its engine's sound, then what every engine shares (envelope, volume,
 // distortion, filter, pan, delay send, the retrigger fade). When a retrigger's fade ends
 // mid-block the engine starts again and renders the rest of the block afresh.
-static void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data)
+static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data)
 {
     float left_sample, right_sample;
     const voice_engine_t *eng = voice_engine[vid];
@@ -1156,6 +1328,21 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
     for (int sample = 0; sample < frames; sample++)
     {
         left_sample = eng_l[sample];
+        if (eng->mono)
+        { // one channel up to the pan: envelope, volume, distortion, filters once
+            float unused = 0.0f;
+            get_next_eg_val(&voice[vid].adsr, &left_sample, &unused);
+            left_sample *= ui_params[vid].volume * mod_volume;
+            if (ui_params[vid].is_shaper_active)
+                left_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * left_sample);
+            if (voice[vid].lowpass_filter->is_active)
+                filter_sound_mono(voice[vid].lowpass_filter, &left_sample);
+            if (voice[vid].highpass_filter->is_active)
+                filter_sound_mono(voice[vid].highpass_filter, &left_sample);
+            right_sample = left_sample;
+        }
+        else
+        {
         right_sample = eng_r[sample];
         get_next_eg_val(&voice[vid].adsr, &left_sample, &right_sample);  // calculate envelope value for sample
 
@@ -1172,6 +1359,7 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
             filter_sound(voice[vid].lowpass_filter, &left_sample, &right_sample);
         if (voice[vid].highpass_filter->is_active) // apply highpass filter
             filter_sound(voice[vid].highpass_filter, &left_sample, &right_sample);
+        }
 
         // more consistent semantic needed here, compare with previous modulations
         stereo_balance(mod_pan, &left_sample, &right_sample);
@@ -1230,6 +1418,9 @@ static void audio_task(void *pvParams)
     // mode control data
     play_state_data_t play_state_data;
     param_data_t param_data[2];
+    memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
+    for (int v = 0; v < 2; v++)
+        macro_osc_ok[v] = macro_osc_init(v);
     // effects data
     effect_data_t effectData;
     effectData.delay.is_active = 0;
@@ -1273,6 +1464,7 @@ static void audio_task(void *pvParams)
             TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the input
         }
         int64_t th_bt0 = TH_BLOCK_START();  // test builds: "blocktime" times the block's work
+        const int64_t guard_t0 = esp_timer_get_time();    // the overload guard
         uint32_t th_p0 = TH_PART_T();
         if (effectData.extInData.is_active)
         {
@@ -1351,7 +1543,9 @@ static void audio_task(void *pvParams)
         for (int vid = 1; vid >= 0; vid--)      // voice 1 first, as before
         {
             parse_play_state_data(&mode_handle[vid], &play_state_data, &ui_params[vid], &file_manipulation_task_handle, &voice[vid], &audio_files[vid], play_modes, vid);
-            parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]);
+            if (parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]))
+                guard_clear();      // a setting changed: the Macro Osc may try again
+            apply_source(vid, &param_data[vid].macro);
         }
         for (int vid = 1; vid >= 0; vid--)
             parse_play_direction(&playbackspeed_state_queue[vid], &file_manipulation_task_handle, &voice[vid], vid);
@@ -1395,6 +1589,7 @@ static void audio_task(void *pvParams)
         // update effect parameters
         if (xQueueReceive(effect_parameter_queue, &effectData, 0))
         {
+            guard_clear();          // an effect changed: the Macro Osc may try again
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
             delayCfg.msLength = (float)effectData.delay.time;
@@ -1436,6 +1631,7 @@ static void audio_task(void *pvParams)
 
         i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)
         TH_PART(TH_P_POST, th_p0);
+        guard_block(esp_timer_get_time() - guard_t0);
         TH_BLOCK_END(th_bt0);
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }

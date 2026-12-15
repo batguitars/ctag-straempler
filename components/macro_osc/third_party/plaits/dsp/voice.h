@@ -68,7 +68,7 @@ namespace plaits {
 
 const int kMaxEngines = 24;
 const int kMaxTriggerDelay = 8;
-const int kTriggerDelay = 5;
+const int kTriggerDelay = 2;    // straempler: renders of 32 frames, about 1.45 ms (Plaits: 5 of 12, 1.25 ms)
 
 class ChannelPostProcessor {
  public:
@@ -134,6 +134,8 @@ struct Patch {
   int engine;
   float decay;
   float lpg_colour;
+
+  bool aux;   // straempler: the aux output worked out (else not: it costs time)
 };
 
 struct Modulations {

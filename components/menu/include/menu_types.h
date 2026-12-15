@@ -49,7 +49,8 @@ typedef enum{
     M_WAVE,
     M_REC_RENAME,
     M_REC_KIT,
-    M_CV_CAL
+    M_CV_CAL,
+    M_MACRO_OSC
 } menu_ids_t;
 
 typedef enum{
@@ -89,7 +90,16 @@ typedef enum{
     SID_WIFI_PASSWD,
     SID_APIKEY,
     SID_TIMEZONE,
-    SID_SCREENSAVER
+    SID_SCREENSAVER,
+    SID_SOURCE,             // Voice > Macro Osc: its rows in order
+    SID_MO_MODEL,
+    SID_MO_HARMONICS,
+    SID_MO_TIMBRE,
+    SID_MO_MORPH,
+    SID_MO_DECAY,
+    SID_MO_LPG_COLOUR,
+    SID_MO_LPG,
+    SID_MO_AUX
 } submenu_ids_t;
 
 typedef enum{

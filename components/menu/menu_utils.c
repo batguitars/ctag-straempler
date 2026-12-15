@@ -1,5 +1,6 @@
 #include "menu_utils.h"
 #include "menu_config.h"
+#include "macro_osc.h"
 
 void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle){
     switch (index)
@@ -138,6 +139,37 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
         default:
             break;
     }
+}
+
+// Voice > Macro Osc: one step up (dir 1) or down (-1); the percentages 0-100
+void stepMacroValue(macro_osc_data_t* data, int index, int dir){
+    uint8_t *pct = NULL;
+    switch (index)
+    {
+        case SID_SOURCE:
+            if(dir > 0 && data->source + 1 < VOICE_SOURCES) data->source++;
+            if(dir < 0 && data->source > 0) data->source--;
+            return;
+        case SID_MO_MODEL:
+            if(dir > 0 && data->model + 1 < MACRO_OSC_MODELS) data->model++;
+            if(dir < 0 && data->model > 0) data->model--;
+            return;
+        case SID_MO_LPG:
+            data->lpg = !data->lpg;
+            return;
+        case SID_MO_AUX:
+            data->aux = !data->aux;
+            return;
+        case SID_MO_HARMONICS: pct = &data->harmonics; break;
+        case SID_MO_TIMBRE: pct = &data->timbre; break;
+        case SID_MO_MORPH: pct = &data->morph; break;
+        case SID_MO_DECAY: pct = &data->decay; break;
+        case SID_MO_LPG_COLOUR: pct = &data->lpg_colour; break;
+        default:
+            return;
+    }
+    if(dir > 0 && *pct < 100) (*pct)++;
+    if(dir < 0 && *pct > 0) (*pct)--;
 }
 
 void incADSRValue(adsr_data_t* data, uint16_t* adsrIndex, int index){

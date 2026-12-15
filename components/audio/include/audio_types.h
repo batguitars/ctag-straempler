@@ -253,6 +253,23 @@ typedef struct{
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)
 enum { PITCH_CV_OFF = 0, PITCH_CV_SEMITONES = 1, PITCH_CV_VOCT = 2, PITCH_CV_MODES };
 
+// Voice > Macro Osc > Source: what the voice plays (synth plan, 2026-12)
+enum { VOICE_SOURCE_SAMPLE = 0, VOICE_SOURCE_MACRO_OSC = 1, VOICE_SOURCES };
+
+// Voice > Macro Osc: its source and the Macro Osc's settings (percentages 0..100)
+typedef struct
+{
+    uint8_t source;         // VOICE_SOURCE_SAMPLE, _MACRO_OSC
+    uint8_t model;          // 0 .. MACRO_OSC_MODELS-1 (macro_osc.h)
+    uint8_t harmonics;
+    uint8_t timbre;
+    uint8_t morph;
+    uint8_t decay;
+    uint8_t lpg_colour;
+    bool lpg;               // its low-pass gate struck by each trigger
+    bool aux;               // its AUX output on the right (OUT on the left); off: mono, cheaper
+} macro_osc_data_t;
+
 typedef struct 
 {
     uint8_t pitch_cv_active;    // PITCH_CV_OFF, _SEMITONES, _VOCT
@@ -267,4 +284,5 @@ typedef struct
     filter_data_t filter;
     adsr_data_t adsr;
     play_state_data_t play_state;
+    macro_osc_data_t macro;
 } param_data_t;

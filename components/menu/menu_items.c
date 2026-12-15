@@ -22,12 +22,16 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char* effect_menus[] = {"Delay", "External In"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Distortion", "Drive", "Delay Send", "Filter", "ADSR", "Playmodes"};
+const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Distortion", "Drive", "Delay Send", "Filter", "ADSR", "Playmodes", "Macro Osc"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
 const char* externel_in_menus[] = {"EXTIN Active", "Volume", "Pan", "Delay Send"};
 const int n_externel_in_menus = sizeof(externel_in_menus) / sizeof(externel_in_menus[0]);
 
+const char* macro_menus[] = {"Source", "Model", "Harmonics", "Timbre", "Morph", "Decay", "LPG Colour", "LPG", "Aux"};
+const char* aux_items[] = {"OFF", "Right"};     // Aux: off (mono) or on the right channel
+const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
+const char* source_items[] = {"Sample", "Macro Osc"};
 const char* filter_menus[] = {"Filter Active", "Base" , "Width", "Q"};
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 

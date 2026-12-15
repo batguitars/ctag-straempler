@@ -56,6 +56,7 @@ struct EngineParameters {
   float morph;
   float harmonics;
   float accent;
+  bool aux;   // straempler: work out the aux output (models that spend much on it skip it)
 };
 
 struct PostProcessingSettings {

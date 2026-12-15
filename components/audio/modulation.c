@@ -39,8 +39,9 @@ void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice
 }
 
 
-void parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
-    if(xQueueReceive(*queue ,params, 0)){
+bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
+    if(!xQueueReceive(*queue ,params, 0)) return false;
+    {
             
             //Scale fixed params appropriately
             ui_params->volume = params->volume * 0.01;
@@ -78,6 +79,7 @@ void parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
             ui_params->filter_width_index = params->filter.width;
             ui_params->resonance = dist_q_lut[params->filter.q];   
      }
+    return true;
 }
 
 void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){

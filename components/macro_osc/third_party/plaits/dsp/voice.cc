@@ -139,6 +139,7 @@ void Voice::Render(
     reload_user_data_ = false;
   }
   EngineParameters p;
+  p.aux = patch.aux;   // straempler
 
   bool rising_edge = trigger_state_ && !previous_trigger_state;
   float note = (modulations.note + previous_note_) * 0.5f;
@@ -257,6 +258,7 @@ void Voice::Render(
       size,
       2);
 
+  if (patch.aux) {   // straempler: the aux output only when it is used
   aux_post_processor_.Process(
       pp_s.aux_gain,
       lpg_bypass,
@@ -267,6 +269,7 @@ void Voice::Render(
       &frames->aux,
       size,
       2);
+  }
 }
   
 }  // namespace plaits

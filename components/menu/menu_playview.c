@@ -35,6 +35,7 @@ typedef struct {
     int16_t mins[PV_COLS], maxs[PV_COLS];
     int peak;                   // the largest magnitude, for the scale
     int pos;                    // where the playhead is drawn (-1 none)
+    char macro[24];             // the Macro Osc's model when the voice plays it ("" a sample)
 } pv_t;
 
 static pv_t pv[2] = {{.pos = -1}, {.pos = -1}};
@@ -141,6 +142,19 @@ static void pv_draw_column(int vid, int c)
     TFT_drawFastVLine(x, top, bot - top + 1, PV_WAVE);
 }
 
+void playViewSetMacro(int vid, const char *model)
+{
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    snprintf(pv[vid].macro, sizeof(pv[vid].macro), "%s", model ? model : "");
+    xSemaphoreGive(pv_lock);
+}
+
+const char *playViewMacro(int vid)
+{
+    return vid >= 0 && vid < 2 ? pv[vid].macro : "";
+}
+
 void playViewDraw(int vid)
 {
     if (vid < 0 || vid > 1 || !pv_lock) return;
@@ -148,6 +162,18 @@ void playViewDraw(int vid)
     TFT_saveClipWin();          // the library draws relative to the clip window
     TFT_resetclipwin();
     TFT_fillRect(PV_X, pv_y[vid], PV_COLS, PV_H, PV_BG);
+    if (pv[vid].macro[0]) {     // the Macro Osc: its model's name in the panel, no waveform
+        color_t fg = _fg, bg = _bg;
+        _fg = PV_WAVE;
+        _bg = PV_BG;
+        TFT_print(pv[vid].macro, PV_X + (PV_COLS - TFT_getStringWidth(pv[vid].macro)) / 2,
+                  pv_y[vid] + (PV_H - TFT_getfontheight()) / 2);
+        _fg = fg;
+        _bg = bg;
+        TFT_restoreClipWin();
+        xSemaphoreGive(pv_lock);
+        return;
+    }
     for (int c = 0; c < PV_COLS; c++) pv_draw_column(vid, c);
     if (pv[vid].pos >= 0) TFT_drawFastVLine(PV_X + pv[vid].pos, pv_y[vid], PV_H, TFT_WHITE);
     TFT_restoreClipWin();
@@ -159,6 +185,7 @@ void playViewPlayhead(int vid, int pos)
     if (vid < 0 || vid > 1 || !pv_lock) return;
     if (pos >= PV_COLS) pos = PV_COLS - 1;
     if (pos >= 0 && pos == pv[vid].pos) return;           // unchanged: nothing to draw
+    if (pv[vid].macro[0]) return;                          // the Macro Osc: no playhead
     if (pos < 0) pos = pv[vid].pos < 0 ? 0 : pv[vid].pos;   // -1: draw it where it was
     xSemaphoreTake(pv_lock, portMAX_DELAY);
     TFT_saveClipWin();
