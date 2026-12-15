@@ -82,9 +82,16 @@ void *_fb_state = NULL;
 
 // handler has format caller_id, caller_name, caller_item data, event, event data
 static int about_page;           // More > About: 0 the module, 1 the system
+// the Sample tab without WiFi: its message stays until this time (esp_timer us), 0: none
+static int64_t browse_nowifi_until;
 
 static int timer_handler(int it_id, int event, void* event_data){
     menuTFTPrintTime();
+    if (it_id == M_BROWSE && browse_nowifi_until && esp_timer_get_time() >= browse_nowifi_until) {
+        browse_nowifi_until = 0;        // the No WiFi message has been read: back to the main menu
+        menuTFTFlushMenuDataRect();
+        return M_MAIN;
+    }
     if (it_id == M_ABOUT) menuTFTPrintAbout(about_page, false);   // uptime, memory, signal
     return 0; // remain in current menu
 }
@@ -1428,10 +1435,26 @@ static int browse_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_BROWSE_TAG, M_BROWSE_ID, M_BROWSE_SEARCH, M_BROWSE_USER};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
+
+    if(browse_nowifi_until && event != EV_ENTERED_MENU &&
+       (event == EV_FWD || event == EV_BWD || event == EV_SHORT_PRESS || event == EV_LONG_PRESS)){
+        browse_nowifi_until = 0;        // the No WiFi message: any encoder input goes back
+        menuTFTFlushMenuDataRect();
+        return M_MAIN;
+    }
     
     switch(event){
         case EV_ENTERED_MENU:
-            if(!isWiFiConnected()) return M_MAIN;
+            if(!isWiFiConnected()){
+                // all of Sample needs the network (Freesound, uploads from the web page): say
+                // so for a few seconds, or until the encoder is used, then the main menu
+                menuTFTFlushMenuDataRect();
+                menuTFTPrintLine(0, "No WiFi", 1);
+                menuTFTPrintLine(1, "Sample needs a network connection", 0);
+                browse_nowifi_until = esp_timer_get_time() + 2500 * 1000LL;
+                break;
+            }
+            browse_nowifi_until = 0;
             menuTFTPrintMenuH(browse_menus, &n_browse_menus);
             menuTFTSelectMenuItemH(&menu_state_current, 0, browse_menus, &n_browse_menus);
             break;

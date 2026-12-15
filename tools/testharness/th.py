@@ -343,6 +343,7 @@ def main():
     ap.add_argument("--sd", help="simulator: SD card image")
     ap.add_argument("--audio-in", help="simulator: WAV file fed into the audio input (External In)")
     ap.add_argument("--loopback", action="store_true", help="simulator: the outputs patched into the inputs")
+    ap.add_argument("--no-wifi", action="store_true", help="simulator: a module not connected to WiFi")
     ap.add_argument("--log", action="store_true", help="also print the firmware's log lines")
     ap.add_argument("--timeout", type=float, default=60, help="seconds to wait for each line (default 60)")
     ap.add_argument("lines", nargs="+", help="command lines, e.g. \"fwd:2 press state\"")
@@ -355,7 +356,7 @@ def main():
             print("| " + line, flush=True)
 
     sim_args = ((["--sd", a.sd] if a.sd else []) + (["--audio-in", a.audio_in] if a.audio_in else [])
-                + (["--loopback"] if a.loopback else []))
+                + (["--loopback"] if a.loopback else []) + (["--no-wifi"] if a.no_wifi else []))
     t = open_target(a.port, a.baud, a.sim_binary, sim_args, a.timeout)
     ok = True
     try:
