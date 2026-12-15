@@ -36,6 +36,22 @@ static atomic_llong rmax_us;
 
 int64_t th_now_us(void) { return esp_timer_get_time(); }
 
+#ifdef STRAEMPLER_SIM
+#include <time.h>
+#define TH_CYCLES_PER_US 1000u         /* the simulator counts nanoseconds */
+uint32_t th_cycles(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000000000ull + ts.tv_nsec);
+}
+#else
+#include "esp_cpu.h"
+#include "sdkconfig.h"
+#define TH_CYCLES_PER_US ((unsigned)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ)
+uint32_t th_cycles(void) { return esp_cpu_get_cycle_count(); }
+#endif
+
 void th_sd_read_hook(int64_t t0)
 {
     int64_t d = esp_timer_get_time() - t0;
@@ -299,10 +315,20 @@ void th_sdread(const char *val)
  *                (the voices, effects, recorder; not the waits for the codec).
  * Reply:
  *   TH> blocktime n=N avg_us=A max_us=M over_363=N over_544=N budget_us=725
+ *   TH> blockparts pre=.. v0_block=.. v0_render=.. v0_chain=.. v1_..=.. delay=.. post=..
+ *       (microseconds per block on average: External In and clearing; per voice the
+ *       engine's block (the sampler's FIFO), its render and the shared chain; the delay;
+ *       the output: preview, conversion, recorder)
  * over_363/over_544: blocks over half and three quarters of the budget.
  */
 static atomic_uint bt_n, bt_over_half, bt_over_3q;
 static atomic_llong bt_sum_us, bt_max_us;
+static atomic_ullong bt_part[TH_P_N];     /* cycles per part, over the run */
+
+void th_part_hook(int part, uint32_t t0)
+{
+    atomic_fetch_add(&bt_part[part], (unsigned long long)(uint32_t)(th_cycles() - t0));
+}
 
 void th_block_hook(int64_t t0)
 {
@@ -321,9 +347,21 @@ void th_blocktime(const char *val)
     if (ms <= 0 || ms > 600000) { th_reply("err blocktime: MS 1-600000"); return; }
     atomic_store(&bt_n, 0); atomic_store(&bt_sum_us, 0); atomic_store(&bt_max_us, 0);
     atomic_store(&bt_over_half, 0); atomic_store(&bt_over_3q, 0);
+    for (int p = 0; p < TH_P_N; p++) atomic_store(&bt_part[p], 0);
     vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
     unsigned n = atomic_load(&bt_n);
     th_reply("blocktime n=%u avg_us=%.1f max_us=%lld over_363=%u over_544=%u budget_us=725", n,
              n ? (double)atomic_load(&bt_sum_us) / n : 0.0, (long long)atomic_load(&bt_max_us),
              atomic_load(&bt_over_half), atomic_load(&bt_over_3q));
+    /* the parts' averages per block (a voice's parts count only while it plays, its block
+     * still divides by all blocks); the rest of the block: queues, matrix, triggers */
+    double us[TH_P_N];
+    for (int p = 0; p < TH_P_N; p++)
+        us[p] = n ? (double)atomic_load(&bt_part[p]) / TH_CYCLES_PER_US / n : 0.0;
+    us[TH_P_V0_CHAIN] -= us[TH_P_V0_RENDER];   /* timed with the render in it */
+    us[TH_P_V1_CHAIN] -= us[TH_P_V1_RENDER];
+    th_reply("blockparts pre=%.1f v0_block=%.1f v0_render=%.1f v0_chain=%.1f v1_block=%.1f "
+             "v1_render=%.1f v1_chain=%.1f delay=%.1f post=%.1f", us[TH_P_PRE], us[TH_P_V0_BLOCK],
+             us[TH_P_V0_RENDER], us[TH_P_V0_CHAIN], us[TH_P_V1_BLOCK], us[TH_P_V1_RENDER],
+             us[TH_P_V1_CHAIN], us[TH_P_DELAY], us[TH_P_POST]);
 }

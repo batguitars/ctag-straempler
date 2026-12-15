@@ -1150,7 +1150,9 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const float mod_dist = modulateParameter(mtx_dst(vid, MTX_V0_DIST_DRIVE), ctrl_data);
 
+    uint32_t th_r0 = TH_PART_T();
     eng->render(vid, eng_l, eng_r, frames, ctrl_data);
+    TH_PART(vid ? TH_P_V1_RENDER : TH_P_V0_RENDER, th_r0);
     for (int sample = 0; sample < frames; sample++)
     {
         left_sample = eng_l[sample];
@@ -1271,6 +1273,7 @@ static void audio_task(void *pvParams)
             TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the input
         }
         int64_t th_bt0 = TH_BLOCK_START();  // test builds: "blocktime" times the block's work
+        uint32_t th_p0 = TH_PART_T();
         if (effectData.extInData.is_active)
         {
             float bl = extInCfg.pan < 0.0f ? 1.0f : 1.0f - extInCfg.pan;
@@ -1293,6 +1296,7 @@ static void audio_task(void *pvParams)
             if (listen && in_read)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
+        TH_PART(TH_P_PRE, th_p0);
 
         // check for trigs -> polling gpios
         for (int vid = 0; vid < 2; vid++){
@@ -1380,8 +1384,12 @@ static void audio_task(void *pvParams)
                 continue;
             }
 
+            uint32_t th_v0 = TH_PART_T();
             voice_engine[i]->block(i, ctrlData);
+            TH_PART(i ? TH_P_V1_BLOCK : TH_P_V0_BLOCK, th_v0);
+            th_v0 = TH_PART_T();
             process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData);
+            TH_PART(i ? TH_P_V1_CHAIN : TH_P_V0_CHAIN, th_v0);    // with its render: subtracted in th_blocktime
         }
 
         // update effect parameters
@@ -1403,6 +1411,7 @@ static void audio_task(void *pvParams)
         }
 
         // process delay modulation from matrix
+        th_p0 = TH_PART_T();
         modulateDlyParameters(&delay, delayCfg, ctrlData);
 
         // process delay
@@ -1410,6 +1419,8 @@ static void audio_task(void *pvParams)
         {
             delay_process(&delay, dly_send, float_sum, BUF_SZ);
         }
+        TH_PART(TH_P_DELAY, th_p0);
+        th_p0 = TH_PART_T();
 
         // the editor's slice preview
         preview_mix(float_sum, BUF_SZ);
@@ -1424,6 +1435,7 @@ static void audio_task(void *pvParams)
         }
 
         i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)
+        TH_PART(TH_P_POST, th_p0);
         TH_BLOCK_END(th_bt0);
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }

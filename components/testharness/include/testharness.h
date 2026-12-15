@@ -125,7 +125,17 @@ void th_sd_read_hook(int64_t t0);
 void th_block_hook(int64_t t0);
 #define TH_BLOCK_START() th_now_us()
 #define TH_BLOCK_END(t0) th_block_hook(t0)
+/* the block's parts, for "blocktime" (cycles): TH_PART_T() a time, TH_PART(part, t0) adds
+ * the cycles since t0 to the part */
+enum { TH_P_PRE, TH_P_V0_BLOCK, TH_P_V0_RENDER, TH_P_V0_CHAIN, TH_P_V1_BLOCK, TH_P_V1_RENDER,
+       TH_P_V1_CHAIN, TH_P_DELAY, TH_P_POST, TH_P_N };
+uint32_t th_cycles(void);
+void th_part_hook(int part, uint32_t t0);
+#define TH_PART_T() th_cycles()
+#define TH_PART(part, t0) th_part_hook((part), (t0))
 #else
+#define TH_PART_T() ((uint32_t)0)
+#define TH_PART(part, t0) ((void)(t0))
 #define TH_BLOCK_START() ((int64_t)0)
 #define TH_BLOCK_END(t0) ((void)(t0))
 #define TH_SD_READ_START() ((int64_t)0)

@@ -1059,6 +1059,42 @@ guidelines ask derivative works not to use its name).
   delay off. Two Macro Osc voices at once: the cheaper models only (about 150 us each or
   less), to be measured.
 
+**The effects' cost, and what a Macro Osc voice frees (2026-12-15, module, test build
+with `blocktime`'s new part timers, `blockparts`; both voices' sample at speed 4):**
+microseconds per block of 32 frames (budget 725), averages; each voice's numbers alike.
+
+| part | cost |
+|---|---|
+| the block's fixed work (nothing playing: queues, matrix, output, recorder) | 45 |
+| sampler engine per voice: its block (FIFO from the card buffers) + render (resampler) | 28-36 + 25.5 = 53-62 |
+| shared chain per voice, its effects off (envelope, volume, pan, send, fade, modulation) | 56 |
+| the voice's effects on (filter, distortion, delay send) | +66 per voice |
+| delay | 64-69 |
+| External In | 2 |
+| total, both voices and everything on | 479.5 (463 without the timers: they cost about 17) |
+
+- **A Macro Osc voice frees the sampler's 53-62 us**, keeps the chain. Estimates from
+  these (without the timers, against the benchmark's averages; the slowest blocks run
+  about 120 us over the average, so about 600 us average is the safe limit):
+
+  | case | Macro Osc avg allowed, to 725 | to 600 (margin) |
+  |---|---|---|
+  | sample + Macro Osc, everything on | 322 | 197 |
+  | ... the Macro Osc voice's own effects off | 388 | 263 |
+  | two Macro Osc voices, everything on | 191 each | 128 each |
+  | ... both voices' own effects off | 257 each | 194 each |
+  | ... and the delay off | 289 each | 226 each |
+
+- **Plaits is mono, the chain stereo:** the filter and distortion run twice per sample.
+  For a mono engine the chain can run mono up to the pan: about half the 66 us of
+  effects and part of the 56 us chain saved per Macro Osc voice (to do with the engine).
+- **The shared chain without effects (56 us a voice) costs as much as the sampler
+  itself:** worth a look (the envelope, fade and modulation per sample).
+- The earlier run's odd number (voice 0 alone 185.8 us with both voices' effects on) did
+  not come back: 235.8 here, as expected. That run ended with the harness console
+  silent while the module ran normally; a USB replug (the user, 2026-12-15) brought it
+  back. Cause not known (see Open issues).
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
@@ -1066,6 +1102,12 @@ guidelines ask derivative works not to use its name).
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **The harness console went silent once (2026-12-15)** during a long `blocktime` run
+  (the step 3b build, after about 20 minutes of rounds): the module played and its menu
+  worked, but it answered nothing on the serial line, not even an echo; a USB replug
+  brought it back. Not seen before or since; not known whether the module or the
+  USB-serial link stopped.
 
 - **Open** (2026-12-14):
   - In a real browser: upload an MP3 and a WAV with cue markers; download a WAV with
