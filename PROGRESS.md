@@ -566,6 +566,66 @@ Braids shows ">C2", ">C4"; none has a reset.
      Not yet known whether the module does it (an audible click) or only the simulator's
      timing; the session's `voct` counts them on the module.
 
+## Plan: a wider Pitch CV range upwards (2026-12-15)
+
+Planned 2026-12-15, nothing built yet; figures marked "estimate" are not measured.
+
+**Now:** Pitch CV plays the sample at its own pitch at +2 V and stops at +3 V (one octave
+up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
+- **Resampler** (`interpolate_buffer`): per output sample it takes the next sample from
+  the voice's FIFO and drops at most one more (`case 2`), so speed 2 is the most it can
+  play; above that the phase wraps and the pitch stays near 2 (wrong rather than clamped).
+  `PITCH_CV_MAX_SEMIS` 12 keeps Pitch CV below it; Pitch (+12) times Playback Speed (up
+  to 1) times the matrix's speed amount (up to 1) stays at 2 too.
+- **FIFO:** 65 samples (`BUF_SZ + 1`), refilled every 32-frame block: enough for speed 2.
+- **Buffers:** per voice a first buffer and two 8 KB buffers (2048 frames), internal RAM
+  (6 x 8 KB = 48 KB). At speed s a buffer lasts 46 ms / s: 11.6 ms at speed 4 (+2
+  octaves), 5.8 ms at speed 8 (+3).
+- **Card:** a voice at speed s reads 176 KB/s x s: both voices at +2 octaves 1.4 MB/s,
+  at +3 octaves 2.8 MB/s. Measured so far (`sdbench`, 2026-12-13): writes 2.55 MB/s
+  unpaced; single 8 KB voice reads took 6-15 ms (0.5-1.3 MB/s per read, latency
+  included). Sustained reads at these rates were never measured: **this decides the
+  range**. Estimate: +2 octaves for both voices is likely with larger reads, +3 octaves
+  for both is doubtful on a 1-bit SD bus.
+- **Sound:** above speed 1 the linear interpolation already aliases; dropping 3 or 7 of
+  every 4 or 8 samples without a filter aliases much more (a lo-fi, "crunchy" top end).
+
+**Steps:**
+0. **Measure first (module, test build):** extend `sdbench` with sustained reads: both
+   voices reading as fast as they can in 8, 16 and 32 KB blocks, for 10 s, reporting
+   KB/s and the slowest read. From that: the highest speed both voices can sustain with a
+   safety margin (say 70 %), and the block size. Decides the range: +2 octaves (+4 V),
+   +2.5, or +3 (+5 V). No change for users in this step.
+1. **Resampler:** drop up to `ceil(speed) - 1` samples per output sample (not just one);
+   the FIFO sized for the new maximum (32 x max speed + 2 samples); one constant for the
+   maximum speed, used by Pitch CV's clamp (`PITCH_CV_MAX_SEMIS` from it) and by the
+   product of Pitch, Playback Speed and the matrix (clamped to it, so nothing wraps).
+   Simulator first: pitch exact (`freq`) at each speed.
+2. **Buffering:** read blocks as large as step 0 says (16 or 32 KB), probably from
+   PSRAM (internal RAM is short: 6 x 32 KB would not fit; measure whether card reads into
+   PSRAM are slower), or three buffers per voice instead of two so a slow read is
+   covered. `fill_FiFo` must handle a block that crosses more than one buffer at high
+   speed (today it assumes at most one switch per block). The slice cache's first
+   buffers stay 8 KB (a retrigger starts at once; the next read has 46 ms / s to arrive).
+3. **When the card cannot keep up:** today an empty FIFO holds the last sample (a
+   click). Decide the behaviour: count underruns (harness `state`), and keep the maximum
+   low enough that they do not happen with both voices playing; if they do, silence
+   rather than a held sample.
+4. **Aliasing (optional, measure the cost first):** average the samples skipped over
+   (a box filter of width ceil(speed)) instead of dropping them: one add per skipped
+   sample, a clear improvement at speed 4-8. Decide by ear on the module and by the
+   audio task's time per block (it must stay well under 0.73 ms).
+5. **Tests:** CI: Pitch CV at +2, +3, +4 V (and +5 V if allowed) plays 440, 880, 1760 Hz
+   to a cent, no jump in 4 s (`freq`'s `glitches`), both voices at the maximum at once;
+   the clamp above the maximum. Module (with the user's keyboard): C3 to C5 (or C6) on
+   CV 1 with both voices playing, `voct` per note (Hz, cents, jumps), underruns from
+   `state`, and by ear.
+6. **Docs:** readme's Pitch CV section (the new range), release notes.
+
+**Decisions for the user:** the range to aim for once step 0 has measured the card
+(both voices at the maximum, or a higher maximum for one voice); whether to add the
+anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
@@ -603,11 +663,8 @@ Braids shows ">C2", ">C4"; none has a reset.
     line of its own. `esp_sim.c` now holds stdout's lock for a whole log line. 40 starts
     in a row: all said ready on a line of their own (the hang was rare, so this shows no
     harm rather than proof).
-- **Next, proposed** (2026-12-14, not started): a wider Pitch CV range upwards. Pitch CV
-  stops at +3 V (one octave up) because the engine reads at most 2 samples per output
-  sample; a keyboard's 0-5 V needs 3 octaves. Changes the engine's reading and buffering
-  from the card, so plan first: how far up the card keeps up with both voices playing,
-  measured in the simulator and on the module. The user has not decided yet.
+- **Next:** a wider Pitch CV range upwards: planned 2026-12-15 (see "Plan: a wider Pitch
+  CV range upwards"); step 0 measures the card on the module, nothing built yet.
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
   `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
   runs, with its CV calibration (CVCAL.JSN) on the card.
