@@ -27,6 +27,8 @@ void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *star
 // voice vid's pitch CV: the smoothed reading in volts, the semitones played from the root
 // (CV_PITCH_ROOT_V, before the Pitch setting) and the playback speed (0 with Pitch CV off)
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
+// output samples voice vid played with its FIFO run dry (the file reader behind, or the end)
+uint32_t audioFifoDry(int vid);
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);
 

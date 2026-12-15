@@ -111,18 +111,28 @@ static void sdl_callback(void *ud, Uint8 *stream, int len)
     SDL_AudioStreamGet(resampler, stream, len);
 }
 
-/* without a sound card: drain at the sample rate */
+/* without a sound card: drain at the sample rate, every millisecond (44 or 45 frames), so
+ * the audio task runs a block or two at a time, as on the module (I2S DMA: 4 x 32 frames).
+ * A drain of 10 ms let it run 14 blocks back to back, faster than a voice's file reader
+ * refills an 8 KB buffer at speed 8. */
 static void *clock_thread(void *arg)
 {
     (void)arg;
-    static int32_t sink[441][2];
+    static int32_t sink[64][2];
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
+    unsigned long long ms = 0, taken = 0;
     for (;;) {
-        t.tv_nsec += 10 * 1000 * 1000;   /* 10 ms = 441 frames */
+        t.tv_nsec += 1000 * 1000;
         if (t.tv_nsec >= 1000000000L) { t.tv_nsec -= 1000000000L; t.tv_sec++; }
         while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL) == EINTR) {}
-        ring_take(sink, 441);
+        ms++;
+        unsigned long long due = ms * SAMPLE_RATE / 1000;
+        while (taken < due) {           /* more than 64 after a late wake-up */
+            unsigned n = due - taken < 64 ? (unsigned)(due - taken) : 64;
+            ring_take(sink, n);
+            taken += n;
+        }
     }
     return NULL;
 }

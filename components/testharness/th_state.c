@@ -159,6 +159,7 @@ char *th_state_json(void)
         cJSON_AddBoolToObject(o, "trig_high", tl == 0);     /* the input is inverted on the board */
         cJSON_AddNumberToObject(o, "trig_edges", te);
         cJSON_AddNumberToObject(o, "trig_short", ts);
+        cJSON_AddNumberToObject(o, "fifo_dry", audioFifoDry(v));
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
         if (sp > 0.0f) {                /* Pitch CV on: what it plays */

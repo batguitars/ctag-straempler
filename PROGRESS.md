@@ -568,7 +568,8 @@ Braids shows ">C2", ">C4"; none has a reset.
 
 ## Plan: a wider Pitch CV range upwards (2026-12-15)
 
-Planned 2026-12-15, nothing built yet; figures marked "estimate" are not measured.
+Planned 2026-12-15; step 1 built 2026-12-15 (simulator only, see below); figures marked
+"estimate" are not measured.
 
 **Now:** Pitch CV plays the sample at its own pitch at +2 V and stops at +3 V (one octave
 up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
@@ -601,11 +602,37 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
    maximum speed, used by Pitch CV's clamp (`PITCH_CV_MAX_SEMIS` from it) and by the
    product of Pitch, Playback Speed and the matrix (clamped to it, so nothing wraps).
    Simulator first: pitch exact (`freq`) at each speed.
+   **Built 2026-12-15, not on the module.**
+   - `audio.c`: `PB_MAX_OCTAVES` (1 by default: the range is unchanged until step 0;
+     `-DPB_MAX_OCTAVES=3` to try more), `PB_MAX_SPEED`, the FIFO `VOICE_FIFO_SZ` =
+     32 x max speed + 1 (65 at 1 octave, as before; 257 at 3), `PITCH_CV_MAX_SEMIS` =
+     12 x octaves; the resampler drops `pos - 1` samples; every pitch source's product
+     is clamped to `PB_MAX_SPEED`. A `_Static_assert`: a block at the top speed fits in
+     one 8 KB buffer, so `fill_FiFo` still switches at most once a block (true up to
+     speed 64: that part of step 2 is not needed).
+   - Underruns counted: `audioFifoDry(vid)`, the output samples played with the FIFO
+     empty; harness `state` reports it per voice as `fifo_dry`.
+   - Simulator (`sim/src/audio_sim.c`): without a sound card the clock took 441 frames
+     every 10 ms, so the audio task ran 14 blocks back to back; at speed 8 an 8 KB
+     buffer lasts 8 blocks, and the reader fell behind (40 glitches in 1.4 s, the FIFO
+     dry). It now takes 44-45 frames every millisecond, like the module's I2S DMA
+     (4 x 32 frames). With a sound card (SDL, 2048-frame callbacks) the bursts remain:
+     interactive use at high speed may still glitch in the simulator.
+   - Measured, simulator built with `PB_MAX_OCTAVES=3`, a 110 Hz tone on Voice 0:
+     +2 V 110.0000 Hz, +3 V 219.9999, +4 V 439.9998, +5 V 879.9993 (each to 0.001
+     cent), +5.5 V and +6 V held at 880.0000; 0 glitches, 0 dry samples at every speed.
+     The reads: 21/s at speed 1, 86/s at 4, 173/s at 8 (1.4 MB/s).
+   - Both voices at +5 V (speed 8, 2.8 MB/s, 692 reads in 2 s): 0 glitches in 3 of 4
+     runs of 1.5 s; twice a short dry spell (127 and 32 samples, 4/3 glitches). The
+     simulator has 2 host cores, sanitizers and no task priorities, so this says
+     nothing for the module yet; it is the margin step 2 is for (5.8 ms per 8 KB at 8).
+   - Full CI on the normal simulator (`PB_MAX_OCTAVES` 1, the new clock): all checks
+     passed (212). Release and test firmware build.
 2. **Buffering:** read blocks as large as step 0 says (16 or 32 KB), probably from
    PSRAM (internal RAM is short: 6 x 32 KB would not fit; measure whether card reads into
    PSRAM are slower), or three buffers per voice instead of two so a slow read is
-   covered. `fill_FiFo` must handle a block that crosses more than one buffer at high
-   speed (today it assumes at most one switch per block). The slice cache's first
+   covered. (`fill_FiFo` switching at most once a block holds up to speed 64: see
+   step 1.) The slice cache's first
    buffers stay 8 KB (a retrigger starts at once; the next read has 46 ms / s to arrive).
 3. **When the card cannot keep up:** today an empty FIFO holds the last sample (a
    click). Decide the behaviour: count underruns (harness `state`), and keep the maximum
@@ -664,7 +691,8 @@ anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
     in a row: all said ready on a line of their own (the hang was rare, so this shows no
     harm rather than proof).
 - **Next:** a wider Pitch CV range upwards: planned 2026-12-15 (see "Plan: a wider Pitch
-  CV range upwards"); step 0 measures the card on the module, nothing built yet.
+  CV range upwards"); step 1 (the resampler, FIFO, clamp, underrun count) built in the
+  simulator 2026-12-15; step 0 measures the card on the module.
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
   `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
   runs, with its CV calibration (CVCAL.JSN) on the card.

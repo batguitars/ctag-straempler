@@ -45,6 +45,17 @@
 #define SAMPLE_RATE 44100
 #define FRACTION_MASK 0x1ff
 #define BUF_SZ 64
+// The fastest a voice plays, in octaves up (speed 2^PB_MAX_OCTAVES): every pitch source
+// (the Pitch setting, Playback speed, the matrix, Pitch CV) is clamped to it. The voice's
+// FIFO holds one block at that speed. The card must keep up: both voices read
+// 2^PB_MAX_OCTAVES x 176 KB/s (see PROGRESS.md, the plan for a wider Pitch CV range).
+#ifndef PB_MAX_OCTAVES
+#define PB_MAX_OCTAVES 1
+#endif
+#define PB_MAX_SPEED ((float)(1 << PB_MAX_OCTAVES))
+#define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
+// fill_FiFo moves to the next 8 KB buffer at most once a block
+_Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
 #define DELAY_MAX_LENGTH_MS 1500.0
 // Using Q16 Unsigned Fixed Point Notation for ENV_LUT
 #define LUT_SCALE 16
@@ -344,12 +355,12 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
 // (cv_cal.h), worked out once a block. A one-pole low-pass (about 7 ms) takes out the ADC's
 // noise; Semitones rounds to the nearest note with hysteresis, so a reading on a note's
 // edge does not flicker. At CV_PITCH_ROOT_V (+2 V) the sample plays at its own pitch, as
-// with the old firmware; the Pitch setting transposes on top. The engine reads at most two
-// samples per output sample: one octave up at most (+3 V); down to five octaves.
+// with the old firmware; the Pitch setting transposes on top. Up to PB_MAX_OCTAVES
+// (one: +3 V); down to five octaves.
 #define PITCH_CV_LP 0.1f            // per block of 32 frames
 #define PITCH_CV_HYST 0.2f          // semitones beyond the half-way point before the note changes
 #define PITCH_CV_MIN_SEMIS (-60.0f)
-#define PITCH_CV_MAX_SEMIS 12.0f
+#define PITCH_CV_MAX_SEMIS (12.0f * PB_MAX_OCTAVES)
 static float pitch_cv_semis[2];     // smoothed, unquantized
 static float pitch_cv_note[2];      // the quantized note
 static float pitch_cv_inc[2] = {1.0f, 1.0f};
@@ -554,6 +565,11 @@ static float modulatePitchParams(int vid, uint16_t *ctrl_data)
     return pitch_increment;
 }
 
+// output samples a voice played with its FIFO run dry (the file reader behind, or the
+// sound's end): the test harness's state
+static uint32_t fifo_dry[2];
+uint32_t audioFifoDry(int vid) { return vid >= 0 && vid < 2 ? fifo_dry[vid] : 0; }
+
 static inline void interpolate_buffer(int vid, float *sample_left, float *sample_right, uint16_t *ctrl_data)
 {
     float left_sample, right_sample, left_sample_next, right_sample_next;
@@ -568,16 +584,16 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     if (ui_params[vid].is_pitch_cv_active)
         pitch_increment = pitch_cv_inc[vid];
     pitch_increment *= modulatePitchParams(vid, ctrl_data);
+    if (pitch_increment > PB_MAX_SPEED)
+        pitch_increment = PB_MAX_SPEED;
     int32_t pos = (int32_t)(voice[vid].playback_engine.phase);
     float alpha = (float)(voice[vid].playback_engine.phase - pos);
     float inv_alpha = 1.0f - alpha;
 
-    switch (pos)
-    {
-    case 2:                                      // one sample has to be skipped
-        fifo_drop_samples(&voice_fifos[vid], 1); // drop next sample
-        break;
-    }
+    if (pos > 1)                                       // past the next sample: skip those between
+        fifo_drop_samples(&voice_fifos[vid], pos - 1);
+    if (pos && voice_fifos[vid].free_slots == voice_fifos[vid].size)
+        fifo_dry[vid]++;
 
     if (pos)
     {
@@ -1644,7 +1660,7 @@ static void initAudioStructs()
         init_filter(voice[i].lowpass_filter, lowpass);
         init_filter(voice[i].highpass_filter, highpass);
         init_fade(&voice[i]);
-        fifo_init(&voice_fifos[i], (int32_t *)heap_caps_calloc(BUF_SZ + 1, sizeof(int32_t), MALLOC_CAP_INTERNAL), BUF_SZ + 1);
+        fifo_init(&voice_fifos[i], (int32_t *)heap_caps_calloc(VOICE_FIFO_SZ, sizeof(int32_t), MALLOC_CAP_INTERNAL), VOICE_FIFO_SZ);
     }
 
     bzero(controlData, sizeof(unsigned int) * 8);
