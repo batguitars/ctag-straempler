@@ -5,6 +5,13 @@ cmake_minimum_required(VERSION 3.13)
 # pull in idf specific items, config vars etc.
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# build options for the firmware's own code, e.g. the audio engine's (audio.c,
+# fill_buffer.h): idf.py -D STRAEMPLER_DEFS="PB_MAX_OCTAVES=3;SD_BUF_PSRAM=1" ...
+# (ESP-IDF replaces CMAKE_C_FLAGS with its own, so -DCMAKE_C_FLAGS=... does not reach them)
+if(DEFINED STRAEMPLER_DEFS)
+    idf_build_set_property(COMPILE_DEFINITIONS "${STRAEMPLER_DEFS}" APPEND)
+endif()
+
 project(ctag-straempler)
 
 # generate include definitions for hw + fw version

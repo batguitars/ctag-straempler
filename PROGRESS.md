@@ -15,8 +15,14 @@ section.
 
 ## On the module
 
-Currently flashed: the published release **`bleeding-edge-e8f81f1`** (2026-12-14), from
-GitHub's own binaries; the card holds the module's CV calibration (CVCAL.JSN). The test
+Currently flashed: the **test build of `255a022`** (2026-12-15: the playback-jump fix,
+the resampler for any speed with anti-aliasing on, `sdread`, `blocktime`); before it the
+published release `bleeding-edge-e8f81f1` (2026-12-14). The card holds the module's CV
+calibration (CVCAL.JSN). On 2026-12-15 the module was out of WiFi range (not connected).
+Then, for tests, three-octave test builds (`PB_MAX_OCTAVES=3`, then also `PB_ANTIALIAS=0`:
+**flashed now**); the USB serial adapter
+dropped out once after flashing it (the module kept running; replugging the cable fixed
+it). The test
 build: `idf.py -B build-test ... flash` (see `sdkconfig.test`).
 
 Tested on the hardware and working: ESP-IDF v5 port, WiFi and settings fixes, timezones
@@ -614,6 +620,28 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
    - On the module: needs the test build flashed (which also brings 617728f's
      playback-jump fix) and the voices idle; the card needs a RAW of a few MB (the
      tone `voct setup` uploads will do).
+   - **Run on the module 2026-12-15** (test build 255a022, voices idle, files 261032.RAW
+     and 865371.RAW, 10 s each):
+     | blocks | readers | memory | MB/s | avg read | slowest | too slow for 4x / 8x |
+     |---|---|---|---|---|---|---|
+     | 8 KB | 1 | internal | 4.04 | 2.0 ms | 2.6 ms | 0 / 0 of 4943 |
+     | 8 KB | 2 | internal | 4.00 | 4.1 ms | 244.5 ms | 203 / 237 of 4892 |
+     | 16 KB | 2 | internal | 4.45 | 7.3 ms | 352.7 ms | 125 / 150 of 2722 |
+     | 32 KB | 2 | internal | no reads: no internal RAM left to start the readers (likely) | | | |
+     | 8 KB | 2 | PSRAM | 3.86 | 4.2 ms | 227.4 ms | 188 / 208 of 4715 |
+     | 16 KB | 2 | PSRAM | 3.89 | 8.4 ms | 337.8 ms | 102 / 110 of 2377 |
+     | 32 KB | 2 | PSRAM | 3.69 | 17.8 ms | 736.6 ms | 45 / 52 of 1127 |
+     - The card is fast: 4 MB/s sustained, one reader's 8 KB reads at most 2.6 ms. Both
+       voices at speed 8 need 2.8 MB/s. PSRAM is slightly slower (3.9 vs 4.0-4.5 MB/s).
+     - With two readers flat out, 2-4 % of reads wait 0.2-0.7 s. Likely the benchmark,
+       not the card: both readers (equal priority) read without pause, and one re-takes
+       FatFS's lock before the other gets it. Real voices read only when a buffer
+       empties. Not proven: the next check is the real engine at speed 8 (both voices,
+       `fifo_dry`), or `sdread` with paced readers. The real engine at speed 8 (see
+       step 4's module runs): no underrun with 8 KB buffers in internal RAM, one voice
+       streaming and the other retriggering.
+     - Two 32 KB buffers in internal RAM leave too little for the tasks: larger buffers
+       go to PSRAM (`SD_BUF_PSRAM 1`), as planned.
 1. **Resampler:** drop up to `ceil(speed) - 1` samples per output sample (not just one);
    the FIFO sized for the new maximum (32 x max speed + 2 samples); one constant for the
    maximum speed, used by Pitch CV's clamp (`PITCH_CV_MAX_SEMIS` from it) and by the
@@ -693,6 +721,36 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
      simulator (sanitizers, host): both voices at speed 8, 78.9 us on average with the
      filter, 73.6 without (+7 %); the slowest blocks are the host's scheduling. On the
      module: `blocktime:5000` with both voices at the top speed, filter on and off.
+   - **Module, 2026-12-15** (test build 255a022, the user's slots 865371 and the 808
+     sample, Pitch CV off, so at their own pitch: the filter does nothing there):
+     idle 38.7 us a block on average (slowest 43); voice 0 alone 206.5 (262); both
+     voices 241.3 (286): a third of the 725 us, none over half. The two voices' settings
+     differ (filters, effects), so the second's smaller share is not a per-voice cost.
+     The filter's cost at the top speed is still to be measured (it needs Pitch CV on).
+   - **Module, three octaves up, 2026-12-15** (a test build of 255a022 with
+     `STRAEMPLER_DEFS="PB_MAX_OCTAVES=3"`, filter on, 8 KB buffers in internal RAM;
+     Pitch CV V/oct on both voices for the test, switched back off afterwards):
+     - Voice 0 (865371, 14.6 MB) alone: 166.9 us a block at speed 1, 279.7 us at
+       speed 8 (slowest 297). Speed 8 with the filter costs this voice about 113 us
+       more; how much of it is the filter is not separated (that needs the same build
+       with `PB_ANTIALIAS=0`).
+     - Both voices at speed 1: 267.0 us (slowest 328). Both at speed 8 not timed: the
+       808 sample in slot 2 lasts a third of a second at 8. Estimate from the parts:
+       about 470-490 us of 725 with both at 8 (two thirds), more with effects on.
+     - **No underruns:** voice 0 at speed 8 read its whole file twice (about 10 MB in
+       each window of about 7 s) while voice 1 retriggered at speed 8 every 250 ms:
+       `fifo_dry` 0 for both, and 0 in every other run. Voice 1's short file read little,
+       so this is one sustained stream plus retrigger reads, not two sustained streams.
+     - **Two sustained streams** (865371 put in slot 2 too for the test, then the 808
+       put back): both voices at speed 8 read the whole 14.6 MB file together, twice
+       (2.8 MB/s): `fifo_dry` 0 for both. Block time with both at 8, filter on: 484.5 us
+       on average (67 % of 725), slowest 559 (77 %).
+     - **The filter's cost** (the same build with `PB_ANTIALIAS=0`, same slots): both at 8
+       394 us (slowest 475); voice 0 alone at 8 233 us (filter on: 280); both at 1 242.
+       So the filter costs about 45 us per voice at speed 8 (about 90 of the 484, 12 % of
+       the budget). It pops the samples one call at a time: room to make it cheaper.
+     - Both voices at speed 8 with the filter leave a third of the budget, less with the
+       effects on (not measured): little room for synth engines at the same time.
    - Full CI with the filter on (the default): all checks passed (212). Release and test
      firmware build.
 5. **Tests:** CI: Pitch CV at +2, +3, +4 V (and +5 V if allowed) plays 440, 880, 1760 Hz
@@ -705,6 +763,75 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
 **Decisions for the user:** the range to aim for once step 0 has measured the card
 (both voices at the maximum, or a higher maximum for one voice); whether to add the
 anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
+
+## Plan: synth engines and the audio-core refactor they need (2026-12-15)
+
+Planned 2026-12-15, nothing built. The user plans more sound sources: a synthesiser like
+Dexed (DX7-style FM) or Mutable Instruments Plaits, and a drum synth. Figures marked
+"estimate" are not measured.
+
+**Why refactor first (the audio core only):**
+- `components/audio/audio.c` (1772 lines) assumes two sample voices throughout: two
+  copies of the file reader task, 33 places choosing voice 0 or 1 by hand, matrix
+  destinations fixed per voice (`MTX_V0_...`, `MTX_V1_...`), and the voice's code mixes
+  card reading, resampler, envelope, filters, pan and modulation.
+- A synth engine needs only part of that. Added into this structure, each engine would
+  bring more copies and branches, harder to test each time.
+- Each engine needs the same seam: "render N frames for this voice from its pitch, gate
+  and parameters". The sampler becomes one engine behind it; what all share (envelope,
+  filters, pan, volume, delay send, matrix, Pitch CV) wraps any engine; each engine can
+  then be tested in the simulator like the sampler today.
+
+**Not refactored:** `menu.c` (3788 lines) and `menutft.c` (2003) are large but work and
+are covered by CI: changed only where the engines need it. The recorder, web server,
+Freesound and file browser are separate already and tested.
+
+**Constraints to settle:**
+- **CPU decides what fits.** The audio task has 725 us per block of 32 frames on one
+  240 MHz core (core 1, priority 23). What the two sample voices and the effects use on
+  the module is not measured yet: `blocktime` (built 2026-12-15) measures it. Plaits was
+  written for a 168 MHz Cortex-M4: some of its engines may fit one voice on the ESP32,
+  which ones is not known (estimate); FM polyphony likewise. Measure per engine.
+- **Program space:** the app partition (`partitions.csv`, `factory`) is 2 MB and the
+  firmware 1.45 MB (2026-12-15). Plaits brings sizeable tables. The module's flash is
+  16 MB: the partition can grow (a one-time change, flashed in full).
+- **C++:** Plaits and Dexed are C++, this firmware is C. ESP-IDF builds C++; the
+  simulator's CMake would need it too. C wrappers (`extern "C"`) at the engine seam.
+- **Licences:** this firmware is GPL-3.0. Plaits (MIT) and Dexed (GPL-3.0) are
+  compatible; Dexed's FM core (msfa) is Apache 2.0, compatible with GPL-3.0. Their
+  notices stay in their component folders.
+- **Naming:** porting and crediting their algorithms is fine; the menu gives the engines
+  their own names rather than presenting them as the Mutable Instruments or Dexed
+  products.
+
+**Steps:**
+1. **Finish the current work on the module:** test build flashed, `sdread`, `blocktime`,
+   the keyboard test, the Pitch CV range chosen, a release. The refactor starts from a
+   known-good state.
+2. **Measure the CPU headroom:** `blocktime` on the module with both voices playing (at
+   the top speed) and the effects on (filter, distortion, delay): the budget left for
+   engines.
+3. **Refactor the voice core** behind an engine interface, the sampler the only engine:
+   - one voice structure and code path for both voices (an index, not copies): one file
+     reader task function started twice, voice-indexed matrix destinations;
+   - the engine interface (sketch): `init`, `trigger(gate)`, `set_pitch(speed or Hz)`,
+     `render(frames, out)`, `params` (a table: name, range, default, unit, matrix
+     destination or not), `release`;
+   - the shared chain after the engine: envelope, filters, shaper, volume, pan, delay
+     send; the matrix and Pitch CV feed the engine's pitch and parameters;
+   - in steps, each with the full CI passing unchanged: nothing changes for users.
+4. **Parameters from the engine's table:** its menu page, preset saving (JSON) and
+   matrix destinations generated from it, so the menu does not grow by hand per engine.
+   The sampler's existing menus stay as they are.
+5. **C++ and space:** C++ in the firmware and simulator builds; the app partition grown
+   (e.g. 4 MB), checked on the module.
+6. **One engine first:** probably the drum synth (the simplest): engine, its parameter
+   table, a choice per slot (Sample / Drum / ...), CI checks in the simulator (it sounds,
+   pitch tracks Pitch CV, `blocktime`), then the module. Then Plaits-style and FM.
+
+**Decisions for the user:** which engines, in which order; one engine per voice slot
+(each voice plays a sample or a synth) or a synth as a third source; how many voices of
+an engine (FM polyphony) once the CPU is measured.
 
 ## Decisions
 
@@ -748,6 +875,8 @@ anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
   simulator 2026-12-15; step 0's measurement (`sdread`) written, to run on the module;
   step 2's buffer size and memory are build constants; step 4's anti-aliasing is built
   and on by default (its cost on the module: `blocktime`).
+- **Later:** synth engines (Plaits-style, FM, a drum synth) after an audio-core
+  refactor: planned 2026-12-15 (see "Plan: synth engines and the audio-core refactor").
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
   `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
   runs, with its CV calibration (CVCAL.JSN) on the card.
