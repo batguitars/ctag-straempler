@@ -27,11 +27,17 @@ int wave_peaks_load(const char *name, wave_peaks_t *p);
 void wave_peaks_free(wave_peaks_t *p);
 int wave_peaks_build(const char *name, wave_progress_t progress);
 int wave_peaks_write(const char *name, uint32_t frames, const int16_t *minmax, uint32_t n_blocks);
+// the same for any RAW (FatFS paths, e.g. "/RAW/865371.RAW" and its "/RAW/865371.PKS")
+int wave_peaks_load_path(const char *pks_path, wave_peaks_t *p);
+int wave_peaks_build_path(const char *raw_path, const char *pks_path, wave_progress_t progress);
+int wave_peaks_write_path(const char *pks_path, uint32_t frames, const int16_t *minmax, uint32_t n_blocks);
 
 // Fills ncols columns for frames [start, start + len): mins[c] <= maxs[c], or mins[c] >
 // maxs[c] for a column past the end. 0 on success.
 int wave_columns(const char *name, const wave_peaks_t *p, uint32_t start, uint32_t len, int ncols,
                  int16_t *mins, int16_t *maxs);
+int wave_columns_path(const char *raw_path, const wave_peaks_t *p, uint32_t start, uint32_t len, int ncols,
+                      int16_t *mins, int16_t *maxs);
 
 // Copies a sound into /USR: its RAW (FatFS path) and its JSN (VFS path, may be NULL),
 // with its peak file if it has one (FatFS path, may be NULL). The new name is base, or

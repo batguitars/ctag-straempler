@@ -1,5 +1,6 @@
 build/
 build-test/
+build-test-*/
 sdkconfig
 sdkconfig.old
 .DS_Store

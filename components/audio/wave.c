@@ -47,10 +47,15 @@ void wave_peaks_free(wave_peaks_t *p)
 int wave_peaks_write(const char *name, uint32_t frames, const int16_t *minmax, uint32_t n_blocks)
 {
     char path[96];
+    snprintf(path, sizeof(path), "/USR/%s.PKS", name);
+    return wave_peaks_write_path(path, frames, minmax, n_blocks);
+}
+
+int wave_peaks_write_path(const char *path, uint32_t frames, const int16_t *minmax, uint32_t n_blocks)
+{
     FIL *f = fil_new();
     UINT bw;
     uint8_t hdr[16];
-    snprintf(path, sizeof(path), "/USR/%s.PKS", name);
     if (f == NULL || f_open(f, path, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
         heap_caps_free(f);
         return -1;
@@ -72,11 +77,16 @@ int wave_peaks_write(const char *name, uint32_t frames, const int16_t *minmax, u
 int wave_peaks_load(const char *name, wave_peaks_t *p)
 {
     char path[96];
+    snprintf(path, sizeof(path), "/USR/%s.PKS", name);
+    return wave_peaks_load_path(path, p);
+}
+
+int wave_peaks_load_path(const char *path, wave_peaks_t *p)
+{
     FIL *f = fil_new();
     UINT br;
     uint8_t hdr[16];
     memset(p, 0, sizeof(*p));
-    snprintf(path, sizeof(path), "/USR/%s.PKS", name);
     if (f == NULL || f_open(f, path, FA_READ) != FR_OK) {
         heap_caps_free(f);
         return -1;
@@ -103,10 +113,16 @@ int wave_peaks_load(const char *name, wave_peaks_t *p)
 
 int wave_peaks_build(const char *name, wave_progress_t progress)
 {
-    char path[96];
+    char raw[96], pks[96];
+    snprintf(raw, sizeof(raw), "/USR/%s.RAW", name);
+    snprintf(pks, sizeof(pks), "/USR/%s.PKS", name);
+    return wave_peaks_build_path(raw, pks, progress);
+}
+
+int wave_peaks_build_path(const char *path, const char *pks_path, wave_progress_t progress)
+{
     FIL *f = fil_new();
     UINT br;
-    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
     if (f == NULL || f_open(f, path, FA_READ) != FR_OK) {
         heap_caps_free(f);
         return -1;
@@ -136,8 +152,8 @@ int wave_peaks_build(const char *name, wave_progress_t progress)
     }
     f_close(f);
     heap_caps_free(f);
-    if (ok) ok = wave_peaks_write(name, frames, mm, n) == 0;
-    ESP_LOGI(TAG, "Peaks of %s: %lu frames, %s", name, (unsigned long)frames, ok ? "written" : "failed");
+    if (ok) ok = wave_peaks_write_path(pks_path, frames, mm, n) == 0;
+    ESP_LOGI(TAG, "Peaks of %s: %lu frames, %s", path, (unsigned long)frames, ok ? "written" : "failed");
     heap_caps_free(mm);
     free(buf);
     return ok ? 0 : -1;
@@ -145,6 +161,14 @@ int wave_peaks_build(const char *name, wave_progress_t progress)
 
 int wave_columns(const char *name, const wave_peaks_t *p, uint32_t start, uint32_t len, int ncols,
                  int16_t *mins, int16_t *maxs)
+{
+    char path[96];
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    return wave_columns_path(path, p, start, len, ncols, mins, maxs);
+}
+
+int wave_columns_path(const char *raw_path, const wave_peaks_t *p, uint32_t start, uint32_t len, int ncols,
+                      int16_t *mins, int16_t *maxs)
 {
     for (int c = 0; c < ncols; c++) {
         mins[c] = 1;    // empty
@@ -172,11 +196,9 @@ int wave_columns(const char *name, const wave_peaks_t *p, uint32_t start, uint32
     }
 
     // zoomed in: read the visible frames from the RAW (at most ncols blocks)
-    char path[96];
     FIL *f = fil_new();
     UINT br;
-    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
-    if (f == NULL || f_open(f, path, FA_READ) != FR_OK) {
+    if (f == NULL || f_open(f, raw_path, FA_READ) != FR_OK) {
         heap_caps_free(f);
         return -1;
     }

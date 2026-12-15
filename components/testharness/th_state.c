@@ -13,6 +13,7 @@
 #include "menusys.h"
 #include "menu_types.h"
 #include "menu.h"
+#include "menu_playview.h"
 #include "fileio.h"
 #include "wifi.h"
 #include "display.h"
@@ -160,6 +161,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "trig_edges", te);
         cJSON_AddNumberToObject(o, "trig_short", ts);
         cJSON_AddNumberToObject(o, "fifo_dry", audioFifoDry(v));
+        cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
         if (sp > 0.0f) {                /* Pitch CV on: what it plays */

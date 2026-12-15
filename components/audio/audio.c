@@ -1533,6 +1533,16 @@ void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *star
     *end = voice[vid].playback_engine.loop_end;
 }
 
+int audioVoiceFile(int vid, char *path, size_t size, uint32_t *fsize)
+{
+    if (vid < 0 || vid > 1 || size == 0) return -1;
+    xSemaphoreTake(file_mutex[vid], portMAX_DELAY);
+    snprintf(path, size, "%s", audio_files[vid].fname);
+    if (fsize) *fsize = audio_files[vid].fsize;
+    xSemaphoreGive(file_mutex[vid]);
+    return path[0] ? 0 : -1;
+}
+
 int audioGetSlice(int vid, int *count)
 {
     if (count) *count = slice_n[vid];

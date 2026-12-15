@@ -25,7 +25,8 @@ typedef enum{
     EV_UPDATE_V0_POS,
     EV_UPDATE_V1_POS,
     EV_SCREENSAVER_START,       // start the screensaver now (test harness)
-    EV_SCREENSAVER_STOP         // end it, the next encoder input counts (test harness)
+    EV_SCREENSAVER_STOP,        // end it, the next encoder input counts (test harness)
+    EV_WAVE_READY               // a voice's play screen waveform is worked out (event_data: the voice)
 } ui_ev_t;
 
 typedef struct{

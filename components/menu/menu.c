@@ -18,6 +18,7 @@
 #include "esp_log.h"
 #include "audio.h"
 #include "menutft.h"
+#include "menu_playview.h"
 #include "menu_utils.h"
 #include "menu_types.h"
 #include "audio_luts.h"
@@ -98,9 +99,11 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
     switch(event){
         case EV_ENTERED_MENU:
             menuTFTSelectMainMenu(main_tab, 0);
-            menuTFTUpdatePlayState(0, -1);
-            menuTFTUpdatePlayState(1, -1);
-            menuTFTPrintCurrentSettings(current_bank, current_preset_name, data);
+            menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
+            playViewRefresh();                      // a slot may have changed
+            break;
+        case EV_WAVE_READY:
+            playViewDraw((int)(intptr_t)event_data);
             break;
         case EV_FWD:
             main_tab++;
@@ -3687,6 +3690,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     mode_queue_v1 = _mode_queue_v1;
     m_event_queue = matrix_event_queue;
     ui_ev_queue = ev_queue;
+    playViewInit(ev_queue);
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();

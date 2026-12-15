@@ -26,6 +26,7 @@
 #include "ff.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "menu_playview.h"
 #include <math.h>
 
 //definitions for element highlighting and selection
@@ -1467,31 +1468,24 @@ void menuTFTInitAdsrCurve(){
     resetPrevCurve(prevAdsrPoints);
 }
 
-void menuTFTPrintCurrentSettings(char* bank, char* preset, param_data_t* data){
+// the main menu's play screen: per voice its play mode and its sound's waveform, with the
+// playhead (menu_playview.c)
+void menuTFTPrintCurrentSettings(param_data_t* data){
     TFT_saveClipWin();
+    TFT_resetclipwin();
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
-    int x = 4, x_incr = _width/2, y = 8, y_incr = TFT_getfontheight() + 24;
     char buf[64];
-
-    TFT_setclipwin(0, TFT_getfontheight()+9 + y, x_incr, 80);
-    TFT_print("Current bank:", CENTER, 8);
-    TFT_print(bank, (x_incr/2) - TFT_getStringWidth(bank) / 2, TFT_getfontheight() + 8 + 4);
-
+    for(int v = 0; v < 2; v++){
+        int y = playViewLabelY(v);
+        snprintf(buf, sizeof(buf), "Voice: %d", v);
+        TFT_print(buf, 10, y);
+        snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
+        TFT_print(buf, TFT_getStringWidth("Voice: 0") + 40, y);
+    }
     TFT_restoreClipWin();
-    TFT_setclipwin(x_incr, TFT_getfontheight()+9 + y, _width, 80);
-    TFT_print("Current preset:", CENTER, 8);
-    TFT_print(preset, (x_incr/2) - TFT_getStringWidth(preset) / 2, TFT_getfontheight() + 8 + 4);
-
-    TFT_restoreClipWin();
-    TFT_print("Voice: 0", 10, 104);
-    snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[0].play_state.mode]);
-    TFT_print(buf, TFT_getStringWidth("Voice: 0") + 40, 104);    
-
-    TFT_print("Voice: 1", 10, 159);
-    snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[1].play_state.mode]);
-    TFT_print(buf, TFT_getStringWidth("Voice: 1") + 40, 159);    
-
+    playViewDraw(0);
+    playViewDraw(1);
 }
 
 void menuTFTPrintCurrentPresetSettings(char* title, char* data){
@@ -1725,12 +1719,7 @@ int printSubStringIfTooWide(char *s, int x, int y, int pos){
 
 
 void menuTFTUpdatePlayState(int vid, int state){
-    static int p_state[2] = {0, 0};
-    if(p_state[vid] == state && state != -1) return; // -1 for re-drawing last position
-    if(state == -1) state = p_state[vid];
-    TFT_fillRect(10, 120 + 55 * vid, 301, 20, (color_t){32, 32, 48});
-    TFT_drawFastVLine(10 + state, 120 + 55 * vid, 20, TFT_WHITE);
-    p_state[vid] = state;
+    playViewPlayhead(vid, state);   // -1: where it was
 }
 
 void menuTFTPrintInputError(char* s){

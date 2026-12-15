@@ -1265,6 +1265,10 @@ def main():
     res = r.do("tab:play idle press idle fwd:4 press fwd:2 press idle long idle long idle long idle "   # Pitch CV: V/oct
                f"cv:1={Z1 + 2 * K1} wait:100 state")
     v0 = (res.states[-1]["voices"][0] if res and res.states else {})
+    # the play screen's waveform of the new sound: worked out in the background (its peak
+    # file made from the RAW), the task looks once a second
+    res = r.do("tab:play idle wait:2500 state")
+    waves = [v.get("wave") for v in (res.states[-1]["voices"] if res and res.states else [])]
 
     def freq_at(v):
         res = r.do(f"cv:1={round(Z1 + K1 * v)} wait:200 rec:1500 freq")
@@ -1346,6 +1350,7 @@ def main():
     check(shown and alive, f"a USR RAW without its JSN shows in the User browser, which goes on past it ({shown}, {alive})")
     check(code == 200 and found and v0.get("speed") is not None,
           f"a 220 Hz tone in slot 1, Voice 0's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")
+    check(waves[:1] == [True], f"the play screen shows voct_tone's waveform (voices' waveforms {waves})")
     check(15 < cents(before[2], before[1]) - 1200 < 35,
           f"uncalibrated, this module's octave is about 24 cents too wide ({cents(before[2], before[1]) - 1200:+.1f} cents)")
     check(cal.get("message") == "Saved" and cal.get("zero") == [Z1, 836, 2048, 2048]

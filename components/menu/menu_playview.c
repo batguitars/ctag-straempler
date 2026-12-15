@@ -1,0 +1,176 @@
+// menu_playview.c: the play screen's waveforms (the main menu). Each voice's sound is drawn
+// across its panel and the playhead moves over it. The columns come from the sound's peak
+// file (/USR/<name>.PKS, or /RAW/<id>.PKS for a Freesound sound: wave.h), which a background
+// task makes once from the RAW when it is missing or does not match the RAW's length. The
+// task works out the columns; the UI task draws them (the TFT library is not thread-safe),
+// told by EV_WAVE_READY.
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <stdint.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "esp_log.h"
+#include "tft.h"
+#include "audio.h"
+#include "wave.h"
+#include "ui_events.h"
+#include "menu_playview.h"
+
+#define PV_X 10
+#define PV_COLS 301             // as the playhead's positions (audio.c: position_on_bar, 0-300)
+#define PV_H 76
+static const int pv_y[2] = {46, 148};
+
+static const color_t PV_BG = {32, 32, 48};
+static const color_t PV_WAVE = {90, 150, 210};
+static const color_t PV_MID = {60, 70, 90};
+
+typedef struct {
+    char path[96];              // the file the columns are of ("" none)
+    uint32_t fsize;
+    int ready;                  // the columns are there
+    int16_t mins[PV_COLS], maxs[PV_COLS];
+    int peak;                   // the largest magnitude, for the scale
+    int pos;                    // where the playhead is drawn (-1 none)
+} pv_t;
+
+static pv_t pv[2] = {{.pos = -1}, {.pos = -1}};
+static SemaphoreHandle_t pv_lock;
+static TaskHandle_t pv_task_h;
+static QueueHandle_t pv_ui_queue;
+static const char *TAG = "PLAYVIEW";
+
+// ---- the background task
+
+static void pv_post(int vid)
+{
+    ui_ev_ts_t ev = {.event = EV_WAVE_READY, .event_data = (void *)(intptr_t)vid};
+    if (pv_ui_queue) xQueueSend(pv_ui_queue, &ev, 0);
+}
+
+// the columns of path (fsize bytes) into mins/maxs; 0 on success
+static int pv_columns(const char *path, uint32_t fsize, int16_t *mins, int16_t *maxs)
+{
+    size_t n = strlen(path);
+    if (n < 5 || n >= 96 || strcasecmp(path + n - 4, ".RAW") != 0) return -1;
+    char pks[96];
+    snprintf(pks, sizeof(pks), "%.*s.PKS", (int)(n - 4), path);
+    uint32_t frames = fsize / 4;
+    wave_peaks_t p;
+    if (wave_peaks_load_path(pks, &p) != 0 || p.frames != frames) {
+        wave_peaks_free(&p);
+        ESP_LOGI(TAG, "Making the peaks of %s", path);
+        if (wave_peaks_build_path(path, pks, NULL) != 0 || wave_peaks_load_path(pks, &p) != 0) return -1;
+    }
+    int r = wave_columns_path(path, &p, 0, frames, PV_COLS, mins, maxs);
+    wave_peaks_free(&p);
+    return r;
+}
+
+static void pv_task(void *arg)
+{
+    static int16_t mins[PV_COLS], maxs[PV_COLS];
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));     // asked, or once a second: a slot changed
+        for (int vid = 0; vid < 2; vid++) {
+            char path[96];
+            uint32_t fsize = 0;
+            if (audioVoiceFile(vid, path, sizeof(path), &fsize) != 0 || fsize < 4) path[0] = '\0';
+            xSemaphoreTake(pv_lock, portMAX_DELAY);
+            int same = strcmp(path, pv[vid].path) == 0 && fsize == pv[vid].fsize;
+            xSemaphoreGive(pv_lock);
+            if (same) continue;
+            int ok = path[0] && pv_columns(path, fsize, mins, maxs) == 0;
+            int peak = 1024;            // a quiet sound is drawn larger, noise not to full height
+            for (int c = 0; ok && c < PV_COLS; c++) {
+                if (mins[c] > maxs[c]) continue;
+                if (-mins[c] > peak) peak = -mins[c];
+                if (maxs[c] > peak) peak = maxs[c];
+            }
+            xSemaphoreTake(pv_lock, portMAX_DELAY);
+            snprintf(pv[vid].path, sizeof(pv[vid].path), "%s", path);
+            pv[vid].fsize = fsize;
+            pv[vid].ready = ok;
+            pv[vid].peak = peak;
+            if (ok) {
+                memcpy(pv[vid].mins, mins, sizeof(mins));
+                memcpy(pv[vid].maxs, maxs, sizeof(maxs));
+            }
+            xSemaphoreGive(pv_lock);
+            pv_post(vid);
+        }
+    }
+}
+
+void playViewInit(QueueHandle_t ui_queue)
+{
+    pv_ui_queue = ui_queue;
+    pv_lock = xSemaphoreCreateMutex();
+    // below the UI (11) and the voices' readers (22): it reads a whole RAW once per sound
+    xTaskCreatePinnedToCore(pv_task, "playview", 4096, NULL, 3, &pv_task_h, 0);
+}
+
+void playViewRefresh(void)
+{
+    if (pv_task_h) xTaskNotifyGive(pv_task_h);
+}
+
+int playViewReady(int vid)
+{
+    return vid >= 0 && vid < 2 && pv[vid].ready;
+}
+
+// ---- drawing (UI task)
+
+// column c of voice vid: background, the centre line, the waveform (pv_lock held)
+static void pv_draw_column(int vid, int c)
+{
+    int x = PV_X + c, y0 = pv_y[vid], mid = y0 + PV_H / 2, half = PV_H / 2 - 2;
+    TFT_drawFastVLine(x, y0, PV_H, PV_BG);
+    if (!pv[vid].ready || pv[vid].mins[c] > pv[vid].maxs[c]) {
+        TFT_drawPixel(x, mid, PV_MID, 0);
+        return;
+    }
+    int top = mid - pv[vid].maxs[c] * half / pv[vid].peak;
+    int bot = mid - pv[vid].mins[c] * half / pv[vid].peak;
+    if (top < y0) top = y0;
+    if (bot > y0 + PV_H - 1) bot = y0 + PV_H - 1;
+    TFT_drawFastVLine(x, top, bot - top + 1, PV_WAVE);
+}
+
+void playViewDraw(int vid)
+{
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    TFT_saveClipWin();          // the library draws relative to the clip window
+    TFT_resetclipwin();
+    TFT_fillRect(PV_X, pv_y[vid], PV_COLS, PV_H, PV_BG);
+    for (int c = 0; c < PV_COLS; c++) pv_draw_column(vid, c);
+    if (pv[vid].pos >= 0) TFT_drawFastVLine(PV_X + pv[vid].pos, pv_y[vid], PV_H, TFT_WHITE);
+    TFT_restoreClipWin();
+    xSemaphoreGive(pv_lock);
+}
+
+void playViewPlayhead(int vid, int pos)
+{
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    if (pos >= PV_COLS) pos = PV_COLS - 1;
+    if (pos >= 0 && pos == pv[vid].pos) return;           // unchanged: nothing to draw
+    if (pos < 0) pos = pv[vid].pos < 0 ? 0 : pv[vid].pos;   // -1: draw it where it was
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    TFT_saveClipWin();
+    TFT_resetclipwin();
+    if (pv[vid].pos >= 0 && pv[vid].pos != pos) pv_draw_column(vid, pv[vid].pos);
+    pv[vid].pos = pos;
+    TFT_drawFastVLine(PV_X + pos, pv_y[vid], PV_H, TFT_WHITE);
+    TFT_restoreClipWin();
+    xSemaphoreGive(pv_lock);
+}
+
+int playViewLabelY(int vid)
+{
+    return pv_y[vid] - 18;
+}

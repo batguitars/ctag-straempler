@@ -19,8 +19,9 @@ Currently flashed: the **test build of `255a022`** (2026-12-15: the playback-jum
 the resampler for any speed with anti-aliasing on, `sdread`, `blocktime`); before it the
 published release `bleeding-edge-e8f81f1` (2026-12-14). The card holds the module's CV
 calibration (CVCAL.JSN). On 2026-12-15 the module was out of WiFi range (not connected).
-Then, for tests, three-octave test builds (`PB_MAX_OCTAVES=3`, then also `PB_ANTIALIAS=0`:
-**flashed now**); the USB serial adapter
+Then, for tests, three-octave test builds (`PB_MAX_OCTAVES=3`, then also
+`PB_ANTIALIAS=0`); then (**flashed now**) the test build with the play screen's
+waveforms (the play screen's commit); the USB serial adapter
 dropped out once after flashing it (the module kept running; replugging the cable fixed
 it). The test
 build: `idf.py -B build-test ... flash` (see `sdkconfig.test`).
@@ -87,6 +88,27 @@ header and a size field equal to the file's length.
   left. Found: GET answered 500, as plain `malloc` takes only internal RAM in this
   firmware (`CONFIG_SPIRAM_USE_CAPS_ALLOC`); the 230 KB buffer now comes from PSRAM.
   The card has no logo again, as before the test; release build flashed (web page 200).
+
+- **Play screen waveforms** (2026-12-15, the user's request; on the module as a test
+  build; full CI passed, 217 checks with the new one): the main menu's play screen no longer shows the bank and
+  preset; each voice has a waveform panel (301 x 76 pixels) of its sound with the
+  playhead moving across it (the position the file reader reports, as the old bar did).
+  `components/menu/menu_playview.c`: a background task (priority 3, core 0) looks once a
+  second (and on entering the screen) at each voice's file (`audioVoiceFile`), loads its
+  peak file or makes it once from the RAW (`/USR/<name>.PKS`, or `/RAW/<id>.PKS` for a
+  Freesound sound, remade when its length does not match the RAW), works out 301
+  columns (`wave_columns_path`) and tells the UI (`EV_WAVE_READY`), which draws (the TFT
+  library is not thread-safe). Each sound is scaled to its own peak (at least 1/32 of
+  full scale). Moving the playhead redraws only the column it leaves. `wave.c`'s peak
+  functions gained path versions (`wave_peaks_load_path`, `_build_path`, `_write_path`,
+  `wave_columns_path`). Harness `state`: each voice's `wave` (its waveform is ready).
+  - Simulator: both waveforms ready about 0.5 s after boot (a 20 s tone, a drum hit),
+    the playhead moves, the screen redraws cleanly after another menu. On the module, a
+    Freesound sound's peak file is made once: about 4 s for a 14.6 MB RAW (estimate,
+    from `sdread`'s 4 MB/s), in the background.
+  - Module (2026-12-15, test build): at the first boot `/RAW/865371.PKS` (14.6 MB RAW)
+    was made in 4.6 s (from 6.3 s after start), the 808 in /USR had its PKS already;
+    `wave` true for both voices.
 
 ## Desktop simulator (`sim/`)
 
