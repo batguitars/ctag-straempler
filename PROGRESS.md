@@ -882,6 +882,23 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   read error fix. GitHub's sim-tests passed on master; the draft's binaries flashed to the
   module first (boots, `bleeding-edge-69ebc34-2-g2498f1`, CV calibration loaded); the
   module runs it.
+- **Synth plan step 3a (2026-12-15, `synth-engines`): one code path for both voices.**
+  `audio.c` (-111 lines): one `file_reader_task` started per voice (its index as the
+  argument; its buffers `audio_buffers[vid*3..]`), `buf_count[2]` for b1/b2, the
+  notification bits as `BIT_VOICE(v)`, `BIT_VOICE_RETRIG(v)`, `BIT_VOICE_TRIG(v)`; the
+  queues and task handles as arrays; `mtx_dst(vid, MTX_V0_...)` for every voice's matrix
+  destination (a static assert keeps voice 1's in voice 0's order); `resetBufferToStart`,
+  `fill_FiFo`, `process_next_audio_block` without per-voice handles; each voice computes
+  only its own modulations (they used to compute both voices' and use one). The public
+  interface (`initAudio`, the menus) unchanged. **Bug fixed with it:** voice 2's filter
+  width followed the matrix destination V0 F. Width, not V1 F. Width (in the simulator,
+  CV 3 on V1 F. Width: before, voice 2's level stayed at RMS 1232; now 1232 -> 5747).
+  CI phase 18 checks it.
+  Full CI: all 229 checks passed. Module (test build, 2026-12-15), `blocktime` with both
+  voices at speed 4: no effects 306-307 us (before 304); everything on (voice effects,
+  delay, External In) 497 us avg, max 604-647 (before 490, 604-663). So no saving: about
+  7 us (1.4 %) more with everything on, steady across runs; likely code placement (the
+  same work), to look at when the effects are measured one by one.
 - **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
   branch; `recording` and `master` carry this work.
 

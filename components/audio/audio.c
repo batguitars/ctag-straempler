@@ -33,14 +33,12 @@
 
 #define DIR_FWD 0
 #define DIR_BWD 1
-#define BIT_VOICE0 0x01
-#define BIT_VOICE1 0x02
-// notification bits of file_manipulation_task (its own notification value, so they don't
-// clash with the file reader task bits above); one bit per voice: 1 << vid
-#define BIT_VOICE_0_TRIG 0x01
-#define BIT_VOICE_1_TRIG 0x02
-#define BIT_VOICE0_RETRIG 0x08
-#define BIT_VOICE1_RETRIG 0x10
+// a voice's file reader task's notification bits: the buffer in use is empty; play the
+// sound from its start again
+#define BIT_VOICE(v) (0x01 << (v))
+#define BIT_VOICE_RETRIG(v) (0x08 << (v))
+// file_manipulation_task's (its own notification value): read the voice's first buffer again
+#define BIT_VOICE_TRIG(v) (0x01 << (v))
 #define BIT_CONTROL_DATA 0x04
 #define SAMPLE_RATE 44100
 #define FRACTION_MASK 0x1ff
@@ -102,24 +100,20 @@ static void slice_own_first_buffer(int vid);
 int controlData[3][8];
 
 static QueueHandle_t control_queue = NULL;
-static QueueHandle_t ui_parameter_queue_v0 = NULL;
-static QueueHandle_t ui_parameter_queue_v1 = NULL;
+static QueueHandle_t ui_parameter_queue[2] = {NULL};
 static QueueHandle_t effect_parameter_queue = NULL;
-static QueueHandle_t playbackspeed_state_queue_v0 = NULL;
-static QueueHandle_t playbackspeed_state_queue_v1 = NULL;
-static QueueHandle_t mode_handle_v0 = NULL;
-static QueueHandle_t mode_handle_v1 = NULL;
+static QueueHandle_t playbackspeed_state_queue[2] = {NULL};
+static QueueHandle_t mode_handle[2] = {NULL};
 static QueueHandle_t m_event_queue = NULL;
 static QueueHandle_t ui_ev_queue = NULL;
 
 // reload task handles
-static TaskHandle_t file_reader_task_1_handle = NULL;
-static TaskHandle_t file_reader_task_2_handle = NULL;
+static TaskHandle_t file_reader_task_handle[2] = {NULL};
 static TaskHandle_t audio_task_h;
 static SemaphoreHandle_t counter_mutex[2] = {NULL};
 static SemaphoreHandle_t file_mutex[2] = {NULL};
 static SemaphoreHandle_t buffer_mutex[2] = {NULL};
-static uint32_t b1 = 0, b2 = 0;
+static uint32_t buf_count[2];  // a voice's buffer switches since the sound's start: the next of its two
 TaskHandle_t file_manipulation_task_handle = NULL;
 
 // trig mode, usin stdatomic here as the variable may be changed from another thread / core
@@ -127,8 +121,20 @@ atomic_bool trigModeLatch[2] = {false, false};
 
 void trigger_buffer_reload(int vid, TaskHandle_t *handle)
 {
-    xTaskNotify(*handle, 1 << vid, eSetBits); // BIT_VOICE_0_TRIG / BIT_VOICE_1_TRIG
+    xTaskNotify(*handle, BIT_VOICE_TRIG(vid), eSetBits);
 }
+
+// A matrix destination of voice vid, from voice 0's: the voices' destinations are in the
+// same order (MTX_V0_VOLUME .. MTX_V0_MODE_LEND, then voice 1's), the slices at the end
+static inline int mtx_dst(int vid, matrix_param_t v0)
+{
+    if (v0 == MTX_V0_SLICE)
+        return MTX_V0_SLICE + vid;
+    return v0 + vid * (MTX_V1_VOLUME - MTX_V0_VOLUME);
+}
+_Static_assert(MTX_V1_MODE_LEND - MTX_V0_MODE_LEND == MTX_V1_VOLUME - MTX_V0_VOLUME &&
+               MTX_V1_PB_SPEED - MTX_V0_PB_SPEED == MTX_V1_VOLUME - MTX_V0_VOLUME &&
+               MTX_V1_SLICE == MTX_V0_SLICE + 1, "the matrix destinations: voice 1's follow voice 0's in the same order");
 
 // playback position scaled to the 300 px wide position bar; safe for empty/tiny files
 static inline int position_on_bar(const audio_f_t *f)
@@ -145,11 +151,17 @@ static volatile uint8_t reader_stage[2];
 static volatile uint32_t reader_wakes[2], reader_switches[2], reader_stale[2], reader_retrigs[2];
 static volatile uint8_t manip_stage;            // the file manipulation task: 0 waiting, 1 voice 0's first buffer, 2 voice 1's
 
-static void file_reader_task_1(void *pvParams)
+// A voice's file reader (one task per voice, its index as the argument): reads the next
+// buffer when the one in use is empty, and the sound's start again on a restart. The
+// voice's buffers: audio_buffers[vid * 3] its first (the sound's start, ready for a
+// trigger), then the two it reads into in turn.
+static void file_reader_task(void *pvParams)
 {
+    const int vid = (int)(intptr_t)pvParams;
+    audio_b_t *bufs = &audio_buffers[vid * 3];
     uint32_t uxBits;
     ui_ev_ts_t ev;
-    
+
     for (;;)
     {
         // wait for need to switch buffers
@@ -158,129 +170,59 @@ static void file_reader_task_1(void *pvParams)
                         &uxBits,        /* Notified value pass out in
                                               ulNotifiedValue. */
                         portMAX_DELAY); /* Block indefinitely. */
-        reader_wakes[0]++;
+        reader_wakes[vid]++;
 
         // switch audio buffers
-        //
-
-        if (uxBits & BIT_VOICE0)
+        if (uxBits & BIT_VOICE(vid))
         {
-            reader_stage[0] = RS_BUF_LOCK;
-            xSemaphoreTake(buffer_mutex[0], portMAX_DELAY);
+            reader_stage[vid] = RS_BUF_LOCK;
+            xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
             // a stale request: fill_FiFo asks again every block while the current buffer is
             // empty, so a request can arrive after this task has already switched; switching
             // again would skip the rest of the new buffer (heard as a jump). Switch only when
             // the buffer in use really is empty
-            if (voice[0].voice_buffer->len > 0)
+            if (voice[vid].voice_buffer->len > 0)
             {
-                reader_stale[0]++;
-                xSemaphoreGive(buffer_mutex[0]);
+                reader_stale[vid]++;
+                xSemaphoreGive(buffer_mutex[vid]);
             }
             else
             {
-                reader_switches[0]++;
-                reader_stage[0] = RS_COUNTER;
-                xSemaphoreTake(counter_mutex[0], portMAX_DELAY);
-                voice[0].voice_buffer = &audio_buffers[(b1++ % 2) + 1];
-                int buf_num = ((b1) % 2) + 1;
-                xSemaphoreGive(counter_mutex[0]);
-                xSemaphoreGive(buffer_mutex[0]);  
-                ev.event = EV_UPDATE_V0_POS;
-                ev.event_data = (void*) position_on_bar(&audio_files[0]);
-                xQueueSend(ui_ev_queue, &ev, 0); 
-                reader_stage[0] = RS_READ;
+                reader_switches[vid]++;
+                reader_stage[vid] = RS_COUNTER;
+                xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
+                voice[vid].voice_buffer = &bufs[(buf_count[vid]++ % 2) + 1];
+                int buf_num = (buf_count[vid] % 2) + 1;
+                xSemaphoreGive(counter_mutex[vid]);
+                xSemaphoreGive(buffer_mutex[vid]);
+                ev.event = vid ? EV_UPDATE_V1_POS : EV_UPDATE_V0_POS;
+                ev.event_data = (void*) position_on_bar(&audio_files[vid]);
+                xQueueSend(ui_ev_queue, &ev, 0);
+                reader_stage[vid] = RS_READ;
                 int64_t th_t0 = TH_SD_READ_START();
-                fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);
-                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench     
+                fill_audio_buffer(&voice[vid].playback_engine, &bufs[buf_num], &audio_files[vid], &file_mutex[vid]);
+                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
             }
         }
 
         // refill buffers when sample is retriggered
-        if (uxBits & BIT_VOICE0_RETRIG)
+        if (uxBits & BIT_VOICE_RETRIG(vid))
         {
-            reader_retrigs[0]++;
-            reader_stage[0] = RS_RT_COUNTER;
-            xSemaphoreTake(counter_mutex[0], portMAX_DELAY);
-            b1 = 0;
-            xSemaphoreGive(counter_mutex[0]);
-            reader_stage[0] = RS_RT_BUF;
-            xSemaphoreTake(buffer_mutex[0], portMAX_DELAY);
-            voice[0].voice_buffer = &audio_buffers[0];
-            voice[0].voice_buffer->rpos = 0;
-            slice_first_buffer(0);
-            xSemaphoreGive(buffer_mutex[0]);
-            reader_stage[0] = RS_RT_JUMP;
-            jump_to_start(&voice[0].playback_engine, &audio_buffers[0], &audio_buffers[1], &audio_files[0], &file_mutex[0]);
+            reader_retrigs[vid]++;
+            reader_stage[vid] = RS_RT_COUNTER;
+            xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
+            buf_count[vid] = 0;
+            xSemaphoreGive(counter_mutex[vid]);
+            reader_stage[vid] = RS_RT_BUF;
+            xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
+            voice[vid].voice_buffer = &bufs[0];
+            voice[vid].voice_buffer->rpos = 0;
+            slice_first_buffer(vid);
+            xSemaphoreGive(buffer_mutex[vid]);
+            reader_stage[vid] = RS_RT_JUMP;
+            jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid]);
         }
-        reader_stage[0] = RS_WAIT;
-    }
-}
-
-static void file_reader_task_2(void *pvParams)
-{
-    uint32_t uxBits;
-    ui_ev_ts_t ev;
-
-    for (;;)
-    {
-        // wait for need to switch buffers
-        xTaskNotifyWait(0x00,           /* Don't clear any notification bits on entry. */
-                        ULONG_MAX,      /* Reset the notification value to 0 on exit. */
-                        &uxBits,        /* Notified value pass out in
-                                              ulNotifiedValue. */
-                        portMAX_DELAY); /* Block indefinitely. */
-        reader_wakes[1]++;
-
-        // switch audio buffers
-        if (uxBits & BIT_VOICE1)
-        {
-            reader_stage[1] = RS_BUF_LOCK;
-            xSemaphoreTake(buffer_mutex[1], portMAX_DELAY);
-            // a stale request: fill_FiFo asks again every block while the current buffer is
-            // empty, so a request can arrive after this task has already switched; switching
-            // again would skip the rest of the new buffer (heard as a jump). Switch only when
-            // the buffer in use really is empty
-            if (voice[1].voice_buffer->len > 0)
-            {
-                reader_stale[1]++;
-                xSemaphoreGive(buffer_mutex[1]);
-            }
-            else
-            {
-                reader_switches[1]++;
-                reader_stage[1] = RS_COUNTER;
-                xSemaphoreTake(counter_mutex[1], portMAX_DELAY);
-                voice[1].voice_buffer = &audio_buffers[(b2++ % 2) + 4];
-                int buf_num = ((b2) % 2) + 4;
-                xSemaphoreGive(counter_mutex[1]);  
-                xSemaphoreGive(buffer_mutex[1]);    
-                ev.event = EV_UPDATE_V1_POS;
-                ev.event_data = (void*) position_on_bar(&audio_files[1]);
-                xQueueSend(ui_ev_queue, &ev, 0); 
-                reader_stage[1] = RS_READ;
-                int64_t th_t0 = TH_SD_READ_START();
-                fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]);
-                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench 
-            }
-        }
-
-        if (uxBits & BIT_VOICE1_RETRIG)
-        {
-            reader_retrigs[1]++;
-            reader_stage[1] = RS_RT_COUNTER;
-            xSemaphoreTake(counter_mutex[1], portMAX_DELAY);
-            b2 = 0;
-            xSemaphoreGive(counter_mutex[1]);
-            reader_stage[1] = RS_RT_BUF;
-            xSemaphoreTake(buffer_mutex[1], portMAX_DELAY);
-            voice[1].voice_buffer = &audio_buffers[3];
-            voice[1].voice_buffer->rpos = 0;
-            slice_first_buffer(1);
-            xSemaphoreGive(buffer_mutex[1]);
-            reader_stage[1] = RS_RT_JUMP;
-            jump_to_start(&voice[1].playback_engine, &audio_buffers[3], &audio_buffers[4], &audio_files[1], &file_mutex[1]);
-        }
-        reader_stage[1] = RS_WAIT;
+        reader_stage[vid] = RS_WAIT;
     }
 }
 
@@ -297,24 +239,20 @@ static void file_manipulation_task(void *pvParams)
                                               ulNotifiedValue. */
                         portMAX_DELAY); /* Block indefinitely. */
 
-        if (uxBits & BIT_VOICE_0_TRIG)
+        for (int vid = 0; vid < 2; vid++)
         {
-            manip_stage = 1;
-            slice_own_first_buffer(0);
-            refill_first_buf(&voice[0].playback_engine, &audio_buffers[0], &audio_files[0], &file_mutex[0]);
-        }
-
-        if (uxBits & BIT_VOICE_1_TRIG)
-        {
-            manip_stage = 2;
-            slice_own_first_buffer(1);
-            refill_first_buf(&voice[1].playback_engine, &audio_buffers[3], &audio_files[1], &file_mutex[1]);
+            if (uxBits & BIT_VOICE_TRIG(vid))
+            {
+                manip_stage = vid + 1;
+                slice_own_first_buffer(vid);
+                refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid * 3], &audio_files[vid], &file_mutex[vid]);
+            }
         }
         manip_stage = 0;
     }
 }
 
-static inline void resetBufferToStart(int vid, TaskHandle_t *file_reader_task_handle)
+static inline void resetBufferToStart(int vid)
 {
     if (voice[vid].playback_engine.mode == SLICE && slice_n[vid] > 0)
     {
@@ -334,7 +272,7 @@ static inline void resetBufferToStart(int vid, TaskHandle_t *file_reader_task_ha
     }
 
     fifo_drop_samples(&voice_fifos[vid], voice_fifos[vid].size - voice_fifos[vid].free_slots);
-    xTaskNotify(*file_reader_task_handle, 1 << (vid + 3), eSetBits);
+    xTaskNotify(file_reader_task_handle[vid], BIT_VOICE_RETRIG(vid), eSetBits);
 }
 
 #if PB_ANTIALIAS
@@ -353,7 +291,7 @@ static void pitch_init(int vid)
 #endif
 }
 
-static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
+static inline void fill_FiFo(int vid)
 {
 
     fifo_t *fifo = &voice_fifos[vid];
@@ -379,14 +317,7 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
         voice_buf->len -= (num_samples_old_buf * 4);                                          // len stored in bytes
         voice_buf->rpos += (num_samples_old_buf * 4);                                         // rpos stored in bytes
         xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
-        if (vid) // voice 2
-        {
-            temp_buf = &audio_buffers[((b2) % 2) + 4]; //switch temp to next buffer
-        }
-        else // voice 1
-        {
-            temp_buf = &audio_buffers[((b1) % 2) + 1]; // switch temp to next buffer
-        }
+        temp_buf = &audio_buffers[vid * 3 + (buf_count[vid] % 2) + 1]; // the voice's next buffer
         xSemaphoreGive(counter_mutex[vid]);
         // the next buffer can be short (end marker / end of file): never take more than it
         // holds, len is unsigned and would wrap, sending later reads past the buffer
@@ -401,7 +332,7 @@ static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
     xSemaphoreGive(buffer_mutex[vid]);
 
     if (voice_buf->len <= 0) // check if we need to switch buffer pointers for next run
-        xTaskNotify(*file_reader_task_handle, 1 << vid, eSetBits);
+        xTaskNotify(file_reader_task_handle[vid], BIT_VOICE(vid), eSetBits);
 }
 
 // Pitch CV (CV 1 for voice 0, CV 2 for voice 1): V/oct through the jack's calibration
@@ -606,15 +537,7 @@ static float modulatePitchParams(int vid, uint16_t *ctrl_data)
 {
     float pitch_increment = 0.0;
 
-    switch (vid)
-    {
-    case 0:
-        pitch_increment = modulate_pitch(vid, MTX_V0_PB_SPEED, ctrl_data);
-        break;
-    case 1:
-        pitch_increment = modulate_pitch(vid, MTX_V1_PB_SPEED, ctrl_data);
-        break;
-    }
+    pitch_increment = modulate_pitch(vid, mtx_dst(vid, MTX_V0_PB_SPEED), ctrl_data);
     return pitch_increment;
 }
 
@@ -635,7 +558,7 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
                                              "retrig_counter_lock", "retrig_buffer_lock", "retrig_jump"};
     memset(d, 0, sizeof(*d));
     if (vid < 0 || vid > 1) return;
-    TaskHandle_t t = vid ? file_reader_task_2_handle : file_reader_task_1_handle;
+    TaskHandle_t t = file_reader_task_handle[vid];
     d->stage = reader_stage[vid] < RS_N ? stages[reader_stage[vid]] : "?";
     d->task_state = t ? (int)eTaskGetState(t) : -1;
     d->wakes = reader_wakes[vid];
@@ -650,7 +573,7 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->buf_len = voice[vid].voice_buffer->len;
     d->buf_rpos = voice[vid].voice_buffer->rpos;
     for (int i = 0; i < 3; i++) d->bufs_len[i] = audio_buffers[vid * 3 + i].len;
-    d->b = vid ? b2 : b1;
+    d->b = buf_count[vid];
     d->fifo_free = voice_fifos[vid].free_slots;
     d->fifo_size = voice_fifos[vid].size;
     d->adsr_state = voice[vid].adsr.adsr_state;
@@ -1010,28 +933,24 @@ static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 
     for(size_t i = 2; i < 8; i++)
     {
-        if((matrix[i].dst == MTX_V0_ADSR_ATTACK && vid == 0) || 
-           (matrix[i].dst == MTX_V1_ADSR_ATTACK && vid == 1))
+        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_ATTACK))
         {
             voice[vid].adsr.attack_time = modulate_unipolar(ui_params[vid].attack_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
             time_value_modulated = true;
         }
 
-        if((matrix[i].dst == MTX_V0_ADSR_DECAY && vid == 0) || 
-           (matrix[i].dst == MTX_V1_ADSR_DECAY && vid == 1))
+        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_DECAY))
         {
             voice[vid].adsr.decay_time = modulate_unipolar(ui_params[vid].decay_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
             time_value_modulated = true;
         }
 
-        if((matrix[i].dst == MTX_V0_ADSR_SUSTAIN && vid == 0) || 
-           (matrix[i].dst == MTX_V1_ADSR_SUSTAIN && vid == 1))
+        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_SUSTAIN))
         {
             voice[vid].adsr.sustain_level = modulate_unipolar(ui_params[vid].sustain_level, 100, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 0.01f;
         }
 
-        if((matrix[i].dst == MTX_V0_ADSR_RELEASE && vid == 0) || 
-           (matrix[i].dst == MTX_V1_ADSR_RELEASE && vid == 1))
+        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_RELEASE))
         {
             voice[vid].adsr.release_time = modulate_unipolar(ui_params[vid].release_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
             time_value_modulated = true;
@@ -1056,22 +975,19 @@ static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
 
     for (size_t i = 2; i < 8; i++)
     {
-        if ((matrix[i].dst == MTX_V0_MODE_START && vid == 0) ||
-            (matrix[i].dst == MTX_V1_MODE_START && vid == 1))
+        if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_START))
         {
             temp_sample_start = (uint32_t)modulate_unipolar(ui_params[vid].sample_start, fsize, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
             temp_sample_start /= 4;
             temp_sample_start *= 4;
         }
-        else if ((matrix[i].dst == MTX_V0_MODE_LSTART && vid == 0) ||
-                 (matrix[i].dst == MTX_V1_MODE_LSTART && vid == 1))
+        else if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_LSTART))
         {
             temp_loop_start = (uint32_t)modulate_unipolar(ui_params[vid].loop_start, fsize, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
             temp_loop_start /= 4;
             temp_loop_start *= 4;
         }
-        else if ((matrix[i].dst == MTX_V0_MODE_LEND && vid == 0) ||
-                 (matrix[i].dst == MTX_V1_MODE_LEND && vid == 1))
+        else if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_LEND))
         {
             temp_loop_end = (uint32_t)modulate_unipolar(ui_params[vid].loop_end, 0, 1.0f - FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
             temp_loop_end /= 4;
@@ -1176,47 +1092,34 @@ static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctr
     }
 }
 
-static void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, QueueHandle_t param_queue, uint16_t *ctrl_data, param_data_t *params, TaskHandle_t *file_reader_task_handle)
+static void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data)
 {
     float left_sample, right_sample;
 
-    if (voice[vid].lowpass_filter->is_active && vid == 0)
-    {
-        modulateFilterParameter(vid, MTX_V0_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V0_FILTER_Q, ctrl_data);
-    }
-
-    if (voice[vid].lowpass_filter->is_active && vid == 1)
-    {
-        modulateFilterParameter(vid, MTX_V1_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V1_FILTER_Q, ctrl_data);
-    }
+    // the voice's own matrix destinations (voice 1's filter width used voice 0's until 2026-12)
+    if (voice[vid].lowpass_filter->is_active)
+        modulateFilterParameter(vid, mtx_dst(vid, MTX_V0_FILTER_BASE), mtx_dst(vid, MTX_V0_FILTER_WIDTH),
+                                mtx_dst(vid, MTX_V0_FILTER_Q), ctrl_data);
 
     modulate_adsr_parameter(vid, ctrl_data);
 
-    float modulateDlySend[2];
-    modulateDlySend[0] = modulateDlySendParameter(vid, MTX_V0_DLY_SEND, ctrl_data);
-    modulateDlySend[1] = modulateDlySendParameter(vid, MTX_V1_DLY_SEND, ctrl_data);
-    float modulateVolume[2];
-    modulateVolume[0] = modulateParameter(MTX_V0_VOLUME, ctrl_data);
-    modulateVolume[1] = modulateParameter(MTX_V1_VOLUME, ctrl_data);
-    float modulatePan[2];
-    modulatePan[0] = modulate_pan(0, MTX_V0_PAN, ctrl_data);
-    modulatePan[1] = modulate_pan(1, MTX_V1_PAN, ctrl_data);
-    float modulateDist[2];
-    modulateDist[0] = modulateParameter(MTX_V0_DIST_DRIVE, ctrl_data);
-    modulateDist[1] = modulateParameter(MTX_V1_DIST_DRIVE, ctrl_data);
+    const float mod_dly_send = modulateDlySendParameter(vid, mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
+    const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
+    const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
+    const float mod_dist = modulateParameter(mtx_dst(vid, MTX_V0_DIST_DRIVE), ctrl_data);
 
     for (int sample = 0; sample < buffer_len / 2; sample++)
     {
         interpolate_buffer(vid, &left_sample, &right_sample, ctrl_data); // get the next samples for processing
         get_next_eg_val(&voice[vid].adsr, &left_sample, &right_sample);  // calculate envelope value for sample
 
-        left_sample *= ui_params[vid].volume * modulateVolume[vid];
-        right_sample *= ui_params[vid].volume * modulateVolume[vid];
+        left_sample *= ui_params[vid].volume * mod_volume;
+        right_sample *= ui_params[vid].volume * mod_volume;
 
         if (ui_params[vid].is_shaper_active)
         { // apply tanh shaper
-            left_sample = fasttanh(ui_params[vid].dist_amp * modulateDist[vid] * left_sample);
-            right_sample = fasttanh(ui_params[vid].dist_amp * modulateDist[vid] * right_sample);
+            left_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * left_sample);
+            right_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * right_sample);
         }
 
         if (voice[vid].lowpass_filter->is_active) // apply lowpass filter
@@ -1225,18 +1128,18 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
             filter_sound(voice[vid].highpass_filter, &left_sample, &right_sample);
 
         // more consistent semantic needed here, compare with previous modulations
-        stereo_balance(modulatePan[vid], &left_sample, &right_sample);
+        stereo_balance(mod_pan, &left_sample, &right_sample);
 
         // todo same semantics as before, i.e. return default ui param in modDlySend
-        dly_send[2 * sample] += left_sample * ui_params[vid].delay_send * modulateDlySend[vid];
-        dly_send[2 * sample + 1] += right_sample * ui_params[vid].delay_send * modulateDlySend[vid];
+        dly_send[2 * sample] += left_sample * ui_params[vid].delay_send * mod_dly_send;
+        dly_send[2 * sample + 1] += right_sample * ui_params[vid].delay_send * mod_dly_send;
 
         buffer[2 * sample] += left_sample * fade(&voice[vid].fade[0]);
         buffer[2 * sample + 1] += right_sample * fade(&voice[vid].fade[1]);
 
         if (voice[vid].fade[0].state == OFF)
         {
-            resetBufferToStart(vid, file_reader_task_handle); // Reset Buffer Pointer to Start
+            resetBufferToStart(vid); // Reset Buffer Pointer to Start
 
             pitch_init(vid);
             reset_filter(voice[vid].highpass_filter);
@@ -1275,8 +1178,8 @@ static void audio_task(void *pvParams)
     // matrix data
     matrix_event_t m_ev;
     // create file interaction tasks
-    xTaskCreate(file_reader_task_1, "file_reader_task", 4096, NULL, 22, &file_reader_task_1_handle);
-    xTaskCreate(file_reader_task_2, "file_reader_task", 4096, NULL, 22, &file_reader_task_2_handle);
+    for (int vid = 0; vid < 2; vid++)
+        xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 22, &file_reader_task_handle[vid]);
     xTaskCreate(file_manipulation_task, "file_manipulation_task", 4096, NULL, 22, &file_manipulation_task_handle);
     // mode control data
     play_state_data_t play_state_data;
@@ -1381,10 +1284,7 @@ static void audio_task(void *pvParams)
             {
                 if (voice[vid].adsr.adsr_state == OFF)
                 {
-                    if (vid)
-                        resetBufferToStart(vid, &file_reader_task_2_handle); // Reset Buffer Pointer to Start
-                    else
-                        resetBufferToStart(vid, &file_reader_task_1_handle); // Reset Buffer Pointer to Start
+                    resetBufferToStart(vid); // Reset Buffer Pointer to Start
 
                     pitch_init(vid);
                     reset_filter(voice[vid].highpass_filter);
@@ -1402,12 +1302,13 @@ static void audio_task(void *pvParams)
             }
         }
 
-        parse_play_state_data(&mode_handle_v1, &play_state_data, &ui_params[1], &file_manipulation_task_handle, &voice[1], &audio_files[1], play_modes, 1);
-        parse_play_state_data(&mode_handle_v0, &play_state_data, &ui_params[0], &file_manipulation_task_handle, &voice[0], &audio_files[0], play_modes, 0);
-        parse_voice_param_data(&ui_parameter_queue_v1, &voice[1], &ui_params[1], &param_data[1]);
-        parse_voice_param_data(&ui_parameter_queue_v0, &voice[0], &ui_params[0], &param_data[0]);
-        parse_play_direction(&playbackspeed_state_queue_v1, &file_manipulation_task_handle, &voice[1], 1);
-        parse_play_direction(&playbackspeed_state_queue_v0, &file_manipulation_task_handle, &voice[0], 0);
+        for (int vid = 1; vid >= 0; vid--)      // voice 1 first, as before
+        {
+            parse_play_state_data(&mode_handle[vid], &play_state_data, &ui_params[vid], &file_manipulation_task_handle, &voice[vid], &audio_files[vid], play_modes, vid);
+            parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]);
+        }
+        for (int vid = 1; vid >= 0; vid--)
+            parse_play_direction(&playbackspeed_state_queue[vid], &file_manipulation_task_handle, &voice[vid], vid);
         
 
         //Fetch and store matrix events/data
@@ -1437,17 +1338,8 @@ static void audio_task(void *pvParams)
                 continue;
             }
 
-            if (i)
-            {
-                fill_FiFo(i, &file_reader_task_2_handle); // FiFo is refilled every run
-                process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ui_parameter_queue_v1, ctrlData, &param_data[1], &file_reader_task_2_handle);
-            }
-
-            else
-            {
-                fill_FiFo(i, &file_reader_task_1_handle); // FiFo is refilled every run
-                process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ui_parameter_queue_v0, ctrlData, &param_data[0], &file_reader_task_1_handle);
-            }
+            fill_FiFo(i); // FiFo is refilled every run
+            process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData);
         }
 
         // update effect parameters
@@ -1519,7 +1411,7 @@ static int slice_choose(int vid, const uint16_t *ctrl)
     if (n <= 0) return 0;
     for (int i = 2; i < 8; i++)
     {
-        if (matrix[i].dst == (vid ? MTX_V1_SLICE : MTX_V0_SLICE))
+        if (matrix[i].dst == mtx_dst(vid, MTX_V0_SLICE))
         {
             int k = (int)(FixedToFloat_9((ctrl[i] >> 3)) * matrix[i].amt * n);
             return k < 0 ? 0 : k >= n ? n - 1 : k;
@@ -1797,10 +1689,7 @@ static void initAudioStructs()
         }
         else
         {
-            if (j == 0)
-                matrix[j].dst = MTX_V0_PITCH;
-            if (j == 1)
-                matrix[j].dst = MTX_V1_PITCH;
+            matrix[j].dst = mtx_dst(j, MTX_V0_PITCH);
         }
         matrix[j].amt = 0.0f;
     }
@@ -1833,13 +1722,13 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
     cv_cal_load();                              // the CV inputs' calibration (CVCAL.JSN)
 
     // create and start audio task
-    ui_parameter_queue_v0 = ui_queue_v0;        //get ui parameter queueHandle
-    ui_parameter_queue_v1 = ui_queue_v1;        //get ui parameter queueHandle
+    ui_parameter_queue[0] = ui_queue_v0;        // the voices' parameters from the UI
+    ui_parameter_queue[1] = ui_queue_v1;
     effect_parameter_queue = eff_queue;         //get ui effect parameter queueHandle
-    playbackspeed_state_queue_v0 = cv_queue_v0; //get pitch cv active parameter queueHandle
-    playbackspeed_state_queue_v1 = cv_queue_v1;
-    mode_handle_v0 = _mode_handle_v0;
-    mode_handle_v1 = _mode_handle_v1; //get mod matrix from ui thread
+    playbackspeed_state_queue[0] = cv_queue_v0; // the voices' playback direction
+    playbackspeed_state_queue[1] = cv_queue_v1;
+    mode_handle[0] = _mode_handle_v0;           // the voices' play modes
+    mode_handle[1] = _mode_handle_v1;
     m_event_queue = matrix_event_queue;
     ui_ev_queue = ui_ev_q;
     ESP_LOGI("AUDIO", "Starting audio task");

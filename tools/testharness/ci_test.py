@@ -1397,6 +1397,28 @@ def main():
           f"three card read errors: reopened each time, the tone plays on ({rd.get('read_errors')} errors, "
           f"{rd.get('reopens')} reopens, last result {rd.get('last_fr')}; {fq[0].split(' from_ms')[0] if fq else 'no freq'})")
 
+    print("== 18: voice 2's filter width follows its own matrix destination (V1 F. Width)")
+    r = Run(sim, img, "18-v1-width")
+    r.do("wait:4000 idle")
+    code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
+    found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
+    # voice 2: Filter Active on; matrix row 3 (CV 3): V1 F. Width (24, 22 steps past the
+    # two destinations rows 1-2 use), 100 %
+    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle long idle long idle long idle")
+    r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:22 press bwd:1 press fwd:100 press "
+         "long idle long idle long idle long idle")
+    r.do("gate:2=on wait:500")
+    lv = []
+    for v in (0, 2048):
+        res = r.do(f"cv:3={v} wait:300 rec:500 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        lv.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
+    r.do("gate:2=off cv:3=off")
+    r.finish()
+    check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
+          f"CV 3 on V1 F. Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V0 F. Width "
+          f"before, so stayed the same)")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 
