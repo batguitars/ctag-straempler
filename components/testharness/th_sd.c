@@ -292,3 +292,38 @@ void th_sdread(const char *val)
              rmax / 1000.0, nreads ? rsum / 1000.0 / nreads : 0.0, over4, over8, rate_i[0], rate_i[1],
              a + 1, nr > 1 ? "," : "", nr > 1 ? b + 1 : "", nreads, atomic_load(&reads), (long long)atomic_load(&rmax_us) / 1000);
 }
+
+/*
+ * blocktime:MS   the audio task's work per block of 32 frames (725 us of sound) over MS
+ *                milliseconds: everything between reading the input and writing the output
+ *                (the voices, effects, recorder; not the waits for the codec).
+ * Reply:
+ *   TH> blocktime n=N avg_us=A max_us=M over_363=N over_544=N budget_us=725
+ * over_363/over_544: blocks over half and three quarters of the budget.
+ */
+static atomic_uint bt_n, bt_over_half, bt_over_3q;
+static atomic_llong bt_sum_us, bt_max_us;
+
+void th_block_hook(int64_t t0)
+{
+    int64_t d = esp_timer_get_time() - t0;
+    atomic_fetch_add(&bt_n, 1);
+    atomic_fetch_add(&bt_sum_us, d);
+    if (d > 363) atomic_fetch_add(&bt_over_half, 1);
+    if (d > 544) atomic_fetch_add(&bt_over_3q, 1);
+    long long m = atomic_load(&bt_max_us);
+    while (d > m && !atomic_compare_exchange_weak(&bt_max_us, &m, d)) { }
+}
+
+void th_blocktime(const char *val)
+{
+    int ms = atoi(val);
+    if (ms <= 0 || ms > 600000) { th_reply("err blocktime: MS 1-600000"); return; }
+    atomic_store(&bt_n, 0); atomic_store(&bt_sum_us, 0); atomic_store(&bt_max_us, 0);
+    atomic_store(&bt_over_half, 0); atomic_store(&bt_over_3q, 0);
+    vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
+    unsigned n = atomic_load(&bt_n);
+    th_reply("blocktime n=%u avg_us=%.1f max_us=%lld over_363=%u over_544=%u budget_us=725", n,
+             n ? (double)atomic_load(&bt_sum_us) / n : 0.0, (long long)atomic_load(&bt_max_us),
+             atomic_load(&bt_over_half), atomic_load(&bt_over_3q));
+}

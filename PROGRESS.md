@@ -673,6 +673,28 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
    (a box filter of width ceil(speed)) instead of dropping them: one add per skipped
    sample, a clear improvement at speed 4-8. Decide by ear on the module and by the
    audio task's time per block (it must stay well under 0.73 ms).
+   **Built 2026-12-15, on by default (the user's choice), not on the module.**
+   - `audio.c`: `PB_ANTIALIAS` (1 by default; `-DPB_ANTIALIAS=0` drops the samples as
+     before). Each step's samples are averaged (a box as wide as the step), and the
+     output is interpolated between the previous step's average and this one's: one
+     sample later than before. The first try interpolated towards the next raw sample
+     and let the aliasing through whenever the phase was near it (no effect at speed 2).
+     Below speed 1 nothing changes but the one-sample delay; between 1 and 2 the box is
+     1 or 2 wide by turns.
+   - Measured in the simulator (output level re the tone; the 110 Hz tone's pitch):
+     | | 110 Hz | 15 kHz at speed 2 (folds to 14.1 kHz) | 4 kHz at 4 (16 kHz, real) | 4 kHz at 8 (folds to 12.1 kHz) |
+     |---|---|---|---|---|
+     | filter on | 0.0 dB, pitch to 0.01 cent, 0 glitches | -6.5 dB | -2.7 dB | -11.5 dB |
+     | filter off | 0.0 dB | -0.2 dB | -0.1 dB | -0.2 dB |
+     The theory for the box alone: -6.3 dB and -9.4 dB for the folded tones. The price:
+     real high content above speed 1 is duller too (4 kHz at speed 4: -2.7 dB).
+   - Harness `blocktime:MS`: the audio task's work per block (after the input, before
+     the output), count, average, slowest, over half and three quarters of 725 us. In the
+     simulator (sanitizers, host): both voices at speed 8, 78.9 us on average with the
+     filter, 73.6 without (+7 %); the slowest blocks are the host's scheduling. On the
+     module: `blocktime:5000` with both voices at the top speed, filter on and off.
+   - Full CI with the filter on (the default): all checks passed (212). Release and test
+     firmware build.
 5. **Tests:** CI: Pitch CV at +2, +3, +4 V (and +5 V if allowed) plays 440, 880, 1760 Hz
    to a cent, no jump in 4 s (`freq`'s `glitches`), both voices at the maximum at once;
    the clamp above the maximum. Module (with the user's keyboard): C3 to C5 (or C6) on
@@ -723,7 +745,9 @@ anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
     harm rather than proof).
 - **Next:** a wider Pitch CV range upwards: planned 2026-12-15 (see "Plan: a wider Pitch
   CV range upwards"); step 1 (the resampler, FIFO, clamp, underrun count) built in the
-  simulator 2026-12-15; step 0's measurement (`sdread`) written, to run on the module.
+  simulator 2026-12-15; step 0's measurement (`sdread`) written, to run on the module;
+  step 2's buffer size and memory are build constants; step 4's anti-aliasing is built
+  and on by default (its cost on the module: `blocktime`).
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
   `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
   runs, with its CV calibration (CVCAL.JSN) on the card.

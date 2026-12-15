@@ -53,6 +53,12 @@
 #define PB_MAX_OCTAVES 1
 #endif
 #define PB_MAX_SPEED ((float)(1 << PB_MAX_OCTAVES))
+// Above speed 1 the resampler steps over samples. PB_ANTIALIAS 1: it averages the samples
+// of each step (a box filter as wide as the step), which takes out much of what would fold
+// back as aliasing; 0: it drops them (the original firmware's rougher, lo-fi top end).
+#ifndef PB_ANTIALIAS
+#define PB_ANTIALIAS 1
+#endif
 #define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
 // fill_FiFo moves to the next SD buffer at most once a block
 _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
@@ -294,10 +300,17 @@ static inline void resetBufferToStart(int vid, TaskHandle_t *file_reader_task_ha
     xTaskNotify(*file_reader_task_handle, 1 << (vid + 3), eSetBits);
 }
 
+#if PB_ANTIALIAS
+static int32_t aa_prev[2];          // the step before's (averaged) sample
+#endif
+
 static void pitch_init(int vid)
 {
     voice[vid].playback_engine.phase = 1.0f;
     voice[vid].playback_engine.last_cummulated_sample = 0;
+#if PB_ANTIALIAS
+    aa_prev[vid] = 0;
+#endif
 }
 
 static inline void fill_FiFo(int vid, TaskHandle_t *file_reader_task_handle)
@@ -590,8 +603,25 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     float alpha = (float)(voice[vid].playback_engine.phase - pos);
     float inv_alpha = 1.0f - alpha;
 
-    if (pos > 1)                                       // past the next sample: skip those between
-        fifo_drop_samples(&voice_fifos[vid], pos - 1);
+#if PB_ANTIALIAS
+    int32_t sum_l = 0, sum_r = 0, n_sum = 0;
+#endif
+    if (pos > 1)                                       // past the next sample: the ones between
+    {
+#if PB_ANTIALIAS
+        for (int32_t k = 1; k < pos; k++)              // summed, for the average below
+        {
+            int32_t x;
+            if (!fifo_pop_element(&voice_fifos[vid], &x))
+                break;
+            sum_l += (int16_t)(x & bit_mask_left);
+            sum_r += (int16_t)(((uint32_t)x & bit_mask_right) >> 16);
+            n_sum++;
+        }
+#else
+        fifo_drop_samples(&voice_fifos[vid], pos - 1); // skipped
+#endif
+    }
     if (pos && voice_fifos[vid].free_slots == voice_fifos[vid].size)
         fifo_dry[vid]++;
 
@@ -599,12 +629,32 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     {
         fifo_pop_element(&voice_fifos[vid], &cummulated_sample); // read pos from FiFo and pop it from FiFo
         voice[vid].playback_engine.phase = alpha;                // we are just interested when the phase gets to next whole number
+#if PB_ANTIALIAS
+        if (n_sum)                                     // this sample: the average of the step's samples
+        {
+            sum_l += (int16_t)(cummulated_sample & bit_mask_left);
+            sum_r += (int16_t)(((uint32_t)cummulated_sample & bit_mask_right) >> 16);
+            n_sum++;
+            int32_t l = (sum_l + (sum_l >= 0 ? n_sum / 2 : -n_sum / 2)) / n_sum;
+            int32_t r = (sum_r + (sum_r >= 0 ? n_sum / 2 : -n_sum / 2)) / n_sum;
+            cummulated_sample = (int32_t)(((uint32_t)(uint16_t)r << 16) | (uint16_t)l);
+        }
+        aa_prev[vid] = voice[vid].playback_engine.last_cummulated_sample;
+#endif
     }
+
+#if PB_ANTIALIAS
+    // between the previous step's average and this one's, a sample later than without the
+    // filter: both ends filtered (the next sample, unfiltered, would let the aliasing
+    // through whenever the phase is near it, e.g. at speed 2)
+    cummulated_sample_next = cummulated_sample;
+    cummulated_sample = aa_prev[vid];
+#else
+    fifo_read_element(&voice_fifos[vid], &cummulated_sample_next); // read pos+1 from FiFo for interpolation, but element resides in FiFo
+#endif
 
     left_sample = div * ((int16_t)(bit_mask_left & cummulated_sample));           // parse left channel from data
     right_sample = div * ((int16_t)((bit_mask_right & cummulated_sample) >> 16)); // parse right channel from data
-
-    fifo_read_element(&voice_fifos[vid], &cummulated_sample_next); // read pos+1 from FiFo for interpolation, but element resides in FiFo
 
     left_sample_next = div * ((int16_t)(bit_mask_left & cummulated_sample_next));           // parse pos+1 left channel from data
     right_sample_next = div * ((int16_t)((bit_mask_right & cummulated_sample_next) >> 16)); // parse pos+1 right channel from data
@@ -616,7 +666,11 @@ static inline void interpolate_buffer(int vid, float *sample_left, float *sample
     *sample_right = right_sample;
 
     voice[vid].playback_engine.phase += pitch_increment; // increment phase position
+#if PB_ANTIALIAS
+    voice[vid].playback_engine.last_cummulated_sample = cummulated_sample_next;
+#else
     voice[vid].playback_engine.last_cummulated_sample = cummulated_sample;
+#endif
 }
 
 static void float_to_int(int32_t *out, float *in, int32_t len)
@@ -1179,6 +1233,7 @@ static void audio_task(void *pvParams)
             i2sPerSwapPairs(in, BUF_SZ);     // the codec's right channel comes first (i2s_per.h)
             TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the input
         }
+        int64_t th_bt0 = TH_BLOCK_START();  // test builds: "blocktime" times the block's work
         if (effectData.extInData.is_active)
         {
             float bl = extInCfg.pan < 0.0f ? 1.0f : 1.0f - extInCfg.pan;
@@ -1345,6 +1400,7 @@ static void audio_task(void *pvParams)
         }
 
         i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)
+        TH_BLOCK_END(th_bt0);
         i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
     }
 }

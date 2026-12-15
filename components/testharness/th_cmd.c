@@ -211,6 +211,8 @@ int th_exec(const char *cmd, const char *val)
         th_sdbench(val);
     } else if (strcmp(cmd, "sdread") == 0 && val) {
         th_sdread(val);
+    } else if (strcmp(cmd, "blocktime") == 0 && val) {
+        th_blocktime(val);
     } else if (strcmp(cmd, "freq") == 0) {
         th_freq_report();
     } else if (strcmp(cmd, "audio") == 0) {

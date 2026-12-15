@@ -70,6 +70,7 @@ void th_audio_report(void);
 void th_freq_report(void);   /* "freq": each channel's frequency of the recording, precisely */
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_sdread(const char *val);       /* th_sd.c: "sdread" */
+void th_blocktime(const char *val);    /* th_sd.c: "blocktime" */
 void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
 void th_file_put_begin(const char *val);
 void th_file_put_data(const char *b64);
@@ -119,7 +120,14 @@ int64_t th_now_us(void);
 void th_sd_read_hook(int64_t t0);
 #define TH_SD_READ_START() th_now_us()
 #define TH_SD_READ_END(t0) th_sd_read_hook(t0)
+/* the audio task's work per block (after reading the input, before writing the output),
+ * timed for "blocktime" */
+void th_block_hook(int64_t t0);
+#define TH_BLOCK_START() th_now_us()
+#define TH_BLOCK_END(t0) th_block_hook(t0)
 #else
+#define TH_BLOCK_START() ((int64_t)0)
+#define TH_BLOCK_END(t0) ((void)(t0))
 #define TH_SD_READ_START() ((int64_t)0)
 #define TH_SD_READ_END(t0) ((void)(t0))
 #define TH_TRIG_LEVEL(vid, level) (level)
