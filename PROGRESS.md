@@ -982,6 +982,83 @@ Freesound and file browser are separate already and tested.
 (each voice plays a sample or a synth) or a synth as a third source; how many voices of
 an engine (FM polyphony) once the CPU is measured.
 
+## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)
+
+The user asked (2026-12-15) for a review of adding Plaits, with leave to use only the
+main output (no aux) and an older version if either saves CPU or memory. Branch
+`synth-engines`; engine name in the firmware: **Macro Osc** (Mutable Instruments'
+guidelines ask derivative works not to use its name).
+
+**Review (2026-12-15), from the sources** (github.com/pichenettes/eurorack and stmlib):
+- **Licence:** the STM32 projects' code is MIT (stmlib too): compatible with this
+  firmware's GPL-3.0; the notices stay in the files and `components/macro_osc/README.md`.
+- **Version: the 2023 one (24 models), not 1.0 (16).** Compiled on the host (-Os):
+  1.0 = 181 KB code and tables, of them 114 KB tables (98 KB its wavetables); 2023 =
+  170 KB, 75 KB tables (wavetables halved to 50 KB). The older version saves nothing in
+  flash; its voice is 4.8 KB RAM instead of 11 (8.9 KB on the ESP32), plus Plaits' 16 KB
+  work buffer either way.
+- **Aux:** in most models aux is a by-product or a line of work (strings, modal, chords,
+  6-op FM, drums, wavetable). Real savings only in virtual analog (2 of 5 oscillator
+  renders are for aux), additive (1 of 3 harmonic banks), and a little in waveshaping,
+  FM (sub), wave terrain; and the output stage's aux channel in all. So: aux goes to a
+  scratch buffer first, and is cut only where `blocktime` shows it matters.
+- **Port:** no ARM-only code except stmlib's ssat/usat/vsqrt, which `TEST` replaces with
+  portable C; user data (presets in the STM32's flash) is empty with `TEST`. Plaits runs
+  at 48 kHz (`kSampleRate`): 44100 there keeps pitch right; time constants baked into its
+  tables then run about 9 % slower (accepted). Its renders are at most 24 frames: our 32
+  frames as two renders of 16.
+
+**Steps:**
+1. **Benchmark on the module (done, below):** Plaits (2023) and the stmlib parts in
+   `components/macro_osc/third_party/` (unchanged; commits in its README), compiled only
+   in the test builds; harness command `macroosc[:BLOCKS][p]` times each model.
+2. **Choose the models that fit** with both voices and everything on, from the numbers.
+3. **The engine:** a C wrapper (`voice_engine_t`); per slot Sample or Macro Osc; model,
+   harmonics, timbre, morph, decay, LPG colour in the menu; pitch from Pitch / Pitch CV,
+   trigger from the slot's trigger; Plaits' own LPG on or off; simulator C++ build; CI
+   checks (it sounds, pitch tracks, the sampler unchanged); `blocktime` on the module.
+   The release builds compile it from here: app partition 2 MB, Plaits about 169 KB.
+4. **Cut aux** in the models where it costs (virtual analog, additive first).
+5. Matrix destinations and presets for its parameters (with synth plan step 4).
+
+**Step 1 results (2026-12-15, module, test build, `macroosc:1000`):** a task on core 0
+(priority 21) while the audio task idles on core 1; one voice; per block of 32 frames
+(two renders of 16), a trigger every 100 blocks; C3, harmonics/timbre/morph 0.5.
+- **RAM:** internal free 62 KB (largest block 57 KB) with everything else running;
+  voice 8.9 KB + work buffer 16 KB. **PSRAM is as fast** (all models within 3 %, string
+  +16 %): the voices can live in PSRAM, internal RAM is not needed.
+- **Flash:** `libmacro_osc.a` 169 KB (78 KB code, 91 KB tables); test image 1.67 MB
+  of the 2 MB partition.
+- **Time per block, microseconds (budget 725; with everything on, the two sample voices
+  and effects use 463):**
+
+  | model | avg | p99 | model | avg | p99 |
+  |---|---|---|---|---|---|
+  | 0 va_vcf | 204 | 222 | 12 additive | 192 | 262 |
+  | 1 phase_dist | 220 | 304 | 13 wavetable | 133 | 178 |
+  | 2 six_op_1 | 141 | 234 | 14 chord | 136 | 152 |
+  | 3 six_op_2 | 137 | 217 | 15 speech | 52 | 70 |
+  | 4 six_op_3 | 138 | 196 | 16 swarm | 149 | 201 |
+  | 5 wave_terrain | 180 | 431 | 17 noise | 151 | 166 |
+  | 6 string_machine | 218 | 295 | 18 particle | 172 | 246 |
+  | 7 chiptune | 53 | 72 | 19 string | 142 | 163 |
+  | 8 virtual_analog | 335 | 727 | 20 modal | 224 | 290 |
+  | 9 waveshaping | 135 | 200 | 21 bass_drum | 168 | 206 |
+  | 10 fm | 119 | 252 | 22 snare_drum | 186 | 258 |
+  | 11 grain | 299 | 410 | 23 hi_hat | 134 | 204 |
+
+  - Every model ran and produced sound, except six_op_3 (peak 74 of 32767: the
+    preset at these settings is near silent; to check).
+  - The slowest single block was about 1000-1400 us in every model, even the cheap
+    ones: core 0's other work interrupting the task (not the model), or the trigger;
+    inside the audio task on core 1 `blocktime` will tell.
+- **What fits (estimate until the engine is in `blocktime`):** the headroom with both
+  sample voices and everything on is 262 us, plus what the sampler engine it replaces
+  used. One Macro Osc voice: every model but virtual analog and grain fits on average,
+  most with room; those two need the aux cut (virtual analog about a third less) or the
+  delay off. Two Macro Osc voices at once: the cheaper models only (about 150 us each or
+  less), to be measured.
+
 ## Decisions
 
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
