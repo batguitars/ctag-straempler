@@ -28,6 +28,7 @@
 #include "preview.h"
 #include "wave.h"
 #include "cv_cal.h"
+#include "voice_engine.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -595,22 +596,28 @@ void audioInjectReadError(int vid)
     xSemaphoreGive(file_mutex[vid]);
 }
 
-static inline void interpolate_buffer(int vid, float *sample_left, float *sample_right, uint16_t *ctrl_data)
+// The sampler's speed for this block: the Pitch setting and Playback speed (or Pitch CV),
+// times the matrix's PB Speed, clamped to PB_MAX_SPEED. Everything it depends on changes
+// at most once a block (the CV inputs are read once a block), so it is worked out once a
+// block (until 2026-12 it was for every sample, the matrix scanned each time: the same
+// result, the PB Speed's change of direction acted on at the first)
+static float sampler_speed(int vid, const uint16_t *ctrl_data)
+{
+    float pitch_increment = ui_params[vid].is_pitch_cv_active ? pitch_cv_inc[vid]
+                                                              : voice[vid].playback_engine.pitch_increment;
+    pitch_increment *= modulatePitchParams(vid, (uint16_t *)ctrl_data);
+    if (pitch_increment > PB_MAX_SPEED)
+        pitch_increment = PB_MAX_SPEED;
+    return pitch_increment;
+}
+
+static inline void interpolate_buffer(int vid, float *sample_left, float *sample_right, float pitch_increment)
 {
     float left_sample, right_sample, left_sample_next, right_sample_next;
     const uint32_t bit_mask_left = 0xFFFF, bit_mask_right = 0xFFFF0000;
     int32_t cummulated_sample, cummulated_sample_next;
     cummulated_sample = voice[vid].playback_engine.last_cummulated_sample;
     const float div = (1.0f / 32768.0f);
-    float pitch_increment = 0.0;
-
-    if (!ui_params[vid].is_pitch_cv_active)
-        pitch_increment = voice[vid].playback_engine.pitch_increment;
-    if (ui_params[vid].is_pitch_cv_active)
-        pitch_increment = pitch_cv_inc[vid];
-    pitch_increment *= modulatePitchParams(vid, ctrl_data);
-    if (pitch_increment > PB_MAX_SPEED)
-        pitch_increment = PB_MAX_SPEED;
     int32_t pos = (int32_t)(voice[vid].playback_engine.phase);
     float alpha = (float)(voice[vid].playback_engine.phase - pos);
     float inv_alpha = 1.0f - alpha;
@@ -1092,9 +1099,44 @@ static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctr
     }
 }
 
+// ---- the sampler: the voice's sound from its file on the card (the only engine so far)
+static void sampler_start(int vid)
+{
+    resetBufferToStart(vid);    // the reader reads the sound's start again
+    pitch_init(vid);
+}
+
+static void sampler_block(int vid, const uint16_t *ctrl)
+{
+    (void)ctrl;
+    fill_FiFo(vid);             // from the card buffers, every block
+}
+
+static void sampler_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+{
+    const float speed = sampler_speed(vid, ctrl);
+    for (int i = 0; i < frames; i++)
+        interpolate_buffer(vid, &left[i], &right[i], speed);
+}
+
+static const voice_engine_t sampler_engine = {
+    .name = "Sampler",
+    .start = sampler_start,
+    .block = sampler_block,
+    .render = sampler_render,
+};
+
+static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
+
+// A voice's block: its engine's sound, then what every engine shares (envelope, volume,
+// distortion, filter, pan, delay send, the retrigger fade). When a retrigger's fade ends
+// mid-block the engine starts again and renders the rest of the block afresh.
 static void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data)
 {
     float left_sample, right_sample;
+    const voice_engine_t *eng = voice_engine[vid];
+    const int frames = buffer_len / 2;
+    float eng_l[BUF_SZ / 2], eng_r[BUF_SZ / 2];
 
     // the voice's own matrix destinations (voice 1's filter width used voice 0's until 2026-12)
     if (voice[vid].lowpass_filter->is_active)
@@ -1108,9 +1150,11 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const float mod_dist = modulateParameter(mtx_dst(vid, MTX_V0_DIST_DRIVE), ctrl_data);
 
-    for (int sample = 0; sample < buffer_len / 2; sample++)
+    eng->render(vid, eng_l, eng_r, frames, ctrl_data);
+    for (int sample = 0; sample < frames; sample++)
     {
-        interpolate_buffer(vid, &left_sample, &right_sample, ctrl_data); // get the next samples for processing
+        left_sample = eng_l[sample];
+        right_sample = eng_r[sample];
         get_next_eg_val(&voice[vid].adsr, &left_sample, &right_sample);  // calculate envelope value for sample
 
         left_sample *= ui_params[vid].volume * mod_volume;
@@ -1139,14 +1183,14 @@ static void process_next_audio_block(float *buffer, float *dly_send, int32_t buf
 
         if (voice[vid].fade[0].state == OFF)
         {
-            resetBufferToStart(vid); // Reset Buffer Pointer to Start
-
-            pitch_init(vid);
+            eng->start(vid);    // from the beginning
             reset_filter(voice[vid].highpass_filter);
             reset_filter(voice[vid].lowpass_filter);
             update_eg_state(&voice[vid].adsr, 1);
             voice[vid].fade[0].state = LISTEN;
             voice[vid].fade[1].state = LISTEN;
+            if (sample + 1 < frames)    // the rest of the block from the new start
+                eng->render(vid, eng_l + sample + 1, eng_r + sample + 1, frames - sample - 1, ctrl_data);
         }
     }
 }
@@ -1284,9 +1328,7 @@ static void audio_task(void *pvParams)
             {
                 if (voice[vid].adsr.adsr_state == OFF)
                 {
-                    resetBufferToStart(vid); // Reset Buffer Pointer to Start
-
-                    pitch_init(vid);
+                    voice_engine[vid]->start(vid);  // from the beginning
                     reset_filter(voice[vid].highpass_filter);
                     reset_filter(voice[vid].lowpass_filter);
                     update_eg_state(&voice[vid].adsr, event);
@@ -1338,7 +1380,7 @@ static void audio_task(void *pvParams)
                 continue;
             }
 
-            fill_FiFo(i); // FiFo is refilled every run
+            voice_engine[i]->block(i, ctrlData);
             process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData);
         }
 

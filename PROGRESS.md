@@ -899,6 +899,17 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   delay, External In) 497 us avg, max 604-647 (before 490, 604-663). So no saving: about
   7 us (1.4 %) more with everything on, steady across runs; likely code placement (the
   same work), to look at when the effects are measured one by one.
+- **Synth plan step 3b, first part (2026-12-15, `synth-engines`, uncommitted): the
+  engine interface.** `voice_engine.h`: `voice_engine_t` {name, start, block, render};
+  each voice points to its engine (`voice_engine[2]`, the sampler for both). The sampler
+  (`sampler_start`: the reader restarts, pitch_init; `sampler_block`: fill_FiFo;
+  `sampler_render`: the resampler for N frames) in `audio.c` for now. The shared chain in
+  `process_next_audio_block` takes the engine's block; when a retrigger's fade ends
+  mid-block the engine starts again and renders the rest of the block (as before). The
+  sampler's speed (`sampler_speed`) once a block instead of every sample (its inputs
+  change once a block: the same result). Full CI: all 229 passed. Module, `blocktime`,
+  both voices at speed 4: no effects 269.5 us (was 306.5, -37 us); everything on 463 us
+  avg, max 579-622 (was 497, 604-647; -34 us). Now 64 % of the budget with everything.
 - **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
   branch; `recording` and `master` carry this work.
 
