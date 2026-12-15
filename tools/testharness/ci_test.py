@@ -35,6 +35,8 @@ and checks:
   - the button rule (short: open/select, long: one step back), Rec > Monitor, kits
   - V/oct: Pitch CV on a module whose CV 1 reads 2 % high with 0 V shifted, More > Calibrate
     CV (0 V, C1, C3), then each volt an octave to a cent and +2 V the sample's own pitch
+  - above the sample's pitch: 1.5 times to a cent, held at one octave up past +3 V, no
+    jump at twice the speed; the anti-aliasing (PB_ANTIALIAS) takes a folding tone down
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -1286,6 +1288,17 @@ def main():
     res = r.do(f"cv:1={Z1 + 2 * K1} wait:200 rec:8000 freq")
     fq = [x for x in (res.replies if res else []) if x.startswith("freq ")]
     jumps = re.search(r"glitches=(\d+)/(\d+)", fq[0]) if fq else None
+    # above the sample's own pitch: 1.5 times (+2.585 V), and past the top (+4 V: held at
+    # one octave up, PB_MAX_OCTAVES); 3 s at twice the speed without a jump. The tone from
+    # its start again: 15 s of its 20 are used up by now
+    r.do("gate:1=off wait:100 gate:1=on wait:100")
+    up15, over = freq_at(2 + math.log2(1.5)), freq_at(4)
+    res = r.do(f"cv:1={Z1 + 3 * K1} wait:200 rec:3000 freq")
+    fq2 = [x for x in (res.replies if res else []) if x.startswith("freq ")]
+    jumps2 = re.search(r"glitches=(\d+)/(\d+)", fq2[0]) if fq2 else None
+    res = r.do("blocktime:500")
+    bt = [x for x in (res.replies if res else []) if x.startswith("blocktime ")]
+    bt_n = re.search(r"n=(\d+)", bt[0]) if bt else None
     r.do("gate:1=off cv:1=off cv:2=off cv:3=off cv:4=off")
     # a RAW without its JSN (copied onto the card by hand) in the User browser: it used to
     # crash the browser (a missing description read as a string)
@@ -1296,9 +1309,40 @@ def main():
     shown = browse_to(r, "tab:slot idle press idle press wait:800", "no_jsn")
     alive = bool(r.do("fwd:1 wait:300 long idle long idle state").states)
     r.do("rm:/USR/no_jsn.RAW")
+    # anti-aliasing (PB_ANTIALIAS): a 15 kHz tone at twice its speed would be 30 kHz and
+    # folds back to 14.1 kHz; averaging each step's two samples takes 6.3 dB off it
+    code_hi = web("PUT", "/drop_sample", tone_raw(15000, 8), {"Name": "aa_tone"})[0]
+    hi_ok = browse_to(r, "tab:slot idle press idle press wait:800", "aa_tone")
+    if hi_ok:
+        r.do("press wait:300")
+        hi_ok = wait_menu(r, "slot", 30)
+        r.do(LEAVE)
+
+    def level_at(v):
+        """the output's median RMS (16 bit) and zero crossings per second over 1 s"""
+        res = r.do(f"cv:1={round(Z1 + K1 * v)} wait:300 rec:1000 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        if not rows:
+            return 0, 0
+        return sorted(x[1] for x in rows)[len(rows) // 2], sorted(x[4] for x in rows)[len(rows) // 2]
+
+    r.do("gate:1=on wait:100")
+    hi1, hi2 = level_at(2), level_at(3)
+    r.do("gate:1=off cv:1=off")
     r.finish()
     check(jumps is not None and jumps.group(1) == "0" and jumps.group(2) == "0",
           f"8 s of the tone with no jump in the playback ({fq[0] if fq else 'no freq reply'})")
+    check(up15 > 0 and abs(cents(up15, 330)) < 1 and abs(cents(over, 440)) < 1,
+          f"above the sample's pitch: 1.5 times plays 330 Hz ({up15:.3f}), +4 V is held at an octave up "
+          f"({over:.3f} Hz, 440 expected)")
+    check(jumps2 is not None and jumps2.group(1) == "0" and jumps2.group(2) == "0",
+          f"3 s at twice the speed with no jump ({fq2[0] if fq2 else 'no freq reply'})")
+    check(bt_n is not None and int(bt_n.group(1)) > 500,
+          f"blocktime times the audio task's blocks ({bt[0] if bt else 'no reply'})")
+    db_hi = 20 * math.log10(hi2[0] / hi1[0]) if hi1[0] and hi2[0] else 0.0
+    check(code_hi == 200 and hi_ok and hi1[0] > 0 and abs(hi2[1] - 14100) < 300 and db_hi < -5,
+          f"anti-aliasing: 15 kHz at twice the speed folds to {hi2[1]} crossings/s at {db_hi:+.1f} dB "
+          f"(-6.3 expected; without the filter about 0)")
     check(shown and alive, f"a USR RAW without its JSN shows in the User browser, which goes on past it ({shown}, {alive})")
     check(code == 200 and found and v0.get("speed") is not None,
           f"a 220 Hz tone in slot 1, Voice 0's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")
