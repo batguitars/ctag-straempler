@@ -410,6 +410,10 @@ BaseType_t xSemaphoreGiveRecursive(SemaphoreHandle_t s)
 
 UBaseType_t uxSemaphoreGetCount(SemaphoreHandle_t s) { return uxQueueMessagesWaiting(s); }
 
+TaskHandle_t xSemaphoreGetMutexHolder(SemaphoreHandle_t s) { return s && s->mutex_kind ? s->owner : NULL; }
+
+eTaskState eTaskGetState(TaskHandle_t task) { return task ? eRunning : eInvalid; }
+
 /* ------------------------------------------------------------------ event groups */
 
 struct sim_event_group {

@@ -23,6 +23,7 @@ void i2sPerSetFormatBits(const int bits[6]);
 void i2sPerGetFormatBits(int bits[6]);
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
+void audioInjectReadError(int vid);
 
 static QueueHandle_t ui_queue;
 
@@ -213,6 +214,10 @@ int th_exec(const char *cmd, const char *val)
         th_sdread(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
+        // the voice's next card read fails as a card error does
+        audioInjectReadError(val[0] - '1');
+        th_reply("readfail %c set", val[0]);
     } else if (strcmp(cmd, "freq") == 0) {
         th_freq_report();
     } else if (strcmp(cmd, "audio") == 0) {

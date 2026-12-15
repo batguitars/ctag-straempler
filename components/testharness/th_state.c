@@ -161,6 +161,34 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "trig_edges", te);
         cJSON_AddNumberToObject(o, "trig_short", ts);
         cJSON_AddNumberToObject(o, "fifo_dry", audioFifoDry(v));
+        audio_reader_diag_t d;          /* the voice's reader task and buffers */
+        audioReaderDiag(v, &d);
+        cJSON *rd = cJSON_AddObjectToObject(o, "reader");
+        cJSON_AddStringToObject(rd, "stage", d.stage);
+        cJSON_AddNumberToObject(rd, "task_state", d.task_state);
+        cJSON_AddNumberToObject(rd, "wakes", d.wakes);
+        cJSON_AddNumberToObject(rd, "switches", d.switches);
+        cJSON_AddNumberToObject(rd, "stale", d.stale);
+        cJSON_AddNumberToObject(rd, "retrigs", d.retrigs);
+        cJSON_AddNumberToObject(rd, "manip_stage", d.manip_stage);
+        cJSON_AddStringToObject(rd, "file_lock", d.file_lock);
+        cJSON_AddStringToObject(rd, "buffer_lock", d.buffer_lock);
+        cJSON_AddStringToObject(rd, "counter_lock", d.counter_lock);
+        cJSON_AddNumberToObject(rd, "buf", d.buf_index);
+        cJSON_AddNumberToObject(rd, "buf_len", d.buf_len);
+        cJSON_AddNumberToObject(rd, "buf_rpos", d.buf_rpos);
+        cJSON *bl = cJSON_AddArrayToObject(rd, "bufs_len");
+        for (int i = 0; i < 3; i++) cJSON_AddItemToArray(bl, cJSON_CreateNumber(d.bufs_len[i]));
+        cJSON_AddNumberToObject(rd, "b", d.b);
+        cJSON_AddNumberToObject(rd, "fifo_free", d.fifo_free);
+        cJSON_AddNumberToObject(rd, "fifo_size", d.fifo_size);
+        cJSON_AddNumberToObject(rd, "adsr", d.adsr_state);
+        cJSON_AddNumberToObject(rd, "fade", d.fade_state);
+        cJSON_AddNumberToObject(rd, "last_fr", d.last_fr);
+        cJSON_AddNumberToObject(rd, "last_n", d.last_n);
+        cJSON_AddNumberToObject(rd, "reads", d.reads);
+        cJSON_AddNumberToObject(rd, "read_errors", d.read_errors);
+        cJSON_AddNumberToObject(rd, "reopens", d.reopens);
         cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);

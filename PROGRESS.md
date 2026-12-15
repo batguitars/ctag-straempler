@@ -844,6 +844,40 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   the matrix's PB Speed). Its binaries flashed to the module first: boots, version
   `bleeding-edge-e8f81f1-16-g69ebc34`, CV calibration loaded. The module runs it.
   `bleeding-edge-e8f81f1` stays as the previous pre-release.
+- **CPU headroom on the module (plan step 2, 2026-12-15, branch `synth-engines`, test
+  build of 69ebc34 + reader diagnostics):** `blocktime`, both voices at the top (+4 V,
+  speed 4) on an 11.5 s sine, 20 runs each (budget 725 us):
+  - no effects: avg 304.0 us, max 402 (42 % / 55 %);
+  - + filter, distortion, delay send 50 % on both voices: 420.0, max 499 (58 % / 69 %);
+  - + the delay on: 482.4, max 623 (67 % / 86 %);
+  - + External In (delay send 50 %): 490, max 663 (68 % / 91 %), measured after the fix.
+  So with everything on about a third of the average is left, the worst block at 86 %.
+- **Bug (2026-12-15): a voice stops for good after one card read error.** Seen twice on
+  the module (about 1 in 85 runs at speed 4 with both voices; once just after External In
+  was switched on): voice 1 silent until a reboot, its file position stuck at 8192.
+  The new `state` "reader" diagnostics: the reader not blocked (waiting, no lock held,
+  still switching buffers thousands of times) but every read of the voice's file returning
+  `FR_DISK_ERR` (last_fr 1), 0 bytes: buffers empty, FIFO dry. FatFS keeps a file's error
+  flag after a disk error, so every later read of that FIL fails. Also in the release.
+  **Fixed (2026-12-15, on `recording`, for a bug-fix release; the user's choice):**
+  `fill_buffer.c` reads through `fb_read`: on a failed read it reopens the file (the
+  fast-seek table built again, as `open_voice_file`), seeks back, reads again, counts
+  (`read_errors`, `reopens` in `state`) and logs a warning ("Reading ... failed (error N):
+  reopened, read again"). Harness `readfail:N` sets FatFS's error flag on voice N's file
+  (as a card error does). Simulator: with the retry removed the voice sticks exactly as on
+  the module (last_fr 1, thousands of failed reads, silent); with it, six errors: six
+  reopens, the 110 Hz tone on with no glitch. CI phase 17: three errors, three reopens,
+  the tone plays on. Still unknown: why a read fails on the module at all (the warning
+  and the card driver's own log line will tell, next time).
+  Full CI: all 225 checks passed. Module (test build with the fix, 2026-12-15):
+  `readfail:2` three times while voice 2 played its C1 sine: three warnings, three
+  reopens, 32.46 Hz on with no glitch, no dry FIFO. Then 20 runs at speed 4 with
+  everything on (voice effects, delay, External In with 50 % send): no voice stopped, no
+  real card error this time (0 read errors besides the injected three). Block time with
+  everything: avg 490 us, max 663 (68 % / 91 %).
+  Diagnostics added (test builds' `state`, voices[].reader: stage, task state, wakes,
+  switches, stale, retrigs, lock holders, buffers, FIFO, envelope, last read's result and
+  bytes, reads); the simulator's FreeRTOS gained xSemaphoreGetMutexHolder, eTaskGetState.
 - **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
   branch; `recording` and `master` carry this work.
 

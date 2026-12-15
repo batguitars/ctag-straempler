@@ -21,6 +21,9 @@ const char *pcTaskGetName(TaskHandle_t task);
 #define taskYIELD() sched_yield()
 #define portYIELD() sched_yield()
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
+/* the simulator does not track a task's state: eTaskGetState reports eRunning for any task */
+typedef enum { eRunning = 0, eReady, eBlocked, eSuspended, eDeleted, eInvalid } eTaskState;
+eTaskState eTaskGetState(TaskHandle_t task);
 #define xPortGetCoreID() 0
 int sched_yield(void);
 

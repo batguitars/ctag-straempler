@@ -100,6 +100,13 @@ typedef struct
     char fname[96];     // FatFS path, e.g. "/USR/<name up to 64 chars>.RAW"
     FIL fil;
     DWORD clmt[SZ_TBL];
+    // the last card read for the voice (the test harness's state): its result, the bytes it
+    // returned, and how many reads so far
+    int last_fr;
+    unsigned last_n;
+    uint32_t reads;
+    uint32_t read_errors;   // reads that failed (FR_DISK_ERR ...)
+    uint32_t reopens;       // of those, recovered by reopening the file
 } audio_f_t;
 
 typedef struct

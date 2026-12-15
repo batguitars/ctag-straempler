@@ -1379,6 +1379,24 @@ def main():
     check(menus == ["browse", "main", "main"],
           f"Sample without WiFi: its message, then the main menu after 2.5 s or at a press ({menus})")
 
+    print("== 17: a card read error: the voice reopens its file and plays on")
+    r = Run(sim, img, "17-readfail")
+    r.do("wait:4000 idle")
+    code_rf = web("PUT", "/drop_sample", tone_raw(110, 12), {"Name": "rf_tone"})[0]
+    found_rf, _ = choose_for_slot(r, 1, "user", "rf_tone")
+    r.do("gate:1=on wait:1000")
+    r.do("readfail:1 wait:150 readfail:1 wait:150 readfail:1")
+    res = r.do("rec:1500 freq state")
+    r.do("gate:1=off")
+    r.finish()
+    fq = [x for x in res.replies if x.startswith("freq ")] if res else []
+    rd = res.states[-1]["voices"][0].get("reader", {}) if res and res.states else {}
+    gl = re.search(r"glitches=(\d+)/(\d+)", fq[0]) if fq else None
+    check(code_rf == 200 and found_rf and rd.get("read_errors") == 3 and rd.get("reopens") == 3
+          and rd.get("last_fr") == 0 and gl is not None and gl.group(1) == "0",
+          f"three card read errors: reopened each time, the tone plays on ({rd.get('read_errors')} errors, "
+          f"{rd.get('reopens')} reopens, last result {rd.get('last_fr')}; {fq[0].split(' from_ms')[0] if fq else 'no freq'})")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 

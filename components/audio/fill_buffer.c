@@ -1,4 +1,43 @@
 #include "fill_buffer.h"
+#include "esp_log.h"
+
+// A voice's card read. One failed read (FR_DISK_ERR, ...) leaves FatFS's error flag set on
+// the file, so every later read of it failed too: the voice went silent until the module
+// was restarted or another sound chosen (seen on the module, about once in 85 runs with
+// both voices at speed 4). The file is reopened instead (its fast-seek table built again,
+// as open_voice_file does), the position restored, and the read tried once more. Called
+// holding the voice's file_mutex (or from open_voice_file, which holds it).
+static FRESULT fb_read(audio_f_t *file, void *buf, UINT len, UINT *n)
+{
+    FSIZE_t pos = f_tell(&file->fil);
+    FRESULT fr = f_read(&file->fil, buf, len, n);
+    if (fr != FR_OK)
+    {
+        file->read_errors++;
+        FRESULT first = fr;
+        f_close(&file->fil);
+        fr = f_open(&file->fil, file->fname, FA_READ);
+        if (fr == FR_OK)
+        {
+            file->fil.cltbl = file->clmt;
+            file->clmt[0] = SZ_TBL;
+            f_lseek(&file->fil, CREATE_LINKMAP);
+            fr = f_lseek(&file->fil, pos);
+            if (fr == FR_OK)
+                fr = f_read(&file->fil, buf, len, n);
+        }
+        if (fr == FR_OK)
+            file->reopens++;
+        else
+            *n = 0;
+        ESP_LOGW("AUDIO", "Reading %s at %lu failed (error %d): %s", file->fname, (unsigned long)pos,
+                 (int)first, fr == FR_OK ? "reopened, read again" : "reopening did not help");
+    }
+    file->last_fr = fr;
+    file->last_n = *n;
+    file->reads++;
+    return fr;
+}
 
 
 void fill_audio_buffer(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex){
@@ -36,7 +75,7 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
             uint32_t remain = playback_engine->loop_end - file->fpos;
             if(remain < (uint32_t)samps_to_read) samps_to_read = remain;
             f_lseek(&(file->fil), file->fpos);
-            f_read(&(file->fil), buffer->buf, samps_to_read, &n);
+            fb_read(file, buffer->buf, samps_to_read, &n);
             file->fpos += n;
         }
     }
@@ -52,7 +91,7 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
             uint32_t remain = file->fpos - playback_engine->sample_start;
             if(remain < (uint32_t)samps_to_read) samps_to_read = remain;
             f_lseek(&(file->fil), file->fpos - samps_to_read);
-            f_read(&(file->fil), buffer->buf, samps_to_read, &n);
+            fb_read(file, buffer->buf, samps_to_read, &n);
             reverseBuffer32((n / 4), buffer->buf); // reverse buffer in place
             file->fpos -= n;
         }
@@ -152,22 +191,22 @@ void fill_buffer_fwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer,
     if(file->fpos + SD_BUF_SZ <= *loop_end) // we have not reached the loop end playing forward
     {
         f_lseek(&(file->fil), file->fpos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         file->fpos += n;
     }else if(file->fpos >= *loop_end){
         f_lseek(&(file->fil), *loop_start);
         file->fpos = *loop_start;
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         file->fpos += n;
     }else
     {
         int samps_remain = *loop_end - file->fpos;
         f_lseek(&(file->fil), file->fpos);
-        f_read(&(file->fil), buffer->buf, samps_remain, &n);
+        fb_read(file, buffer->buf, samps_remain, &n);
         file->fpos = *loop_start;
         f_lseek(&(file->fil), *loop_start);
         UINT tempn;
-        f_read(&(file->fil), buffer->buf + samps_remain, (SD_BUF_SZ - samps_remain), &tempn);
+        fb_read(file, buffer->buf + samps_remain, (SD_BUF_SZ - samps_remain), &tempn);
         n += tempn;
         file->fpos += tempn;
     }
@@ -195,7 +234,7 @@ void fill_buffer_bwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer,
         int read_pos = file_pos - SD_BUF_SZ;
         //ESP_LOGI("BUF", "read_pos %d, filesize %d", read_pos, (int)f_size(file->f));
         f_lseek(&(file->fil), read_pos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         reverseBuffer32((n / 4), buffer->buf);
         file->fpos -= n;
         if(file->fpos <= 0){
@@ -204,7 +243,7 @@ void fill_buffer_bwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer,
     }else if(file_pos <= loop_start){
         int seek_pos = (loop_end - SD_BUF_SZ) < 0 ? 0 : (loop_end - SD_BUF_SZ);
         f_lseek(&(file->fil), seek_pos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         reverseBuffer32((n / 4), buffer->buf);
         if(seek_pos == 0){
             f_lseek(&(file->fil), loop_end);
@@ -218,10 +257,10 @@ void fill_buffer_bwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer,
         int samps_to_reverse = file->fpos - loop_start;
         int samps_remain = SD_BUF_SZ - samps_to_reverse;
         f_lseek(&(file->fil), loop_start);
-        f_read(&(file->fil), buffer->buf, samps_to_reverse, &n);
+        fb_read(file, buffer->buf, samps_to_reverse, &n);
         f_lseek(&(file->fil), (loop_end - samps_remain) > 0 ? loop_end - samps_remain : 0);
         UINT tempn;
-        f_read(&(file->fil), buffer->buf + samps_to_reverse, samps_remain, &tempn);
+        fb_read(file, buffer->buf + samps_to_reverse, samps_remain, &tempn);
         n += tempn;
         reverseBuffer32((n / 4), buffer->buf);
         f_lseek(&(file->fil), loop_end);
@@ -264,12 +303,12 @@ void fill_buffer_fwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer,
     if(file->fpos + SD_BUF_SZ <= loop_end) // we have not reached the loop end playing forward
     {
         f_lseek(&(file->fil), file->fpos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         file->fpos += n;
     }else if(file->fpos > loop_end){
         int seek_pos = (loop_end - SD_BUF_SZ) < 0 ? (loop_end - loop_start) : (loop_end - SD_BUF_SZ);
         f_lseek(&(file->fil), seek_pos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         reverseBuffer32((n / 4), buffer->buf);
         if(seek_pos == loop_start){
             f_lseek(&(file->fil), loop_end);
@@ -286,10 +325,10 @@ void fill_buffer_fwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer,
         int seek_pos = loop_end - samps_to_reverse;
         if(seek_pos < 0) seek_pos = 0;
         
-        f_read(&(file->fil), buffer->buf, samps_remain, &n);
+        fb_read(file, buffer->buf, samps_remain, &n);
         f_lseek(&(file->fil), seek_pos);
         UINT tempn;
-        f_read(&(file->fil), (buffer->buf + samps_remain), samps_to_reverse, &tempn);
+        fb_read(file, (buffer->buf + samps_remain), samps_to_reverse, &tempn);
         n += tempn;
         f_lseek(&(file->fil), seek_pos);
         reverseBuffer32((samps_to_reverse / 4), (buffer->buf + samps_remain));
@@ -318,7 +357,7 @@ void fill_buffer_bwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer,
     if(file_pos - SD_BUF_SZ >= loop_start){
         int read_pos = file_pos - SD_BUF_SZ;
         f_lseek(&(file->fil), read_pos);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         reverseBuffer32((n / 4), buffer->buf);
         file->fpos -= n;
         if(file->fpos <= 0){
@@ -329,7 +368,7 @@ void fill_buffer_bwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer,
         
     }else if(file_pos < loop_start){
         f_lseek(&(file->fil), loop_start);
-        f_read(&(file->fil), buffer->buf, SD_BUF_SZ, &n);
+        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
         file->fpos = loop_start + n;
         playback_engine->is_pipo_playback_forward = 1;
     }else{
@@ -337,10 +376,10 @@ void fill_buffer_bwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer,
         int samps_remain = SD_BUF_SZ - samps_to_reverse;
         
         f_lseek(&(file->fil), loop_start);
-        f_read(&(file->fil), buffer->buf, samps_to_reverse, &n);
+        fb_read(file, buffer->buf, samps_to_reverse, &n);
         reverseBuffer32((n / 4), buffer->buf);
         UINT tempn;
-        f_read(&(file->fil), buffer->buf + samps_to_reverse, samps_remain, &tempn);
+        fb_read(file, buffer->buf + samps_to_reverse, samps_remain, &tempn);
         n += tempn;
         playback_engine->is_pipo_playback_forward = 1;
         file->fpos = loop_start;      
