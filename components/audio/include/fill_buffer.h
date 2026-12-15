@@ -6,7 +6,21 @@
 #include "audio_types.h"
 #include <string.h>
 
+// The voices' file buffers (plan for a wider Pitch CV range, step 2): per voice a first
+// buffer (the sound's start, played at once on a trigger) and two it reads into in turn.
+// SD_BUF_SZ: one buffer, also the size of one card read and of a slice's cached start
+// (PSRAM). At speed s a buffer lasts SD_BUF_SZ / 4 / 44100 / s seconds (8 KB: 46 ms at
+// speed 1, 5.8 ms at 8): the card must read the next one in that time.
+// SD_BUF_PSRAM 1: the six buffers in PSRAM instead of internal RAM (6 x 32 KB would not fit
+// there). Change both with -D (e.g. the simulator: cmake -DCMAKE_C_FLAGS=...).
+#ifndef SD_BUF_SZ
 #define SD_BUF_SZ 8192
+#endif
+#ifndef SD_BUF_PSRAM
+#define SD_BUF_PSRAM 0
+#endif
+#define SD_BUF_CAPS (SD_BUF_PSRAM ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL)
+_Static_assert(SD_BUF_SZ % 512 == 0 && SD_BUF_SZ >= 4096, "SD_BUF_SZ: whole card sectors, at least 4 KB");
 
 
 /**

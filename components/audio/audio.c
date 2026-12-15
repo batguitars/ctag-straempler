@@ -54,7 +54,7 @@
 #endif
 #define PB_MAX_SPEED ((float)(1 << PB_MAX_OCTAVES))
 #define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
-// fill_FiFo moves to the next 8 KB buffer at most once a block
+// fill_FiFo moves to the next SD buffer at most once a block
 _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
 #define DELAY_MAX_LENGTH_MS 1500.0
 // Using Q16 Unsigned Fixed Point Notation for ENV_LUT
@@ -1623,7 +1623,7 @@ static void initAudioStructs()
     bzero(voice_fifos, sizeof(fifo_t) * 2);
     for (int i = 0; i < 6; i++)
     {
-        audio_buffers[i].buf = heap_caps_calloc(SD_BUF_SZ, 1, MALLOC_CAP_INTERNAL);
+        audio_buffers[i].buf = heap_caps_calloc(SD_BUF_SZ, 1, SD_BUF_CAPS);
         if (audio_buffers[i].buf == NULL)
         {
             ESP_LOGE("AUDIO", "Failed allocating audio buffer %d", i);

@@ -651,6 +651,20 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
    covered. (`fill_FiFo` switching at most once a block holds up to speed 64: see
    step 1.) The slice cache's first
    buffers stay 8 KB (a retrigger starts at once; the next read has 46 ms / s to arrive).
+   **Prepared 2026-12-15:** the size and memory are build constants in
+   `components/audio/include/fill_buffer.h`: `SD_BUF_SZ` (8192 by default; whole sectors,
+   at least 4 KB, checked at build time) and `SD_BUF_PSRAM` (0: internal RAM, as now; 1:
+   the six buffers in PSRAM). Defaults unchanged, so the module plays as before; step 0's
+   numbers set them. `fill_buffer.c` already used `SD_BUF_SZ` everywhere. The slice
+   cache uses the same size per slice (PSRAM): at 32 KB up to 33 slices x 32 KB = 1 MB
+   per voice, rather than keeping 8 KB there (the read after a cached start continues
+   from its end, so one size is simpler and safe). `audio_utils.c`'s `checkBlock`,
+   `getBlockCount`, `calcRpos` assume 8 KB but nothing calls them.
+   - Simulator, `PB_MAX_OCTAVES=3`, both voices at +5 V (speed 8), 6 runs of 1.5 s with
+     a retrigger each: 0 dry samples and 0 glitches with 8, 16 and 32 KB alike (the two
+     dry spells of step 1's runs did not come back: scheduling on the host). The
+     simulator cannot tell the sizes apart; the module will (step 0).
+   - Full CI with 32 KB buffers and with the default 8 KB: all checks passed (212 each).
 3. **When the card cannot keep up:** today an empty FIFO holds the last sample (a
    click). Decide the behaviour: count underruns (harness `state`), and keep the maximum
    low enough that they do not happen with both voices playing; if they do, silence
