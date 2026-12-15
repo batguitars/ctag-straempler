@@ -878,6 +878,10 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   Diagnostics added (test builds' `state`, voices[].reader: stage, task state, wakes,
   switches, stale, retrigs, lock holders, buffers, FIFO, envelope, last read's result and
   bytes, reads); the simulator's FreeRTOS gained xSemaphoreGetMutexHolder, eTaskGetState.
+- **Release `bleeding-edge-2498f11` published (pre-release, 2026-12-15):** the card
+  read error fix. GitHub's sim-tests passed on master; the draft's binaries flashed to the
+  module first (boots, `bleeding-edge-69ebc34-2-g2498f1`, CV calibration loaded); the
+  module runs it.
 - **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
   branch; `recording` and `master` carry this work.
 
