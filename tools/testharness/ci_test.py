@@ -1325,14 +1325,18 @@ def main():
         r.do(LEAVE)
 
     def level_at(v):
-        """the output's median RMS (16 bit) and zero crossings per second over 1 s"""
-        res = r.do(f"cv:1={round(Z1 + K1 * v)} wait:300 rec:1000 audio")
+        """the output's median RMS (16 bit) and zero crossings per second over 1 s, from a
+        trigger: the phase between samples starts at 0 and stays there at an exact speed
+        (Semitones: 1 and 2 exactly). In V/oct the speed is only nearly exact, the phase
+        drifts, and the interpolation dulls 15 kHz by up to 6 dB depending on where it is."""
+        res = r.do(f"gate:1=off wait:100 cv:1={round(Z1 + K1 * v)} wait:400 gate:1=on wait:1500 rec:1000 audio")
         rows = [a[2] for a in res.audio][0] if res and res.audio else []
         if not rows:
             return 0, 0
         return sorted(x[1] for x in rows)[len(rows) // 2], sorted(x[4] for x in rows)[len(rows) // 2]
 
-    r.do("gate:1=on wait:100")
+    # Voice 0's Pitch CV one step back, from V/oct to Semitones
+    r.do("tab:play idle press idle fwd:4 press bwd:1 press idle long idle long idle long idle")
     hi1, hi2 = level_at(2), level_at(3)
     r.do("gate:1=off cv:1=off")
     r.finish()

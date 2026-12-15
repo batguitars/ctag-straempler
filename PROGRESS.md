@@ -810,6 +810,14 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   Likely the host's load (the simulator's reader starved); watch it.
 - Full CI with all of it (two octaves, the cheaper filter, the No WiFi message), the
   machine otherwise idle: all checks passed (221). Release and test firmware build.
+- Merged to `master` (2384cb3, draft release `bleeding-edge-2384cb3`). GitHub's CI on
+  the play-screen commit had failed the anti-aliasing check (-4.1 dB): in V/oct the
+  speed is only nearly 2, the phase between samples drifts and the interpolation dulls
+  15 kHz by up to 6 dB depending on where it is. The check now uses Semitones (exact
+  speeds) and measures from a trigger (phase 0): -6.3 dB, the box filter's own value;
+  the filter-off build +0.0 dB (fails only that check). Full CI: all 221 passed.
+- **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
+  branch; `recording` and `master` carry this work.
 
 ## Plan: synth engines and the audio-core refactor they need (2026-12-15)
 
