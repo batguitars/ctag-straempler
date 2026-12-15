@@ -140,17 +140,26 @@ static void file_reader_task_1(void *pvParams)
         if (uxBits & BIT_VOICE0)
         {
             xSemaphoreTake(buffer_mutex[0], portMAX_DELAY);
-            xSemaphoreTake(counter_mutex[0], portMAX_DELAY);
-            voice[0].voice_buffer = &audio_buffers[(b1++ % 2) + 1];
-            int buf_num = ((b1) % 2) + 1;
-            xSemaphoreGive(counter_mutex[0]);
-            xSemaphoreGive(buffer_mutex[0]);  
-            ev.event = EV_UPDATE_V0_POS;
-            ev.event_data = (void*) position_on_bar(&audio_files[0]);
-            xQueueSend(ui_ev_queue, &ev, 0); 
-            int64_t th_t0 = TH_SD_READ_START();
-            fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);
-            TH_SD_READ_END(th_t0);   // test builds: timed for sdbench     
+            // a stale request: fill_FiFo asks again every block while the current buffer is
+            // empty, so a request can arrive after this task has already switched; switching
+            // again would skip the rest of the new buffer (heard as a jump). Switch only when
+            // the buffer in use really is empty
+            if (voice[0].voice_buffer->len > 0)
+                xSemaphoreGive(buffer_mutex[0]);
+            else
+            {
+                xSemaphoreTake(counter_mutex[0], portMAX_DELAY);
+                voice[0].voice_buffer = &audio_buffers[(b1++ % 2) + 1];
+                int buf_num = ((b1) % 2) + 1;
+                xSemaphoreGive(counter_mutex[0]);
+                xSemaphoreGive(buffer_mutex[0]);  
+                ev.event = EV_UPDATE_V0_POS;
+                ev.event_data = (void*) position_on_bar(&audio_files[0]);
+                xQueueSend(ui_ev_queue, &ev, 0); 
+                int64_t th_t0 = TH_SD_READ_START();
+                fill_audio_buffer(&voice[0].playback_engine, &audio_buffers[buf_num], &audio_files[0], &file_mutex[0]);
+                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench     
+            }
         }
 
         // refill buffers when sample is retriggered
@@ -187,17 +196,26 @@ static void file_reader_task_2(void *pvParams)
         if (uxBits & BIT_VOICE1)
         {
             xSemaphoreTake(buffer_mutex[1], portMAX_DELAY);
-            xSemaphoreTake(counter_mutex[1], portMAX_DELAY);
-            voice[1].voice_buffer = &audio_buffers[(b2++ % 2) + 4];
-            int buf_num = ((b2) % 2) + 4;
-            xSemaphoreGive(counter_mutex[1]);  
-            xSemaphoreGive(buffer_mutex[1]);    
-            ev.event = EV_UPDATE_V1_POS;
-            ev.event_data = (void*) position_on_bar(&audio_files[1]);
-            xQueueSend(ui_ev_queue, &ev, 0); 
-            int64_t th_t0 = TH_SD_READ_START();
-            fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]);
-            TH_SD_READ_END(th_t0);   // test builds: timed for sdbench 
+            // a stale request: fill_FiFo asks again every block while the current buffer is
+            // empty, so a request can arrive after this task has already switched; switching
+            // again would skip the rest of the new buffer (heard as a jump). Switch only when
+            // the buffer in use really is empty
+            if (voice[1].voice_buffer->len > 0)
+                xSemaphoreGive(buffer_mutex[1]);
+            else
+            {
+                xSemaphoreTake(counter_mutex[1], portMAX_DELAY);
+                voice[1].voice_buffer = &audio_buffers[(b2++ % 2) + 4];
+                int buf_num = ((b2) % 2) + 4;
+                xSemaphoreGive(counter_mutex[1]);  
+                xSemaphoreGive(buffer_mutex[1]);    
+                ev.event = EV_UPDATE_V1_POS;
+                ev.event_data = (void*) position_on_bar(&audio_files[1]);
+                xQueueSend(ui_ev_queue, &ev, 0); 
+                int64_t th_t0 = TH_SD_READ_START();
+                fill_audio_buffer(&voice[1].playback_engine, &audio_buffers[buf_num], &audio_files[1], &file_mutex[1]);
+                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench 
+            }
         }
 
         if (uxBits & BIT_VOICE1_RETRIG)

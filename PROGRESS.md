@@ -583,10 +583,26 @@ Braids shows ">C2", ">C4"; none has a reset.
     debounce on the trigger inputs is the candidate fix.
   - The USB serial adapter dropped off twice (17:3x, 18:39) and came back only with a
     power cycle; esptool failed once because of it. Watch the cable and the USB link.
-  - Simulator only (the module has neither): an occasional playback discontinuity (about
-    one in 4-5 s at speed 1; `freq` ignores it and counts it as `glitches`) and an
-    intermittent start-up hang (the simulator never says ready; seen once in a full CI
-    run, gone on the rerun). See the V/oct plan's steps 4 and 1.
+  - **Fixed** (2026-12-15): **playback jumps** (about one in 2-5 s in the
+    simulator; none heard on the module). Cause, in the firmware: `fill_FiFo` asks the
+    file reader to switch buffers in every block while the current buffer is empty; when
+    the reader had already woken but not yet switched, a second request made it switch
+    twice and skip the rest of the new 8 KB buffer (a temporary check logged skips of
+    1216-1952 frames; on the 220 Hz test tone that is a phase jump of 13-20 frames, as
+    measured). Fix (`audio.c`, both file reader tasks): switch only when the buffer in
+    use is empty, ignore a stale request. Before: 11 jumps in 18 s; after: none in three
+    runs of 17 s (one with both voices retriggering). CI phase 15 checks 8 s of the tone
+    for no jump (`freq`'s `glitches`). On the module the reader runs at once, so the
+    window is narrow (no jump in its three recordings), but the race is the same.
+    **Not on the module yet** (it was away on 2026-12-15): flash a build with it, or wait
+    for the next release.
+  - **Fixed (likely cause)** (2026-12-15): **the simulator's intermittent
+    start-up hang** (it never said "ready"; seen once). The simulator's log lines are
+    written in pieces, and a harness reply from another thread (`TH> ready` is printed
+    while the firmware logs most) could land inside one; `th.py` waits for the reply as a
+    line of its own. `esp_sim.c` now holds stdout's lock for a whole log line. 40 starts
+    in a row: all said ready on a line of their own (the hang was rare, so this shows no
+    harm rather than proof).
 - **Next, proposed** (2026-12-14, not started): a wider Pitch CV range upwards. Pitch CV
   stops at +3 V (one octave up) because the engine reads at most 2 samples per output
   sample; a keyboard's 0-5 V needs 3 octaves. Changes the engine's reading and buffering

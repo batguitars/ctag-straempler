@@ -1281,6 +1281,11 @@ def main():
     cal = (res.states[-1].get("cvcal") or {}) if res and res.states else {}
     r.do("press idle gate:1=on wait:100")
     after = {v: freq_at(v) for v in (0, 1, 2, 3)}
+    # 8 s at the sample's own pitch: no jump (a stale buffer switch request used to skip the
+    # rest of an 8 KB buffer, about one jump in 2-5 s here)
+    res = r.do(f"cv:1={Z1 + 2 * K1} wait:200 rec:8000 freq")
+    fq = [x for x in (res.replies if res else []) if x.startswith("freq ")]
+    jumps = re.search(r"glitches=(\d+)/(\d+)", fq[0]) if fq else None
     r.do("gate:1=off cv:1=off cv:2=off cv:3=off cv:4=off")
     # a RAW without its JSN (copied onto the card by hand) in the User browser: it used to
     # crash the browser (a missing description read as a string)
@@ -1292,6 +1297,8 @@ def main():
     alive = bool(r.do("fwd:1 wait:300 long idle long idle state").states)
     r.do("rm:/USR/no_jsn.RAW")
     r.finish()
+    check(jumps is not None and jumps.group(1) == "0" and jumps.group(2) == "0",
+          f"8 s of the tone with no jump in the playback ({fq[0] if fq else 'no freq reply'})")
     check(shown and alive, f"a USR RAW without its JSN shows in the User browser, which goes on past it ({shown}, {alive})")
     check(code == 200 and found and v0.get("speed") is not None,
           f"a 220 Hz tone in slot 1, Voice 0's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")

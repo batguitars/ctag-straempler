@@ -39,12 +39,17 @@ void esp_log_write(esp_log_level_t level, const char *tag, const char *format, .
     va_list ap;
     va_start(ap, format);
     pthread_mutex_lock(&log_m);
+    /* the line goes out in pieces: hold stdout's own lock, which printf takes too, so a
+     * harness reply ("TH> ready", "TH> done") from another thread cannot land inside it;
+     * th.py would not see it as a line of its own and wait for it (an intermittent hang) */
+    flockfile(stdout);
     if (tty) fputs(colors[level], stdout);
     printf("%c (%u) %s: ", letters[level], esp_log_timestamp(), tag);
     vprintf(format, ap);
     if (tty && colors[level][0]) fputs("\033[0m", stdout);
     putchar('\n');
     fflush(stdout);
+    funlockfile(stdout);
     pthread_mutex_unlock(&log_m);
     va_end(ap);
 }
