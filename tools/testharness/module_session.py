@@ -24,6 +24,10 @@ Steps:
                         WAV download
   freesound QUERY       a Freesound search and the first result's download (timed)
   kit                   two uploaded tones made into a kit on the module, checked
+  sdread [SECONDS]      the card's sustained reads (plan for a wider Pitch CV range, step
+                        0): two readers in 8, 16, 32 KB blocks into internal RAM and PSRAM,
+                        one reader in 8 KB, SECONDS each (default 10); the speed both voices
+                        could keep up with, per block size. Voices idle
   clean                 deletes the files these steps made (SESSION_*, their kits)
 
   module_session.py --port /dev/ttyUSB0 --host <module address> input unplugged
@@ -477,6 +481,39 @@ def step_voct(s, args):
             print(f"    from {other}: {c:+.1f} cents ({c / 1200:+.3f} octaves; nearest whole: {c - 1200 * round(c / 1200):+.1f} cents off)")
 
 
+SDREAD_RUNS = [(8, 2, ""), (16, 2, ""), (32, 2, ""), (8, 2, "p"), (16, 2, "p"), (32, 2, "p"), (8, 1, "")]
+SDREAD_MARGIN = 0.7      # a voice may use 70 % of what its reader sustains
+VOICE_BYTES_S = 44100 * 4
+
+
+def step_sdread(s, args):
+    """the card's sustained reads: rate, slowest read, reads too slow for speed 4/8; with
+    two readers, the highest speed each voice could keep (70 % of its share)"""
+    secs = int(args.arg or 10)
+    rows = []
+    for kb, n, mem in SDREAD_RUNS:
+        r = s.do(f"sdread:{secs}={kb}/{n}{mem}", timeout=secs + 60)
+        rep = [x for x in r.replies if x.startswith("sdread ") or x.startswith("err sdread")]
+        if not rep or rep[0].startswith("err"):
+            print(f"  {kb} KB, {n} reader(s), {'PSRAM' if mem else 'internal'}: {rep[0] if rep else 'no reply'}")
+            rows.append({"kb": kb, "n": n, "mem": "psram" if mem else "int", "error": rep[0] if rep else "no reply"})
+            continue
+        f = dict(kv.split("=", 1) for kv in rep[0].split()[1:])
+        row = {"kb": kb, "n": n, "mem": f["mem"], "rate": int(f["rate"]), "rmax_ms": float(f["rmax_ms"]),
+               "ravg_ms": float(f["ravg_ms"]), "over_4x": int(f["over_4x"]), "over_8x": int(f["over_8x"]),
+               "reads": int(f["reads"]), "files": f["files"]}
+        # each voice's share of the rate, with the margin: the speed it could keep up with
+        row["speed_per_voice"] = round(row["rate"] / n * SDREAD_MARGIN / VOICE_BYTES_S, 2)
+        rows.append(row)
+        ok = [sp for sp, over in ((4, row["over_4x"]), (8, row["over_8x"]))
+              if over == 0 and row["speed_per_voice"] >= sp]
+        print(f"  {kb:2d} KB, {n} reader(s), {'PSRAM   ' if mem else 'internal'}: {row['rate'] / 1e6:.2f} MB/s, "
+              f"reads avg {row['ravg_ms']:.1f} ms, slowest {row['rmax_ms']:.1f} ms; too slow for speed 4: "
+              f"{row['over_4x']}, for 8: {row['over_8x']} of {row['reads']}; per voice up to speed "
+              f"{row['speed_per_voice']} -> {'speed ' + str(max(ok)) + ' OK' if ok else 'neither 4 nor 8'}")
+    s.save("sdread", {"seconds": secs, "margin": SDREAD_MARGIN, "runs": rows})
+
+
 def step_clean(s, args):
     names = ["SESSION_1MB", "SESSION_cues", "SESSION_ka", "SESSION_kb", "VOCT_TONE"]
     kp = os.path.join(s.args.out, "kits.txt")
@@ -495,7 +532,7 @@ def step_clean(s, args):
 
 STEPS = {"check": step_check, "input": step_input, "codec": step_codec, "i2s": step_i2s, "monitor": step_monitor,
          "web": step_web, "freesound": step_freesound, "kit": step_kit, "cv": step_cv, "voct": step_voct,
-         "clean": step_clean}
+         "sdread": step_sdread, "clean": step_clean}
 
 
 def main():

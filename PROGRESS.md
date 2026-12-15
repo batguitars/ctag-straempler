@@ -597,6 +597,23 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
    KB/s and the slowest read. From that: the highest speed both voices can sustain with a
    safety margin (say 70 %), and the block size. Decides the range: +2 octaves (+4 V),
    +2.5, or +3 (+5 V). No change for users in this step.
+   **Prepared 2026-12-15 (test build), not run on the module yet.**
+   - Harness `sdread:S=KB[/N][p]` (`components/testharness/th_sd.c`): N reader tasks (1
+     or 2, priority 22 as the voices' readers) read KB blocks (4-64) flat out for S
+     seconds into internal RAM (as the voices' buffers) or PSRAM (`p`), each from its own
+     file (the two largest RAWs in /RAW and /USR), from the start again at the end.
+     Replies: the rate (together and each), slowest and average read, the reads slower
+     than a block lasts at speed 4 and 8 (`over_4x`, `over_8x`), and the voices' own
+     reads meanwhile.
+   - Session step `module_session.py --port /dev/ttyUSB0 sdread [SECONDS]`: two readers
+     in 8, 16 and 32 KB, internal RAM then PSRAM, and one reader in 8 KB, 10 s each
+     (about 75 s); per run the speed each voice could keep with a 70 % margin, and
+     whether speed 4 and 8 are OK (no read too slow and enough rate).
+   - Tried in the simulator (its card is the host's page cache, GB/s: the numbers mean
+     nothing there). Argument errors answer `err sdread: ...`.
+   - On the module: needs the test build flashed (which also brings 617728f's
+     playback-jump fix) and the voices idle; the card needs a RAW of a few MB (the
+     tone `voct setup` uploads will do).
 1. **Resampler:** drop up to `ceil(speed) - 1` samples per output sample (not just one);
    the FIFO sized for the new maximum (32 x max speed + 2 samples); one constant for the
    maximum speed, used by Pitch CV's clamp (`PITCH_CV_MAX_SEMIS` from it) and by the
@@ -692,7 +709,7 @@ anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
     harm rather than proof).
 - **Next:** a wider Pitch CV range upwards: planned 2026-12-15 (see "Plan: a wider Pitch
   CV range upwards"); step 1 (the resampler, FIFO, clamp, underrun count) built in the
-  simulator 2026-12-15; step 0 measures the card on the module.
+  simulator 2026-12-15; step 0's measurement (`sdread`) written, to run on the module.
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
   `e8f81f1`, the only release (`bleeding-edge-e8f81f1`, pre-release), which the module
   runs, with its CV calibration (CVCAL.JSN) on the card.

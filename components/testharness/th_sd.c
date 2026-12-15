@@ -23,6 +23,8 @@
 #include "freertos/task.h"
 #include "esp_timer.h"
 #include "ff.h"
+#include <strings.h>
+#include "esp_heap_caps.h"
 #include "testharness.h"
 
 #define BLOCK 8192
@@ -130,4 +132,163 @@ void th_sdbench(const char *val)
              wmax / 1000, blocks ? wsum / 1000.0 / blocks : 0.0, w_over_46, w_over_100, sync_ms,
              late_max / 1000, atomic_load(&reads), (long long)atomic_load(&rmax_us) / 1000,
              atomic_load(&r_over_40));
+}
+
+/*
+ * sdread:SECONDS=KB[/N][p]   the card's sustained reads (plan for a wider Pitch CV range,
+ *                            step 0): N reader tasks (1 or 2, default 2; the voices' file
+ *                            readers' priority) read as fast as they can, in KB blocks
+ *                            (4-64), into internal RAM (or PSRAM with p), each its own file:
+ *                            the largest RAW files in /RAW and /USR (one file: the second
+ *                            reader starts half-way), from the start again at the end.
+ * Reply:
+ *   TH> sdread kb=KB n=N mem=int|psram ms=T rate=B/s rmax_ms=M ravg_ms=A over_4x=N over_8x=N
+ *               rate0=B/s rate1=B/s files=A,B reads=N vreads=N vrmax_ms=M
+ * rate: both readers together; over_4x/over_8x: reads slower than a block of KB lasts at
+ * speed 4/8 (11.6/5.8 ms for 8 KB: a voice at that speed would run dry with two buffers);
+ * vreads/vrmax_ms: the voices' own reads meanwhile (play something to load the card more).
+ */
+#define SDREAD_MAX 2
+
+typedef struct {
+    FIL f;
+    uint8_t *buf;
+    unsigned kb;
+    int64_t limit4_us, limit8_us;
+    unsigned long long bytes;
+    unsigned reads, over4, over8;
+    int64_t rmax_us, rsum_us;
+    int err;
+} sdread_t;
+
+static atomic_int sdread_stop, sdread_running;
+
+static void sdread_task(void *arg)
+{
+    sdread_t *r = arg;
+    UINT n;
+    while (!atomic_load(&sdread_stop)) {
+        int64_t t0 = esp_timer_get_time();
+        FRESULT fr = f_read(&r->f, r->buf, r->kb * 1024, &n);
+        int64_t d = esp_timer_get_time() - t0;
+        if (fr != FR_OK) { r->err = fr; break; }
+        r->bytes += n;
+        r->reads++;
+        r->rsum_us += d;
+        if (d > r->rmax_us) r->rmax_us = d;
+        if (n == r->kb * 1024) {        /* a short read at the end does not count as slow */
+            if (d > r->limit4_us) r->over4++;
+            if (d > r->limit8_us) r->over8++;
+        } else if (f_lseek(&r->f, 0) != FR_OK) { r->err = -2; break; }
+    }
+    atomic_fetch_sub(&sdread_running, 1);
+    vTaskDelete(NULL);
+}
+
+/* the largest .RAW files in /RAW and /USR: paths[0] the largest */
+static int sdread_files(char paths[SDREAD_MAX][96])
+{
+    static const char *dirs[] = { "/RAW", "/USR" };
+    FSIZE_t best[SDREAD_MAX] = { 0 };
+    int found = 0;
+    static FILINFO fno;
+    for (int d = 0; d < 2; d++) {
+        FF_DIR dir;
+        if (f_opendir(&dir, dirs[d]) != FR_OK) continue;
+        while (f_readdir(&dir, &fno) == FR_OK && fno.fname[0]) {
+            size_t l = strlen(fno.fname);
+            if ((fno.fattrib & AM_DIR) || l < 4 || strcasecmp(fno.fname + l - 4, ".RAW") != 0) continue;
+            for (int k = 0; k < SDREAD_MAX; k++) {
+                if (fno.fsize > best[k]) {
+                    for (int j = SDREAD_MAX - 1; j > k; j--) {
+                        best[j] = best[j - 1];
+                        strcpy(paths[j], paths[j - 1]);
+                    }
+                    best[k] = fno.fsize;
+                    snprintf(paths[k], 96, "%s/%s", dirs[d], fno.fname);
+                    if (found < SDREAD_MAX) found++;
+                    break;
+                }
+            }
+        }
+        f_closedir(&dir);
+    }
+    return found;
+}
+
+void th_sdread(const char *val)
+{
+    int seconds = atoi(val);
+    const char *eq = strchr(val, '=');
+    unsigned kb = eq ? (unsigned)atoi(eq + 1) : 0;
+    const char *slash = eq ? strchr(eq, '/') : NULL;
+    int nr = slash ? atoi(slash + 1) : 2;
+    int psram = eq && strchr(eq, 'p') != NULL;
+    if (seconds <= 0 || seconds > 600) { th_reply("err sdread: SECONDS 1-600"); return; }
+    if (kb < 4 || kb > 64) { th_reply("err sdread: KB 4-64, e.g. sdread:10=16"); return; }
+    if (nr < 1 || nr > SDREAD_MAX) { th_reply("err sdread: N 1 or 2"); return; }
+
+    char paths[SDREAD_MAX][96] = { "", "" };
+    int nf = sdread_files(paths);
+    if (nf == 0) { th_reply("err sdread: no RAW file in /RAW or /USR"); return; }
+
+    sdread_t *r[SDREAD_MAX] = { NULL };
+    int ok = 1;
+    for (int i = 0; i < nr && ok; i++) {
+        r[i] = calloc(1, sizeof(sdread_t));
+        if (!r[i]) { ok = 0; break; }
+        r[i]->kb = kb;
+        r[i]->buf = heap_caps_malloc(kb * 1024, psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);   /* as the voices' buffers */
+        /* a block of kb KB (stereo 16 bit, 4 bytes a frame) lasts kb*1024/4/44100 s at speed 1 */
+        r[i]->limit4_us = (int64_t)kb * 1024 * 1000000 / (4 * 44100) / 4;
+        r[i]->limit8_us = r[i]->limit4_us / 2;
+        if (!r[i]->buf) { th_reply("err sdread: no %u KB of %s for reader %d", kb, psram ? "PSRAM" : "internal RAM", i); ok = 0; break; }
+        const char *p = paths[i < nf ? i : 0];
+        if (f_open(&r[i]->f, p, FA_READ) != FR_OK) { th_reply("err sdread: cannot open %s", p); free(r[i]->buf); r[i]->buf = NULL; ok = 0; break; }
+        if (i >= nf) f_lseek(&r[i]->f, f_size(&r[i]->f) / 2 / 4 * 4);
+    }
+
+    atomic_store(&reads, 0); atomic_store(&r_over_40, 0); atomic_store(&rmax_us, 0);
+    int64_t t0 = esp_timer_get_time(), elapsed = 0;
+    if (ok) {
+        atomic_store(&sdread_stop, 0);
+        atomic_store(&sdread_running, nr);
+        for (int i = 0; i < nr; i++)
+            if (xTaskCreate(sdread_task, "th_sdread", 4096, r[i], 22, NULL) != pdPASS)
+                atomic_fetch_sub(&sdread_running, 1);
+        vTaskDelay(pdMS_TO_TICKS(seconds * 1000));
+        atomic_store(&sdread_stop, 1);
+        while (atomic_load(&sdread_running) > 0) vTaskDelay(pdMS_TO_TICKS(10));
+        elapsed = esp_timer_get_time() - t0;
+    }
+
+    unsigned long long bytes = 0, rate_i[SDREAD_MAX] = { 0 };
+    unsigned nreads = 0, over4 = 0, over8 = 0;
+    int64_t rmax = 0, rsum = 0;
+    int err = 0;
+    for (int i = 0; i < nr; i++) {
+        if (!r[i]) continue;
+        if (ok) {
+            bytes += r[i]->bytes;
+            nreads += r[i]->reads;
+            over4 += r[i]->over4;
+            over8 += r[i]->over8;
+            rsum += r[i]->rsum_us;
+            if (r[i]->rmax_us > rmax) rmax = r[i]->rmax_us;
+            if (r[i]->err) err = r[i]->err;
+            rate_i[i] = elapsed ? r[i]->bytes * 1000000 / (unsigned long long)elapsed : 0;
+        }
+        if (r[i]->buf) { f_close(&r[i]->f); free(r[i]->buf); }
+        free(r[i]);
+    }
+    if (!ok) return;
+    if (err) { th_reply("err sdread: a read failed (FatFS error %d)", err); return; }
+    /* the file names without their directories, so the reply stays one short line */
+    const char *a = strrchr(paths[0], '/'), *b = nf > 1 ? strrchr(paths[1], '/') : a;
+    th_reply("sdread kb=%u n=%d mem=%s ms=%lld rate=%llu rmax_ms=%.1f ravg_ms=%.2f over_4x=%u over_8x=%u "
+             "rate0=%llu rate1=%llu files=%s%s%s reads=%u vreads=%u vrmax_ms=%lld",
+             kb, nr, psram ? "psram" : "int", elapsed / 1000,
+             elapsed ? bytes * 1000000 / (unsigned long long)elapsed : 0,
+             rmax / 1000.0, nreads ? rsum / 1000.0 / nreads : 0.0, over4, over8, rate_i[0], rate_i[1],
+             a + 1, nr > 1 ? "," : "", nr > 1 ? b + 1 : "", nreads, atomic_load(&reads), (long long)atomic_load(&rmax_us) / 1000);
 }
