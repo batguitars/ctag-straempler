@@ -816,6 +816,34 @@ kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made c
   15 kHz by up to 6 dB depending on where it is. The check now uses Semitones (exact
   speeds) and measures from a trigger (phase 0): -6.3 dB, the box filter's own value;
   the filter-off build +0.0 dB (fails only that check). Full CI: all 221 passed.
+- Master at 69ebc34: GitHub's sim-tests passed on master and recording; draft release
+  `bleeding-edge-69ebc34` built; the 2384cb3 draft deleted (same firmware). Published
+  pre-release still `bleeding-edge-e8f81f1`. Uncommitted note.
+- **Module, 2026-12-15: test build of 69ebc34 flashed** (two octaves, the cheaper
+  filter). `blocktime` (budget 725 us): idle 36.4 us; voice 0 at speed 1 142.0 (the
+  old filter's three-octave build: 166.9); voice 0 at the top (+4 V, speed 4) 181.7, max
+  220; that with voice 1 playing (its 808 sound, speed 1) 283.8, max 348 (48 %). No
+  FIFO-dry. Pitch CV set back to off.
+- **Module, 2026-12-15: the draft release's own binaries flashed** (`bleeding-edge-69ebc34`,
+  binaries.zip from GitHub, app `bleeding-edge-e8f81f1-16-g69ebc34`; at the release build's
+  offsets). Boot log: no errors, CV calibration 4 of 4 jacks from CVCAL.JSN. The user
+  checked by hand: both slots play, the play screen (waveforms, playhead), the Sample
+  tab's No WiFi message: all work. The user's report "Pitch CV makes no difference" was
+  their own slip (Pitch CV left Off). The test build flashed back; with the keyboard in
+  CV 1 and V/oct, speed followed it exactly (0 V 0.250, +3 V 1.998, +4 V 3.991, +5 V held
+  at 4.000; the file position moved at those speeds); the scope followed the notes.
+- **"Distorted sine" with the matrix CV 3 -> V0 PB Speed 100 %** (2026-12-15): not
+  reproduced. In the simulator (110 Hz sine) and on the module (the user's C1 sine,
+  398131) every level plays clean, no glitches, filter on or off alike. The matrix's PB
+  Speed is |CV| (0..1, never faster), its sign the direction; at CV 3's 0 V (raw 2053, no
+  noise: cvstat sd 0) the voice stops. It multiplies Pitch CV's speed (V/oct at 0 V on
+  CV 1: 0.25). So the C1 sine played at 1-8 Hz: likely what the scope showed, through the
+  output's AC coupling (a few Hz sags and bends), not a fault in the samples.
+- **Release `bleeding-edge-69ebc34` published (pre-release, 2026-12-15)**, with notes
+  (two octaves up, the anti-aliasing, the play screen, No WiFi, the jump fix, a note on
+  the matrix's PB Speed). Its binaries flashed to the module first: boots, version
+  `bleeding-edge-e8f81f1-16-g69ebc34`, CV calibration loaded. The module runs it.
+  `bleeding-edge-e8f81f1` stays as the previous pre-release.
 - **Branches from here (the user, 2026-12-15):** the synth-engine work goes on a new
   branch; `recording` and `master` carry this work.
 
