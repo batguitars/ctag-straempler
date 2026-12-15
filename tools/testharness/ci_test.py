@@ -35,7 +35,7 @@ and checks:
   - the button rule (short: open/select, long: one step back), Rec > Monitor, kits
   - V/oct: Pitch CV on a module whose CV 1 reads 2 % high with 0 V shifted, More > Calibrate
     CV (0 V, C1, C3), then each volt an octave to a cent and +2 V the sample's own pitch
-  - above the sample's pitch: 1.5 times to a cent, held at one octave up past +3 V, no
+  - above the sample's pitch: 1.5 times to a cent, held at two octaves up past +4 V, no
     jump at twice the speed; the anti-aliasing (PB_ANTIALIAS) takes a folding tone down
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
@@ -192,12 +192,13 @@ class Run:
     """one simulator session on the card image: command lines (do), HTTP requests in between,
     then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
 
-    def __init__(self, sim, img, name, lines=None, audio_in=None, loopback=False):
+    def __init__(self, sim, img, name, lines=None, audio_in=None, loopback=False, no_wifi=False):
         self.name, self.log, self.results, self.ok = name, [], [], True
         self.counter = [0]
         self.t = th.open_target(sim_binary=sim, timeout=60, sim_args=[
             "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url]
-            + (["--audio-in", audio_in] if audio_in else []) + (["--loopback"] if loopback else []))
+            + (["--audio-in", audio_in] if audio_in else []) + (["--loopback"] if loopback else [])
+            + (["--no-wifi"] if no_wifi else []))
         if lines is not None:
             for cmd in lines:
                 self.do(cmd)
@@ -1279,7 +1280,7 @@ def main():
         return 1200 * math.log2(a / b) if a > 0 and b > 0 else 9999.0
 
     r.do("gate:1=on wait:100")
-    before = {v: freq_at(v) for v in (1, 2)}     # +2 V is the root; +3 V would read over 3 V: held at an octave up
+    before = {v: freq_at(v) for v in (1, 2)}     # +2 V is the root (uncalibrated, higher reads higher)
     r.do("gate:1=off wait:300")
     m = "press wait:900 idle"
     res = r.do(f"tab:more fwd:1 press idle press idle cv:1={Z1} cv:2=836 cv:3=2048 cv:4=2048 {m} "
@@ -1292,11 +1293,12 @@ def main():
     res = r.do(f"cv:1={Z1 + 2 * K1} wait:200 rec:8000 freq")
     fq = [x for x in (res.replies if res else []) if x.startswith("freq ")]
     jumps = re.search(r"glitches=(\d+)/(\d+)", fq[0]) if fq else None
-    # above the sample's own pitch: 1.5 times (+2.585 V), and past the top (+4 V: held at
-    # one octave up, PB_MAX_OCTAVES); 3 s at twice the speed without a jump. The tone from
+    # above the sample's own pitch: 1.5 times (+2.585 V), and past the top (+5 V: held at
+    # two octaves up, PB_MAX_OCTAVES); 3 s at twice the speed without a jump. The tone from
     # its start again: 15 s of its 20 are used up by now
     r.do("gate:1=off wait:100 gate:1=on wait:100")
-    up15, over = freq_at(2 + math.log2(1.5)), freq_at(4)
+    up15, top, over = freq_at(2 + math.log2(1.5)), freq_at(4), freq_at(5)
+    r.do("gate:1=off wait:100 gate:1=on wait:100")      # 16 s of the tone used at 4 times
     res = r.do(f"cv:1={Z1 + 3 * K1} wait:200 rec:3000 freq")
     fq2 = [x for x in (res.replies if res else []) if x.startswith("freq ")]
     jumps2 = re.search(r"glitches=(\d+)/(\d+)", fq2[0]) if fq2 else None
@@ -1336,9 +1338,10 @@ def main():
     r.finish()
     check(jumps is not None and jumps.group(1) == "0" and jumps.group(2) == "0",
           f"8 s of the tone with no jump in the playback ({fq[0] if fq else 'no freq reply'})")
-    check(up15 > 0 and abs(cents(up15, 330)) < 1 and abs(cents(over, 440)) < 1,
-          f"above the sample's pitch: 1.5 times plays 330 Hz ({up15:.3f}), +4 V is held at an octave up "
-          f"({over:.3f} Hz, 440 expected)")
+    check(up15 > 0 and abs(cents(up15, 330)) < 1 and abs(cents(top, 880)) < 1 and abs(cents(over, 880)) < 1,
+          f"above the sample's pitch: 1.5 times plays 330 Hz ({up15:.3f}), +4 V two octaves up ({top:.3f}), "
+          f"+5 V is held there "
+          f"({over:.3f} Hz, 880 expected)")
     check(jumps2 is not None and jumps2.group(1) == "0" and jumps2.group(2) == "0",
           f"3 s at twice the speed with no jump ({fq2[0] if fq2 else 'no freq reply'})")
     check(bt_n is not None and int(bt_n.group(1)) > 500,
@@ -1360,6 +1363,17 @@ def main():
     octs = [cents(after[v + 1], after[v]) - 1200 for v in (0, 1, 2)]
     check(all(abs(c) < 1 for c in octs),
           f"calibrated: each volt an octave to a cent (0/1/2/3 V: {', '.join(f'{c:+.2f}' for c in octs)} cents)")
+
+    print("== 16: without WiFi, the Sample tab says so and goes back")
+    r = Run(sim, img, "16-nowifi", no_wifi=True)
+    r.do("wait:3000 idle")
+    shown = r.do("tab:sample wait:300 state")
+    later = r.do("wait:3200 state")
+    pressed = r.do("tab:sample wait:300 press wait:300 state")
+    r.finish()
+    menus = [(x.states[-1].get("menu_name") if x and x.states else None) for x in (shown, later, pressed)]
+    check(menus == ["browse", "main", "main"],
+          f"Sample without WiFi: its message, then the main menu after 2.5 s or at a press ({menus})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

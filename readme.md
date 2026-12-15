@@ -41,6 +41,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - External stereo input, with delay send, mix with voices.
 - Recording of the input or the output to the SD card, a waveform editor with slices, and a Slice play mode (see [Recording and slicing](#recording-and-slicing)).
 - Modulation matrix, where many parameters can be modulated using external CV.
+- The play screen shows each voice's sound as a waveform, with its playhead moving across it.
 - Gate and latch modes for sample playback.
 - REST-API and web page for user file upload (service discovery by MDNS / bonjour); several files upload as one kit, a slice per file.
 - 44.1kHz, 32 bit float internal resolution, 24 bit codec resolution, 12 bit CV input resolution sampled at 2KHz (yes, modulation in the audio range is possible to a certain extend), approx. 1ms DSP buffer latency  (32 words per channel).
@@ -81,7 +82,7 @@ CV 1 sets the pitch of Voice 0, CV 2 that of Voice 1. Choose how under Play > Vo
 - **Semitones**: the pitch moves in whole semitones (1 V/octave, rounded to the nearest note), as the original firmware did.
 - **V/oct**: continuous 1 V/octave, for glides and microtonal playing.
 
-At **+2 V** (a keyboard's C2) a sample plays at its own pitch; +3 V plays it an octave up, +1 V an octave down. The CV 1/2 inputs read about -1.5 V to +5.5 V. The playback goes up one octave at most (+3 V; higher voltages stay there) and down to 3½ octaves at -1.5 V. The Pitch setting transposes on top of the CV, down to five octaves in all.
+At **+2 V** (a keyboard's C2) a sample plays at its own pitch; +3 V plays it an octave up, +1 V an octave down. The CV 1/2 inputs read about -1.5 V to +5.5 V. The playback goes up two octaves at most (+4 V; higher voltages stay there) and down to 3½ octaves at -1.5 V. Above a sample's own pitch the samples stepped over are averaged rather than dropped, which keeps most of the aliasing (harsh tones folding back from above half the sample rate) out of the high notes. The Pitch setting transposes on top of the CV, down to five octaves in all.
 
 Every module's CV inputs are a little off (resistor tolerances), typically by 1-2 % in scale and some tens of millivolts at 0 V: uncalibrated, notes can be tens of cents out. To calibrate, you need a keyboard or MIDI-to-CV that puts out 1 V at C1 and 3 V at C3:
 1. More > Calibrate CV > Start.

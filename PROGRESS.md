@@ -108,7 +108,14 @@ header and a size field equal to the file's length.
     from `sdread`'s 4 MB/s), in the background.
   - Module (2026-12-15, test build): at the first boot `/RAW/865371.PKS` (14.6 MB RAW)
     was made in 4.6 s (from 6.3 s after start), the 808 in /USR had its PKS already;
-    `wave` true for both voices.
+    `wave` true for both voices. The user checked the screen: "it all works as
+    expected" (the waveforms, the playhead, the screen after other menus).
+- **Sample tab without WiFi** (2026-12-15): it used to
+  drop back to the main menu silently (all of it needs the network: Freesound and the
+  web page's uploads). Now it shows "No WiFi" / "Sample needs a network connection" for
+  2.5 s (or until the encoder is used), then the main menu. CI phase 16 (the simulator's
+  `--no-wifi`, now also in `th.py` and `ci_test.Run`). The user found it on the module,
+  out of WiFi range.
 
 ## Desktop simulator (`sim/`)
 
@@ -786,6 +793,24 @@ up); a keyboard's 0-5 V would need +3 octaves. Limits, from the code:
 (both voices at the maximum, or a higher maximum for one voice); whether to add the
 anti-aliasing of step 4 (cleaner but costs CPU) or keep the lo-fi character.
 
+**Decided 2026-12-15 (the user):** the anti-aliasing on by default; the range **+2
+octaves** (`PB_MAX_OCTAVES 2`: up to +4 V, speed 4), keeping CPU for the synth engines
+(both voices at speed 8 took 67 % of the block); 8 KB buffers in internal RAM (the card
+kept up at speed 8, `SD_BUF_SZ`/`SD_BUF_PSRAM` unchanged); and the filter made cheaper.
+- **Cheaper filter** (2026-12-15): it reads each step's samples straight from the FIFO's
+  buffer (no call per sample), keeps the averages as floats (no division: a table of
+  1/(32768 n); no packing back to 16 bit). The same output: in the simulator 4 kHz at
+  speed 4 -2.7 dB, folding at 8 -11.5 dB, 110 Hz to 0.01 cent, as before. Its time on
+  the module not measured yet (the simulator's sanitizers hide it: 78 us either way).
+- CI phase 15 now: +4 V two octaves up (880 Hz), +5 V held there; the tone retriggered
+  before the 3 s jump test (16 s of it are used at speed 4). Readme: the range and the
+  anti-aliasing; the play screen in the feature list.
+- A CI run (2026-12-15, before these changes, while two firmware builds ran on the
+  same two cores) found 1 glitch in the 3 s at twice the speed; the run before passed.
+  Likely the host's load (the simulator's reader starved); watch it.
+- Full CI with all of it (two octaves, the cheaper filter, the No WiFi message), the
+  machine otherwise idle: all checks passed (221). Release and test firmware build.
+
 ## Plan: synth engines and the audio-core refactor they need (2026-12-15)
 
 Planned 2026-12-15, nothing built. The user plans more sound sources: a synthesiser like
@@ -892,11 +917,9 @@ an engine (FM polyphony) once the CPU is measured.
     line of its own. `esp_sim.c` now holds stdout's lock for a whole log line. 40 starts
     in a row: all said ready on a line of their own (the hang was rare, so this shows no
     harm rather than proof).
-- **Next:** a wider Pitch CV range upwards: planned 2026-12-15 (see "Plan: a wider Pitch
-  CV range upwards"); step 1 (the resampler, FIFO, clamp, underrun count) built in the
-  simulator 2026-12-15; step 0's measurement (`sdread`) written, to run on the module;
-  step 2's buffer size and memory are build constants; step 4's anti-aliasing is built
-  and on by default (its cost on the module: `blocktime`).
+- **Next:** the wider Pitch CV range is built (+2 octaves, anti-aliasing on, 2026-12-15;
+  see "Plan: a wider Pitch CV range upwards"); to do on the module: the cheaper filter's
+  `blocktime`, the user's keyboard from C3 up (`voct`, by ear), then a release.
 - **Later:** synth engines (Plaits-style, FM, a drum synth) after an audio-core
   refactor: planned 2026-12-15 (see "Plan: synth engines and the audio-core refactor").
 - **State at the end of 2026-12-14:** `recording` at `dafcaed` (pushed); `master` at
