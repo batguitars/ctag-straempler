@@ -15,3 +15,7 @@ bool wifiConfigFromStrings(wifi_config_t *cfg, const char *ssid, const char *pas
 // test builds only (the harness's reboot:nowifi): the next start uses a network that
 // cannot exist, once; the card's settings are not touched
 void wifiTestUnreachableOnce(void);
+// test builds only (the harness's wifistress): the radio stopped and started again
+void wifiTestRestart(void);
+// test builds only (the harness's wifi:off / wifi:on): the radio off, no retries; or on again
+void wifiTestOff(bool off);

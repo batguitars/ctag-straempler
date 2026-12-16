@@ -108,9 +108,11 @@ static const char *wifi_reason_str(uint8_t reason)
 static esp_timer_handle_t reconnect_timer = NULL;
 static int attempts = 0;
 static uint8_t last_reason = 0;
+static bool wifi_test_off;      // test builds: "wifi:off", the radio off and no retries
 
 static void wifi_try_connect(void)
 {
+    if (wifi_test_off) return;
     esp_err_t err = esp_wifi_connect();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_connect failed: %s, retrying in %d s", esp_err_to_name(err), WIFI_RETRY_DELAY_US / 1000000);
@@ -206,6 +208,27 @@ static void network_services_task(void *arg)
 #define TH_NOWIFI_MAGIC 0x4e4f5749u
 static RTC_NOINIT_ATTR uint32_t th_nowifi;
 void wifiTestUnreachableOnce(void) { th_nowifi = TH_NOWIFI_MAGIC; }
+
+// test builds: the radio stopped and started again (a fresh calibration and connect attempt;
+// the harness's "wifistress", looking for disturbances WiFi causes elsewhere). Nothing
+// logged here: the network's name stays out of the console.
+void wifiTestRestart(void)
+{
+    esp_wifi_stop();
+    esp_wifi_start();
+}
+
+// test builds: the radio off with no retries ("wifi:off"), or on again ("wifi:on")
+void wifiTestOff(bool off)
+{
+    wifi_test_off = off;
+    if (off) {
+        esp_timer_stop(reconnect_timer);
+        esp_wifi_stop();
+    } else {
+        esp_wifi_start();       // STA_START: a connect attempt
+    }
+}
 #endif
 
 static void start_mdns_service()

@@ -1261,7 +1261,35 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   +12 V; ESP32, display and card on +3V3 from an R-78E3.3 switcher off +12 V: a load spike
   on the ESP32 side cannot pull the codec's rail. GPIO 4, 12 and 13 are ADC2 pads, which
   the WiFi driver uses for its calibration; the module retried WiFi every 10 s all day
-  (out of range). Next: a WiFi restart stress test against a WiFi-off control.
+  (out of range). WiFi stress test (2026-12-16, both voices Macro Osc, 10 min each; new
+  test-build commands `wifistress:N`, `wifi:off|on`): 600 radio restarts, gates held: 0
+  codec repairs, 382 late blocks (one burst of 361, about 0.26 s); 600 restarts, gates
+  struck every second: 0 repairs, 20 late; WiFi off, gates every second: 0 repairs, 0
+  late. **WiFi does not reset the codec**; a radio restart (start-up, a settings change)
+  does hold core 0 up past the Macro Osc's 3.6 ms. The ordinary connect retries did not.
+  Still open: what resets the codec. The ADC's traffic on the shared SCLK/MOSI contains
+  16-bit windows that are codec register writes (a run of zeros then ones passes through
+  R7 and R15 = reset); a CSB edge at such a moment would reset the codec. A candidate fix
+  in the ULP: shape the MCP3208's don't-care MOSI bits so that no window names an existing
+  codec register.
+- **The codec fault, candidate fix (2026-12-16, not yet on the module):** the WM8731
+  datasheet (v4.9 p.45-46): "CSB is edge sensitive not level sensitive. The data is latched
+  on the rising edge of CSB"; R15 "Writing 00000000 to register resets device". The codec's
+  shift register takes every SCLK of the ADC's traffic. Modelled bit for bit, the 16-bit
+  windows of the old ADC loop included R6 = 0x0FF/0x1FF (power down, oscillator off: the
+  clocks stop, as seen), R7 = 0x0FF/0x1FF, R15 = 0x1FF and R3. The ULP now sends 1, 0, 1...
+  in channel 0's don't-care bits and 1s in the others': every window names R11 or an
+  address above 15, none a register. The address bits the ADC reads are unchanged.
+  Also: the ULP program is halted before loading at boot (it survives a software restart
+  and kept clocking the shared lines while their pins were set up).
+- **Fork review (2026-12-16, github.com/tungusk/ctag-straempler, ~1000 commits):** taken:
+  the ULP halt at boot (3d4741c; its note: a codec write from the main CPU "stopped the
+  codec's clocks and with them the audio task"). To try, measured: I2S DMA 4 x 96 frames
+  plus a pre-filled output (bab6978, 9bb2577: 8.7 ms of slack, about 6 ms more latency);
+  a median-of-5 on knob CVs against lone ADC spikes (544cbca). Not taken: the CV1/CV2
+  swap (c0967fc: likely that unit's wiring; the user's module may differ). Already fixed
+  here: JSON reads unterminated, missing descriptors in the browser, endless upload
+  retries, MP3 ID3 tags, cJSON in internal RAM, the UI blocking on its own queue.
 
 - **"Overload" after a preset save (2026-12-16, module, both voices on the Macro Osc):**
   the task watchdog (idle check, test builds) found the screen task using all of core 0's

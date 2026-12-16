@@ -109,6 +109,8 @@ bool wifiGetIP(char *buf, size_t n)
     snprintf(buf, n, "%s", sim_wifi_connected ? "127.0.0.1" : "");
     return sim_wifi_connected;
 }
+void wifiTestRestart(void) {}             /* no radio in the simulator */
+void wifiTestOff(bool off) { (void)off; }
 void wifiTestUnreachableOnce(void) {}   /* the simulator cannot reboot; --no-wifi instead */
 void restartWifi(wifi_config_t *cfg) { (void)cfg; ESP_LOGI("WIFI", "restartWifi (not simulated)"); }
 

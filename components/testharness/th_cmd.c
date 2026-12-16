@@ -26,7 +26,29 @@ void i2sPerGetFormatBits(int bits[6]);
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
 void audioInjectReadError(int vid);
+uint32_t audioCodecRepairs(void);
+uint32_t audioI2sStalls(void);
+uint32_t audioLateBlocks(void);
+#include "esp_log.h"
 #include "macro_osc.h"
+
+// "wifistress": restarts the radio once a second (a calibration and a connect attempt each
+// time), counting what the audio side saw meanwhile
+static volatile bool stress_running;
+static void wifistress_task(void *arg)
+{
+    const int n = *(int *)arg;
+    const uint32_t rep0 = audioCodecRepairs(), st0 = audioI2sStalls(), late0 = audioLateBlocks();
+    for (int i = 0; i < n; i++) {
+        wifiTestRestart();
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    ESP_LOGW("TH", "wifistress done restarts=%d codec_repairs=%lu i2s_stalls=%lu late_blocks=%lu", n,
+             (unsigned long)(audioCodecRepairs() - rep0), (unsigned long)(audioI2sStalls() - st0),
+             (unsigned long)(audioLateBlocks() - late0));
+    stress_running = false;
+    vTaskDelete(NULL);
+}
 #ifndef STRAEMPLER_SIM
 #include "esp_debug_helpers.h"
 #include "sdkconfig.h"
@@ -226,6 +248,27 @@ int th_exec(const char *cmd, const char *val)
         th_sdread(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "wifi") == 0 && val && (strcmp(val, "off") == 0 || strcmp(val, "on") == 0)) {
+        // wifi:off stops the radio with no retries; wifi:on starts it again (a control run)
+        wifiTestOff(strcmp(val, "off") == 0);
+        th_reply("wifi %s", val);
+    } else if (strcmp(cmd, "wifistress") == 0 && n >= 1 && n <= 3600) {
+        // wifistress:N restarts the radio N times, once a second, in a task of its own (the
+        // harness stays free: gates can be pulsed meanwhile); at the end it logs what the
+        // audio side saw meanwhile: "TH: wifistress done ..."
+        static int stress_n;
+        if (stress_running) {
+            th_reply("err wifistress: already running");
+        } else {
+            stress_n = n;
+            stress_running = true;
+            if (xTaskCreatePinnedToCore(wifistress_task, "th_wifistress", 3072, &stress_n, 4, NULL, 0) != pdPASS) {
+                stress_running = false;
+                th_reply("err wifistress: no task");
+            } else {
+                th_reply("wifistress started restarts=%d", n);
+            }
+        }
     } else if (strcmp(cmd, "heap") == 0) {
         // free memory: internal RAM (malloc's) and PSRAM, the largest block, the lowest ever
         th_reply("heap internal_free=%u internal_largest=%u internal_min=%u psram_free=%u psram_largest=%u",
