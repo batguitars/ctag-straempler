@@ -18,6 +18,7 @@
 #include "wave.h"
 #include "ui_events.h"
 #include "menu_playview.h"
+#include "display.h"
 
 #define PV_X 10
 #define PV_COLS 301             // as the playhead's positions (audio.c: position_on_bar, 0-300)
@@ -126,20 +127,45 @@ int playViewReady(int vid)
 
 // ---- drawing (UI task)
 
-// column c of voice vid: background, the centre line, the waveform (pv_lock held)
-static void pv_draw_column(int vid, int c)
+// the panel's columns are built in strips of PV_STRIP (background, centre line, waveform,
+// playhead) and each strip sent once: every pixel goes out once (it was filled, then each
+// column's background drawn again, then its waveform)
+#define PV_STRIP 8
+static color_t pv_strip[PV_STRIP * PV_H];   // internal RAM: the SPI driver sends it by DMA
+
+// column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
+static void pv_build_column(int vid, int c, color_t *strip, int sc, int w)
 {
-    int x = PV_X + c, y0 = pv_y[vid], mid = y0 + PV_H / 2, half = PV_H / 2 - 2;
-    TFT_drawFastVLine(x, y0, PV_H, PV_BG);
-    if (!pv[vid].ready || pv[vid].mins[c] > pv[vid].maxs[c]) {
-        TFT_drawPixel(x, mid, PV_MID, 0);
-        return;
+    int top = PV_H, bot = -1;                       // the waveform's rows (none)
+    const int mid = PV_H / 2, half = PV_H / 2 - 2;
+    color_t line = PV_BG;
+    if (c == pv[vid].pos) {                         // the playhead: the whole column
+        top = 0;
+        bot = PV_H - 1;
+        line = TFT_WHITE;
+    } else if (pv[vid].ready && pv[vid].mins[c] <= pv[vid].maxs[c]) {
+        top = mid - pv[vid].maxs[c] * half / pv[vid].peak;
+        bot = mid - pv[vid].mins[c] * half / pv[vid].peak;
+        if (top < 0) top = 0;
+        if (bot > PV_H - 1) bot = PV_H - 1;
+        line = PV_WAVE;
     }
-    int top = mid - pv[vid].maxs[c] * half / pv[vid].peak;
-    int bot = mid - pv[vid].mins[c] * half / pv[vid].peak;
-    if (top < y0) top = y0;
-    if (bot > y0 + PV_H - 1) bot = y0 + PV_H - 1;
-    TFT_drawFastVLine(x, top, bot - top + 1, PV_WAVE);
+    for (int r = 0; r < PV_H; r++) {
+        color_t px = PV_BG;
+        if (r >= top && r <= bot) px = line;
+        else if (r == mid) px = PV_MID;
+        strip[r * w + sc] = px;
+    }
+}
+
+// columns c0 .. c0+n-1 of voice vid to the panel (pv_lock held)
+static void pv_send_columns(int vid, int c0, int n)
+{
+    for (int c = c0; c < c0 + n; c += PV_STRIP) {
+        const int w = c + PV_STRIP <= c0 + n ? PV_STRIP : c0 + n - c;
+        for (int i = 0; i < w; i++) pv_build_column(vid, c + i, pv_strip, i, w);
+        display_blit(PV_X + c, pv_y[vid], PV_X + c + w - 1, pv_y[vid] + PV_H - 1, pv_strip);
+    }
 }
 
 void playViewSetMacro(int vid, const char *model)
@@ -159,10 +185,10 @@ void playViewDraw(int vid)
 {
     if (vid < 0 || vid > 1 || !pv_lock) return;
     xSemaphoreTake(pv_lock, portMAX_DELAY);
-    TFT_saveClipWin();          // the library draws relative to the clip window
-    TFT_resetclipwin();
-    TFT_fillRect(PV_X, pv_y[vid], PV_COLS, PV_H, PV_BG);
     if (pv[vid].macro[0]) {     // the Macro Osc: its model's name in the panel, no waveform
+        TFT_saveClipWin();      // the library draws relative to the clip window
+        TFT_resetclipwin();
+        TFT_fillRect(PV_X, pv_y[vid], PV_COLS, PV_H, PV_BG);
         color_t fg = _fg, bg = _bg;
         _fg = PV_WAVE;
         _bg = PV_BG;
@@ -174,9 +200,7 @@ void playViewDraw(int vid)
         xSemaphoreGive(pv_lock);
         return;
     }
-    for (int c = 0; c < PV_COLS; c++) pv_draw_column(vid, c);
-    if (pv[vid].pos >= 0) TFT_drawFastVLine(PV_X + pv[vid].pos, pv_y[vid], PV_H, TFT_WHITE);
-    TFT_restoreClipWin();
+    pv_send_columns(vid, 0, PV_COLS);
     xSemaphoreGive(pv_lock);
 }
 
@@ -188,12 +212,10 @@ void playViewPlayhead(int vid, int pos)
     if (pv[vid].macro[0]) return;                          // the Macro Osc: no playhead
     if (pos < 0) pos = pv[vid].pos < 0 ? 0 : pv[vid].pos;   // -1: draw it where it was
     xSemaphoreTake(pv_lock, portMAX_DELAY);
-    TFT_saveClipWin();
-    TFT_resetclipwin();
-    if (pv[vid].pos >= 0 && pv[vid].pos != pos) pv_draw_column(vid, pv[vid].pos);
+    const int old = pv[vid].pos;
     pv[vid].pos = pos;
-    TFT_drawFastVLine(PV_X + pos, pv_y[vid], PV_H, TFT_WHITE);
-    TFT_restoreClipWin();
+    if (old >= 0 && old != pos) pv_send_columns(vid, old, 1);     // its column without it
+    pv_send_columns(vid, pos, 1);
     xSemaphoreGive(pv_lock);
 }
 

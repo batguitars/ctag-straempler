@@ -28,6 +28,20 @@ void display_direct_begin(void);
 void display_direct_end(void);
 /* sends the copy to the panel */
 void display_restore(void);
+/* the window x1..x2, y1..y2 from buf, row by row (the panel and the copy, as the library's
+ * drawing): one transfer instead of many small fills. buf in internal RAM (DMA), the
+ * window on the screen. */
+void display_blit(int x1, int y1, int x2, int y2, color_t *buf);
+
+/* test builds (and the simulator: zeros): where drawing's time goes, since the last reset.
+ * Panel: the TFT library's sending (it waits for each SPI transfer); copy: the copy's
+ * writes. Calls of each low-level function, and the pixels they carry. */
+typedef struct {
+    uint64_t panel_us, copy_us;
+    uint32_t pixel_calls, data_calls, rep_calls;
+    uint64_t pixels;
+} display_stats_t;
+void display_stats(display_stats_t *s, bool reset);
 
 /* ---- screensaver (screensaver.c); all calls from the UI task ---- */
 /* minutes without encoder activity before it starts; 0: never */

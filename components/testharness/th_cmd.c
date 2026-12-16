@@ -216,6 +216,13 @@ int th_exec(const char *cmd, const char *val)
         th_sdread(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "drawstats") == 0) {
+        // where drawing's time went since the last reset (val "reset": from now)
+        display_stats_t d;
+        display_stats(&d, val && strcmp(val, "reset") == 0);
+        th_reply("drawstats panel_ms=%.1f copy_ms=%.1f pixels=%llu pixel_calls=%lu data_calls=%lu rep_calls=%lu",
+                 d.panel_us / 1000.0, d.copy_us / 1000.0, (unsigned long long)d.pixels,
+                 (unsigned long)d.pixel_calls, (unsigned long)d.data_calls, (unsigned long)d.rep_calls);
     } else if (strcmp(cmd, "mostats") == 0) {
         // the Macro Osc render task: blocks rendered, late, its time per block (val "reset":
         // counts from now)

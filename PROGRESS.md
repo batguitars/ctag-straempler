@@ -1177,6 +1177,22 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   everything on 414-415 us (was 533-661), slowest 489-553 (was over 1000); the delay
   back to 66 us (cache contention gone). Plaits on core 0: Speech 49-58 us, Chiptune
   78-85, 6-Op FM 1 105-121, Virtual Analog 128-139, Granular 182-198.
+- **Display drawing (2026-12-16):** the TFT library forked to batguitars/ESP32_TFT_library
+  (the submodule now points at it; the original is its `upstream` remote) for the 16-bit
+  pixel work. Harness `drawstats` (panel: the library's sending, which busy-waits for each
+  SPI transfer; copy: the screen copy in PSRAM; pixels and calls). Measured on the module:
+  the panel runs at wire speed (1.08 us a pixel: 26 MHz, 3 bytes a pixel); returning to
+  the play screen sent 295,190 pixels (four screens: the menu area cleared, each waveform
+  panel filled, then every column's background drawn again, then its waveform: 1,254
+  fills) in 422 ms (317 panel + 105 copy). Fixed: the play view builds its panels in
+  strips of 8 columns (background, centre line, waveform, playhead) and sends each strip
+  once (`display_blit`); the screen copy writes whole rows (fills: one row, then copied).
+  Now: 128,187 pixels, 105 ms (74 + 31); Slot page 105 -> 93 ms, a voice menu page
+  204 -> 184 ms (text: the panel is the limit), the playhead moving 12 ms in 3 s.
+  Waveforms and playhead look as before. CI 239 passed. Next: 40 MHz SPI (beyond the
+  ILI9341's rating: try on the module), then 16-bit pixels in the fork (2 bytes a pixel:
+  the library marks 0x55 "Do not use!", its paths assume 3 bytes). Left: leaving a menu
+  clears the whole menu area (70k pixels) before the play screen draws over it.
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a
