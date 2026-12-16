@@ -5,6 +5,9 @@
 #include "pin_defs.h"
 #include "hal/i2s_ll.h"
 
+static QueueHandle_t i2s_events;
+QueueHandle_t i2sPerEvents(void) { return i2s_events; }
+
 void init_i2s(){
     static const i2s_config_t i2s_config = {
         .mode = I2S_MODE_SLAVE | I2S_MODE_TX | I2S_MODE_RX,
@@ -30,7 +33,7 @@ void init_i2s(){
     };
 
 
-    i2s_driver_install(I2S_NUM_0, &i2s_config, 0, NULL);   //install and start i2s driver
+    i2s_driver_install(I2S_NUM_0, &i2s_config, 16, &i2s_events);   // install and start; events: underruns
 
     i2s_set_pin(I2S_NUM_0, &pin_config);
 

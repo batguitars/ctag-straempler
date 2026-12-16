@@ -1231,21 +1231,33 @@ void audioScopeDone(int vid)
 {
     if (vid >= 0 && vid < 2) scope_pending[vid] = false;
 }
+static uint32_t i2s_underruns, i2s_underruns_logged;   // the output ran dry (see i2s_events_poll)
+// where a hold-up is: the longest waits in i2s_read and i2s_write, and the longest time between
+// two blocks' writes, since the last log line; gaps over 1.5 ms counted (normal: 725 us)
+#define LONG_GAP_US 1500
+static uint32_t wait_rd_max, wait_wr_max, gap_max, long_gaps, long_gaps_logged;
+static bool gap_read;           // the block read the input (the loop paced by the input)
+uint32_t audioLongGaps(void) { return long_gaps; }
+
+// The audio task never logs: printing waits on the serial console (115200 baud: a 100-character
+// line takes about 9 ms), so a line from the audio task stopped the output long enough to run
+// it dry (a discontinuity each time; found 2026-12-16 with the underrun count). It leaves what
+// is to be said here, and audio_monitor_task (core 0, low priority) says it.
+static volatile int mon_prefill_n = -1;
+static struct {
+    const char *what;
+    int ok;
+    long long card_ms;
+    int readers[2];
+    volatile uint32_t n;            // set last: the repair to report
+} mon_repair;
+
 static void load_block(int64_t us)
 {
     if (us > LOAD_BLOCK_US) load_over_blocks++;
     // a Macro Osc block late this block (macro_osc_late_run: late in a row, 1 = just now)
     for (int v = 0; v < 2; v++)
         if (voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) load_late_blocks++;
-    const int64_t now = esp_timer_get_time();
-    if ((load_over_blocks != load_logged_over || load_late_blocks != load_logged_late)
-        && now - load_logged_at >= LOAD_LOG_US) {
-        ESP_LOGW("AUDIO", "load: %lu blocks over %d us, %lu Macro Osc blocks late (so far)",
-                 (unsigned long)load_over_blocks, LOAD_BLOCK_US, (unsigned long)load_late_blocks);
-        load_logged_over = load_over_blocks;
-        load_logged_late = load_late_blocks;
-        load_logged_at = now;
-    }
 }
 
 static float macro_osc_note(int vid, const uint16_t *ctrl)
@@ -1461,6 +1473,32 @@ static volatile uint32_t i2s_stalls, codec_repairs;
 static int64_t codec_repair_at;
 
 uint32_t audioI2sStalls(void) { return i2s_stalls; }
+
+// The output's underruns: the driver keeps up to 3 played buffers for the next writes; the
+// audio task, paced by the input, keeps whatever lead it had. With none, a block that runs
+// over its 725 us lets the DMA send an old buffer again (a discontinuity): the driver reports
+// it as I2S_EVENT_TX_Q_OVF. Counted here, from the audio task, each block.
+static volatile bool i2s_prefill_req;
+uint32_t audioI2sUnderruns(void) { return i2s_underruns; }
+void audioI2sPrefill(void) { i2s_prefill_req = true; }
+
+static void i2s_events_poll(void)
+{
+    QueueHandle_t q = i2sPerEvents();
+    i2s_event_t ev;
+    while (q && xQueueReceive(q, &ev, 0) == pdTRUE)
+        if (ev.type == I2S_EVENT_TX_Q_OVF) i2s_underruns++;
+}
+
+// test builds: every spare output buffer written with silence now (a lead of up to 3 blocks)
+static void i2s_prefill(void)
+{
+    static int32_t zero[BUF_SZ];
+    size_t nb;
+    int n = 0;
+    while (n < 8 && i2s_write(I2S_NUM_0, zero, sizeof(zero), &nb, 0) == ESP_OK && nb == sizeof(zero)) n++;
+    mon_prefill_n = n;          // the monitor task logs it
+}
 uint32_t audioCodecRepairs(void) { return codec_repairs; }
 
 static void i2s_recover(const char *what)
@@ -1471,15 +1509,56 @@ static void i2s_recover(const char *what)
         codec_repair_at = now;
         codec_repairs++;
         const int ok = spiPerCodecSetup() == 0;
-        // what else was going on, to find the cause (the card's lines run beside the codec's)
-        ESP_LOGW("AUDIO", "codec repaired (I2S %s stalled; repair %lu, %s; card read %lld ms "
-                 "before; readers %d %d)", what, (unsigned long)codec_repairs,
-                 ok ? "sent" : "ULP did not answer", (long long)((now - sd_read_at) / 1000),
-                 (int)reader_stage[0], (int)reader_stage[1]);
+        // what else was going on, to find the cause; the monitor task logs it
+        mon_repair.what = what;
+        mon_repair.ok = ok;
+        mon_repair.card_ms = (now - sd_read_at) / 1000;
+        mon_repair.readers[0] = reader_stage[0];
+        mon_repair.readers[1] = reader_stage[1];
+        mon_repair.n = codec_repairs;
     }
     i2s_stop(I2S_NUM_0);
     i2s_zero_dma_buffer(I2S_NUM_0);
     i2s_start(I2S_NUM_0);
+}
+
+static void audio_monitor_task(void *arg)
+{
+    (void)arg;
+    uint32_t repair_logged = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (mon_repair.n != repair_logged) {
+            repair_logged = mon_repair.n;
+            ESP_LOGW("AUDIO", "codec repaired (I2S %s stalled; repair %lu, %s; card read %lld ms "
+                     "before; readers %d %d)", mon_repair.what, (unsigned long)repair_logged,
+                     mon_repair.ok ? "sent" : "ULP did not answer", mon_repair.card_ms,
+                     mon_repair.readers[0], mon_repair.readers[1]);
+        }
+        if (mon_prefill_n >= 0) {
+            ESP_LOGW("AUDIO", "i2s prefill: %d blocks of silence written", mon_prefill_n);
+            mon_prefill_n = -1;
+        }
+        const int64_t now = esp_timer_get_time();
+        if ((load_over_blocks != load_logged_over || load_late_blocks != load_logged_late
+             || i2s_underruns != i2s_underruns_logged || long_gaps != long_gaps_logged)
+            && now - load_logged_at >= LOAD_LOG_US) {
+            const uint32_t over = load_over_blocks, late = load_late_blocks, und = i2s_underruns,
+                           gaps = long_gaps, gmax = gap_max, rmax = wait_rd_max, wmax = wait_wr_max;
+            gap_max = wait_rd_max = wait_wr_max = 0;
+            ESP_LOGW("AUDIO", "load: %lu blocks over %d us, %lu Macro Osc blocks late, %lu output "
+                     "underruns, %lu gaps over %d us (so far); longest since the last line: gap %lu, "
+                     "read wait %lu, write wait %lu us%s", (unsigned long)over, LOAD_BLOCK_US,
+                     (unsigned long)late, (unsigned long)und, (unsigned long)gaps, LONG_GAP_US,
+                     (unsigned long)gmax, (unsigned long)rmax, (unsigned long)wmax,
+                     gap_read ? " (input read)" : "");
+            i2s_underruns_logged = und;
+            long_gaps_logged = gaps;
+            load_logged_over = over;
+            load_logged_late = late;
+            load_logged_at = now;
+        }
+    }
 }
 
 static void audio_task(void *pvParams)
@@ -1548,7 +1627,12 @@ static void audio_task(void *pvParams)
         bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read){
-            if (i2s_read(I2S_NUM_0, in, 256, &nb, pdMS_TO_TICKS(I2S_STALL_MS)) != ESP_OK || nb < 256) {
+            const int64_t rd0 = esp_timer_get_time();
+            const esp_err_t rd_err = i2s_read(I2S_NUM_0, in, 256, &nb, pdMS_TO_TICKS(I2S_STALL_MS));
+            const uint32_t rd_us = (uint32_t)(esp_timer_get_time() - rd0);
+            if (rd_us > wait_rd_max) wait_rd_max = rd_us;
+            gap_read = true;
+            if (rd_err != ESP_OK || nb < 256) {
                 i2s_recover("input");
                 memset(in, 0, sizeof(in));
             }
@@ -1723,9 +1807,27 @@ static void audio_task(void *pvParams)
         TH_PART(TH_P_POST, th_p0);
         load_block(esp_timer_get_time() - load_t0);
         TH_BLOCK_END(th_bt0);
-        if (i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, pdMS_TO_TICKS(I2S_STALL_MS)) != ESP_OK
-            || nb < BUF_SZ * 4)
+        const int64_t wr0 = esp_timer_get_time();
+        const esp_err_t wr_err = i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, pdMS_TO_TICKS(I2S_STALL_MS));
+        {
+            static int64_t wr_end_prev;
+            const int64_t wr_end = esp_timer_get_time();
+            const uint32_t wr_us = (uint32_t)(wr_end - wr0);
+            if (wr_us > wait_wr_max) wait_wr_max = wr_us;
+            if (wr_end_prev) {
+                const uint32_t gap = (uint32_t)(wr_end - wr_end_prev);
+                if (gap > gap_max) gap_max = gap;
+                if (gap > LONG_GAP_US) long_gaps++;
+            }
+            wr_end_prev = wr_end;
+        }
+        if (wr_err != ESP_OK || nb < BUF_SZ * 4)
             i2s_recover("output");
+        i2s_events_poll();
+        if (i2s_prefill_req) {
+            i2s_prefill_req = false;
+            i2s_prefill();
+        }
     }
 }
 
@@ -2108,5 +2210,6 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
 
     // 6 KB: the I2S driver's start and the codec repair's log line run on it too
     xTaskCreatePinnedToCore(audio_task, "audio_task", 6144, NULL, 23, &audio_task_h, 1);
+    xTaskCreatePinnedToCore(audio_monitor_task, "audio_mon", 3072, NULL, 2, NULL, 0);   // its log lines
 
 }

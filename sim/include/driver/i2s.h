@@ -5,6 +5,10 @@
 #include "freertos/FreeRTOS.h"
 
 typedef int i2s_port_t;
+/* the driver's events (the simulator sends none) */
+typedef enum { I2S_EVENT_DMA_ERROR, I2S_EVENT_TX_DONE, I2S_EVENT_RX_DONE, I2S_EVENT_TX_Q_OVF,
+               I2S_EVENT_RX_Q_OVF } i2s_event_type_t;
+typedef struct { i2s_event_type_t type; size_t size; } i2s_event_t;
 #define I2S_NUM_0 0
 
 /* stereo frames of two int32_t samples (24 bit, left-justified), 44.1 kHz;

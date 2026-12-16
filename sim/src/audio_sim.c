@@ -339,6 +339,7 @@ esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read,
 }
 
 void init_i2s(void) { }
+QueueHandle_t i2sPerEvents(void) { return NULL; }   /* no events in the simulator */
 
 /* ------------------------------------------------------------------ ADC: CV inputs and pots */
 

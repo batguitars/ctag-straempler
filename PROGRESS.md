@@ -1272,7 +1272,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   R7 and R15 = reset); a CSB edge at such a moment would reset the codec. A candidate fix
   in the ULP: shape the MCP3208's don't-care MOSI bits so that no window names an existing
   codec register.
-- **The codec fault, candidate fix (2026-12-16, not yet on the module):** the WM8731
+- **The codec fault, fix (2026-12-16, on the module from 18:37, committed):** the WM8731
   datasheet (v4.9 p.45-46): "CSB is edge sensitive not level sensitive. The data is latched
   on the rising edge of CSB"; R15 "Writing 00000000 to register resets device". The codec's
   shift register takes every SCLK of the ADC's traffic. Modelled bit for bit, the 16-bit
@@ -1282,6 +1282,24 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   address above 15, none a register. The address bits the ADC reads are unchanged.
   Also: the ULP program is halted before loading at boot (it survives a software restart
   and kept clocking the shared lines while their pins were set up).
+  On the module: the 8 CV readings the same as the build before (CV 1-4 sd 0.00-0.33 over
+  2752 readings); a software restart (harness reboot) came back with the codec running (0
+  I2S stalls, 0 repairs). No repair in about 1 h 50 of use across the builds since (the
+  faults came about every 2 h before): watch for "codec repaired".
+- **Discontinuities when loading presets (2026-12-16, fixed, on the module from 20:18,
+  committed):** the user saw them on a scope while loading presets with a sequencer running.
+  Measured with an underrun count (the driver's I2S_EVENT_TX_Q_OVF), the waits in i2s_read
+  and i2s_write, and the time between two blocks' writes: every 10 s a gap of 14.4 ms and 2
+  underruns, even idle. The cause: the audio task printed its own "load:" line (and the codec
+  repair line); printing waits on the 115200-baud console (about 9 ms per 100 characters), so
+  the output ran dry. The load monitor printed whenever a block ran over, so a preset load
+  that made a block or two run over (harmless: the output holds 2.2 ms) became a gap. Fix: the
+  audio task never logs; audio_monitor_task (core 0, priority 2) prints for it. Measured after:
+  no underruns, gaps or over-budget blocks through 20 s idle and 5 preset loads; the user's
+  own preset loads: 17 blocks over budget, the longest gap 1.9 ms (of the 2.2 ms the output
+  holds), no underrun, and the scope clean. Left: the
+  first 11 s after boot (576 Macro Osc blocks late, 3 underruns). The output's lead was full
+  (a prefill found no spare buffer): the fork's deeper DMA is not needed for this.
 - **Fork review (2026-12-16, github.com/tungusk/ctag-straempler, ~1000 commits):** taken:
   the ULP halt at boot (3d4741c; its note: a codec write from the main CPU "stopped the
   codec's clocks and with them the audio task"). To try, measured: I2S DMA 4 x 96 frames

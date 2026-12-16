@@ -29,6 +29,7 @@ void audioInjectReadError(int vid);
 uint32_t audioCodecRepairs(void);
 uint32_t audioI2sStalls(void);
 uint32_t audioLateBlocks(void);
+void audioI2sPrefill(void);
 #include "esp_log.h"
 #include "macro_osc.h"
 
@@ -248,6 +249,10 @@ int th_exec(const char *cmd, const char *val)
         th_sdread(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "i2sprefill") == 0) {
+        // the spare output buffers filled with silence (the audio task logs how many)
+        audioI2sPrefill();
+        th_reply("i2sprefill requested");
     } else if (strcmp(cmd, "wifi") == 0 && val && (strcmp(val, "off") == 0 || strcmp(val, "on") == 0)) {
         // wifi:off stops the radio with no retries; wifi:on starts it again (a control run)
         wifiTestOff(strcmp(val, "off") == 0);

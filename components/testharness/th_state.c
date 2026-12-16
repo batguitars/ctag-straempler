@@ -196,6 +196,8 @@ char *th_state_json(void)
         if (v == 0) cJSON_AddNumberToObject(root, "over_blocks", audioOverBlocks());
         if (v == 0) cJSON_AddNumberToObject(root, "late_blocks", audioLateBlocks());
         if (v == 0) cJSON_AddNumberToObject(root, "i2s_stalls", audioI2sStalls());
+        if (v == 0) cJSON_AddNumberToObject(root, "i2s_underruns", audioI2sUnderruns());
+        if (v == 0) cJSON_AddNumberToObject(root, "long_gaps", audioLongGaps());
         if (v == 0) cJSON_AddNumberToObject(root, "codec_repairs", audioCodecRepairs());
         if (strcmp(audioEngineName(v), "Macro Osc") == 0)
             cJSON_AddNumberToObject(o, "note", (double)audioMacroNote(v));
