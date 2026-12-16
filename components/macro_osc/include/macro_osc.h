@@ -11,6 +11,10 @@ extern "C" {
 
 #define MACRO_OSC_MODELS 24
 #define MACRO_OSC_DEFAULT_MODEL 8   // Virtual Analog
+// with the render task: blocks rendered ahead (latency: this many blocks of 32 frames)
+#ifndef MACRO_OSC_AHEAD
+#define MACRO_OSC_AHEAD 3
+#endif
 
 typedef struct {
     int model;          // 0 .. MACRO_OSC_MODELS-1
@@ -26,14 +30,29 @@ typedef struct {
 // The voice's instance (about 25 KB, PSRAM): false without memory. Before the audio task
 // renders.
 bool macro_osc_init(int vid);
+// renders on core `core` from now on, in a task of its own, MACRO_OSC_AHEAD blocks ahead
+// (that latency: settings, strikes and notes take effect that many blocks later). Without it,
+// macro_osc_render renders in the caller (the simulator).
+bool macro_osc_start_task(int core, int priority);
 void macro_osc_set(int vid, const macro_osc_params_t *p);
 // strike: a trigger on an idle voice, or the end of a retrigger's fade (the gate is held
 // low for a moment, so a gate that stays high strikes again)
 void macro_osc_trigger(int vid);
 // frames of sound, -1..1, at the MIDI note (60 = C4, may be fractional): its OUT, and its
 // AUX into aux unless NULL (only with the aux setting on); gate: the voice's gate (its
-// envelope in attack, decay or sustain)
-void macro_osc_render(int vid, float note, bool gate, float *out, float *aux, int frames);
+// envelope in attack, decay or sustain). With the render task: the block rendered during
+// the last one, and the next one requested; false: the task was late, the block silent.
+bool macro_osc_render(int vid, float note, bool gate, float *out, float *aux, int frames);
+int macro_osc_late_run(int vid);        // late blocks in a row
+
+typedef struct {
+    bool async;         // the render task runs
+    unsigned renders, lates;
+    unsigned waits;     // renders the audio task waited for (not ready, then in time)
+    float avg_us;       // the render task's time per block
+    unsigned max_us;
+} macro_osc_stats_t;
+void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset);
 // the model's name in the menu
 const char *macro_osc_model_name(int model);
 

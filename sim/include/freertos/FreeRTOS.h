@@ -7,6 +7,9 @@
  * priorities and core affinity are ignored; stack sizes are not enforced.
  */
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -65,4 +68,8 @@ typedef struct { void *p[16]; } StaticEventGroup_t;
 #endif
 #ifndef RTC_DATA_ATTR
 #define RTC_DATA_ATTR
+#endif
+
+#ifdef __cplusplus
+}
 #endif

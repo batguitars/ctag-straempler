@@ -1179,12 +1179,15 @@ static void guard_block(int64_t us)
 {
     guard_avg_us += GUARD_ALPHA * ((float)us - guard_avg_us);
     guard_run = us > GUARD_BLOCK_US ? guard_run + 1 : 0;
+    // the render task on core 0 late GUARD_RUN blocks in a row: that core is overloaded
+    const int late = (voice_engine_is_macro(0) ? macro_osc_late_run(0) : 0)
+                   + (voice_engine_is_macro(1) ? macro_osc_late_run(1) : 0);
     if (!macro_paused && (voice_engine_is_macro(0) || voice_engine_is_macro(1))
-        && (guard_avg_us > GUARD_AVG * GUARD_BLOCK_US || guard_run >= GUARD_RUN))
+        && (guard_avg_us > GUARD_AVG * GUARD_BLOCK_US || guard_run >= GUARD_RUN || late >= GUARD_RUN))
     {
         macro_paused = true;
-        ESP_LOGW("AUDIO", "overload: %.0f us a block on average, %d over: the Macro Osc pauses",
-                 guard_avg_us, guard_run);
+        ESP_LOGW("AUDIO", "overload: %.0f us a block on average, %d over, %d late: the Macro Osc pauses",
+                 guard_avg_us, guard_run, late);
     }
 }
 
@@ -1421,6 +1424,13 @@ static void audio_task(void *pvParams)
     memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
     for (int v = 0; v < 2; v++)
         macro_osc_ok[v] = macro_osc_init(v);
+#ifndef STRAEMPLER_SIM
+    // Plaits renders on core 0, MACRO_OSC_AHEAD blocks ahead: off this core's time and cache (each core
+    // has its own). Above the UI (11) and the card readers (22, not pinned: at their level
+    // it waited its turn behind them and was late), level with WiFi (23). The simulator
+    // renders in this task: its timing stays deterministic.
+    macro_osc_start_task(0, 23);
+#endif
     // effects data
     effect_data_t effectData;
     effectData.delay.is_active = 0;

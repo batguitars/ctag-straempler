@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "freertos/FreeRTOS.h"
 
 typedef struct sim_timer *TimerHandle_t;
@@ -17,3 +20,7 @@ void *pvTimerGetTimerID(TimerHandle_t t);
 #define xTimerStartFromISR(t, woken) xTimerStart((t), 0)
 #define xTimerStopFromISR(t, woken)  xTimerStop((t), 0)
 #define xTimerResetFromISR(t, woken) xTimerReset((t), 0)
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -26,3 +29,7 @@ UBaseType_t uxSemaphoreGetCount(SemaphoreHandle_t s);
 #define vSemaphoreDelete(s)                     vQueueDelete(s)
 #define xSemaphoreTakeFromISR(s, woken)         xSemaphoreTake((s), 0)
 #define xSemaphoreGiveFromISR(s, woken)         xSemaphoreGive(s)
+
+#ifdef __cplusplus
+}
+#endif

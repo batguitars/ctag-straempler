@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "freertos/FreeRTOS.h"
 
 typedef struct sim_task *TaskHandle_t;
@@ -37,3 +40,7 @@ BaseType_t xTaskNotifyGive(TaskHandle_t task);
 #define vTaskNotifyGiveFromISR(task, woken) ((void)(woken), (void)xTaskNotifyGive(task))
 uint32_t ulTaskNotifyTake(BaseType_t clear_on_exit, TickType_t ticks);
 BaseType_t xTaskNotifyWait(uint32_t clear_on_entry, uint32_t clear_on_exit, uint32_t *value, TickType_t ticks);
+
+#ifdef __cplusplus
+}
+#endif

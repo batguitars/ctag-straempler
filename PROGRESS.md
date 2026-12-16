@@ -1162,18 +1162,21 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   module: "Overload" (red, in the clock's place) fits beside the More tab. Seen once: a
   forced trip right after boot cleared within 1.5 s (likely the menu's start-up settings:
   any setting ends the pause); later trips held.
-- **Next: Plaits on core 0, a block ahead (designed, not built).** Each ESP32 core has its
-  own cache, so this takes Plaits' time and its cache use off the audio core (core 1).
-  Design: a render task pinned to core 0 does all Plaits work; per voice a state
-  IDLE -> REQUESTED -> DONE (atomics, release/acquire): the audio task, once a block,
-  swaps in the DONE back buffer, and if IDLE posts the next request (note, gate, strike,
-  changed settings: written only in IDLE, read only in REQUESTED), then notifies the
-  task; the task renders REQUESTED voices into the back buffer and marks them DONE.
-  Late (still REQUESTED at the next block): silence for that block, counted; 8 in a row
-  trip the overload guard. Latency one block (0.7 ms); a retrigger's restart sounds from
-  the next block. Core 0 today: ui_ev_loop (11), timers (10), mp3 decoder (10), recorder
-  writer (10), playview (3), network/freesound (5), WiFi (23, ESP-IDF); the file reader
-  tasks (22) are not pinned. The render task at 22 or 23; measure lates with WiFi on.
+- **Plaits on core 0 (2026-12-16, measured on the module):** a render task pinned to core 0
+  (priority 23) does all Plaits work, MACRO_OSC_AHEAD = 3 blocks ahead (2.2 ms latency):
+  per voice a ring of slots FREE -> REQUESTED -> DONE; the audio task takes the oldest
+  DONE block and posts one request a block (note, gate, strike, changed settings); a
+  render not ready: wait up to 100 us, then the block is silent (late), 8 late in a row
+  trip the overload guard. The simulator renders in its audio task (deterministic CI).
+  Harness `mostats`. Tried first: one block ahead at priority 22 (lates 0-18 per 2750
+  blocks: 6-Op FM, Granular), with a 300 us wait (no better), at priority 23 (lates now
+  with Virtual Analog too): the audio task's blocks are not evenly spaced (after a stall
+  it catches up, back to back), so a render sometimes had 250-420 us. Two ahead: 3 lates
+  in 27,500 blocks. Three ahead: 0 lates, 0 waits in about 41,000 blocks. Audio core
+  (voice 0 Macro Osc, voice 1 a sample at 4x): no effects 242-245 us (was 350-485),
+  everything on 414-415 us (was 533-661), slowest 489-553 (was over 1000); the delay
+  back to 66 us (cache contention gone). Plaits on core 0: Speech 49-58 us, Chiptune
+  78-85, 6-Op FM 1 105-121, Virtual Analog 128-139, Granular 182-198.
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a

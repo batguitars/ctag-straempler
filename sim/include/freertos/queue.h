@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "freertos/FreeRTOS.h"
 
 typedef struct sim_queue *QueueHandle_t;
@@ -22,3 +25,7 @@ BaseType_t xQueueReset(QueueHandle_t q);
 #define xQueueOverwriteFromISR(q, item, woken)   xQueueOverwrite((q), (item))
 #define xQueueReceiveFromISR(q, item, woken)     xQueueReceive((q), (item), 0)
 #define uxQueueMessagesWaitingFromISR(q)         uxQueueMessagesWaiting(q)
+
+#ifdef __cplusplus
+}
+#endif

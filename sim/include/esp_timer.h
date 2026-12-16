@@ -1,5 +1,8 @@
 /* Simulator: esp_timer on host threads (callbacks run on the FreeRTOS timer thread). */
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
@@ -20,3 +23,7 @@ esp_err_t esp_timer_start_periodic(esp_timer_handle_t t, uint64_t period_us);
 esp_err_t esp_timer_stop(esp_timer_handle_t t);
 esp_err_t esp_timer_delete(esp_timer_handle_t t);
 bool esp_timer_is_active(esp_timer_handle_t t);
+
+#ifdef __cplusplus
+}
+#endif

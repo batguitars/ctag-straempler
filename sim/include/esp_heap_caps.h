@@ -1,5 +1,8 @@
 /* Simulator: heap capabilities are ignored; everything comes from the host heap. */
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include <stdlib.h>
 #include <stddef.h>
 #define MALLOC_CAP_EXEC     (1 << 0)
@@ -16,3 +19,7 @@
 size_t heap_caps_get_free_size(unsigned caps);
 size_t heap_caps_get_largest_free_block(unsigned caps);
 #define heap_caps_check_integrity_all(x)      1
+
+#ifdef __cplusplus
+}
+#endif

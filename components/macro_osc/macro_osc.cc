@@ -1,11 +1,15 @@
 // Macro Osc: the voice engine around Plaits' Voice (third_party/plaits, MIT licence).
 
 #include <new>
+#include <atomic>
 #include <cstring>
 #include <cmath>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "plaits/dsp/voice.h"
 #include "macro_osc.h"
@@ -16,7 +20,8 @@ namespace {
 // turn takes it whole, so only the largest matters)
 const size_t kWorkBuffer = 20480;
 const int kRender = plaits::kMaxBlockSize;   // frames per Plaits render: our block, 32
-const int kStrikeLowRenders = 1;    // renders the gate is held low at a strike: a rising edge
+const int kStrikeLowRenders = 1;
+const int kLateWaitUs = 100;        // how long the audio task waits for a render not ready    // renders the gate is held low at a strike: a rising edge
 
 // Plaits' order (its Voice::Init); the menu's names
 const char *const kModelNames[MACRO_OSC_MODELS] = {
@@ -36,6 +41,120 @@ struct MacroOsc {
 MacroOsc *osc[2];
 
 inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+// ---- rendering on the other core (macro_osc_start_task): kAhead blocks ahead
+// Per voice a ring of slots, each FREE -> REQUESTED -> DONE. The audio task (core 1), once
+// a block, takes the oldest slot if DONE (its sound) and posts requests (the note, the
+// gate, a strike, changed settings) until kAhead are out. The render task (core 0) renders
+// the REQUESTED slots in order and marks them DONE. Only the render task touches Plaits
+// once it runs. One block ahead was not enough: the audio task's blocks are not evenly
+// spaced (after a stall it catches up, blocks back to back), and a render then had a few
+// hundred us. The oldest slot still REQUESTED: late, that block silent, the slot kept for
+// the next block (the sound one block later; latency the same).
+enum { kFree, kRequested, kDone };
+const int kAhead = MACRO_OSC_AHEAD;
+const int kSlots = kAhead + 1;
+
+struct Request {
+    float note;
+    bool gate;
+    bool strike;
+    bool set;                       // params below are new
+    macro_osc_params_t params;
+};
+
+struct Slot {
+    std::atomic<int> state{kFree};
+    Request req;
+    float out[kRender], aux[kRender];   // its block (internal RAM)
+};
+
+struct Async {
+    Slot slot[kSlots];
+    int head, tail;                 // the audio task's: the oldest slot out, the next to post
+    int next;                       // the render task's: the next slot to render
+    // pending until the next request: the audio task's latest
+    bool strike_pending;
+    bool set_pending;
+    macro_osc_params_t params_pending;
+    // statistics (the render task writes the times, the audio task the counts)
+    uint32_t renders, lates, late_run, waits;
+    uint32_t sum_us, max_us;
+};
+
+Async async[2];
+TaskHandle_t render_task;           // NULL: rendering in the caller (the simulator, before start)
+
+void apply_params(MacroOsc *o, const macro_osc_params_t *p)
+{
+    int model = p->model;
+    if (model < 0 || model >= MACRO_OSC_MODELS) model = MACRO_OSC_DEFAULT_MODEL;
+    o->patch.engine = model;
+    o->patch.harmonics = clamp01(p->harmonics);
+    o->patch.timbre = clamp01(p->timbre);
+    o->patch.morph = clamp01(p->morph);
+    o->patch.decay = clamp01(p->decay);
+    o->patch.lpg_colour = clamp01(p->lpg_colour);
+    // the low-pass gate off: a constant level patched in holds it open (the models that
+    // envelope themselves, the drums, strings and 6-op FM, are struck either way)
+    o->mod.level_patched = !p->lpg;
+    o->mod.level = p->lpg ? 0.0f : 1.0f;
+    o->patch.aux = p->aux;
+}
+
+void render_now(MacroOsc *o, float note, bool gate, float *out, float *aux, int frames)
+{
+    if (!(note > -60.0f)) note = -60.0f;     // also NaN
+    if (note > 127.0f) note = 127.0f;
+    o->patch.note = note;
+    plaits::Voice::Frame frame[kRender];
+    const float scale = 1.0f / 32768.0f;
+    while (frames > 0) {
+        const int n = frames < kRender ? frames : kRender;
+        // Plaits' trigger input is a gate: the struck models (drums, ...) start on its
+        // rising edge, the held ones (6-op FM, strings, ...) sound while it is high
+        o->mod.trigger = gate && o->low == 0 ? 1.0f : 0.0f;
+        if (o->low > 0) o->low--;
+        o->voice.Render(o->patch, o->mod, frame, n);
+        for (int i = 0; i < n; i++) out[i] = frame[i].out * scale;
+        if (aux) {
+            if (o->patch.aux)
+                for (int i = 0; i < n; i++) aux[i] = frame[i].aux * scale;
+            else
+                memset(aux, 0, sizeof(float) * n);
+            aux += n;
+        }
+        out += n;
+        frames -= n;
+    }
+}
+
+void render_task_main(void *)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        bool more = true;
+        while (more) {                  // the voices' requests in turn, oldest first
+            more = false;
+            for (int v = 0; v < 2; v++) {
+                Async &a = async[v];
+                Slot &sl = a.slot[a.next];
+                if (sl.state.load(std::memory_order_acquire) != kRequested) continue;
+                MacroOsc *o = osc[v];
+                const int64_t t0 = esp_timer_get_time();
+                if (sl.req.set) apply_params(o, &sl.req.params);
+                if (sl.req.strike) o->low = kStrikeLowRenders;
+                render_now(o, sl.req.note, sl.req.gate, sl.out, sl.aux, kRender);
+                const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+                a.sum_us += us;
+                if (us > a.max_us) a.max_us = us;
+                sl.state.store(kDone, std::memory_order_release);
+                a.next = (a.next + 1) % kSlots;
+                more = true;
+            }
+        }
+    }
+}
 
 }  // namespace
 
@@ -67,61 +186,113 @@ extern "C" bool macro_osc_init(int vid)
     return true;
 }
 
+extern "C" bool macro_osc_start_task(int core, int priority)
+{
+    if (render_task) return true;
+    TaskHandle_t h = NULL;
+    if (xTaskCreatePinnedToCore(render_task_main, "macro_osc", 6144, NULL, priority, &h, core) != pdPASS) {
+        ESP_LOGE("MacroOsc", "no render task: rendering in the audio task");
+        return false;
+    }
+    render_task = h;
+    return true;
+}
+
 extern "C" void macro_osc_set(int vid, const macro_osc_params_t *p)
 {
     MacroOsc *o = osc[vid];
     if (!o) return;
-    int model = p->model;
-    if (model < 0 || model >= MACRO_OSC_MODELS) model = MACRO_OSC_DEFAULT_MODEL;
-    o->patch.engine = model;
-    o->patch.harmonics = clamp01(p->harmonics);
-    o->patch.timbre = clamp01(p->timbre);
-    o->patch.morph = clamp01(p->morph);
-    o->patch.decay = clamp01(p->decay);
-    o->patch.lpg_colour = clamp01(p->lpg_colour);
-    // the low-pass gate off: a constant level patched in holds it open (the models that
-    // envelope themselves, the drums, strings and 6-op FM, are struck either way)
-    o->mod.level_patched = !p->lpg;
-    o->mod.level = p->lpg ? 0.0f : 1.0f;
-    o->patch.aux = p->aux;
+    if (!render_task) {
+        apply_params(o, p);
+        return;
+    }
+    async[vid].params_pending = *p;     // goes with the next request
+    async[vid].set_pending = true;
 }
 
 extern "C" void macro_osc_trigger(int vid)
 {
-    if (osc[vid]) osc[vid]->low = kStrikeLowRenders;
+    if (!osc[vid]) return;
+    if (!render_task) osc[vid]->low = kStrikeLowRenders;
+    else async[vid].strike_pending = true;
 }
 
-extern "C" void macro_osc_render(int vid, float note, bool gate, float *out, float *aux, int frames)
+extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, float *aux, int frames)
 {
     MacroOsc *o = osc[vid];
     if (!o) {
         memset(out, 0, sizeof(float) * frames);
         if (aux) memset(aux, 0, sizeof(float) * frames);
-        return;
+        return true;
     }
-    if (!(note > -60.0f)) note = -60.0f;     // also NaN
-    if (note > 127.0f) note = 127.0f;
-    o->patch.note = note;
-    plaits::Voice::Frame frame[kRender];
-    const float scale = 1.0f / 32768.0f;
-    while (frames > 0) {
-        const int n = frames < kRender ? frames : kRender;
-        // Plaits' trigger input is a gate: the struck models (drums, ...) start on its
-        // rising edge, the held ones (6-op FM, strings, ...) sound while it is high
-        o->mod.trigger = gate && o->low == 0 ? 1.0f : 0.0f;
-        if (o->low > 0) o->low--;
-        o->voice.Render(o->patch, o->mod, frame, n);
-        for (int i = 0; i < n; i++) out[i] = frame[i].out * scale;
-        if (aux) {
-            if (o->patch.aux)
-                for (int i = 0; i < n; i++) aux[i] = frame[i].aux * scale;
-            else
-                memset(aux, 0, sizeof(float) * n);
-            aux += n;
+    if (!render_task || frames != kRender) {
+        render_now(o, note, gate, out, aux, frames);
+        return true;
+    }
+    Async &a = async[vid];
+    bool on_time = true;
+    const int out_n = (a.tail - a.head + kSlots) % kSlots;     // requests out
+    if (out_n >= kAhead) {              // primed: the oldest one's sound is due
+        Slot &sl = a.slot[a.head];
+        int st = sl.state.load(std::memory_order_acquire);
+        if (st == kRequested) {         // not ready: wait a little (this core has the time)
+            const int64_t until = esp_timer_get_time() + kLateWaitUs;
+            while ((st = sl.state.load(std::memory_order_acquire)) == kRequested
+                   && esp_timer_get_time() < until) {
+            }
+            if (st == kDone) a.waits++;
         }
-        out += n;
-        frames -= n;
+        if (st == kDone) {
+            memcpy(out, sl.out, sizeof(float) * frames);
+            if (aux) memcpy(aux, sl.aux, sizeof(float) * frames);
+            sl.state.store(kFree, std::memory_order_relaxed);
+            a.head = (a.head + 1) % kSlots;
+            a.late_run = 0;
+        } else {                        // late: silent, the slot kept for the next block
+            memset(out, 0, sizeof(float) * frames);
+            if (aux) memset(aux, 0, sizeof(float) * frames);
+            a.lates++;
+            a.late_run++;
+            on_time = false;
+        }
+    } else {                            // priming (the first blocks): silent
+        memset(out, 0, sizeof(float) * frames);
+        if (aux) memset(aux, 0, sizeof(float) * frames);
     }
+    // requests until kAhead are out (one a block once primed)
+    bool posted = false;
+    while ((a.tail - a.head + kSlots) % kSlots < kAhead) {
+        Slot &sl = a.slot[a.tail];
+        sl.req.note = note;
+        sl.req.gate = gate;
+        sl.req.strike = a.strike_pending;
+        sl.req.set = a.set_pending;
+        if (a.set_pending) sl.req.params = a.params_pending;
+        a.strike_pending = a.set_pending = false;
+        a.renders++;
+        sl.state.store(kRequested, std::memory_order_release);
+        a.tail = (a.tail + 1) % kSlots;
+        posted = true;
+    }
+    if (posted) xTaskNotifyGive(render_task);
+    return on_time;
+}
+
+extern "C" int macro_osc_late_run(int vid)
+{
+    return vid >= 0 && vid < 2 ? (int)async[vid].late_run : 0;
+}
+
+extern "C" void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset)
+{
+    Async &a = async[vid];
+    s->async = render_task != NULL;
+    s->renders = a.renders;
+    s->lates = a.lates;
+    s->waits = a.waits;
+    s->avg_us = a.renders ? (float)a.sum_us / a.renders : 0.0f;
+    s->max_us = a.max_us;
+    if (reset) a.renders = a.lates = a.waits = a.sum_us = a.max_us = 0;
 }
 
 extern "C" const char *macro_osc_model_name(int model)
