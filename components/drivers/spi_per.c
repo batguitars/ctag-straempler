@@ -4,6 +4,7 @@
 #include "driver/rtc_io.h"
 #include "esp_private/rtc_ctrl.h"   // rtc_isr_register
 #include "esp32/ulp.h"
+#include "esp_rom_sys.h"      // esp_rom_delay_us
 #include "ulp_drivers.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -26,6 +27,21 @@ static QueueHandle_t adcDataQueue = NULL;
 
 static void init_ulp_program()
 {
+    // A ULP program left running by the last boot is stopped first. The ULP is not reset by a
+    // software restart (the harness's reboot, a panic, an update), and this program loops for
+    // ever: loading the new copy over it while it runs, and setting up its pins under it, could
+    // clock a stray word into the codec, and its entry (the codec's setup) would never run
+    // again. Filling its memory with HALT stops it wherever it is; with its wake timer off it
+    // stays stopped until ulp_run() below starts the fresh copy at its entry, which sets the
+    // codec up as at power-on. (After a power-on there is nothing running: this costs 20 ms.)
+    {
+        const ulp_insn_t halt[] = { I_HALT() };
+        const size_t words = (ulp_drivers_bin_end - ulp_drivers_bin_start) / sizeof(uint32_t);
+        for (size_t i = 0; i < words && i < CONFIG_ULP_COPROC_RESERVE_MEM / sizeof(uint32_t); i++)
+            RTC_SLOW_MEM[i] = *(const uint32_t *)&halt[0];
+        CLEAR_PERI_REG_MASK(RTC_CNTL_STATE0_REG, RTC_CNTL_ULP_CP_SLP_TIMER_EN);
+        esp_rom_delay_us(20000);
+    }
     ESP_ERROR_CHECK( ulp_load_binary(0, ulp_drivers_bin_start,(ulp_drivers_bin_end - ulp_drivers_bin_start) / sizeof(uint32_t)));
 
     rtc_gpio_init(GPIO_CS0);

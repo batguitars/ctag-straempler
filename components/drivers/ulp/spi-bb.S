@@ -166,12 +166,16 @@ readMCP3208Continous:
     toggle_SCLK
     toggle_SCLK
     toggle_SCLK 
-    // wait cycle
+    // wait cycle; the bits after the address are ignored by the ADC: 1, 0, then 1s, so
+    // the codec (sharing SCLK and MOSI) never holds a word for one of its registers
+    set_MOSI
     toggle_SCLK 
+    clear_MOSI
     // read data
     move r2, 0
     move r3, 4096
     toggle_SCLK // null bit
+    set_MOSI
     stage_rst
 adc_read_loop0:
     lsh r2, r2, 1
@@ -201,7 +205,8 @@ adc_read_loop0:
     toggle_SCLK
     set_MOSI
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -237,7 +242,8 @@ adc_read_loop1:
     toggle_SCLK
     clear_MOSI
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -272,7 +278,8 @@ adc_read_loop2:
     set_MOSI
     toggle_SCLK
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -306,7 +313,8 @@ adc_read_loop3:
     clear_MOSI
     toggle_SCLK
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -341,7 +349,8 @@ adc_read_loop4:
     toggle_SCLK
     set_MOSI
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -375,7 +384,8 @@ adc_read_loop5:
     toggle_SCLK
     clear_MOSI
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
@@ -408,7 +418,8 @@ adc_read_loop6:
     toggle_SCLK
     toggle_SCLK
     toggle_SCLK 
-    // wait cycle
+    // wait cycle (MOSI high from here: see channel 0)
+    set_MOSI
     toggle_SCLK 
     // read data
     move r2, 0
