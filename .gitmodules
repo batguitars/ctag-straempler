@@ -1,6 +1,7 @@
 [submodule "ESP32_TFT_library"]
 	path = components/tft/ESP32_TFT_library
 	url = https://github.com/batguitars/ESP32_TFT_library.git
+	branch = straempler-16bit
 [submodule "hardware/ctag/esp32-eurorack-audio"]
 	path = hardware/ctag/esp32-eurorack-audio
 	url = https://github.com/ctag-fh-kiel/esp32-eurorack-audio.git

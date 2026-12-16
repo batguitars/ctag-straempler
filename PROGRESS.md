@@ -1189,9 +1189,14 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   once (`display_blit`); the screen copy writes whole rows (fills: one row, then copied).
   Now: 128,187 pixels, 105 ms (74 + 31); Slot page 105 -> 93 ms, a voice menu page
   204 -> 184 ms (text: the panel is the limit), the playhead moving 12 ms in 3 s.
-  Waveforms and playhead look as before. CI 239 passed. Next: 40 MHz SPI (beyond the
-  ILI9341's rating: try on the module), then 16-bit pixels in the fork (2 bytes a pixel:
-  the library marks 0x55 "Do not use!", its paths assume 3 bytes). Left: leaving a menu
+  Waveforms and playhead look as before. CI 239 passed. 40 MHz SPI tried (2026-12-16):
+  the screen stayed all white (the panel took no commands); reverted. The ESP32's SPI
+  clock is 80 MHz / n, so 26.7 MHz is this panel's limit. 16-bit pixels (2026-12-16): the fork's
+  `straempler-16bit` branch, option TFT_COLOR_BITS=16 (set in components/tft/CMakeLists.txt):
+  RGB565 converted while sending, DMA in chunks of 640 pixels double-buffered. Panel time:
+  a 75k-pixel screen 67 -> 47 ms, the Slot page 71.9 -> 58.4, a voice menu page
+  142 -> 112.5 (text: small runs, per-run setup). The user checked the panel: colours and
+  text right. Left: leaving a menu
   clears the whole menu area (70k pixels) before the play screen draws over it.
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:

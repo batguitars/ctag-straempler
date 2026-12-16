@@ -11,3 +11,7 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-function -Wno-unused
         # third-party library: keep v5's stricter checks from failing the build
         -Wno-format -Wno-error
         -include ${CMAKE_CURRENT_LIST_DIR}/idf5_compat.h)
+
+# 16-bit pixels (RGB565): 2 bytes a pixel to the panel instead of 3 (the fork's
+# straempler-16bit branch); the screen copy and the menus keep 3-byte color_t
+target_compile_definitions(${COMPONENT_LIB} PUBLIC TFT_COLOR_BITS=16)
