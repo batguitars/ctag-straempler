@@ -18,6 +18,7 @@ extern "C" {
 #define heap_caps_free(p)                     free(p)
 size_t heap_caps_get_free_size(unsigned caps);
 size_t heap_caps_get_largest_free_block(unsigned caps);
+size_t heap_caps_get_minimum_free_size(unsigned caps);
 #define heap_caps_check_integrity_all(x)      1
 
 #ifdef __cplusplus

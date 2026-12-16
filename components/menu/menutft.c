@@ -1364,10 +1364,7 @@ void menuTFTPrintTime(void){
     }
     rec_status_t rec;
     recorder_get_status(&rec);
-    if(audioOverload()){            // the Macro Osc paused: the audio work past the block
-        snprintf(s, sizeof(s), "Overload");
-        fg = TFT_RED;
-    }else if(rec.state == REC_RECORDING){
+    if(rec.state == REC_RECORDING){
         snprintf(s, sizeof(s), "REC %lus", (unsigned long)(rec.frames / REC_SAMPLE_RATE));
         fg = TFT_RED;
     }else if(rec.state == REC_ARMED){
@@ -1531,7 +1528,9 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
         const int macro = data[v].macro.source == VOICE_SOURCE_MACRO_OSC;
         snprintf(buf, sizeof(buf), "Voice: %d", v);
         TFT_print(buf, 10, y);
-        if(macro) snprintf(buf, sizeof(buf), "%s", source_items[VOICE_SOURCE_MACRO_OSC]);
+        // the Macro Osc: its model on the label line (its panel shows the live waveform)
+        if(macro) snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC],
+                           macro_osc_model_name(data[v].macro.model));
         else snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
         // (the line's old text cleared: "Mode: Single" and "Macro Osc" differ in width)
         TFT_fillRect(TFT_getStringWidth("Voice: 0") + 40, y, _width - TFT_getStringWidth("Voice: 0") - 40,

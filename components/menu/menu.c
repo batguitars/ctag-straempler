@@ -77,6 +77,12 @@ static voice_play_state_t play_state_v0 = SINGLE, play_state_v1 = SINGLE;
 // data which needs to be passed from one menu state to another
 // should be only used to pass data between defined state transitions
 void *_state_data = NULL;
+// The voices', effects' and play states' queues hold one message, a full snapshot: the menus
+// overwrite it (xQueueOverwrite), so the screen never waits on the audio task. (It waited
+// without a limit: with the audio stalled, the next setting froze the screen.) The matrix
+// events queue (10 events) is waited on for at most this long.
+#define MATRIX_EVENT_WAIT pdMS_TO_TICKS(100)
+
 void *_state_voice = NULL;
 void *_state_json = NULL;
 void *_fb_state = NULL;
@@ -132,6 +138,9 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_UPDATE_V1_POS:
             menuTFTUpdatePlayState(1, (int) event_data);
+            break;
+        case EV_SCOPE_READY:
+            playViewScope((int)(intptr_t)event_data, 1);    // a Macro Osc voice's live waveform
             break;
         default:
             break;
@@ -1557,13 +1566,13 @@ static int voice_def_handler(int it_id, int event, void* event_data){
 
                         matrix_event.source = vid;
                         matrix_event.amount = matrix[vid].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
                 }
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
             }
             break;
@@ -1586,14 +1595,14 @@ static int voice_def_handler(int it_id, int event, void* event_data){
 
                         matrix_event.source = vid;
                         matrix_event.amount = matrix[vid].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
                 }
 
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
 
             }
@@ -1656,7 +1665,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             }else{
                 stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
                 menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + menu_pos);
-                xQueueSend(vid ? v1_queue : v0_queue, (void*) &data[vid], portMAX_DELAY);
+                xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             }
             break;
         case EV_SHORT_PRESS:
@@ -1703,9 +1712,9 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
             }
             break;
@@ -1721,9 +1730,9 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
             }
             break;
@@ -1782,9 +1791,9 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintADSRCurve(&data[vid].adsr);
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
             }
             break;
@@ -1801,9 +1810,9 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintADSRCurve(&data[vid].adsr);
                 //Push data into queue
                 if(vid){
-                    xQueueSend(v1_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
                 }else{
-                    xQueueSend(v0_queue, (void*) &data[vid], portMAX_DELAY);
+                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
                 }
 
             }
@@ -1873,9 +1882,9 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
                 //Push data into queue
                 if(vid){
-                    xQueueSend(mode_queue_v1, &data[vid].play_state, portMAX_DELAY);
+                    xQueueOverwrite(mode_queue_v1, &data[vid].play_state);
                 }else{
-                    xQueueSend(mode_queue_v0, &data[vid].play_state, portMAX_DELAY);
+                    xQueueOverwrite(mode_queue_v0, &data[vid].play_state);
                 }
             }
             break;
@@ -1899,9 +1908,9 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
                 //Push data into queue
                 
                 if(vid){
-                    xQueueSend(mode_queue_v1, &data[vid].play_state, portMAX_DELAY);
+                    xQueueOverwrite(mode_queue_v1, &data[vid].play_state);
                 }else{
-                    xQueueSend(mode_queue_v0, &data[vid].play_state, portMAX_DELAY);
+                    xQueueOverwrite(mode_queue_v0, &data[vid].play_state);
                 }
 
             }
@@ -1985,12 +1994,12 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
                             matrix_event.source = matrix_pos_v;
                             matrix_event.amount = 0;
                             dst_changed = 0;
-                            xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+                            xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
                         }
                         matrix_event.changed_param = matrix[matrix_pos_v].dst;
                         matrix_event.source = matrix_pos_v;
                         matrix_event.amount = matrix[matrix_pos_v].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
                     }
                 }
             }else{
@@ -2029,12 +2038,12 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
                             matrix_event.source = matrix_pos_v;
                             matrix_event.amount = 0;
                             dst_changed = 0;
-                            xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY); 
+                            xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT); 
                         }
                         matrix_event.changed_param = matrix[matrix_pos_v].dst;
                         matrix_event.source = matrix_pos_v;
                         matrix_event.amount = matrix[matrix_pos_v].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
                     }
                 }
             }else{
@@ -2145,7 +2154,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             }else{
                 incExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
-                xQueueSend(eff_queue, &effectData, portMAX_DELAY);
+                xQueueOverwrite(eff_queue, &effectData);
                 
             }
             break;
@@ -2157,7 +2166,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             }else{
                 decExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
-                xQueueSend(eff_queue, &effectData, portMAX_DELAY);
+                xQueueOverwrite(eff_queue, &effectData);
             }
             break;
         case EV_SHORT_PRESS:
@@ -2208,7 +2217,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }else{
                 incDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
-                xQueueSend(eff_queue, &effectData, portMAX_DELAY);
+                xQueueOverwrite(eff_queue, &effectData);
                 
             }
 
@@ -2221,7 +2230,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }else{
                 decDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
-                xQueueSend(eff_queue, &effectData, portMAX_DELAY);
+                xQueueOverwrite(eff_queue, &effectData);
             }
             break;
         case EV_SHORT_PRESS:
@@ -3342,8 +3351,8 @@ void menuProcessEvent(int ev, void * ev_data){
     menusys_process_ev(_ms, ev, ev_data);
 }
 
-// Voice > Macro Osc's defaults: at start-up and on Reset Preset (not in presets yet, so
-// loading one leaves them as they are; Sample at each start)
+// Voice > Macro Osc's defaults: at start-up, on Reset Preset, and loading a preset saved
+// before presets held them (that voice: Sample)
 static void macroDefaults(macro_osc_data_t *m){
     m->source = VOICE_SOURCE_SAMPLE;
     m->model = MACRO_OSC_DEFAULT_MODEL;
@@ -3427,13 +3436,13 @@ void initParams(){
     
 
     //Init Audio-Thread params via. queue
-    xQueueSend(v1_queue, (void*) &data[1], portMAX_DELAY);
-    xQueueSend(v0_queue, (void*) &data[0], portMAX_DELAY);
-    xQueueSend(eff_queue, &effectData, portMAX_DELAY);
-    xQueueSend(playbackspeed_state_queue_v0, (void*)&pbs_state_v0, portMAX_DELAY);
-    xQueueSend(playbackspeed_state_queue_v1, (void*)&pbs_state_v1, portMAX_DELAY);
-    xQueueSend(mode_queue_v0, (void*)&data[0].play_state, portMAX_DELAY);
-    xQueueSend(mode_queue_v1, (void*)&data[1].play_state, portMAX_DELAY);
+    xQueueOverwrite(v1_queue, (void*) &data[1]);
+    xQueueOverwrite(v0_queue, (void*) &data[0]);
+    xQueueOverwrite(eff_queue, &effectData);
+    xQueueOverwrite(playbackspeed_state_queue_v0, (void*)&pbs_state_v0);
+    xQueueOverwrite(playbackspeed_state_queue_v1, (void*)&pbs_state_v1);
+    xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
+    xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
     //Pass matrix data to audio thread
     for(int i = 0; i < 8; i++)
@@ -3441,8 +3450,50 @@ void initParams(){
         matrix_event.changed_param = matrix[i].dst;
         matrix_event.source = i;
         matrix_event.amount = matrix[i].amt;
-        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
     }
+}
+
+// a voice's Macro Osc settings in a preset ("macro_osc": strings, as the other values)
+static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
+    char buf[12];
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(voice, "macro_osc", o);
+    cJSON_AddItemToObject(o, "source", cJSON_CreateString(itoa(m->source, buf, 10)));
+    cJSON_AddItemToObject(o, "model", cJSON_CreateString(itoa(m->model, buf, 10)));
+    cJSON_AddItemToObject(o, "harmonics", cJSON_CreateString(itoa(m->harmonics, buf, 10)));
+    cJSON_AddItemToObject(o, "timbre", cJSON_CreateString(itoa(m->timbre, buf, 10)));
+    cJSON_AddItemToObject(o, "morph", cJSON_CreateString(itoa(m->morph, buf, 10)));
+    cJSON_AddItemToObject(o, "decay", cJSON_CreateString(itoa(m->decay, buf, 10)));
+    cJSON_AddItemToObject(o, "lpg_colour", cJSON_CreateString(itoa(m->lpg_colour, buf, 10)));
+    cJSON_AddItemToObject(o, "lpg", cJSON_CreateString(itoa(m->lpg, buf, 10)));
+    cJSON_AddItemToObject(o, "aux", cJSON_CreateString(itoa(m->aux, buf, 10)));
+}
+
+// one value of a preset's "macro_osc" (a string or a number), limited to 0..max;
+// missing or damaged: def
+static int macroJsonInt(const cJSON *o, const char *key, int max, int def){
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    int n;
+    if(cJSON_IsString(v) && v->valuestring) n = atoi(v->valuestring);
+    else if(cJSON_IsNumber(v)) n = v->valueint;
+    else return def;
+    return n < 0 ? 0 : (n > max ? max : n);
+}
+
+static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
+    macroDefaults(m);
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "macro_osc");
+    if(!cJSON_IsObject(o)) return;      // saved before presets held them: the defaults
+    m->source = macroJsonInt(o, "source", VOICE_SOURCE_MACRO_OSC, m->source);
+    m->model = macroJsonInt(o, "model", MACRO_OSC_MODELS - 1, m->model);
+    m->harmonics = macroJsonInt(o, "harmonics", 100, m->harmonics);
+    m->timbre = macroJsonInt(o, "timbre", 100, m->timbre);
+    m->morph = macroJsonInt(o, "morph", 100, m->morph);
+    m->decay = macroJsonInt(o, "decay", 100, m->decay);
+    m->lpg_colour = macroJsonInt(o, "lpg_colour", 100, m->lpg_colour);
+    m->lpg = macroJsonInt(o, "lpg", 1, m->lpg);
+    m->aux = macroJsonInt(o, "aux", 1, m->aux);
 }
 
 cJSON* buildPreset(const char* name){
@@ -3528,6 +3579,7 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "play_state_loop_position", val);
         val = cJSON_CreateString (itoa(data[i].play_state.loop_length, buf, 10));
         cJSON_AddItemToObject(paramObject, "play_state_loop_length", val);
+        macroToJson(paramObject, &data[i].macro);
 
         cJSON_AddItemToArray(voiceParamArray, paramObject);
     }
@@ -3673,6 +3725,7 @@ void loadParams(cJSON* preset){
         data[i].play_state.loop_position = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_length");
         data[i].play_state.loop_length = atoi(val->valuestring);  
+        macroFromJson(voiceParams, &data[i].macro);
     }
 
     //delay
@@ -3713,13 +3766,13 @@ void loadParams(cJSON* preset){
     }
 
     //pass param data to audio thread
-    xQueueSend(v1_queue, (void*) &data[1], portMAX_DELAY);
-    xQueueSend(v0_queue, (void*) &data[0], portMAX_DELAY);
-    xQueueSend(eff_queue, &effectData, portMAX_DELAY);
-    xQueueSend(playbackspeed_state_queue_v0, (void*)&pbs_state_v0, portMAX_DELAY);
-    xQueueSend(playbackspeed_state_queue_v1, (void*)&pbs_state_v1, portMAX_DELAY);
-    xQueueSend(mode_queue_v0, (void*)&data[0].play_state, portMAX_DELAY);
-    xQueueSend(mode_queue_v1, (void*)&data[1].play_state, portMAX_DELAY);
+    xQueueOverwrite(v1_queue, (void*) &data[1]);
+    xQueueOverwrite(v0_queue, (void*) &data[0]);
+    xQueueOverwrite(eff_queue, &effectData);
+    xQueueOverwrite(playbackspeed_state_queue_v0, (void*)&pbs_state_v0);
+    xQueueOverwrite(playbackspeed_state_queue_v1, (void*)&pbs_state_v1);
+    xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
+    xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
     //pass matrix data to audio thread
     for(int i = 0; i < 8; i++)
@@ -3727,7 +3780,7 @@ void loadParams(cJSON* preset){
         matrix_event.changed_param = matrix[i].dst;
         matrix_event.source = i;
         matrix_event.amount = matrix[i].amt;
-        xQueueSend(m_event_queue, (void*) &matrix_event, portMAX_DELAY);
+        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
     }
 
     //ESP_LOGI("UI", "Successfully loaded preset data");

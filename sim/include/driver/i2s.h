@@ -12,3 +12,7 @@ typedef int i2s_port_t;
 esp_err_t i2s_write(i2s_port_t port, const void *src, size_t size, size_t *bytes_written, TickType_t ticks);
 /* the codec's audio input: the --audio-in WAV file in a loop, or silence */
 esp_err_t i2s_read(i2s_port_t port, void *dest, size_t size, size_t *bytes_read, TickType_t ticks);
+/* the stall recovery's calls (audio.c i2s_recover): nothing to restart in the simulator */
+static inline esp_err_t i2s_stop(i2s_port_t port) { (void)port; return ESP_OK; }
+static inline esp_err_t i2s_start(i2s_port_t port) { (void)port; return ESP_OK; }
+static inline esp_err_t i2s_zero_dma_buffer(i2s_port_t port) { (void)port; return ESP_OK; }

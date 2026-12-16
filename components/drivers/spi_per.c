@@ -94,9 +94,20 @@ void blink_task(void *pvParameter)
 
 int spiPerCodecWrite(uint16_t word)
 {
-    if (word == 0) return -1;
+    if (word == 0 || word > 0x1fff) return -1;     // 0x4000 asks for the whole setup
     ulp_codec_cmd = word;
     for (int i = 0; i < 50; i++) {      // the ULP's loop takes well under 1 ms
+        vTaskDelay(1);
+        if ((ulp_codec_cmd & 0xffff) == 0) return 0;
+    }
+    ulp_codec_cmd = 0;
+    return -1;
+}
+
+int spiPerCodecSetup(void)
+{
+    ulp_codec_cmd = 0x4000;             // (spi-bb.S CODEC_CMD_SETUP) the ULP sends the codec's whole setup (11 words)
+    for (int i = 0; i < 20; i++) {      // about 1.5 ms of the ULP's time
         vTaskDelay(1);
         if ((ulp_codec_cmd & 0xffff) == 0) return 0;
     }

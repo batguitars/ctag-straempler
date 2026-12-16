@@ -78,6 +78,7 @@ size_t heap_caps_get_free_size(unsigned caps)
     return (caps & MALLOC_CAP_INTERNAL) ? 90 * 1024 : 3600 * 1024;
 }
 size_t heap_caps_get_largest_free_block(unsigned caps) { return heap_caps_get_free_size(caps) / 2; }
+size_t heap_caps_get_minimum_free_size(unsigned caps) { return heap_caps_get_free_size(caps); }
 uint32_t esp_get_free_heap_size(void) { return 3600 * 1024; }
 uint32_t esp_get_minimum_free_heap_size(void) { return 3500 * 1024; }
 

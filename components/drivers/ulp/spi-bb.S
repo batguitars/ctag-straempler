@@ -60,6 +60,23 @@
     .set    WM8731_SET_LHPLEV, 0x0468
     .set    WM8731_SET_RHPLEV, 0x0668
 
+    // the codec's whole setup, as at start-up: also sent again when the main CPU asks
+    // (codec_cmd = CODEC_CMD_SETUP: the codec lost its settings, audio.c codec_repair)
+    .macro sendWM8731Setup
+    transmitWM8731 WM8731_RESET
+    transmitWM8731 WM8731_SET_MASTER
+    transmitWM8731 WM8731_SET_CLOCK
+    transmitWM8731 WM8731_SET_POWERON
+    transmitWM8731 WM8731_SET_ENABLE
+    transmitWM8731 WM8731_SELECT_CHANNELS
+    transmitWM8731 WM8731_ACTIVATE_LIN
+    transmitWM8731 WM8731_ACTIVATE_RIN
+    transmitWM8731 WM8731_ACTIVATE_LOUT
+    transmitWM8731 WM8731_SET_LHPLEV
+    transmitWM8731 WM8731_SET_RHPLEV
+    .endm
+    .set    CODEC_CMD_SETUP, 0x4000     // above every codec word (registers 0 to 15: below 0x2000)
+
 	/* Define variables, which go into .bss section (zero-initialized data) */
 	.bss
 	.global stack
@@ -77,8 +94,9 @@ adc_data:
 adc_data_offset:
     .long 0
 
-    // a codec word from the main CPU (spiPerCodecWrite, test harness): sent between two
-    // ADC rounds, then cleared; 0: none
+    // a codec word from the main CPU, sent between two ADC rounds, then cleared; 0: none;
+    // 0x4000: the whole setup again (spiPerCodecSetup); others: that word (spiPerCodecWrite,
+    // the test harness)
     .global codec_cmd
 codec_cmd:
     .long 0
@@ -101,17 +119,7 @@ initWM8731:
     // initialize stack operations
     move r3, stackEnd
     // transmit configuration data to audio codec
-    transmitWM8731 WM8731_RESET
-    transmitWM8731 WM8731_SET_MASTER
-    transmitWM8731 WM8731_SET_CLOCK
-    transmitWM8731 WM8731_SET_POWERON
-    transmitWM8731 WM8731_SET_ENABLE
-    transmitWM8731 WM8731_SELECT_CHANNELS
-    transmitWM8731 WM8731_ACTIVATE_LIN
-    transmitWM8731 WM8731_ACTIVATE_RIN
-    transmitWM8731 WM8731_ACTIVATE_LOUT
-    transmitWM8731 WM8731_SET_LHPLEV
-    transmitWM8731 WM8731_SET_RHPLEV
+    sendWM8731Setup
 
     // now do the MCP3208
     // r1 will contain adc_data_offset
@@ -428,21 +436,27 @@ adc_read_loop7:
     st r1, r0, 0
     // send interrupt and restart loop
     wake
-#if CONFIG_STRAEMPLER_TEST_HARNESS
-    // test builds: a codec word waiting? (r1 and r3 are free here: r1 is reloaded, r3 is
-    // the stack)
+    // a codec word or the whole setup waiting? (r1 and r3 are free here: r1 is reloaded,
+    // r3 is the stack)
+    // (jumpr reaches only a short way: the long skips are absolute jumps)
     move r0, codec_cmd
     ld r0, r0, 0
-    jumpr no_codec_cmd, 1, lt
-    move r2, r0
+    jumpr codec_cmd_waiting, 1, ge
+    jump no_codec_cmd
+codec_cmd_waiting:
     move r3, stackEnd
+    jumpr codec_setup_again, CODEC_CMD_SETUP, ge
+    move r2, r0
     transmitWM8731 r2
+    jump codec_cmd_done
+codec_setup_again:
+    sendWM8731Setup
+codec_cmd_done:
     move r0, codec_cmd
     move r1, 0
     st r1, r0, 0
 no_codec_cmd:
     move r1, 0
-#endif
     // change offset
     //add r1, r1, 32
     //and r1, r1, 0x20 // remove all bits except for 32

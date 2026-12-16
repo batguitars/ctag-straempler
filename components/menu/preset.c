@@ -151,11 +151,11 @@ void saveBank(cJSON* root, char* fileName, preset_action_t action){
     if( buf != NULL){   
         sprintf(fn, "/sdcard/banks/%s.JSN", fileName);
         writeJSONFile(fn, buf);
-        if(action == DELETE_JSON)cJSON_Delete(root);
         free(buf);
     }else{
         ESP_LOGE("PRESET", "JSON char array is NULL");
-    } 
+    }
+    if(action == DELETE_JSON)cJSON_Delete(root);    // (also when it could not be printed)
 }
 
 int deleteBank(const char* fileName){
@@ -183,7 +183,8 @@ cJSON* getPresetByName(const char* presetName, cJSON* root){
             i++;
         }
     }
-    cJSON_Delete(bank);
+    // (not found: the bank stays in root, which the caller deletes; deleting it here as well
+    // freed it twice)
     return NULL;
 }
 

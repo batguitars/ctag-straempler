@@ -11,9 +11,11 @@ extern "C" {
 
 #define MACRO_OSC_MODELS 24
 #define MACRO_OSC_DEFAULT_MODEL 8   // Virtual Analog
-// with the render task: blocks rendered ahead (latency: this many blocks of 32 frames)
+// with the render task: blocks rendered ahead (latency: this many blocks of 32 frames, 5:
+// 3.6 ms). A render may be held up by up to about this long (the other tasks and
+// interrupts on core 0) before a block goes late (silent); 3 (2.2 ms) was not always enough
 #ifndef MACRO_OSC_AHEAD
-#define MACRO_OSC_AHEAD 3
+#define MACRO_OSC_AHEAD 5
 #endif
 
 typedef struct {

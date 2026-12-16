@@ -52,3 +52,7 @@ CONFIG_ULP_COPROC_RESERVE_MEM=4096
 # module's WiFi carries web pages, small uploads and Freesound downloads, not streams.
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+
+# The I2S interrupt in IRAM: it runs while the flash cache is off (flash writes), so the
+# codec's DMA buffers always come back (a missed one stalls the audio: audio.c i2s_recover)
+CONFIG_I2S_ISR_IRAM_SAFE=y

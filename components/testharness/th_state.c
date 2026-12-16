@@ -191,8 +191,12 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rd, "reopens", d.reopens);
         cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
         cJSON_AddStringToObject(o, "panel_macro", playViewMacro(v));  /* its panel: the Macro Osc's model */
+        cJSON_AddNumberToObject(o, "scope_frames", playViewScopeFrames(v));  /* its live waveforms drawn */
         cJSON_AddStringToObject(o, "engine", audioEngineName(v));
-        if (v == 0) cJSON_AddBoolToObject(root, "overload", audioOverload());
+        if (v == 0) cJSON_AddNumberToObject(root, "over_blocks", audioOverBlocks());
+        if (v == 0) cJSON_AddNumberToObject(root, "late_blocks", audioLateBlocks());
+        if (v == 0) cJSON_AddNumberToObject(root, "i2s_stalls", audioI2sStalls());
+        if (v == 0) cJSON_AddNumberToObject(root, "codec_repairs", audioCodecRepairs());
         if (strcmp(audioEngineName(v), "Macro Osc") == 0)
             cJSON_AddNumberToObject(o, "note", (double)audioMacroNote(v));
         float pv, ps, sp;

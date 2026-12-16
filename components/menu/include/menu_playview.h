@@ -14,3 +14,7 @@ int playViewLabelY(int vid);                // y of the line above the voice's p
 // waveform and playhead again)
 void playViewSetMacro(int vid, const char *model);
 const char *playViewMacro(int vid);         // what it shows ("" the sample's waveform)
+// EV_SCOPE_READY: the Macro Osc voice's live waveform drawn from the audio's last samples
+// (on_screen 0: only taken, as when the play screen is not showing)
+void playViewScope(int vid, int on_screen);
+unsigned playViewScopeFrames(int vid);      // live waveforms drawn (the test harness)

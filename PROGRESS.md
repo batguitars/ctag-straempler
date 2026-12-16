@@ -1198,6 +1198,25 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   142 -> 112.5 (text: small runs, per-run setup). The user checked the panel: colours and
   text right. Left: leaving a menu
   clears the whole menu area (70k pixels) before the play screen draws over it.
+- **Both voices on the Macro Osc (2026-12-16, module):** no late blocks for any model;
+  core 1 217-221 us a block; core 0 Plaits per block (v0 + v1): Speech 84 us, Chiptune
+  140, Virtual Analog 206, 6-Op FM 1 234, Granular 349 (half of core 0). The screen gets
+  what is left: the Slot page 80 ms silent, 95-125 ms with most models, 181 ms with two
+  Granular voices.
+- **-ffast-math for Plaits tried (2026-12-16):** the sound unchanged (host render of all
+  24 models: differences 80-133 dB below the signal, Swarm 50 dB as its detuned
+  oscillators drift differently), but no gain on the module: all 24 models 3084 -> 3085
+  us (each -12 % .. +17 %, code moving in flash). Not kept. Plaits uses no double maths
+  (only the benchmark does). Its time is in fetching code and tables through the flash
+  cache, not in arithmetic.
+- **Macro Osc in presets (2026-12-16):** each voice's settings (source, model, Harmonics,
+  Timbre, Morph, Decay, LPG Colour, LPG, Aux) saved in its preset object as "macro_osc"
+  (strings, as the other values; numbers read too, each limited to its range). A preset
+  saved before has none: that voice loads as Sample with the defaults. At start-up the
+  last preset's settings come back (a voice can start as Macro Osc). CI phase 19: saved
+  Macro Osc + Granular, switched to Sample, loaded: Macro Osc, Granular; Reset: Sample.
+  CI 240 passed. (One run before it failed phase 13's last check once, 420 Hz measured for
+  440 at the right level: a glitch in the simulator's audio; passed on the rerun.)
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a
@@ -1213,11 +1232,91 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Decisions
 
+- **A voice never stops (2026-12-16, user):** "we should never have a voice stop and be
+  silent". The overload guard's pause of the Macro Osc is gone; it is now a load monitor
+  (`over_blocks`, `late_blocks` in `state`, a log line at most every 10 s). The render task
+  runs 5 blocks ahead (3.6 ms) instead of 3 to ride out disturbances on core 0. The harness
+  command `overload` and the red "Overload" are gone.
+
 - Pots stay matrix-only (2026-12-12): they act as CV 5-8 and change the sound only where
   the preset's CV Matrix routes them. The unused direct filter code (`apply_voice_fx` in
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **Internal RAM (2026-12-16):** with the presets in cJSON trees and everything else, free
+  internal RAM was 28.5 KB at rest and 15.9 KB at its lowest in use. Freed 28.4 KB of
+  static RAM (110.6 -> 82.2 KB): the live waveform's capture (16 KB) in PSRAM, four
+  fonts in the TFT fork const (12 KB, kept in flash). Measured on the module: 55.5 KB free
+  at rest, 41.7 KB lowest during the user's test (was 15.9 KB). Not done (risk): smaller
+  task stacks (the high-water marks miss paths not run since start-up), the slot files'
+  records (card read buffers) or the envelope table in PSRAM/flash. Not known yet: how
+  much of WiFi's 10 static RX and 16 static TX buffers sit in internal RAM.
+- **The codec fault, hardware (2026-12-16, `hardware/ctag/esp32-eurorack-audio`):** the
+  SD slot is wired 1-bit (CLK GPIO 14, CMD 15, DAT0 2; D1-D3 not connected): no card
+  signal shares the codec's pins. WM8731: MODE tied high (SPI), its own 11.2896 MHz
+  crystal, CSB on GPIO 4 directly (no pull-up, resistor or filter), SCLK GPIO 12 and SDIN
+  GPIO 13 shared with the MCP3208 (its DOUT on GPIO 0, also on the USB auto-reset
+  transistor Q302). Supplies: codec, ADC and op-amps on +3.3VA from an ADP7118 LDO off
+  +12 V; ESP32, display and card on +3V3 from an R-78E3.3 switcher off +12 V: a load spike
+  on the ESP32 side cannot pull the codec's rail. GPIO 4, 12 and 13 are ADC2 pads, which
+  the WiFi driver uses for its calibration; the module retried WiFi every 10 s all day
+  (out of range). Next: a WiFi restart stress test against a WiFi-off control.
+
+- **"Overload" after a preset save (2026-12-16, module, both voices on the Macro Osc):**
+  the task watchdog (idle check, test builds) found the screen task using all of core 0's
+  spare time for 5 s (two live waveforms at 10 frames a second, the display library
+  busy-waiting on each transfer); its report, printed from an interrupt on core 0 for
+  ~35 ms, made 8 Macro Osc blocks late, and the guard paused the voices. Fixed: the
+  waveform at 5 frames a second, only changed columns sent (all every 2 s); no pause (see
+  Decisions). Measured on the module (both voices Virtual Analog, gates struck every 2 s
+  for 62 s, waveforms on screen, WiFi searching): 0 late blocks, 0 blocks over budget,
+  no watchdog report; the screen drew for 1.28 s of the 62 s (2 %); Plaits on core 0
+  107 + 96 us a block (max 455); internal RAM free 28.5 KB (lowest 23.9 KB).
+
+- **The audio stopped and the screen froze (2026-12-16, module, Macro Osc build):** twice
+  (once at a Harmonics step, once with both voices on the Macro Osc, 0.2 s after the play
+  screen drew a sample's waveform). The `tasks` command (new, test builds; with the task
+  watchdog now watching both idle tasks) showed the audio task waiting in `i2s_write` for
+  ever and the screen task waiting in `xQueueSend(..., portMAX_DELAY)` to hand it a
+  setting. Restarting the I2S link did not help (1338 times); sending the codec's start-up
+  words again by hand (`codec:` x 11) brought the sound back at once, "activate" alone did
+  not: **the WM8731 had lost its settings** (most likely all: in slave mode it makes no
+  clocks). Cause not known. Its SPI lines (CS GPIO 4, SCLK 12, MOSI 13) are bit-banged by
+  the ULP beside the MCP3208's traffic and share pins with the SD slot's D1-D3 (the SD
+  driver claims them at mount, then the ULP takes them back; nothing touches them later):
+  a glitch on the codec's CS would latch ADC bus bits as a register write. Not proved.
+  Fixed so it cannot freeze the module:
+  - the menus overwrite the one-message settings queues (35 sends, all full snapshots)
+    instead of waiting; the matrix events wait at most 100 ms;
+  - a stalled I2S read or write (30 ms, 2-3 ticks; normally 0.73 ms) has the ULP send the
+    codec's whole setup again (`codec_cmd` 0x4000, now in every build; at most once per
+    200 ms) and restarts the link: a short dropout instead of silence. Logged with the time
+    since the last card read; `codec_repairs` and `i2s_stalls` in `state`; `codec:setup`
+    triggers it by hand;
+  - I2S started in the audio task (its interrupt on core 1) and `CONFIG_I2S_ISR_IRAM_SAFE`;
+    the audio task's stack 4 -> 6 KB (it was down to 136 bytes with a log line in it).
+  CI 240 passed; release build fits (IRAM 38 KB free). Flashed 14:35; no repair in the
+  first 50 minutes of use. Tested on the module at 15:24: `codec:0E0E` (register 7 without
+  the master bit: the codec stops its clocks) -> one stall, one repair ("card read 200108 ms
+  before; readers 0 0"), audio running again (blocktime normal). Watching the log for
+  `codec repaired`.
+  **Came back for real at 16:04:14** (eight-cycle waveform build): one repair, the sound
+  back; the last card read 19 minutes before, so card reads are not the trigger. Both real
+  faults came about a minute after the screensaver ended (13:54-14:03 then 14:04:00;
+  15:50-16:03 then 16:04:14), perhaps only because that is when the module is used. The
+  module was out of WiFi range all day (retrying every 10 s).
+
+- **Saving a preset failed and every JSON reply after it (2026-12-16, module):** "PRESET:
+  JSON char array is NULL", then "Root is NULL", and the harness's `state` answered `null`;
+  the screen task was idle, not stuck. malloc has only the internal RAM
+  (`CONFIG_SPIRAM_USE_MALLOC` off); the Preset menu keeps the bank as a cJSON tree while it
+  is open, and saving prints the whole bank as one string: with the Macro Osc settings in
+  every preset there was no block that large. Fixed: cJSON allocates in PSRAM
+  (`cJSON_InitHooks` in `app_main`). Also: `saveBank` leaked the bank when printing failed;
+  `getPresetByName` deleted the bank array still inside root when the name was not found
+  (the caller deletes root: freed twice, at start-up with a preset name not in the bank).
+  New harness command `heap`.
 
 - **Overload with a Macro Osc voice (2026-12-15):** everything on plus an expensive model
   (Virtual Analog, Granular, 6-Op FM) runs over the 725 us block: the screen slows and

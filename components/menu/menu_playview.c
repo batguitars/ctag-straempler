@@ -5,6 +5,7 @@
 // task works out the columns; the UI task draws them (the TFT library is not thread-safe),
 // told by EV_WAVE_READY.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <stdint.h>
@@ -13,6 +14,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "tft.h"
 #include "audio.h"
 #include "wave.h"
@@ -23,6 +25,7 @@
 #define PV_X 10
 #define PV_COLS 301             // as the playhead's positions (audio.c: position_on_bar, 0-300)
 #define PV_H 76
+#define SCOPE_FULL_EVERY 10     // the live waveform: every 10th frame (2 s) all columns
 static const int pv_y[2] = {46, 148};
 
 static const color_t PV_BG = {32, 32, 48};
@@ -37,6 +40,9 @@ typedef struct {
     int peak;                   // the largest magnitude, for the scale
     int pos;                    // where the playhead is drawn (-1 none)
     char macro[24];             // the Macro Osc's model when the voice plays it ("" a sample)
+    int16_t smin[PV_COLS], smax[PV_COLS];   // the Macro Osc's live waveform (UI task)
+    int scope;                  // the live waveform is there (0: the flat line)
+    unsigned scope_frames;      // frames drawn (the test harness)
 } pv_t;
 
 static pv_t pv[2] = {{.pos = -1}, {.pos = -1}};
@@ -134,12 +140,26 @@ int playViewReady(int vid)
 static color_t pv_strip[PV_STRIP * PV_H];   // internal RAM: the SPI driver sends it by DMA
 
 // column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
+// the rows a Macro Osc voice's live waveform covers in column c (none: top PV_H, bot -1)
+static void pv_scope_rows(int vid, int c, int *top, int *bot)
+{
+    const int mid = PV_H / 2, half = PV_H / 2 - 2;
+    if (!pv[vid].scope) { *top = PV_H; *bot = -1; return; }
+    *top = mid - pv[vid].smax[c] * half / 32768;
+    *bot = mid - pv[vid].smin[c] * half / 32768;
+    if (*top < 0) *top = 0;
+    if (*bot > PV_H - 1) *bot = PV_H - 1;
+}
+
 static void pv_build_column(int vid, int c, color_t *strip, int sc, int w)
 {
     int top = PV_H, bot = -1;                       // the waveform's rows (none)
     const int mid = PV_H / 2, half = PV_H / 2 - 2;
     color_t line = PV_BG;
-    if (c == pv[vid].pos) {                         // the playhead: the whole column
+    if (pv[vid].macro[0]) {                         // the Macro Osc: its live waveform, full scale
+        pv_scope_rows(vid, c, &top, &bot);
+        if (bot >= 0) line = PV_WAVE;
+    } else if (c == pv[vid].pos) {                  // the playhead: the whole column
         top = 0;
         bot = PV_H - 1;
         line = TFT_WHITE;
@@ -172,6 +192,7 @@ void playViewSetMacro(int vid, const char *model)
 {
     if (vid < 0 || vid > 1 || !pv_lock) return;
     xSemaphoreTake(pv_lock, portMAX_DELAY);
+    if (!model || strcmp(model, pv[vid].macro) != 0) pv[vid].scope = 0;     // flat until it sounds
     snprintf(pv[vid].macro, sizeof(pv[vid].macro), "%s", model ? model : "");
     xSemaphoreGive(pv_lock);
 }
@@ -185,23 +206,91 @@ void playViewDraw(int vid)
 {
     if (vid < 0 || vid > 1 || !pv_lock) return;
     xSemaphoreTake(pv_lock, portMAX_DELAY);
-    if (pv[vid].macro[0]) {     // the Macro Osc: its model's name in the panel, no waveform
-        TFT_saveClipWin();      // the library draws relative to the clip window
-        TFT_resetclipwin();
-        TFT_fillRect(PV_X, pv_y[vid], PV_COLS, PV_H, PV_BG);
-        color_t fg = _fg, bg = _bg;
-        _fg = PV_WAVE;
-        _bg = PV_BG;
-        TFT_print(pv[vid].macro, PV_X + (PV_COLS - TFT_getStringWidth(pv[vid].macro)) / 2,
-                  pv_y[vid] + (PV_H - TFT_getfontheight()) / 2);
-        _fg = fg;
-        _bg = bg;
-        TFT_restoreClipWin();
-        xSemaphoreGive(pv_lock);
-        return;
-    }
-    pv_send_columns(vid, 0, PV_COLS);
+    pv_send_columns(vid, 0, PV_COLS);       // (the Macro Osc: its live waveform)
     xSemaphoreGive(pv_lock);
+}
+
+// the Macro Osc's live waveform: eight of the note's cycles from a rising zero crossing (so
+// it stands still), at most three quarters of the capture (about 70 ms: the rest leaves room
+// to find the crossing); flat while the voice is silent
+void playViewScope(int vid, int on_screen)
+{
+    static int16_t *s;      // the capture's copy (8 KB, in PSRAM: only the screen reads it)
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    if (!s) s = heap_caps_malloc(AUDIO_SCOPE_LEN * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    if (!s) s = malloc(AUDIO_SCOPE_LEN * sizeof(int16_t));
+    if (!s) return;
+    float period = 0.0f;
+    const int on = audioScopeRead(vid, s, AUDIO_SCOPE_LEN, &period);
+    audioScopeDone(vid);
+    if (!on_screen || !pv[vid].macro[0]) return;
+    int win = period > 0.0f ? (int)(8.0f * period + 0.5f) : 2048;
+    if (win < PV_COLS) win = PV_COLS;                  // very high notes: some cycles more
+    if (win > AUDIO_SCOPE_LEN * 3 / 4) win = AUDIO_SCOPE_LEN * 3 / 4;
+    int start = AUDIO_SCOPE_LEN - win;                  // the newest window
+    // look back at most one cycle for the crossing, within what the window leaves
+    int span = period > 1.0f ? (int)period + 1 : AUDIO_SCOPE_LEN - win;
+    if (span > AUDIO_SCOPE_LEN - win - 1) span = AUDIO_SCOPE_LEN - win - 1;
+    for (int i = AUDIO_SCOPE_LEN - win - 1; i > 0 && i >= AUDIO_SCOPE_LEN - win - span; i--) {
+        if (s[i - 1] < 0 && s[i] >= 0) { start = i; break; }   // the newest rising crossing
+    }
+    // only the columns whose rows change are sent (a steady note, held still by the
+    // crossing, changes few); every SCOPE_FULL_EVERY frames all of them, in case something
+    // drew over the panel (the screen's time on core 0: the whole panel twice is about 30
+    // ms, and core 0 also renders the Macro Osc)
+    static int16_t old_top[PV_COLS], old_bot[PV_COLS];
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    for (int c = 0; c < PV_COLS; c++) {
+        int t, b;
+        pv_scope_rows(vid, c, &t, &b);
+        old_top[c] = (int16_t)t;
+        old_bot[c] = (int16_t)b;
+    }
+    pv[vid].scope = on;
+    for (int c = 0; c < PV_COLS; c++) {
+        int a = start + c * win / PV_COLS, b = start + (c + 1) * win / PV_COLS;
+        if (b <= a) b = a + 1;
+        int16_t lo = s[a], hi = s[a];
+        for (int i = a + 1; i < b && i < AUDIO_SCOPE_LEN; i++) {
+            if (s[i] < lo) lo = s[i];
+            if (s[i] > hi) hi = s[i];
+        }
+        // joined to the next column's first sample: a steep edge drawn as a line, not dots
+        if (b < AUDIO_SCOPE_LEN) {
+            if (s[b] < lo) lo = s[b];
+            if (s[b] > hi) hi = s[b];
+        }
+        pv[vid].smin[c] = lo;
+        pv[vid].smax[c] = hi;
+    }
+    const int full = pv[vid].scope_frames++ % SCOPE_FULL_EVERY == 0;
+    int run = -1;                       // the first column of a run to send
+    for (int c = 0; c <= PV_COLS; c++) {
+        int changed = 0;
+        if (c < PV_COLS) {
+            int t, b;
+            pv_scope_rows(vid, c, &t, &b);
+            changed = full || t != old_top[c] || b != old_bot[c];
+        }
+        if (changed && run < 0) run = c;
+        // a run ends at an unchanged column (a gap of one column is not worth a new window)
+        if (!changed && run >= 0) {
+            int end = c;
+            if (c + 1 < PV_COLS) {
+                int t, b;
+                pv_scope_rows(vid, c + 1, &t, &b);
+                if (t != old_top[c + 1] || b != old_bot[c + 1]) continue;   // bridge the gap
+            }
+            pv_send_columns(vid, run, end - run);
+            run = -1;
+        }
+    }
+    xSemaphoreGive(pv_lock);
+}
+
+unsigned playViewScopeFrames(int vid)
+{
+    return vid >= 0 && vid < 2 ? pv[vid].scope_frames : 0;
 }
 
 void playViewPlayhead(int vid, int pos)

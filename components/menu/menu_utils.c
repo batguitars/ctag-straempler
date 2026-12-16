@@ -44,7 +44,7 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
                 data->playback_speed += 16;
                 if(data->playback_speed > 1 && ((*pbs_state) == 0)){
                     *pbs_state = 1;
-                    xQueueSend(handle, (void*) pbs_state, portMAX_DELAY);
+                    xQueueOverwrite(handle, (void*) pbs_state);   // never wait on the audio task
                 }
             }
             break;    
@@ -113,7 +113,7 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
                 data->playback_speed -= 16;
                 if(data->playback_speed < 0 && ((*pbs_state) == 1)){
                     *pbs_state = 0;
-                    xQueueSend(handle, (void*) pbs_state, portMAX_DELAY);
+                    xQueueOverwrite(handle, (void*) pbs_state);   // never wait on the audio task
                 }
             }
             break;    

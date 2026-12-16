@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_heap_caps.h"
 #include "freertos/queue.h"
 #include "ui_events.h"
 #include "esp_timer.h"
@@ -18,14 +19,18 @@
 
 // from spi_per.h (drivers component): a codec register write through the ULP
 int spiPerCodecWrite(uint16_t word);
+int spiPerCodecSetup(void);
 // from i2s_per.h: the format bits ESP-IDF v4.1 and v5.5 set differently
 void i2sPerSetFormatBits(const int bits[6]);
 void i2sPerGetFormatBits(int bits[6]);
 // from audio.h (the audio component requires this one, so not included from there)
 void releaseAudioFile(const char *file);
 void audioInjectReadError(int vid);
-void audioForceOverload(void);
 #include "macro_osc.h"
+#ifndef STRAEMPLER_SIM
+#include "esp_debug_helpers.h"
+#include "sdkconfig.h"
+#endif
 
 static QueueHandle_t ui_queue;
 
@@ -206,8 +211,13 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(30);
     } else if (strcmp(cmd, "codec") == 0 && val) {
         // a WM8731 register write, e.g. codec:0217 (right line in, 0 dB, unmuted)
+        // codec:setup sends the codec's whole start-up setup again (as the audio task's repair)
         unsigned long w = strtoul(val, NULL, 16);
-        if (w == 0 || w > 0xffff) th_reply("err codec: a 16 bit word in hex, (register << 9) | data");
+        if (strcmp(val, "setup") == 0) {
+            if (spiPerCodecSetup() != 0) th_reply("err codec: the ULP did not send the setup");
+            else th_reply("codec setup sent");
+        } else if (w == 0 || w > 0x1fff)
+            th_reply("err codec: a word in hex, (register << 9) | data, register 0 to 15, or setup");
         else if (spiPerCodecWrite((uint16_t)w) != 0) th_reply("err codec: the ULP did not send it");
         else th_reply("codec %04lx sent", w);
     } else if (strcmp(cmd, "sdbench") == 0 && val) {
@@ -216,6 +226,33 @@ int th_exec(const char *cmd, const char *val)
         th_sdread(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "heap") == 0) {
+        // free memory: internal RAM (malloc's) and PSRAM, the largest block, the lowest ever
+        th_reply("heap internal_free=%u internal_largest=%u internal_min=%u psram_free=%u psram_largest=%u",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    } else if (strcmp(cmd, "tasks") == 0) {
+        // every task's state, priority, core and stack left, then every task's backtrace
+        // (a frozen screen: where its task waits or spins)
+#if !defined(STRAEMPLER_SIM) && CONFIG_FREERTOS_USE_TRACE_FACILITY
+        static TaskStatus_t st[40];
+        UBaseType_t n = uxTaskGetSystemState(st, 40, NULL);
+        static const char *const states[] = {"running", "ready", "blocked", "suspended", "deleted", "invalid"};
+        for (UBaseType_t i = 0; i < n; i++) {
+            BaseType_t core = xTaskGetCoreID(st[i].xHandle);
+            th_reply("task %-16s %-9s prio=%u core=%d stack_left=%u", st[i].pcTaskName,
+                     states[st[i].eCurrentState < 5 ? st[i].eCurrentState : 5],
+                     (unsigned)st[i].uxCurrentPriority, core == tskNO_AFFINITY ? -1 : (int)core,
+                     (unsigned)st[i].usStackHighWaterMark);
+        }
+        fflush(stdout);
+        esp_backtrace_print_all_tasks(24);
+#else
+        th_reply("err tasks: on the module's test build only");
+#endif
     } else if (strcmp(cmd, "drawstats") == 0) {
         // where drawing's time went since the last reset (val "reset": from now)
         display_stats_t d;
@@ -241,10 +278,6 @@ int th_exec(const char *cmd, const char *val)
 #else
         macro_osc_bench(val ? atoi(val) : 1000, val && strchr(val, 'p') != NULL);
 #endif
-    } else if (strcmp(cmd, "overload") == 0) {
-        // the overload guard trips as if the audio work ran past the block
-        audioForceOverload();
-        th_reply("overload set");
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');

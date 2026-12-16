@@ -7,3 +7,9 @@ CONFIG_STRAEMPLER_TEST_HARNESS=y
 # in flash it is fine because the UART interrupt is not in IRAM (UART_ISR_IN_IRAM is off).
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
+
+# Finding a stuck task: the task watchdog checks both idle tasks (a task spinning for 5 s is
+# reported with a backtrace), and the task list for the harness's "tasks" command
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

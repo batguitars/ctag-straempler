@@ -1425,10 +1425,13 @@ def main():
     r.do("wait:4000 idle")
     code_mo = web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "mo_tone"})[0]
     found_mo, _ = choose_for_slot(r, 1, "user", "mo_tone")
-    MO = "tab:play idle press idle bwd:1 press idle"        # Voice 0 > Macro Osc (the last row)
+    # each menu visit releases the gate first: a sounding Macro Osc voice redraws its live
+    # waveform on the play screen, so "idle" (the screen still for 300 ms) waits till it stops
+    REL = "gate:1=off"
+    MO = REL + " tab:play idle press idle bwd:1 press idle"   # Voice 0 > Macro Osc (the last row)
     BACK = "long idle long idle long idle"
-    VOCT = "tab:play idle press idle fwd:4 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
-    PCV_OFF = "tab:play idle press idle fwd:4 press bwd:2 press idle " + BACK
+    VOCT = REL + " tab:play idle press idle fwd:4 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
+    PCV_OFF = REL + " tab:play idle press idle fwd:4 press bwd:2 press idle " + BACK
 
     def mo_freq(cmd):
         res = r.do(cmd + " rec:1000 freq")
@@ -1468,14 +1471,13 @@ def main():
     mono_l, mono_r = lr("")                                 # Aux OFF: the same on both sides
     aux_l, aux_r = lr(f"{MO} fwd:8 press fwd:1 press {BACK}")   # Aux: Right
     r.do(f"{MO} fwd:8 press bwd:1 press {BACK}")            # Aux OFF again
-    # the overload guard: tripped, the Macro Osc is silent; a setting (Harmonics up and
-    # down again) ends the pause
-    res = r.do(f"{STRIKE} overload wait:100 rec:300 audio state")
-    rows = [a[2] for a in res.audio][0] if res and res.audio else []
-    ov_on = (res.states[-1].get("overload") if res and res.states else None), max((x[1] for x in rows), default=-1)
+    # a voice never stops: the Macro Osc plays on after a setting changes (no overload
+    # pause any more); the load monitor's counts are in the state
     res = r.do(f"{MO} fwd:2 press fwd:1 bwd:1 press {BACK} {STRIKE} rec:300 audio state")
     rows = [a[2] for a in res.audio][0] if res and res.audio else []
-    ov_off = (res.states[-1].get("overload") if res and res.states else None), max((x[1] for x in rows), default=-1)
+    st = res.states[-1] if res and res.states else {}
+    load = (st.get("over_blocks"), st.get("late_blocks"), max((x[1] for x in rows), default=-1))
+    r.do("gate:1=off")
     r.do(VOCT)
     # about +2 V and +3 V (the simulator's CV 1 is not the default calibration's exactly)
     f2, e2 = voct(2012)
@@ -1500,15 +1502,29 @@ def main():
     panel_back = (res.states[-1].get("voices") or [{}])[0].get("panel_macro") if res and res.states else None
     tone = mo_freq("gate:1=off wait:100 gate:1=on wait:200")
     r.do("gate:1=off")
+    # presets hold the Macro Osc settings: Macro Osc with Granular saved, the voice set to
+    # Sample, the preset loaded again; Reset: Sample
+    PRESET = "tab:preset idle press idle"
+    r.do(f"{MO} press fwd:1 press {BACK}")                  # Source: Macro Osc
+    r.do(f"{MO} fwd:1 press bwd:30 fwd:11 press {BACK}")    # Model: Granular
+    r.do(f"{PRESET} fwd:1 idle press idle press idle")      # Save (the current preset)
+    r.do(f"{MO} press bwd:1 press {BACK}")                  # Source: Sample
+    eng_unsaved = engine()
+    r.do(f"{PRESET} press idle press idle")                 # Load it
+    res = r.do("tab:main idle state")
+    v0 = (res.states[-1].get("voices") or [{}])[0] if res and res.states else {}
+    eng_loaded, panel_loaded = v0.get("engine"), v0.get("panel_macro")
+    r.do(f"{PRESET} fwd:4 idle press idle press idle")      # Reset
+    eng_reset = engine()
     r.finish()
     check(eng_mo == "Macro Osc" and abs(cents(c4, 261.63)) < 5,
           f"Source Macro Osc: the voice plays Virtual Analog at C4 ({eng_mo}, {c4:.2f} Hz, 261.63 expected)")
     check(mono_l > 500 and mono_l == mono_r and aux_l > 500 and aux_r > 500 and aux_r != aux_l,
           f"Macro Osc Aux: OFF the same on both channels ({mono_l}, {mono_r}), Right its AUX on the "
           f"right ({aux_l}, {aux_r})")
-    check(ov_on[0] is True and ov_on[1] == 0 and ov_off[0] is False and ov_off[1] > 500,
-          f"the overload guard: the Macro Osc silent while it holds (overload {ov_on[0]}, level {ov_on[1]}), "
-          f"playing again after a setting changes (overload {ov_off[0]}, level {ov_off[1]})")
+    check(isinstance(load[0], int) and isinstance(load[1], int) and load[2] > 500,
+          f"the Macro Osc plays on after a setting changes (level {load[2]}); the load monitor "
+          f"in the state (over_blocks {load[0]}, late_blocks {load[1]})")
     check(abs(cents(f2, e2)) < 10 and abs(cents(f3, e3)) < 10 and abs(cents(f3, 2 * f2)) < 40,
           f"Macro Osc with Pitch CV V/oct: the pitch a sample would play at the same CV, about +2 V and "
           f"+3 V an octave apart ({f2:.2f} Hz for {e2:.2f}, {f3:.2f} Hz for {e3:.2f})")
@@ -1518,6 +1534,10 @@ def main():
     check(panel_mo == "Virtual Analog" and panel_back == "",
           f"the play screen: a Macro Osc slot's panel shows its model ({panel_mo!r}), a sample slot "
           f"its waveform again ({panel_back!r})")
+    check(eng_unsaved == "Sampler" and eng_loaded == "Macro Osc" and panel_loaded == "Granular"
+          and eng_reset == "Sampler",
+          f"presets: a saved preset brings back the Macro Osc and its model ({eng_unsaved} after "
+          f"switching, {eng_loaded} {panel_loaded!r} loaded), Reset the sample ({eng_reset})")
     check(code_mo == 200 and found_mo and eng_back == "Sampler" and abs(cents(tone, 440.0)) < 10,
           f"Source Sample again: the voice plays its sample ({eng_back}, {tone:.2f} Hz, 440 expected)")
 

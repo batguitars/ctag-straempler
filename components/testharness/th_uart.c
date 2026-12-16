@@ -54,7 +54,7 @@ void th_uart_start(void)
         return;
     }
     uart_vfs_dev_use_driver(TH_UART);
-    xTaskCreate(th_uart_task, "th_uart", 4096, NULL, 5, NULL);
+    xTaskCreate(th_uart_task, "th_uart", 6144, NULL, 5, NULL);   // (4 KB: 530 bytes left after "tasks")
     ESP_LOGW(TAG, "Test harness listening on the serial console (test build)");
     th_reply("ready");
 }

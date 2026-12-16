@@ -396,6 +396,8 @@ int spiPerCodecWrite(uint16_t word)
     return word ? 0 : -1;
 }
 
+int spiPerCodecSetup(void) { return 0; }
+
 void initSpiPer(QueueHandle_t queue)
 {
     xTaskCreate(adc_task, "sim_adc", 2048, queue, 10, NULL);

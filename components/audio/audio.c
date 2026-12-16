@@ -109,7 +109,6 @@ static QueueHandle_t effect_parameter_queue = NULL;
 static QueueHandle_t playbackspeed_state_queue[2] = {NULL};
 static QueueHandle_t mode_handle[2] = {NULL};
 static QueueHandle_t m_event_queue = NULL;
-static QueueHandle_t ui_ev_queue = NULL;
 
 // reload task handles
 static TaskHandle_t file_reader_task_handle[2] = {NULL};
@@ -152,8 +151,10 @@ static inline int position_on_bar(const audio_f_t *f)
 // stale, and restarted the sound
 enum { RS_WAIT, RS_BUF_LOCK, RS_COUNTER, RS_READ, RS_RT_COUNTER, RS_RT_BUF, RS_RT_JUMP, RS_N };
 static volatile uint8_t reader_stage[2];
+static volatile int64_t sd_read_at;     // when a card read last started (the codec repair's log)
 static volatile uint32_t reader_wakes[2], reader_switches[2], reader_stale[2], reader_retrigs[2];
 static volatile uint8_t manip_stage;            // the file manipulation task: 0 waiting, 1 voice 0's first buffer, 2 voice 1's
+static QueueHandle_t ui_ev_queue = NULL;
 
 // A voice's file reader (one task per voice, its index as the argument): reads the next
 // buffer when the one in use is empty, and the sound's start again on a restart. The
@@ -203,6 +204,7 @@ static void file_reader_task(void *pvParams)
                 ev.event_data = (void*) position_on_bar(&audio_files[vid]);
                 xQueueSend(ui_ev_queue, &ev, 0);
                 reader_stage[vid] = RS_READ;
+                sd_read_at = esp_timer_get_time();
                 int64_t th_t0 = TH_SD_READ_START();
                 fill_audio_buffer(&voice[vid].playback_engine, &bufs[buf_num], &audio_files[vid], &file_mutex[vid]);
                 TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
@@ -1157,45 +1159,93 @@ static const voice_engine_t sampler_engine = {
 static bool macro_osc_ok[2];
 static float macro_note[2] = {60.0f, 60.0f};
 
-// ---- the overload guard: the audio task's work per block, timed. Past GUARD_AVG of the
-// block on average (over about 0.1 s), or GUARD_RUN blocks in a row past the whole block,
-// the Macro Osc voices pause (silent, not worked out): beyond that the other tasks on this
-// core (the screen, the console) starve. Any setting from the menu (a voice's, the
-// effects') ends the pause; if the load is still too high it comes back. The screen
-// shows "Overload" meanwhile (menuTFTPrintTime).
-#define GUARD_BLOCK_US 725.0f       // 32 frames at 44100 Hz
-#define GUARD_AVG 0.80f
-#define GUARD_ALPHA (1.0f / 128.0f)
-#define GUARD_RUN 8
-static volatile bool macro_paused;
-static float guard_avg_us;
+// ---- the load monitor: the audio task's work per block (core 1) and the Macro Osc's late
+// blocks (its render task on core 0 not done in time: that block silent), counted and
+// logged at most every LOAD_LOG_US. It never silences a voice: a voice must not stop
+// (2026-12-16: the old guard paused the Macro Osc after 8 late blocks in a row, which a
+// short disturbance on core 0 caused; the render task runs ahead, MACRO_OSC_AHEAD, to
+// ride out such disturbances instead).
+#define LOAD_BLOCK_US 725               // 32 frames at 44100 Hz
+#define LOAD_LOG_US 10000000
+static volatile uint32_t load_over_blocks, load_late_blocks;
+static uint32_t load_logged_over, load_logged_late;
+static int64_t load_logged_at;
 static bool voice_engine_is_macro(int vid);
-static int guard_run;
 
-bool audioOverload(void) { return macro_paused; }
-void audioForceOverload(void) { macro_paused = true; }     // test builds: "overload"
+uint32_t audioOverBlocks(void) { return load_over_blocks; }
+uint32_t audioLateBlocks(void) { return load_late_blocks; }
 
-static void guard_block(int64_t us)
+// ---- the play screen's live waveform of a Macro Osc voice: the audio task keeps the last
+// AUDIO_SCOPE_LEN samples of Plaits' output and, while the voice sounds, tells the screen
+// about every SCOPE_POST_BLOCKS blocks (one frame waiting at a time; a frame not drawn in
+// SCOPE_STALE_BLOCKS, as when the play screen is not showing, is posted again)
+#define SCOPE_POST_BLOCKS 276       // about 0.2 s (5 frames a second: the screen shares core 0)
+#define SCOPE_STALE_BLOCKS 690      // about 0.5 s
+// (16 KB: in PSRAM, allocated in initAudio, not in the scarce internal RAM; the audio task
+// writes 64 bytes a voice a block into it, through the cache. None: no live waveform.)
+static int16_t *scope_buf[2];
+static volatile uint32_t scope_pos[2];          // samples written (the next index, mod LEN)
+static volatile bool scope_on[2], scope_pending[2];
+static uint32_t scope_blocks[2], scope_posted_at[2];
+
+static void scope_push(int vid, const float *x, int frames, bool sounding)
 {
-    guard_avg_us += GUARD_ALPHA * ((float)us - guard_avg_us);
-    guard_run = us > GUARD_BLOCK_US ? guard_run + 1 : 0;
-    // the render task on core 0 late GUARD_RUN blocks in a row: that core is overloaded
-    const int late = (voice_engine_is_macro(0) ? macro_osc_late_run(0) : 0)
-                   + (voice_engine_is_macro(1) ? macro_osc_late_run(1) : 0);
-    if (!macro_paused && (voice_engine_is_macro(0) || voice_engine_is_macro(1))
-        && (guard_avg_us > GUARD_AVG * GUARD_BLOCK_US || guard_run >= GUARD_RUN || late >= GUARD_RUN))
-    {
-        macro_paused = true;
-        ESP_LOGW("AUDIO", "overload: %.0f us a block on average, %d over, %d late: the Macro Osc pauses",
-                 guard_avg_us, guard_run, late);
+    if (!scope_buf[vid]) return;
+    uint32_t p = scope_pos[vid];
+    for (int i = 0; i < frames; i++) {
+        float v = x[i] * 32767.0f;
+        if (v > 32767.0f) v = 32767.0f;
+        if (v < -32768.0f) v = -32768.0f;
+        scope_buf[vid][(p + i) % AUDIO_SCOPE_LEN] = (int16_t)v;
+    }
+    scope_pos[vid] = p + frames;
+    const uint32_t b = ++scope_blocks[vid];
+    const bool was_on = scope_on[vid];
+    scope_on[vid] = sounding;
+    // while sounding a frame every ~0.2 s; once when it falls silent (the flat line)
+    const bool due = sounding ? (b - scope_posted_at[vid] >= SCOPE_POST_BLOCKS) : was_on;
+    const bool stale = scope_pending[vid] && b - scope_posted_at[vid] >= SCOPE_STALE_BLOCKS;
+    if (due && (!scope_pending[vid] || stale) && ui_ev_queue) {
+        ui_ev_ts_t ev = {.event = EV_SCOPE_READY, .event_data = (void *)(intptr_t)vid};
+        if (xQueueSend(ui_ev_queue, &ev, 0) == pdTRUE) {
+            scope_pending[vid] = true;
+            scope_posted_at[vid] = b;
+        }
     }
 }
 
-static void guard_clear(void)
+bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
 {
-    macro_paused = false;
-    guard_avg_us = 0.0f;
-    guard_run = 0;
+    if (vid < 0 || vid > 1 || n <= 0 || n > AUDIO_SCOPE_LEN || !scope_buf[vid]) return false;
+    const uint32_t end = scope_pos[vid];
+    for (int i = 0; i < n; i++)
+        dst[i] = scope_buf[vid][(end - n + i) % AUDIO_SCOPE_LEN];
+    if (period) {
+        const float hz = 440.0f * powf(2.0f, (macro_note[vid] - 69.0f) / 12.0f);
+        *period = hz > 1.0f ? 44100.0f / hz : 0.0f;
+    }
+    return scope_on[vid];
+}
+
+void audioScopeDone(int vid)
+{
+    if (vid >= 0 && vid < 2) scope_pending[vid] = false;
+}
+static void load_block(int64_t us)
+{
+    if (us > LOAD_BLOCK_US) load_over_blocks++;
+    // a Macro Osc block late this block (macro_osc_late_run: late in a row, 1 = just now)
+    for (int v = 0; v < 2; v++)
+        if (voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) load_late_blocks++;
+    const int64_t now = esp_timer_get_time();
+    if ((load_over_blocks != load_logged_over || load_late_blocks != load_logged_late)
+        && now - load_logged_at >= LOAD_LOG_US) {
+        ESP_LOGW("AUDIO", "load: %lu blocks over %d us, %lu Macro Osc blocks late (so far)",
+                 (unsigned long)load_over_blocks, LOAD_BLOCK_US, (unsigned long)load_late_blocks);
+        load_logged_over = load_over_blocks;
+        load_logged_late = load_late_blocks;
+        load_logged_at = now;
+    }
 }
 
 static float macro_osc_note(int vid, const uint16_t *ctrl)
@@ -1222,25 +1272,18 @@ static void macro_render(int vid, float *left, float *right, int frames, const u
 {
     (void)right;
     (void)ctrl;
-    if (macro_paused) {
-        memset(left, 0, sizeof(float) * frames);
-        return;
-    }
     const int st = voice[vid].adsr.adsr_state;     // the gate: until the envelope's release
     macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, NULL, frames);
+    scope_push(vid, left, frames, st != OFF);       // the live waveform while it sounds
 }
 
 // Aux on: OUT on the left, AUX on the right (the chain in stereo, Pan balances them)
 static void macro_render_aux(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     (void)ctrl;
-    if (macro_paused) {
-        memset(left, 0, sizeof(float) * frames);
-        memset(right, 0, sizeof(float) * frames);
-        return;
-    }
     const int st = voice[vid].adsr.adsr_state;
     macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, right, frames);
+    scope_push(vid, left, frames, st != OFF);       // its OUT
 }
 
 static const voice_engine_t macro_engine = {
@@ -1404,6 +1447,41 @@ void disableTrigModeLatch(uint8_t vid){
     trigModeLatch[vid] = false;
 }
 
+// ---- the I2S link to the codec. The codec is the link's master: it makes the clocks. On
+// the module it lost its settings twice (2026-12-16; resending them by hand brought the sound
+// back): the clocks stopped, the audio task waited in i2s_write for ever, and the screen,
+// sending it a setting, waited with it. Now a read or write that waits longer than
+// I2S_STALL_MS (normally a buffer comes back every 0.73 ms; FreeRTOS ticks are 10 ms, so
+// this is 2 to 3 ticks: never a false alarm) has the ULP send the codec's whole setup again
+// and restarts the link: a dropout of some tens of ms instead of silence for good.
+// The link is started in the audio task, so its interrupt runs on core 1.
+#define I2S_STALL_MS 30
+#define CODEC_REPAIR_GAP_US 200000      // at most one codec repair in this time
+static volatile uint32_t i2s_stalls, codec_repairs;
+static int64_t codec_repair_at;
+
+uint32_t audioI2sStalls(void) { return i2s_stalls; }
+uint32_t audioCodecRepairs(void) { return codec_repairs; }
+
+static void i2s_recover(const char *what)
+{
+    i2s_stalls++;
+    const int64_t now = esp_timer_get_time();
+    if (now - codec_repair_at >= CODEC_REPAIR_GAP_US) {
+        codec_repair_at = now;
+        codec_repairs++;
+        const int ok = spiPerCodecSetup() == 0;
+        // what else was going on, to find the cause (the card's lines run beside the codec's)
+        ESP_LOGW("AUDIO", "codec repaired (I2S %s stalled; repair %lu, %s; card read %lld ms "
+                 "before; readers %d %d)", what, (unsigned long)codec_repairs,
+                 ok ? "sent" : "ULP did not answer", (long long)((now - sd_read_at) / 1000),
+                 (int)reader_stage[0], (int)reader_stage[1]);
+    }
+    i2s_stop(I2S_NUM_0);
+    i2s_zero_dma_buffer(I2S_NUM_0);
+    i2s_start(I2S_NUM_0);
+}
+
 static void audio_task(void *pvParams)
 {
     // audio buffers
@@ -1414,6 +1492,7 @@ static void audio_task(void *pvParams)
     uint16_t ctrlData[8];
     // matrix data
     matrix_event_t m_ev;
+    init_i2s();     // here: its interrupt on this core (1)
     // create file interaction tasks
     for (int vid = 0; vid < 2; vid++)
         xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 22, &file_reader_task_handle[vid]);
@@ -1469,12 +1548,15 @@ static void audio_task(void *pvParams)
         bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read){
-            i2s_read(I2S_NUM_0, in, 256, &nb, portMAX_DELAY);
+            if (i2s_read(I2S_NUM_0, in, 256, &nb, pdMS_TO_TICKS(I2S_STALL_MS)) != ESP_OK || nb < 256) {
+                i2s_recover("input");
+                memset(in, 0, sizeof(in));
+            }
             i2sPerSwapPairs(in, BUF_SZ);     // the codec's right channel comes first (i2s_per.h)
             TH_INPUT_TAP(in, BUF_SZ);    // test builds: "inlevel" measures the input
         }
         int64_t th_bt0 = TH_BLOCK_START();  // test builds: "blocktime" times the block's work
-        const int64_t guard_t0 = esp_timer_get_time();    // the overload guard
+        const int64_t load_t0 = esp_timer_get_time();     // the load monitor
         uint32_t th_p0 = TH_PART_T();
         if (effectData.extInData.is_active)
         {
@@ -1553,8 +1635,7 @@ static void audio_task(void *pvParams)
         for (int vid = 1; vid >= 0; vid--)      // voice 1 first, as before
         {
             parse_play_state_data(&mode_handle[vid], &play_state_data, &ui_params[vid], &file_manipulation_task_handle, &voice[vid], &audio_files[vid], play_modes, vid);
-            if (parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]))
-                guard_clear();      // a setting changed: the Macro Osc may try again
+            parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]);
             apply_source(vid, &param_data[vid].macro);
         }
         for (int vid = 1; vid >= 0; vid--)
@@ -1599,7 +1680,6 @@ static void audio_task(void *pvParams)
         // update effect parameters
         if (xQueueReceive(effect_parameter_queue, &effectData, 0))
         {
-            guard_clear();          // an effect changed: the Macro Osc may try again
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
             delayCfg.msLength = (float)effectData.delay.time;
@@ -1641,9 +1721,11 @@ static void audio_task(void *pvParams)
 
         i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)
         TH_PART(TH_P_POST, th_p0);
-        guard_block(esp_timer_get_time() - guard_t0);
+        load_block(esp_timer_get_time() - load_t0);
         TH_BLOCK_END(th_bt0);
-        i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, portMAX_DELAY);
+        if (i2s_write(I2S_NUM_0, out, BUF_SZ * 4, &nb, pdMS_TO_TICKS(I2S_STALL_MS)) != ESP_OK
+            || nb < BUF_SZ * 4)
+            i2s_recover("output");
     }
 }
 
@@ -2014,12 +2096,17 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
 
     control_queue = xQueueCreate(10, sizeof(uint16_t) * 8);
     initSpiPer(control_queue);
-    init_i2s();
+    // (init_i2s in the audio task: its interrupt on core 1)
+    for (int v = 0; v < 2; v++) {       // the live waveform's capture (see scope_push)
+        scope_buf[v] = heap_caps_calloc(AUDIO_SCOPE_LEN, sizeof(int16_t), MALLOC_CAP_SPIRAM);
+        if (!scope_buf[v]) scope_buf[v] = calloc(AUDIO_SCOPE_LEN, sizeof(int16_t));
+    }
 
     initAudioStructs();
     assignAudioFiles();
     recorder_init();
 
-    xTaskCreatePinnedToCore(audio_task, "audio_task", 4096, NULL, 23, &audio_task_h, 1);
+    // 6 KB: the I2S driver's start and the codec repair's log line run on it too
+    xTaskCreatePinnedToCore(audio_task, "audio_task", 6144, NULL, 23, &audio_task_h, 1);
 
 }

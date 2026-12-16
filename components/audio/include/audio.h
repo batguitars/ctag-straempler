@@ -33,9 +33,18 @@ void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 uint32_t audioFifoDry(int vid);
 // the voice's engine ("Sampler", "Macro Osc") and the Macro Osc's note (MIDI, 60 = C4)
 const char *audioEngineName(int vid);
-// the overload guard has paused the Macro Osc voices (the audio work past the block)
-bool audioOverload(void);
-void audioForceOverload(void);      // test builds: the harness's "overload"
+// the play screen's live waveform of a Macro Osc voice: its last n (at most AUDIO_SCOPE_LEN)
+// output samples, oldest first, and the note's period in samples. Returns false while the
+// voice is silent (not the Macro Osc, its envelope off, or paused).
+#define AUDIO_SCOPE_LEN 4096
+bool audioScopeRead(int vid, int16_t *dst, int n, float *period);
+void audioScopeDone(int vid);       // the screen drew it: the next frame may be posted
+// the load monitor: blocks whose work ran past the block's time, and Macro Osc blocks late
+// (silent) since start-up; both should stay 0
+uint32_t audioOverBlocks(void);
+uint32_t audioLateBlocks(void);
+uint32_t audioI2sStalls(void);      // the I2S link restarted after a stall (should stay 0)
+uint32_t audioCodecRepairs(void);   // the codec's setup sent again after a stall (should stay 0)
 float audioMacroNote(int vid);
 // a voice's reader task and buffers (the test harness's state, for a voice whose reader
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
