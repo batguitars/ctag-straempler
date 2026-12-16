@@ -43,6 +43,9 @@ void audioScopeDone(int vid);       // the screen drew it: the next frame may be
 // (silent) since start-up; both should stay 0
 uint32_t audioOverBlocks(void);
 uint32_t audioLateBlocks(void);
+// start-up finished (app_main): the output, silent until now, fades in
+void audioStartupDone(void);
+bool audioReady(void);           // start-up finished: the menus draw (the boot logo till then)
 uint32_t audioLongGaps(void);       // more than 1.5 ms between two blocks' writes
 uint32_t audioI2sUnderruns(void);   // the output ran dry: the DMA sent an old buffer again
 void audioI2sPrefill(void);          // test builds: the spare output buffers filled with silence

@@ -3819,6 +3819,14 @@ static void initParamsFromPreset(char* presetName, char* bankName){
 
 
 
+// the main screen, the first time: the UI task, once the audio is ready (ui.c)
+void menuShowMain(void)
+{
+    TFT_fillScreen(TFT_BLACK);
+    TFT_resetclipwin();
+    menuTFTPrintMainMenus();
+}
+
 void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t effect_queue, QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_queue_v0, QueueHandle_t _mode_queue_v1, QueueHandle_t matrix_event_queue, QueueHandle_t ev_queue){
     v0_queue = ui_queue_v0;
     v1_queue = ui_queue_v1;
@@ -3835,9 +3843,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();
-    TFT_fillScreen(TFT_BLACK);
-    TFT_resetclipwin();
-    menuTFTPrintMainMenus();
+    // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus
     _ms = menusys_create();

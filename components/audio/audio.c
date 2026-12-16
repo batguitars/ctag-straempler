@@ -1232,6 +1232,36 @@ void audioScopeDone(int vid)
     if (vid >= 0 && vid < 2) scope_pending[vid] = false;
 }
 static uint32_t i2s_underruns, i2s_underruns_logged;   // the output ran dry (see i2s_events_poll)
+
+// Silent until start-up has finished, then a fade in over 1024 frames (23 ms). During
+// start-up the flash is read and written (settings, the radio's calibration), which stops
+// both cores' code for up to 38 ms at a time: the output ran dry and the Macro Osc was late
+// (measured 2026-12-16). The simulator starts ready: its tests begin at once.
+#ifdef STRAEMPLER_SIM
+static volatile bool out_ready = true;
+static float out_gain = 1.0f;
+#else
+static volatile bool out_ready;
+static float out_gain;
+#endif
+#define OUT_FADE_FRAMES 1024
+void audioStartupDone(void) { out_ready = true; }
+bool audioReady(void) { return out_ready; }
+
+static void startup_gate(float *buf, int n_words)
+{
+    if (out_gain >= 1.0f) return;
+    if (!out_ready) {
+        memset(buf, 0, sizeof(float) * n_words);
+        return;
+    }
+    for (int i = 0; i + 1 < n_words; i += 2) {
+        buf[i] *= out_gain;
+        buf[i + 1] *= out_gain;
+        out_gain += 1.0f / OUT_FADE_FRAMES;
+        if (out_gain > 1.0f) out_gain = 1.0f;
+    }
+}
 // where a hold-up is: the longest waits in i2s_read and i2s_write, and the longest time between
 // two blocks' writes, since the last log line; gaps over 1.5 ms counted (normal: 725 us)
 #define LONG_GAP_US 1500
@@ -1540,9 +1570,11 @@ static void audio_monitor_task(void *arg)
             mon_prefill_n = -1;
         }
         const int64_t now = esp_timer_get_time();
+        // the first 30 s after start: a line a second (what start-up costs), then every 10 s
+        const int64_t gap_us = now < 30000000 ? 1000000 : LOAD_LOG_US;
         if ((load_over_blocks != load_logged_over || load_late_blocks != load_logged_late
              || i2s_underruns != i2s_underruns_logged || long_gaps != long_gaps_logged)
-            && now - load_logged_at >= LOAD_LOG_US) {
+            && now - load_logged_at >= gap_us) {
             const uint32_t over = load_over_blocks, late = load_late_blocks, und = i2s_underruns,
                            gaps = long_gaps, gmax = gap_max, rmax = wait_rd_max, wmax = wait_wr_max;
             gap_max = wait_rd_max = wait_wr_max = 0;
@@ -1584,10 +1616,12 @@ static void audio_task(void *pvParams)
         macro_osc_ok[v] = macro_osc_init(v);
 #ifndef STRAEMPLER_SIM
     // Plaits renders on core 0, MACRO_OSC_AHEAD blocks ahead: off this core's time and cache (each core
-    // has its own). Above the UI (11) and the card readers (22, not pinned: at their level
-    // it waited its turn behind them and was late), level with WiFi (23). The simulator
-    // renders in this task: its timing stays deterministic.
-    macro_osc_start_task(0, 23);
+    // has its own). Above the UI (11), the card readers (22, not pinned: at their level it
+    // waited its turn behind them and was late) and WiFi (23: level with it, the two took
+    // 10 ms turns while the radio started, longer than the renders ahead, and the voices went
+    // silent for a moment at start-up and at each radio restart). The simulator renders in
+    // this task: its timing stays deterministic.
+    macro_osc_start_task(0, 24);
 #endif
     // effects data
     effect_data_t effectData;
@@ -1795,6 +1829,7 @@ static void audio_task(void *pvParams)
         preview_mix(float_sum, BUF_SZ);
 
         // send of to dac
+        startup_gate(float_sum, BUF_SZ);
         float_to_int(out, float_sum, BUF_SZ);
         TH_OUTPUT_TONE(out, BUF_SZ);  // test builds: "tone" replaces the output
         TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording

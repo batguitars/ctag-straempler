@@ -1286,6 +1286,20 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   2752 readings); a software restart (harness reboot) came back with the codec running (0
   I2S stalls, 0 repairs). No repair in about 1 h 50 of use across the builds since (the
   faults came about every 2 h before): watch for "codec repaired".
+- **Late renders at start-up, radio restarts and preset loads (2026-12-16, on the module,
+  committed):** (1) the Macro Osc render task was level with WiFi (23): the two took
+  10 ms turns while the radio started, longer than the 3.6 ms rendered ahead; now 24 (the
+  highest; nothing else of ours there). 300 radio restarts with gates struck: 0 late (before:
+  20 per 600, 382 with gates held). 5 preset loads (the same preset): the slowest block 505 us
+  (new test command `slowblock`). (2) Start-up: the flash is read and written (settings, the
+  radio's calibration), which stops both cores' code (one gap of 39 ms), and the first
+  connection held the renders up: the output is silent until app_main ends, which now waits
+  for the first connection (4 s at most) and 0.5 s, then fades in over 23 ms; the boot logo
+  stays up until then (the fixed 3 s pause gone). Measured: all late blocks, gaps and
+  underruns before 4.6 s, sound and menu at 6.7 s, nothing after. Without a network: 4.5 s
+  more wait. A connection later (coming into range) may still cost a few late blocks once.
+  The user's own preset loads afterwards: nothing over budget, late or dry. The simulator
+  (no start-up time) holds the logo 3 s as before, for the tests' timing.
 - **Discontinuities when loading presets (2026-12-16, fixed, on the module from 20:18,
   committed):** the user saw them on a scope while loading presets with a sequencer running.
   Measured with an underrun count (the driver's I2S_EVENT_TX_Q_OVF), the waits in i2s_read

@@ -71,6 +71,7 @@ void th_freq_report(void);   /* "freq": each channel's frequency of the recordin
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_sdread(const char *val);       /* th_sd.c: "sdread" */
 void th_blocktime(const char *val);    /* th_sd.c: "blocktime" */
+void th_slowblock(const char *val);    /* th_sd.c: "slowblock" */
 void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
 void th_file_put_begin(const char *val);
 void th_file_put_data(const char *b64);

@@ -49,6 +49,11 @@ static void ui_ev_loop(void* pvParams)
 
     gettimeofday(&lastBtnEv, NULL);
 
+    // the boot logo stays until the audio is ready (start-up done, the radio's first
+    // connection over: main.c), then the main screen; events meanwhile wait in the queue
+    while (!audioReady()) vTaskDelay(pdMS_TO_TICKS(50));
+    menuShowMain();
+
     for(;;) {
         if(xQueueReceive(ui_evt_queue, &ev, portMAX_DELAY)) {
             
@@ -164,8 +169,13 @@ void configDisplay(){
     struct stat st = {0};
     if (stat("/sdcard/bootlogo.bmp", &st) != -1) {
         //ESP_LOGE("Boot", "logo file %s", "/sdcard/bootlogo.bmp");
+        // up until the audio is ready (ui_ev_loop draws the main screen then)
         TFT_bmp_image(CENTER, CENTER, 0, "/sdcard/bootlogo.bmp", NULL, 0);
+#ifdef STRAEMPLER_SIM
+        // the simulator has no start-up time (no flash, no radio): its audio is ready at once,
+        // so the logo is held 3 s, as the module did before 2026-12-16 (the tests' timing)
         vTaskDelay(3000 / portTICK_PERIOD_MS);
+#endif
     }
     
 }

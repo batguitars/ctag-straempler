@@ -247,6 +247,8 @@ int th_exec(const char *cmd, const char *val)
         th_sdbench(val);
     } else if (strcmp(cmd, "sdread") == 0 && val) {
         th_sdread(val);
+    } else if (strcmp(cmd, "slowblock") == 0) {
+        th_slowblock(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
     } else if (strcmp(cmd, "i2sprefill") == 0) {

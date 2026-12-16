@@ -173,6 +173,7 @@ bool wifiGetIP(char *buf, size_t n)
 
 // returns true once connected, false if not connected within timeout_ms
 bool wifiWaitForConnectedTimeout(uint32_t timeout_ms){
+    if (wifi_event_group == NULL) return false;     // WiFi not started
     EventBits_t bits = xEventGroupWaitBits(wifi_event_group, CONNECTED_BIT, false, true, pdMS_TO_TICKS(timeout_ms));
     return (bits & CONNECTED_BIT) != 0;
 }

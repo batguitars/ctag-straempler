@@ -325,20 +325,54 @@ static atomic_uint bt_n, bt_over_half, bt_over_3q;
 static atomic_llong bt_sum_us, bt_max_us;
 static atomic_ullong bt_part[TH_P_N];     /* cycles per part, over the run */
 
+/* the slowest block since "slowblock:reset", part by part (audio task only) */
+static uint32_t sb_cur[TH_P_N], sb_worst[TH_P_N];
+static int64_t sb_worst_us, sb_worst_at;
+static volatile bool sb_reset;
+
 void th_part_hook(int part, uint32_t t0)
 {
-    atomic_fetch_add(&bt_part[part], (unsigned long long)(uint32_t)(th_cycles() - t0));
+    const uint32_t c = (uint32_t)(th_cycles() - t0);
+    atomic_fetch_add(&bt_part[part], (unsigned long long)c);
+    sb_cur[part] += c;
 }
 
 void th_block_hook(int64_t t0)
 {
     int64_t d = esp_timer_get_time() - t0;
+    if (sb_reset) { sb_reset = false; sb_worst_us = 0; }
+    if (d > sb_worst_us) {
+        sb_worst_us = d;
+        sb_worst_at = t0;
+        memcpy(sb_worst, sb_cur, sizeof(sb_worst));
+    }
+    memset(sb_cur, 0, sizeof(sb_cur));
     atomic_fetch_add(&bt_n, 1);
     atomic_fetch_add(&bt_sum_us, d);
     if (d > 363) atomic_fetch_add(&bt_over_half, 1);
     if (d > 544) atomic_fetch_add(&bt_over_3q, 1);
     long long m = atomic_load(&bt_max_us);
     while (d > m && !atomic_compare_exchange_weak(&bt_max_us, &m, d)) { }
+}
+
+/* slowblock: the slowest block's work and its parts (us) since the last slowblock:reset;
+ * "rest": queues, matrix, triggers (the block less its parts) */
+void th_slowblock(const char *val)
+{
+    if (val && strcmp(val, "reset") == 0) { sb_reset = true; th_reply("slowblock reset"); return; }
+    uint32_t w[TH_P_N];
+    memcpy(w, sb_worst, sizeof(w));
+    double us[TH_P_N], sum = 0;
+    for (int p = 0; p < TH_P_N; p++) us[p] = (double)w[p] / TH_CYCLES_PER_US;
+    us[TH_P_V0_CHAIN] -= us[TH_P_V0_RENDER];
+    us[TH_P_V1_CHAIN] -= us[TH_P_V1_RENDER];
+    for (int p = 0; p < TH_P_N; p++) sum += us[p];
+    th_reply("slowblock us=%lld age_ms=%lld pre=%.0f v0_block=%.0f v0_render=%.0f v0_chain=%.0f "
+             "v1_block=%.0f v1_render=%.0f v1_chain=%.0f delay=%.0f post=%.0f rest=%.0f",
+             (long long)sb_worst_us, (long long)((esp_timer_get_time() - sb_worst_at) / 1000),
+             us[TH_P_PRE], us[TH_P_V0_BLOCK], us[TH_P_V0_RENDER], us[TH_P_V0_CHAIN],
+             us[TH_P_V1_BLOCK], us[TH_P_V1_RENDER], us[TH_P_V1_CHAIN], us[TH_P_DELAY],
+             us[TH_P_POST], (double)sb_worst_us - sum);
 }
 
 void th_blocktime(const char *val)

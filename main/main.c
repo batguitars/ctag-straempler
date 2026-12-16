@@ -2,6 +2,10 @@
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "ui.h"
+#include "audio.h"
+#include "wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 // cJSON's trees and printed text in PSRAM: plain malloc only has the internal RAM (tens of
 // KB free), and a bank of presets as a tree, printed whole when one is saved, did not fit
@@ -18,5 +22,10 @@ void app_main()
     cJSON_Hooks hooks = {.malloc_fn = json_malloc, .free_fn = free};    // (free: any heap)
     cJSON_InitHooks(&hooks);
     initUI();
+    // the output fades in once the radio's first connection is over: connecting held the
+    // Macro Osc up a few blocks after start-up (2026-12-16); 4 s at most (out of range, none)
+    wifiWaitForConnectedTimeout(4000);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    audioStartupDone();     // (audio.c out_ready)
 }
 
