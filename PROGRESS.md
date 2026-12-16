@@ -15,6 +15,15 @@ section.
 
 ## On the module
 
+**Now (2026-12-16, end of session):** the test build of `synth-engines` with the boot-logo
+fix and the test build's watchdog change (the commit after `4c64930`) is flashed and
+running, the user's sequencer sending CV and gates. Since the codec fix (`368b94d`, about
+18:37) no "codec repaired" in any build; the faults came about every 2 h of playing
+before, so a few more hours of playing without one would settle it. Where to pick up:
+"Open issues" (late blocks during a freesound download, the plan there) and the entry
+"Downloads, the boot logo, the test build's watchdog" below.
+
+The notes below are older:
 Currently flashed: the **test build of `255a022`** (2026-12-15: the playback-jump fix,
 the resampler for any speed with anti-aliasing on, `sdread`, `blocktime`); before it the
 published release `bleeding-edge-e8f81f1` (2026-12-14). The card holds the module's CV
@@ -1244,6 +1253,21 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
+- **Late Macro Osc blocks during a freesound download (2026-12-16, open):** single silent
+  blocks (0.7 ms) while a sound downloads, the render task held off up to 3.9 ms on core 0;
+  not during the search. Details, reasoning and the plan in the entry "Downloads, the boot
+  logo, the test build's watchdog". A WAV download from the web page: fine.
+- **Measuring disturbs the audio (2026-12-16):** the harness's `heap` command walks the
+  PSRAM heap with interrupts off on core 1 (the audio core): one block over budget and a
+  3.6 ms gap when it ran. Test build only; leave it out of checks while playing, or move
+  the harness to core 0.
+- **Internal RAM's lowest point (2026-12-16):** 33.3 KB after half an hour (the build
+  before: about 41.7 KB in the user's test). Comfortable, but watch whether it keeps
+  falling (harness `heap`: mind the item above).
+- **Later, offered, not asked for:** end the start-up wait for WiFi early when the first
+  connection attempt fails (now 4 s at most); a median-of-5 on the CV inputs (from the
+  fork review); sampling a Macro Osc voice into a sample.
+
 - **Internal RAM (2026-12-16):** with the presets in cJSON trees and everything else, free
   internal RAM was 28.5 KB at rest and 15.9 KB at its lowest in use. Freed 28.4 KB of
   static RAM (110.6 -> 82.2 KB): the live waveform's capture (16 KB) in PSRAM, four
@@ -1286,6 +1310,40 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   2752 readings); a software restart (harness reboot) came back with the codec running (0
   I2S stalls, 0 repairs). No repair in about 1 h 50 of use across the builds since (the
   faults came about every 2 h before): watch for "codec repaired".
+- **Downloads, the boot logo, the test build's watchdog (2026-12-16, on the module,
+  committed; CI all checks passed):**
+  - A WAV downloaded downloaded from the web page: 1 block over budget, one 2.05 ms gap (the output
+    holds 2.2 ms): nothing heard.
+  - A freesound download (TLS connection 8-18 s, core 0 busy): in the test build the task
+    watchdog reported core 0's idle task starved, printing backtraces from an interrupt:
+    two 18 ms gaps, 276 Macro Osc blocks late. The release build doesn't watch the idle
+    tasks. The test build now watches core 1's only (core 0 is busy by design; core 1
+    should always idle). A second download with it: no report, no long gap, but still 163
+    blocks late (silent) over the 80 s, the render task's slowest render 547 us: the
+    renders were started late, not slow. mostats now gives `start_max_us` (the longest from
+    a request to its render's start) and `late_run_max` (the longest silent run), to find
+    what holds core 0 up during a download.
+  - A third freesound download with those figures: 58 late blocks (both voices), every one
+    alone (`late_run_max=1`), a render waiting at most 3.9 ms to start (1.2 ms with nothing
+    downloading; past ~3.6 ms the block is late), renders at most 449 us. Nothing in a task
+    runs above the render task (24), so something holds core 0 itself: interrupts or a
+    critical section. The lates came only after the sound was requested (21:54:00), none in
+    the search before it, which made a 17 s TLS connection too: the crypto and the radio in
+    general look innocent; suspects are what only a download does: the SD card writes as
+    data arrives (f_write in fs_download), the received stream itself, the MP3 decode after
+    (decoder_task, priority 10, core 0). Each late block is 0.7 ms of silence (maybe a
+    faint click); no underrun, no long gap.
+  - **Plan (open issue):** (1) time-stamp each late block (the render task's worst start
+    delay with its time, or a log line per late from the monitor task) and line them up
+    with the download's stages (connect, download, decode); (2) fix that stage: e.g. write
+    the card in bigger pieces, or run the decoder/writes where they cannot hold core 0
+    (core 1 at low priority, or yielding); (3) repeat the freesound download, expecting 0
+    late. Downloads are not the usual playing situation, so it is not urgent.
+  - The boot logo was drawn over: initMenu makes the main menu active, which ran its
+    "entered" handler (the voice panels, Voice: 0/1, the waveforms) on the logo. The handler
+    now draws nothing before menuShowMain, which enters the main menu itself. On the module:
+    the logo alone until it is cleared, then the full menu (the Voice labels were missing
+    from the menu before: drawn on the logo, then cleared).
 - **Late renders at start-up, radio restarts and preset loads (2026-12-16, on the module,
   committed):** (1) the Macro Osc render task was level with WiFi (23): the two took
   10 ms turns while the radio started, longer than the 3.6 ms rendered ahead; now 24 (the

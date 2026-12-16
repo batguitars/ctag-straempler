@@ -8,8 +8,11 @@ CONFIG_STRAEMPLER_TEST_HARNESS=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
 
-# Finding a stuck task: the task watchdog checks both idle tasks (a task spinning for 5 s is
-# reported with a backtrace), and the task list for the harness's "tasks" command
-CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
+# Finding a stuck task: the task watchdog checks core 1's idle task (a task spinning there
+# for 5 s is reported with a backtrace), and the task list for the harness's "tasks" command
+# core 0 is not watched (2026-12-16): it has long busy stretches by design (a freesound
+# TLS handshake: 8 s), and each report printed backtraces from an interrupt, halting both
+# cores for 18 ms or more (audio gaps, Macro Osc late). Core 1 should always idle.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y

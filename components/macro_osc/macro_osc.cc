@@ -67,6 +67,7 @@ struct Slot {
     std::atomic<int> state{kFree};
     Request req;
     float out[kRender], aux[kRender];   // its block (internal RAM)
+    int64_t posted_at;              // when the audio task asked for it
 };
 
 struct Async {
@@ -79,6 +80,8 @@ struct Async {
     macro_osc_params_t params_pending;
     // statistics (the render task writes the times, the audio task the counts)
     uint32_t renders, lates, late_run, waits;
+    uint32_t late_run_max;          // the longest run of late blocks (the audio task)
+    uint32_t start_max_us;          // the longest from a request to its render's start
     uint32_t sum_us, max_us;
 };
 
@@ -142,6 +145,8 @@ void render_task_main(void *)
                 if (sl.state.load(std::memory_order_acquire) != kRequested) continue;
                 MacroOsc *o = osc[v];
                 const int64_t t0 = esp_timer_get_time();
+                const uint32_t wait_us = (uint32_t)(t0 - sl.posted_at);
+                if (wait_us > a.start_max_us) a.start_max_us = wait_us;
                 if (sl.req.set) apply_params(o, &sl.req.params);
                 if (sl.req.strike) o->low = kStrikeLowRenders;
                 render_now(o, sl.req.note, sl.req.gate, sl.out, sl.aux, kRender);
@@ -253,6 +258,7 @@ extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, flo
             if (aux) memset(aux, 0, sizeof(float) * frames);
             a.lates++;
             a.late_run++;
+            if (a.late_run > a.late_run_max) a.late_run_max = a.late_run;
             on_time = false;
         }
     } else {                            // priming (the first blocks): silent
@@ -266,6 +272,7 @@ extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, flo
         sl.req.note = note;
         sl.req.gate = gate;
         sl.req.strike = a.strike_pending;
+        sl.posted_at = esp_timer_get_time();
         sl.req.set = a.set_pending;
         if (a.set_pending) sl.req.params = a.params_pending;
         a.strike_pending = a.set_pending = false;
@@ -292,7 +299,9 @@ extern "C" void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset)
     s->waits = a.waits;
     s->avg_us = a.renders ? (float)a.sum_us / a.renders : 0.0f;
     s->max_us = a.max_us;
-    if (reset) a.renders = a.lates = a.waits = a.sum_us = a.max_us = 0;
+    s->late_run_max = a.late_run_max;
+    s->start_max_us = a.start_max_us;
+    if (reset) a.renders = a.lates = a.waits = a.sum_us = a.max_us = a.late_run_max = a.start_max_us = 0;
 }
 
 extern "C" const char *macro_osc_model_name(int model)

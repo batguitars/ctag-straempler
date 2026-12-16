@@ -104,6 +104,7 @@ static int timer_handler(int it_id, int event, void* event_data){
 }
 
 static int main_tab = 0;        // the main menu's selected tab (it stays between visits)
+static bool main_shown;         // menuShowMain has run: the boot logo is gone
 int menuMainTab(void){ return main_tab; }
 
 static int main_menu_def_handler(int it_id, int event, void* event_data){
@@ -112,6 +113,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            if(!main_shown) break;                  // initMenu: the boot logo stays (menuShowMain)
             menuTFTSelectMainMenu(main_tab, 0);
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
             playViewRefresh();                      // a slot may have changed
@@ -3822,9 +3824,11 @@ static void initParamsFromPreset(char* presetName, char* bankName){
 // the main screen, the first time: the UI task, once the audio is ready (ui.c)
 void menuShowMain(void)
 {
+    main_shown = true;
     TFT_fillScreen(TFT_BLACK);
     TFT_resetclipwin();
     menuTFTPrintMainMenus();
+    menusys_set_active_item(_ms, M_MAIN);       // entered now: its panels drawn
 }
 
 void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t effect_queue, QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_queue_v0, QueueHandle_t _mode_queue_v1, QueueHandle_t matrix_event_queue, QueueHandle_t ev_queue){

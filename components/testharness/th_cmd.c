@@ -318,9 +318,11 @@ int th_exec(const char *cmd, const char *val)
         macro_osc_stats(0, &s0, reset);
         macro_osc_stats(1, &s1, reset);
         th_reply("mostats async=%d v0_renders=%u v0_late=%u v0_waits=%u v0_avg_us=%.1f v0_max_us=%u "
-                 "v1_renders=%u v1_late=%u v1_waits=%u v1_avg_us=%.1f v1_max_us=%u", s0.async,
-                 s0.renders, s0.lates, s0.waits, s0.avg_us, s0.max_us, s1.renders, s1.lates, s1.waits,
-                 s1.avg_us, s1.max_us);
+                 "v0_late_run_max=%u v0_start_max_us=%u "
+                 "v1_renders=%u v1_late=%u v1_waits=%u v1_avg_us=%.1f v1_max_us=%u "
+                 "v1_late_run_max=%u v1_start_max_us=%u", s0.async,
+                 s0.renders, s0.lates, s0.waits, s0.avg_us, s0.max_us, s0.late_run_max, s0.start_max_us,
+                 s1.renders, s1.lates, s1.waits, s1.avg_us, s1.max_us, s1.late_run_max, s1.start_max_us);
     } else if (strcmp(cmd, "macroosc") == 0) {
         // the Macro Osc models' time on this CPU (val: blocks per model, 'p': PSRAM)
 #ifdef STRAEMPLER_SIM

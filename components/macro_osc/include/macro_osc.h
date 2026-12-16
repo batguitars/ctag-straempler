@@ -53,6 +53,8 @@ typedef struct {
     unsigned waits;     // renders the audio task waited for (not ready, then in time)
     float avg_us;       // the render task's time per block
     unsigned max_us;
+    unsigned late_run_max;  // the longest run of late blocks (silent in a row)
+    unsigned start_max_us;  // the longest from a request to its render's start (normal: < 725)
 } macro_osc_stats_t;
 void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset);
 // the model's name in the menu
