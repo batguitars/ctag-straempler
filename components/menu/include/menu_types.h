@@ -50,7 +50,8 @@ typedef enum{
     M_REC_RENAME,
     M_REC_KIT,
     M_CV_CAL,
-    M_MACRO_OSC
+    M_MACRO_OSC,
+    M_SETTINGS_WIFI
 } menu_ids_t;
 
 typedef enum{

@@ -94,12 +94,12 @@ typedef struct{
 
 typedef struct{
     matrix_param_t dst;
-    uint8_t amt;
+    int8_t amt;         // -100 to 100 %: negative turns the CV round (CV 3 to 8)
 } matrix_ui_row_t;
 
 typedef struct{
     uint8_t source;
-    uint8_t amount;
+    int8_t amount;
     matrix_param_t changed_param;
 }matrix_event_t;
 

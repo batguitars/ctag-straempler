@@ -370,7 +370,7 @@ void menuTFTPrintMatrixMenu(){
     for( int j = 1; j < 9; j++)
     {
         snprintf(tmp, sizeof(tmp), "CV %d", j);
-        TFT_print(tmp, CENTER, y);
+        TFT_print(tmp, 23, y);
         y += TFT_getfontheight() + 8;
     }
     
@@ -746,6 +746,21 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected){
 
 //Print parameter values
 //-------------------------------------------------------------------------------------------------------
+// text cut to w pixels, ".." at a cut end
+static void fit_text(char *s, int w){
+    if(TFT_getStringWidth(s) <= w) return;
+    for(int n = strlen(s) - 1; n > 0; n--){
+        strcpy(s + n, "..");            // (needs two bytes more than the text)
+        if(TFT_getStringWidth(s) <= w) return;
+    }
+}
+
+// Playback Speed moves in steps of about a tenth of a percent (16 of 16384)
+static void speed_text(char *buf, size_t n, int speed){
+    const int tenths = (abs(speed) * 1000 + 8192) / 16384;
+    snprintf(buf, n, "%s%d.%d %%", tenths == 0 ? "" : speed < 0 ? "-" : "+", tenths / 10, tenths % 10);
+}
+
 void menuTFTPrintVoiceValues(param_data_t* data, int r){
     int y = 0;
     char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
@@ -786,13 +801,8 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
             break;
         case SID_PBSPEED: ;
-            int16_t scaledPbspeed = menuTFTScaleToRange(data->playback_speed, 16384, 100);
-            if(scaledPbspeed == 0){
-                snprintf(tmp, sizeof(tmp), "%d %%", scaledPbspeed);
-            }else{
-                scaledPbspeed < 0 ? snprintf(tmp, sizeof(tmp), "-%d %%", scaledPbspeed * -1) : snprintf(tmp, sizeof(tmp), "+%d %%", scaledPbspeed);
-            }
-            menuTFTFlushValue(abs(scaledPbspeed),5,  negpos_conditions, &negpos_cond_size, &_bg);
+            speed_text(tmp, sizeof(tmp), data->playback_speed);
+            menuTFTFlush(5, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);  
             break;
         case SID_DIST_ACTIVE:
@@ -836,12 +846,7 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
 
-            int16_t pbspeed = menuTFTScaleToRange(data->playback_speed, 16384, 100);
-            if(pbspeed == 0){
-                snprintf(tmp, sizeof(tmp), "%d %%", pbspeed);
-            }else{
-                pbspeed < 0 ? snprintf(tmp, sizeof(tmp), "-%d %%", pbspeed * -1) : snprintf(tmp, sizeof(tmp), "+%d %%", pbspeed);
-            }
+            speed_text(tmp, sizeof(tmp), data->playback_speed);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);  
             y++;
             
@@ -1128,7 +1133,6 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
     int y = 4;
     int amt = 0;
     char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
-    static matrix_param_t prevParam [8];
     _fg = TFT_WHITE;
     
     _bg = TFT_BLACK;
@@ -1148,21 +1152,17 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
             }
             break;
         default: ;
-            uint8_t* amt = &(matrix[r].amt);
             y += (TFT_getfontheight() + 8) * r;
 
             if(matrix[r].dst == MTX_NONE){
                 snprintf(tmp, sizeof(tmp), "---");
             }else{
-                snprintf(tmp, sizeof(tmp), "%d %%", *amt);
+                snprintf(tmp, sizeof(tmp), "%d %%", matrix[r].amt);
             }
             
-            if(*amt == 9 || *amt == 10 || *amt== 99 || *amt == 100 || prevParam[r] != matrix[r].dst){
-                TFT_fillRect(4, y, x_incr - 6, TFT_getfontheight(), _bg);
-            }
+            TFT_fillRect(4, y, x_incr - 6, TFT_getfontheight(), _bg);
             
             TFT_print(tmp, CENTER, y);
-            prevParam[r] = matrix[r].dst;
             break;
     }
 }
@@ -1495,6 +1495,15 @@ void menuTFTPrintADSRCurve(adsr_data_t* data){
     
 }
 
+// a row's CV now, 0 to MATRIX_CV_W, at the right of its name; the line above marks the middle
+void menuTFTPrintMatrixCV(int row, int w){
+    const int rh = TFT_getfontheight() + 8, x = _width / 3 - 4 - MATRIX_CV_W, y = 7 + rh * row;
+    TFT_setclipwin(0, TFT_getfontheight() * 2 + 18, _width / 3, _height);
+    TFT_fillRect(x, y, w, 7, TFT_CYAN);
+    TFT_fillRect(x + w, y, MATRIX_CV_W - w, 7, (color_t){48, 48, 48});
+    TFT_fillRect(x + MATRIX_CV_W / 2, y - 2, 1, 2, TFT_LIGHTGREY);
+}
+
 void menuTFTPrintMatrixRowIndicator(int select, int row){
     int h = 8, w = 8;
     int x_offset = _width/3;
@@ -1520,22 +1529,18 @@ void menuTFTInitAdsrCurve(){
 // "Voice N" at the right of a voice page's first row. A changed value of that row clears the
 // row's right half, so it is drawn again after it.
 void menuTFTPrintVoiceTitle(int vid){
-    char s[12];
-    snprintf(s, sizeof(s), "Voice %d", vid);
+    char s[20];
+    snprintf(s, sizeof(s), "Voice %d", vid + 1);
+    menuTFTPrintPageTitle(s);
+}
+
+void menuTFTPrintPageTitle(const char *title){
+    char *s = (char *)title;
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
     TFT_print(s, _width - 6 - TFT_getStringWidth(s), 3);
     _fg = TFT_LIGHTGREY;
-}
-
-// text cut to w pixels, ".." at a cut end
-static void fit_text(char *s, int w){
-    if(TFT_getStringWidth(s) <= w) return;
-    for(int n = strlen(s) - 1; n > 0; n--){
-        strcpy(s + n, "..");            // (needs two bytes more than the text)
-        if(TFT_getStringWidth(s) <= w) return;
-    }
 }
 
 static void print_play_label(int v, const char *text){
@@ -1604,7 +1609,7 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
     for(int v = 0; v < 2; v++){
         int y = playViewLabelY(v);
         const int macro = data[v].macro.source == VOICE_SOURCE_MACRO_OSC;
-        snprintf(buf, sizeof(buf), "Voice: %d", v);
+        snprintf(buf, sizeof(buf), "Voice: %d", v + 1);
         TFT_print(buf, 10, y);
         // the Macro Osc: its model on the label line (its panel shows the live waveform)
         if(macro){
@@ -2012,7 +2017,7 @@ void menuTFTPrintRecordStatus(int first_row, const char *text, int error){
 
 // a list of names with the selected one framed; scrolls so the selection stays visible.
 // title: the first row (NULL: none)
-void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel){
+static void print_name_list(const char *title, const char *const *names, int count, int sel, int foot){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     TFT_fillWindow(TFT_BLACK);
     const int rh = TFT_getfontheight() + 3;
@@ -2023,19 +2028,41 @@ void menuTFTPrintNameList(const char *title, const char *const *names, int count
         TFT_print((char *)title, 4, y);
         y += rh + 2;
     }
-    int rows = (_height - (TFT_getfontheight() + 9) - y) / rh;
+    int rows = (_height - (TFT_getfontheight() + 9) - y - foot) / rh;
     int first = sel - rows / 2;
     if(first > count - rows) first = count - rows;
     if(first < 0) first = 0;
     for(int i = first; i < count && i < first + rows; i++, y += rh){
         _fg = TFT_WHITE;
-        TFT_print((char *)names[i], 6, y);
+        char name[98];
+        snprintf(name, sizeof(name) - 2, "%s", names[i]);
+        fit_text(name, _width - 16);
+        TFT_print(name, 6, y);
         if(i == sel) TFT_drawRect(2, y - 2, _width - 6, rh + 1, TFT_CYAN);
     }
     if(count == 0){
         _fg = TFT_LIGHTGREY;
         TFT_print("(empty)", 6, y);
     }
+}
+
+void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel){
+    print_name_list(title, names, count, sel, 0);
+}
+
+void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]){
+    const int rh = TFT_getfontheight() + 3, top = _height - (TFT_getfontheight() + 9) - 3 * rh - 2;
+    print_name_list(title, names, count, sel, 3 * rh + 6);
+    TFT_drawFastHLine(0, top - 3, _width, TFT_DARKGREY);
+    _fg = TFT_LIGHTGREY;
+    for(int i = 0; i < 3; i++){
+        char s[98];
+        snprintf(s, sizeof(s) - 2, "%s", info[i]);
+        cleanString(s);
+        fit_text(s, _width - 10);
+        TFT_print(s, 4, top + i * rh);
+    }
+    _fg = TFT_WHITE;
 }
 
 // one entry of a short list at row: the selected one framed

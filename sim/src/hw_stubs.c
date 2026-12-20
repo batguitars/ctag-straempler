@@ -6,6 +6,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -112,6 +113,21 @@ bool wifiGetIP(char *buf, size_t n)
 void wifiTestRestart(void) {}             /* no radio in the simulator */
 void wifiTestOff(bool off) { (void)off; }
 void wifiTestUnreachableOnce(void) {}   /* the simulator cannot reboot; --no-wifi instead */
+/* Settings > SSID: a fixed list after a moment; offline: nothing found */
+static int64_t scan_at;
+bool wifiScanStart(void) { scan_at = esp_timer_get_time(); return true; }
+void wifiScanStop(void) {}
+int wifiScanResults(wifi_network_t *out, int max)
+{
+    static const wifi_network_t nets[] = {
+        {"SimNet", -48, true}, {"Cafe (guests)", -63, false}, {"A network name of 32 characters.", -82, true}};
+    if (esp_timer_get_time() - scan_at < 1000 * 1000) return -1;
+    if (!sim_wifi_connected) return 0;
+    int n = sizeof(nets) / sizeof(nets[0]);
+    if (n > max) n = max;
+    memcpy(out, nets, n * sizeof(nets[0]));
+    return n;
+}
 void restartWifi(wifi_config_t *cfg) { (void)cfg; ESP_LOGI("WIFI", "restartWifi (not simulated)"); }
 
 bool wifiConfigFromStrings(wifi_config_t *cfg, const char *ssid, const char *passwd)

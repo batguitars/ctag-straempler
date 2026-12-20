@@ -110,9 +110,11 @@ static int attempts = 0;
 static uint8_t last_reason = 0;
 static bool wifi_test_off;      // test builds: "wifi:off", the radio off and no retries
 
+static volatile bool scanning;  // no attempts to connect meanwhile
+
 static void wifi_try_connect(void)
 {
-    if (wifi_test_off) return;
+    if (wifi_test_off || scanning) return;
     esp_err_t err = esp_wifi_connect();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_connect failed: %s, retrying in %d s", esp_err_to_name(err), WIFI_RETRY_DELAY_US / 1000000);
@@ -126,11 +128,95 @@ static void reconnect_timer_cb(void *arg)
     wifi_try_connect();
 }
 
+/* ---- the search for networks (wifi.h). The UI task starts, polls and stops it, the event
+ * task collects what was found. */
+#define SCAN_MAX 24
+#define SCAN_TIMEOUT_US (15 * 1000 * 1000)
+static wifi_network_t scan_found[SCAN_MAX];
+static volatile int scan_count;         // -1: not yet, -2: failed
+static bool scan_running;               // the driver took the start
+static int64_t scan_since;
+
+static void scan_collect(uint32_t status)
+{
+    if (!scanning || scan_count != -1) return;
+    uint16_t n = 0;
+    esp_wifi_scan_get_ap_num(&n);
+    if (n > 2 * SCAN_MAX) n = 2 * SCAN_MAX;
+    wifi_ap_record_t *ap = n ? heap_caps_malloc(n * sizeof(*ap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
+    if (status != 0 || (n && (ap == NULL || esp_wifi_scan_get_ap_records(&n, ap) != ESP_OK))) {
+        free(ap);
+        esp_wifi_clear_ap_list();
+        scan_count = -2;
+        return;
+    }
+    int found = 0;
+    for (int i = 0; i < n; i++) {           // the driver's order: strongest first
+        bool known = ap[i].ssid[0] == 0;    // (hidden: has no name to choose)
+        for (int k = 0; k < found && !known; k++)
+            known = strncmp(scan_found[k].ssid, (const char *)ap[i].ssid, 32) == 0;
+        if (known || found == SCAN_MAX) continue;
+        snprintf(scan_found[found].ssid, sizeof(scan_found[found].ssid), "%.32s", (const char *)ap[i].ssid);
+        scan_found[found].rssi = ap[i].rssi;
+        scan_found[found].locked = ap[i].authmode != WIFI_AUTH_OPEN;
+        found++;
+    }
+    if (n == 0) esp_wifi_clear_ap_list();
+    free(ap);
+    __sync_synchronize();
+    scan_count = found;
+}
+
+static void scan_try_start(void)
+{
+    // refused while an attempt to connect is still ending: the next poll tries again
+    scan_running = esp_wifi_scan_start(NULL, false) == ESP_OK;
+}
+
+bool wifiScanStart(void)
+{
+#if CONFIG_STRAEMPLER_QEMU
+    return false;
+#endif
+    if (wifi_test_off || reconnect_timer == NULL) return false;
+    scan_count = -1;
+    scan_since = esp_timer_get_time();
+    scanning = true;
+    esp_timer_stop(reconnect_timer);
+    if (!isWiFiConnected()) esp_wifi_disconnect();
+    scan_try_start();
+    return true;
+}
+
+int wifiScanResults(wifi_network_t *out, int max)
+{
+    if (scan_count == -1) {
+        if (esp_timer_get_time() - scan_since > SCAN_TIMEOUT_US) scan_count = -2;
+        else if (!scan_running) scan_try_start();
+    }
+    const int n = scan_count;
+    for (int i = 0; i < n && i < max; i++) out[i] = scan_found[i];
+    return n > max ? max : n;
+}
+
+void wifiScanStop(void)
+{
+    if (!scanning) return;
+    scanning = false;
+    if (scan_count == -1 && scan_running) esp_wifi_scan_stop();
+    if (!isWiFiConnected()) {               // a moment later: the driver may still be ending it
+        esp_timer_stop(reconnect_timer);
+        esp_timer_start_once(reconnect_timer, 500 * 1000);
+    }
+}
+
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data)
 {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         wifi_try_connect();
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_SCAN_DONE) {
+        scan_collect(event_data ? ((wifi_event_sta_scan_done_t *)event_data)->status : 1);
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
         ESP_LOGI(TAG, "Associated with %.*s (channel %d), waiting for IP", ev->ssid_len, (const char *)ev->ssid, ev->channel);

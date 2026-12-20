@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include "cJSON.h"
+#include "ui_events.h"
 
 void menuShowMain(void);     // the main screen, the first time (once the audio is ready)
 void initMenu();
@@ -11,6 +12,9 @@ int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 M
 // Saves a Freesound API key in CONFIG.JSN and uses it at once (the UI task only); false if
 // it could not be saved.
 bool menuStoreApiKey(const char *key);
+// Puts a sound in a slot as Slot does (the UI task only): SLOT_... of rest-api.h. A Freesound
+// sound may have to be decoded first: SLOT_DECODING, and restAPISlotDecoded() at the end.
+int menuSetSlot(const set_slot_t *s);
 void initParams();
 cJSON* buildPreset();
 void loadParams(cJSON *filename);

@@ -77,7 +77,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of this project.
 
 ## Pitch CV and calibration
-CV 1 sets the pitch of Voice 0, CV 2 that of Voice 1. Choose how under Play > Voice 0 (or 1) > Pitch CV:
+CV 1 sets the pitch of Voice 1, CV 2 that of Voice 2. Choose how under Play > Voice 1 (or 2) > Pitch CV:
 - **OFF**: the CV does not change the pitch.
 - **Semitones**: the pitch moves in whole semitones (1 V/octave, rounded to the nearest note), as the original firmware did.
 - **V/oct**: continuous 1 V/octave, for glides and microtonal playing.
@@ -97,7 +97,7 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 **Rec** records to the SD card's User folder as `REC_0001`, `REC_0002` and so on; nothing is overwritten, and a recording appears under Slot > User once it is finished. The Rec screen shows a level meter of the source. Its settings:
 - **Record**: press to start (or, with a gate or threshold start, to arm), press again to stop or cancel. A recording goes on when you leave the screen; the top bar shows it.
 - **Source**: **Input** (the stereo input jacks) or **Output** (the module's own mix, for resampling).
-- **Start**: **Press**, **Gate 0** or **Gate 1** (records while the gate is high), or **Threshold** (starts when the source gets louder than the Threshold setting, in dB).
+- **Start**: **Press**, **Gate 1** or **Gate 2** (records while the gate is high), or **Threshold** (starts when the source gets louder than the Threshold setting, in dB).
 - **Format**: **Stereo** or **Mono**.
 - **Max length**: 5 s to 300 s; the recording stops there.
 - **Monitor**: hear the input on the outputs while the Rec screen is open (Source Input only).
@@ -111,13 +111,22 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 - **Grid: 4, 8 or 16 slices** (equal parts), **Auto slices: few, more or many** (at the sound's attacks).
 - **Trim to a new file** (start to end, slices kept), **Rename the file**, **Delete the file**.
 
-A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 0/1 > Playmodes > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V0 Slice** or **V1 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
+A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Play Mode > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
+
+## CV Matrix
+Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its CV live as a bar, which also helps to find the right cable. Press on a row, then turn to **Amount** or **Destination** and press:
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 2, Voice 2: Macro Osc, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
+- **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
+
+CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 
 ## Macro Osc
-Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 0/1 > Macro Osc > Source). In the CV Matrix, **V0/V1 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. A destination applies when you press; a long press keeps the old one. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Macro Osc > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
 
 ## Uploading sounds and kits
-The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Assign uploaded sounds under Slot > User.
+The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Put an uploaded sound in a slot with the page's **Slot 1** and **Slot 2** buttons (after the upload, or in the list under Your sounds; the voice plays it at once), or on the module under Slot > User. A sound downloaded from Freesound gets the same buttons.
+
+The module needs your WiFi for this: More > Settings > SSID lists the networks it finds; choose yours and enter its password. The change applies when you leave Settings.
 
 To search Freesound, the module needs an API key of your own (free, from [freesound.org/apiv2/apply](https://freesound.org/apiv2/apply)): paste it under **Freesound > API key** on the web page, or enter it with the encoder under More > Settings.
 

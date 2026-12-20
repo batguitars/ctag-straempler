@@ -519,70 +519,12 @@ void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_han
     // xQueueSend(mode_handle, data, 0);
 }
 
-void incItemAmount(matrix_ui_row_t* matrix, int source){
-    if(matrix[source].dst != MTX_NONE){
-        uint8_t* tmp = &(matrix[source].amt);
-        if((*tmp  + 1) >= 100){
-            *tmp  = 100;
-        }else{
-            (*tmp)++;
-        }
-        //ESP_LOGI("UI", "Incr Source: %d, Amount: %d, Param: %d", source, *tmp , matrix[source].dst);
-    }
-
-}
-
-void decItemAmount(matrix_ui_row_t* matrix, int source){
-    if(matrix[source].dst != MTX_NONE){
-        uint8_t* tmp = &(matrix[source].amt);
-        if((*tmp - 1) <= 0){
-            *tmp = 0;
-        } else{
-            (*tmp)--;
-        }
-       //ESP_LOGI("UI", "Decr Source: %d, Amount: %d , Param: %d", source, *tmp , matrix[source].dst);
-    }
-
-}
-
-void incDestination(matrix_ui_row_t* matrix, int source){
-    int j = 1;
-    if(source == 0 || source == 1){
-        return; 
-    }
-    
-    for(int i = 0; i < 8; i++){
-        if(source == i) continue;
-
-        if(matrix[source].dst + j == matrix[i].dst){
-            j++;
-            i = -1;
-        }  
-    }
-    if(matrix[source].dst + j >= MTX_COUNT) return;
-    matrix[source].dst += j;
-    //ESP_LOGI("UI", "Incr - Source: %d, Amount: %d , Dest: %d", source, matrix[source].amt, matrix[source].dst);
-}
-
-void decDestination(matrix_ui_row_t* matrix, int source){
-    int j = 1;
-    if(source == 0 || source == 1){
-        return; 
-    }
-
-    for(int i = 0; i < 8; i++){
-        if(source == i) continue;
-        if(matrix[source].dst - j <= 0 || matrix[source].dst - j >= MTX_COUNT){
-            matrix[source].dst = MTX_NONE;
-            return;
-        } 
-        if(matrix[source].dst - j == matrix[i].dst){
-            j++;
-            i = -1;
-        }  
-    }
-    matrix[source].dst -= j;
-    //ESP_LOGI("UI", "Decr - Source: %d, Amount: %d , Dest: %d", source, matrix[source].amt, matrix[source].dst);
+// one step (dir 1 or -1) of a row's amount. Negative: the CV turned round; not for CV 1 and
+// 2, which are Pitch CV's.
+void stepItemAmount(matrix_ui_row_t* matrix, int source, int dir){
+    if(matrix[source].dst == MTX_NONE) return;
+    const int low = source < 2 ? 0 : -100, v = matrix[source].amt + dir;
+    matrix[source].amt = v > 100 ? 100 : v < low ? low : v;
 }
 
 void incDelayValue(delay_data_t* delay, int index){

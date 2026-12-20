@@ -37,13 +37,15 @@
             <button type="submit" id="search_btn">Search</button>
         </form>
         <p class="note">Searches take a few seconds. Click a name to listen on freesound.org, then send it to the module.
-           Downloaded sounds go to the module's sound pool: assign them on the module under Slot &rarr; Freesound.</p>
+           Downloaded sounds go to the module's sound pool: the buttons that follow put one in a slot
+           (on the module: Slot &rarr; Freesound).</p>
         <p id="search_status"></p>
         <table id="results" hidden>
             <thead><tr><th>Name</th><th>By</th><th class="num">Length</th><th></th></tr></thead>
             <tbody></tbody>
         </table>
         <p id="dl_status"></p>
+        <p id="dl_slots"></p>
         <progress id="dl_progress" value="0" max="100" hidden></progress>
         <h3>API key</h3>
         <form id="key_form">
@@ -67,8 +69,8 @@
         <p class="note">Choose several files (2 to 16) to make a <b>kit</b>: they are joined, in the
            order of their names, into one sound with a slice at each joint, so in Slice play mode
            slice 1 is the first file, slice 2 the second and so on (a CV picks one).</p>
-        <p class="note">Uploaded files go to the module's User folder: assign them on the module under
-           Slot &rarr; User. The module's top bar shows the upload progress.</p>
+        <p class="note">Uploaded files go to the module's User folder: put one in a slot with the
+           buttons that follow, or on the module under Slot &rarr; User. The module's top bar shows the upload progress.</p>
         <form id="upload_form">
             <table>
                 <tr>
@@ -88,7 +90,7 @@
                 <tr><td colspan="2"><input type="button" id="upload_btn" value="Upload"></td></tr>
                 <tr><td colspan="2"><progress id="progressBar" value="0" max="100"></progress></td></tr>
                 <tr><td colspan="2"><h3 id="status"></h3></td></tr>
-                <tr><td colspan="2"><p id="loaded_n_total"></p></td></tr>
+                <tr><td colspan="2"><p id="loaded_n_total"></p><p id="up_slots"></p></td></tr>
             </table>
         </form>
     </section>
@@ -97,9 +99,13 @@
         <h2>Your sounds</h2>
         <p class="note">Recordings, uploads, copies and trims in the module's User folder, to download as
            WAV files (44.1 kHz, 16 bit, stereo). Rename and delete them on the module (Rec &rarr; Edit).</p>
+        <p class="note">Slot 1 and Slot 2 are the sounds the module's two voices play. The slot buttons change
+           them at once.</p>
+        <p id="slots_now"></p>
+        <p id="slot_status"></p>
         <p><button type="button" id="sounds_btn">Refresh</button> <span id="sounds_status"></span></p>
         <table id="sounds" hidden>
-            <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Size</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Size</th><th></th><th></th></tr></thead>
             <tbody></tbody>
         </table>
     </section>
@@ -211,32 +217,34 @@
         downloading = true;
         setDownloadButtons(true);
         setText("dl_status", "Sending '" + name + "' to the module...");
+        _("dl_slots").replaceChildren();
         _("dl_progress").value = 0;
         _("dl_progress").hidden = false;
         fetch("/api/freesound/download?id=" + encodeURIComponent(id), { method: "POST" })
             .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
             .then(function (res) {
                 if (!res.ok) throw new Error(res.data.error || "failed");
-                pollDownload(name);
+                pollDownload(id, name);
             })
             .catch(function (err) { downloadFinished("Download failed: " + err.message, "error"); });
     }
 
-    function pollDownload(name) {
+    function pollDownload(id, name) {
         fetch("/api/freesound/status")
             .then(function (r) { return r.json(); })
             .then(function (st) {
                 if (st.state === "running") {
                     _("dl_progress").value = st.progress;
                     setText("dl_status", "'" + name + "': " + st.message + " (" + st.progress + "%)");
-                    setTimeout(function () { pollDownload(name); }, 1000);
+                    setTimeout(function () { pollDownload(id, name); }, 1000);
                 } else if (st.state === "done") {
-                    downloadFinished("'" + name + "' saved to the module. Assign it on the module under Slot → Freesound.", "ok");
+                    downloadFinished("'" + name + "' saved to the module. Put it in a slot:", "ok");
+                    _("dl_slots").replaceChildren(slotButtons("freesound", String(id), name, "dl_status"));
                 } else {
                     downloadFinished("Download failed: " + st.message, "error");
                 }
             })
-            .catch(function () { setTimeout(function () { pollDownload(name); }, 2000); });
+            .catch(function () { setTimeout(function () { pollDownload(id, name); }, 2000); });
     }
 
     function downloadFinished(text, cls) {
@@ -365,6 +373,7 @@
         });
     }
 
+    var uploadName = "";       // of the last upload, as the module keeps it
     var converted = null;      // the chosen file(s), converted: {blob, slices} (null: send the file)
     var choice = 0;            // counts the choices, so a conversion finishing late is ignored
 
@@ -449,7 +458,9 @@
         ajax.addEventListener("abort", function () { setText("status", "Upload aborted"); }, false);
         ajax.open("PUT", "/drop_sample");
         ajax.setRequestHeader("Content-Type", "audio/raw");
-        ajax.setRequestHeader("Name", _("filename").value || cleanName(file.name));
+        uploadName = cleanName(_("filename").value ? _("filename").value + ".x" : file.name);
+        _("up_slots").replaceChildren();
+        ajax.setRequestHeader("Name", uploadName);
         ajax.setRequestHeader("Description", _("description").value);
         ajax.setRequestHeader("Tags", _("tags").value);
         if (converted && converted.slices.length) ajax.setRequestHeader("Slices", converted.slices.join(","));
@@ -469,7 +480,8 @@
             setText("status", "Upload failed: " + event.target.responseText, "error");
             return;
         }
-        setText("status", "Upload complete: assign it on the module under Slot → User", "ok");
+        setText("status", "Upload complete. Put it in a slot:", "ok");
+        _("up_slots").replaceChildren(slotButtons("user", uploadName, uploadName, "status"));
         _("progressBar").value = 0;
         _("filename").value = "";
         _("description").value = "";
@@ -480,11 +492,64 @@
         loadSounds();
     }
 
+    /* ---------- slots ---------- */
+
+    function showSlots(d) {
+        setText("slots_now", d.slots.map(function (n, i) { return "Slot " + (i + 1) + ": " + (n || "(empty)"); }).join("   ·   "));
+    }
+
+    function loadSlots() {
+        return fetch("/api/slots").then(function (r) { return r.json(); }).then(function (d) { showSlots(d); return d; });
+    }
+
+    // "Slot 1" and "Slot 2" for a sound; the result is shown in the element status
+    function slotButtons(kind, id, title, status) {
+        var box = document.createElement("span");
+        [1, 2].forEach(function (slot) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.textContent = "Slot " + slot;
+            b.title = "Put this sound in slot " + slot;
+            b.className = "slot_btn";
+            b.addEventListener("click", function () { putInSlot(slot, kind, id, title, status); });
+            box.append(b, " ");
+        });
+        return box;
+    }
+
+    function setSlotButtons(disabled) {
+        document.querySelectorAll(".slot_btn").forEach(function (b) { b.disabled = disabled; });
+    }
+
+    function putInSlot(slot, kind, id, title, status) {
+        var done = function (text, cls) { setText(status, text, cls); setSlotButtons(false); };
+        setSlotButtons(true);
+        setText(status, "Putting '" + title + "' in slot " + slot + "…");
+        fetch("/api/slots?slot=" + slot + "&kind=" + kind + "&name=" + encodeURIComponent(id), { method: "POST" })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                if (!res.ok) throw new Error(res.data.error || "failed");
+                var wait = function () {
+                    return loadSlots().then(function (d) {
+                        if (!d.decoding) {
+                            if (d.failed) throw new Error("the module could not decode it");
+                            return done("Slot " + slot + " now plays '" + title + "'", "ok");
+                        }
+                        setText(status, "The module is decoding '" + title + "'…");
+                        return new Promise(function (go) { setTimeout(go, 1000); }).then(wait);
+                    });
+                };
+                return wait();
+            })
+            .catch(function (err) { done("Slot " + slot + " not changed: " + err.message, "error"); });
+    }
+
     /* ---------- your sounds ---------- */
 
     function loadSounds() {
         _("sounds_btn").disabled = true;
         setText("sounds_status", "Loading…");
+        loadSlots().catch(function () {});
         fetch("/api/sounds")
             .then(function (r) { return r.json(); })
             .then(function (d) {
@@ -506,7 +571,9 @@
                     a.download = s.name + ".wav";
                     a.textContent = "Download WAV";
                     act.appendChild(a);
-                    tr.append(name, len, size, act);
+                    var put = document.createElement("td");
+                    put.appendChild(slotButtons("user", s.name, s.name, "slot_status"));
+                    tr.append(name, len, size, put, act);
                     body.appendChild(tr);
                 });
                 _("sounds").hidden = d.sounds.length === 0;

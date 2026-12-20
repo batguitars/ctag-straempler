@@ -734,6 +734,16 @@ static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
     }
 }
 
+// A negative amount: every destination gets the CV turned round, with the amount as a
+// positive one. 2048 (no modulation where a CV goes both ways) stays 2048.
+static bool matrix_inverted[8];
+
+static void matrix_cvs(uint16_t *ctrl, const uint16_t *cv)
+{
+    for (int i = 0; i < 8; i++)
+        ctrl[i] = !matrix_inverted[i] ? cv[i] : cv[i] == 0 ? 4095 : cv[i] >= 4095 ? 0 : 4096 - cv[i];
+}
+
 static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
     //Fetch matrix events
@@ -741,7 +751,8 @@ static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
     {
         // ESP_LOGI("AUDIO", "Received matrix_event with Source: %d, Dst: %d, Amt: %d", m_ev->source, m_ev->changed_param, m_ev->amount);
         matrix[m_ev->source].dst = m_ev->changed_param;
-        matrix[m_ev->source].amt = (float)m_ev->amount / 100.0;
+        matrix[m_ev->source].amt = fabsf(m_ev->amount / 100.0f);
+        matrix_inverted[m_ev->source] = m_ev->amount < 0;
     }
 }
 
@@ -1663,7 +1674,8 @@ static void audio_task(void *pvParams)
     float float_sum[BUF_SZ], fx_buf[BUF_SZ], dly_send[BUF_SZ];
     size_t nb;
     // control data
-    uint16_t ctrlData[8];
+    uint16_t cvData[8] = {0};   // as read
+    uint16_t ctrlData[8];       // as the matrix and Pitch CV use them
     // matrix data
     matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
@@ -1713,9 +1725,10 @@ static void audio_task(void *pvParams)
     for (;;)
     {
         // get control data
-        xQueueReceive(control_queue, &ctrlData, 0);
-        TH_CV(ctrlData);   // test builds: CV values set by the test harness
-        cv_take(ctrlData);
+        xQueueReceive(control_queue, &cvData, 0);
+        TH_CV(cvData);     // test builds: CV values set by the test harness
+        cv_take(cvData);
+        matrix_cvs(ctrlData, cvData);
 
         // init buf
         memset(out, 0, 64 * 2);

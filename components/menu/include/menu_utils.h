@@ -48,23 +48,8 @@ void decFilterValue(filter_data_t* data, int index);
 void incPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle);
 void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle);
 
-/**
- * @brief increments/decrements amount value of matrix destination
- * 
- * @param matrix    pointer to matrix data
- * @param source    current selected source 
- */
-void incItemAmount(matrix_ui_row_t* matrix, int source);
-void decItemAmount(matrix_ui_row_t* matrix, int source);
+void stepItemAmount(matrix_ui_row_t* matrix, int source, int dir);
 
-/**
- * @brief increments/decrements current showing destination
- * 
- * @param matrix    pointer to matrix data 
- * @param source    current selected source
- */
-void incDestination(matrix_ui_row_t* matrix, int source);
-void decDestination(matrix_ui_row_t* matrix, int source);
 
 /**
  * @brief   increments/decrements ui - delay parameters at certain index

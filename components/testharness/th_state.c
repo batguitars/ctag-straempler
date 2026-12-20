@@ -35,8 +35,9 @@ static const char *const menu_names[] = {
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
+    "settings_wifi",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_MACRO_OSC - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_SETTINGS_WIFI - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -115,7 +116,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_MACRO_OSC ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_SETTINGS_WIFI ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON_AddStringToObject(root, "preset_now", menuPresetName());
     cJSON_AddBoolToObject(root, "unsaved", menuPresetUnsaved() != 0);

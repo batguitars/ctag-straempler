@@ -4,6 +4,11 @@
 void startRestAPI();
 // the UI task's answer to EV_SET_APIKEY: was the key saved
 void restAPIKeyStored(bool ok);
+// the UI task's answer to EV_SET_SLOT
+enum { SLOT_SET = 0, SLOT_DECODING, SLOT_NO_SOUND, SLOT_FAILED, SLOT_BUSY };
+void restAPISlotAnswer(int result);
+// after SLOT_DECODING: the sound is decoded and in the slot (ok), or it failed
+void restAPISlotDecoded(bool ok);
 void stopRestAPI();
 void setRestAPIUserReceiveOn();
 void setRestAPIUserReceiveOff();

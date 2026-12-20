@@ -48,10 +48,15 @@ void menuTFTPrintFilterValues(filter_data_t* data, int);
 void menuTFTPrintMacroValues(macro_osc_data_t* data, int);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
+// a list with up to three lines about the selected entry below it
+void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]);
+void menuTFTPrintPageTitle(const char *title);  // the same for Delay and External In
 void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at the right of its first row
 void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
+#define MATRIX_CV_W 38
+void menuTFTPrintMatrixCV(int row, int w);     // CV Matrix: the live CV's bar, 0 to MATRIX_CV_W
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);
 void menuTFTPrintDelayValues(delay_data_t* data, int);
 void menuTFTPrintExtInValues(ext_in_data_t* data, int);

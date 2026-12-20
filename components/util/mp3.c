@@ -222,7 +222,7 @@ static int decode(FIL *mp3File, FIL* rawOut, int sz){
 
 // the menu waits for this (also when decoding failed, or it would wait forever)
 static void decoding_done(void){
-    ui_ev_ts_t ev = { .event = EV_DECODING_DONE, .event_data = NULL };
+    ui_ev_ts_t ev = { .event = EV_DECODING_DONE, .event_data = (void*)1 };     // (1: not an upload's)
     xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
 }
 

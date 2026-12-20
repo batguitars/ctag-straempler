@@ -33,6 +33,8 @@
 #include "testharness.h"
 #include "timer_utils.h"
 #include "rest-api.h"
+#include "cv_cal.h"
+#include "string_tools.h"
 #include "menu_config.h"
 #include "recorder.h"
 #include "wave.h"
@@ -44,7 +46,7 @@
 
 #define N_MAIN_MENUS 6
 
-// CONFIG.JSN as an open menu holds it (Settings, a slot's file browser) to write it back
+// CONFIG.JSN as an open menu holds it (Settings) to write it back
 // later, or NULL: a change made meanwhile must go in here too, or it would be undone
 static cJSON *cfg_open = NULL;
 
@@ -76,6 +78,37 @@ bool menuStoreApiKey(const char *key){
     return ok;
 }
 
+
+// slot (0, 1) = sound in an open CONFIG.JSN; false if it has no such slot
+static bool slot_put(cJSON *cfg, int slot, bool fs, const char *id){
+    char file[96];
+    cJSON *s = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(cfg, "slots"), slot);
+    if(s == NULL) return false;
+    snprintf(file, sizeof(file), fs ? "/RAW/%s.RAW" : "/USR/%s.RAW", id);
+    cJSON_DeleteItemFromObjectCaseSensitive(s, "name");
+    cJSON_DeleteItemFromObjectCaseSensitive(s, "file");
+    cJSON_AddStringToObject(s, "name", id);
+    cJSON_AddStringToObject(s, "file", file);
+    return true;
+}
+
+// the same on the card; false if it did not get there
+static bool slot_store(int slot, bool fs, const char *id){
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    bool ok = slot_put(cfg, slot, fs, id);
+    if(ok){
+        char *text = cJSON_Print(cfg);
+        ok = text != NULL && writeJSONFile("/sdcard/CONFIG.JSN", text);
+        free(text);
+    }
+    cJSON_Delete(cfg);
+    if(ok && cfg_open != NULL) slot_put(cfg_open, slot, fs, id);
+    return ok;
+}
+
+// a slot set from the web page whose sound is being decoded
+static set_slot_t web_slot;
+static bool web_decoding = false;
 
 static param_data_t data [2]; //data that gets displayed
 static effect_data_t effectData;
@@ -214,7 +247,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 // length; below them a level meter of the source and a status line. Long press leaves (a
 // recording goes on; the top bar shows it). Settings are saved to CONFIG.JSN on leaving.
 static rec_cfg_t rec_cfg;
-static const char *const rec_start_labels[] = {"Press", "Gate 0", "Gate 1", "Threshold"};
+static const char *const rec_start_labels[] = {"Press", "Gate 1", "Gate 2", "Threshold"};
 enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_MONITOR, REC_ROW_EDIT };
 
 static void recordPrintValue(int row){
@@ -436,7 +469,7 @@ static void namesFromDir(names_t *n, const char *dir){
     int first = n->count;
     for(int i = 0; i < l->count; i++) namesAdd(n, (char *)list_get_item(l, i)->value);
     list_free(l);
-    qsort(n->items + first, n->count - first, sizeof(char *), namesCmp);
+    if(n->count > first) qsort(n->items + first, n->count - first, sizeof(char *), namesCmp);
 }
 
 #define EDIT_COPY_ITEM "+ Copy a sound"
@@ -1341,7 +1374,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
-                return M_SETTINGS_INPUT;
+                return menu_items[menu_pos] == SID_WIFI_SSID ? M_SETTINGS_WIFI : M_SETTINGS_INPUT;
             }else{
                 selected = !selected;
                 menuTFTSelectMenuItem(&menu_pos, selected, settings_menus, &n_settings_menus);
@@ -1401,6 +1434,84 @@ static const char *settings_keys[] = {"ssid", "passwd", "apikey"};
 static const int settings_max_len[] = {32, 63, 47};
 #define N_SETTINGS_KEYS (sizeof(settings_keys) / sizeof(settings_keys[0]))
 
+static bool input_empty = false;        // the text input starts empty, not with the old value
+
+static void set_setting(cJSON *settings, const char *key, const char *value){
+    if(cJSON_GetObjectItemCaseSensitive(settings, key) != NULL)
+        cJSON_ReplaceItemInObjectCaseSensitive(settings, key, cJSON_CreateString(value));
+    else
+        cJSON_AddStringToObject(settings, key, value);
+}
+
+// Settings > SSID: the networks in reach, strongest first; or type the name. A network with
+// a password goes on to its input. Like the rest of Settings, applied on leaving Settings.
+#define WIFI_LIST_MAX 20
+static int settings_wifi_def_handler(int it_id, int event, void* event_data){
+    static wifi_network_t nets[WIFI_LIST_MAX];
+    static int count = 0, sel = 0;          // count: -1 searching, -2 failed
+    static int passwd_pos = 1;              // the password's row in Settings
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive((cJSON *)_state_json, "settings");
+    bool draw = false;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            sel = 0;
+            count = wifiScanStart() ? -1 : -2;
+            draw = true;
+            break;
+        case EV_FWD:
+        case EV_BWD: {
+            const int n = 1 + (count > 0 ? count : 0);
+            sel = (sel + (event == EV_FWD ? 1 : n - 1)) % n;
+            draw = true;
+            break;
+        }
+        case EV_TIMER_REPEATING_FAST:
+            if(count != -1) break;
+            count = wifiScanResults(nets, WIFI_LIST_MAX);
+            draw = count != -1;
+            break;
+        case EV_SHORT_PRESS:
+            wifiScanStop();
+            menuTFTFlushMenuDataRect();
+            TH_BROWSER("", 0, 0);
+            if(sel == 0 || settings == NULL) return M_SETTINGS_INPUT;   // (_state_data: the SSID's row, as Settings left it)
+            set_setting(settings, "ssid", nets[sel - 1].ssid);
+            if(!nets[sel - 1].locked){
+                set_setting(settings, "passwd", "");
+                _state_data = NULL;
+                return M_SETTINGS;
+            }
+            _state_data = (void *)&passwd_pos;
+            input_empty = true;
+            return M_SETTINGS_INPUT;
+        case EV_LONG_PRESS:
+            wifiScanStop();
+            menuTFTFlushMenuDataRect();
+            TH_BROWSER("", 0, 0);
+            _state_data = NULL;
+            return M_SETTINGS;
+        default:
+            break;
+    }
+    if(draw){
+        const char *names[WIFI_LIST_MAX + 1] = {"Type the name"};
+        static char text[WIFI_LIST_MAX][64];
+        const int n = count > 0 ? count : 0;
+        for(int i = 0; i < n; i++){
+            const int db = nets[i].rssi;
+            snprintf(text[i], sizeof(text[i]), "%.32s  (%s%s)", nets[i].ssid,
+                     db >= -60 ? "strong" : db >= -75 ? "good" : "weak", nets[i].locked ? "" : ", open");
+            cleanString(text[i]);
+            names[i + 1] = text[i];
+        }
+        menuTFTPrintNameList(count == -1 ? "WiFi: searching..." : count == -2 ? "WiFi: the search failed" :
+                             count == 0 ? "WiFi: no networks found" : "WiFi: choose your network", names, n + 1, sel);
+        TH_BROWSER(sel ? nets[sel - 1].ssid : names[0], sel, n + 1);
+    }
+    return 0;
+}
+
 static int settings_input_def_handler(int it_id, int event, void* event_data){
     // '=' (save), '<' (backspace) and '^' (cancel) are controls and must stay at the
     // start/end; everything in between can be typed. Includes the printable ASCII
@@ -1431,10 +1542,11 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintInputMenu(title);
                 cJSON *val = cJSON_GetObjectItemCaseSensitive(settings, settings_keys[menu_pos]);
                 //print current valuestring, copy to input buffer and increase pos to stringlength
-                if(cJSON_IsString(val)){
+                if(cJSON_IsString(val) && !input_empty){
                     snprintf(input, sizeof(input), "%.*s", max_len, val->valuestring);
                     pos = menuTFTPrintAllCharSettings(input);
                 }
+                input_empty = false;
                 ESP_LOGI("SETTINGS", "Input for '%s': current length %d, max %d%s", settings_keys[menu_pos], pos, max_len,
                          cJSON_IsString(val) ? "" : " (key missing in CONFIG.JSN)");
             }else ESP_LOGE("SETTINGS", "_state_json is NULL");
@@ -1471,11 +1583,7 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                     ESP_LOGI("SETTINGS", "Accepted new value for '%s' (length %d)%s", settings_keys[menu_pos], pos,
                              settings != NULL ? "" : " but settings object is NULL, NOT stored");
                     if(settings != NULL){
-                        const char *key = settings_keys[menu_pos];
-                        if(cJSON_GetObjectItemCaseSensitive(settings, key) != NULL)
-                            cJSON_ReplaceItemInObjectCaseSensitive(settings, key, cJSON_CreateString(input));
-                        else
-                            cJSON_AddStringToObject(settings, key, input);
+                        set_setting(settings, settings_keys[menu_pos], input);
                     }
                     _state_data = NULL;
                     pos = 0;
@@ -1699,7 +1807,11 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            selected = 0;
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectVoiceMenu(menu_pos, selected);
+                break;
+            }
             menu_pos = 0;
             return M_PLAY;
             break;
@@ -2041,109 +2153,150 @@ static void send_matrix_row(int row, int dst, int amt){
     xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
 }
 
+// CV Matrix: a destination is chosen in two lists, first its group
+static const struct { const char *name; uint8_t first, last, extra; } dst_groups[] = {
+    {"None", MTX_NONE, MTX_NONE, 0},
+    {"Voice 1", MTX_V0_VOLUME, MTX_V0_MODE_LEND, MTX_V0_SLICE},
+    {"Voice 1: Macro Osc", MTX_V0_MO_HARMONICS, MTX_V0_MO_MODEL, 0},
+    {"Voice 2", MTX_V1_VOLUME, MTX_V1_MODE_LEND, MTX_V1_SLICE},
+    {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, 0},
+    {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, 0},
+};
+#define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))
+
+static int dst_count(int group){
+    return dst_groups[group].last - dst_groups[group].first + 1 + (dst_groups[group].extra != 0);
+}
+
+static int dst_at(int group, int i){
+    const int d = dst_groups[group].first + i;
+    return d <= dst_groups[group].last ? d : dst_groups[group].extra;
+}
+
+// the list (group -1: of the groups) with sel framed
+static void dst_list_show(int row, int group, int sel){
+    const char *names[24];
+    static char text[24][32];
+    char title[48];
+    const int n = group < 0 ? N_DST_GROUPS : dst_count(group);
+    if(group < 0) snprintf(title, sizeof(title), "CV %d moves", row + 1);
+    else snprintf(title, sizeof(title), "CV %d moves: %s", row + 1, dst_groups[group].name);
+    for(int i = 0; i < n; i++){
+        names[i] = text[i];
+        if(group < 0){
+            names[i] = dst_groups[i].name;
+            continue;
+        }
+        const int d = dst_at(group, i);
+        snprintf(text[i], sizeof(text[i]), "%s", matrix_parameter_items[d]);
+        for(int k = 0; k < 8; k++)      // each can have one CV
+            if(k != row && matrix[k].dst == d) snprintf(text[i], sizeof(text[i]), "%s  (CV %d has it)", matrix_parameter_items[d], k + 1);
+    }
+    menuTFTPrintNameList(title, names, n, sel);
+    TH_BROWSER(group < 0 ? dst_groups[sel].name : matrix_parameter_items[dst_at(group, sel)], sel, n);
+}
+
 static int matrix_def_handler(int it_id, int event, void* event_data){
     static int matrix_pos_v = 0, matrix_pos_h = 0;  //vertical/horizontal position
     static bool selected_v = 0, selected_h = 0;
     static int items_v = 8, items_h = 3;            //vertical/horizontal number of items in matrix
-    static int dst_playing = MTX_NONE;      // the selected destination before it was turned: plays until the press
-    switch(event){
+    static int list = 0, group = 0, sel = 0;        // choosing a destination: 1 the groups, 2 the group's
+    static int16_t cv_shown[8];                     // the CV a row's bar shows, -1: none
+    const int dir = event == EV_FWD ? 1 : -1;
+    bool draw = false;
+
+    if(list && (event == EV_FWD || event == EV_BWD)){
+        const int n = list == 1 ? N_DST_GROUPS : dst_count(group);
+        sel = (sel + dir + n) % n;
+        dst_list_show(matrix_pos_v, list == 1 ? -1 : group, sel);
+        return 0;
+    }
+    if(list && event == EV_LONG_PRESS){     // one step back, nothing changed
+        if(list == 2){
+            list = 1;
+            sel = group;
+            dst_list_show(matrix_pos_v, -1, sel);
+            return 0;
+        }
+        list = 0;
+        draw = true;
+    }else if(list && event == EV_SHORT_PRESS){
+        matrix_ui_row_t *row = &matrix[matrix_pos_v];
+        if(list == 1 && sel != 0){
+            group = sel;
+            list = 2;
+            sel = 0;
+            for(int i = 0; i < dst_count(group); i++) if(dst_at(group, i) == row->dst) sel = i;
+            dst_list_show(matrix_pos_v, group, sel);
+            return 0;
+        }
+        const int d = list == 1 ? MTX_NONE : dst_at(group, sel);
+        for(int k = 0; k < 8; k++) if(d != MTX_NONE && k != matrix_pos_v && matrix[k].dst == d) return 0;   // taken
+        if(d != row->dst){
+            send_matrix_row(matrix_pos_v, row->dst, 0);     // lets go of the old one
+            row->dst = d;
+            send_matrix_row(matrix_pos_v, row->dst, row->amt);
+        }
+        list = 0;
+        draw = true;
+    }else switch(event){
         case EV_ENTERED_MENU:
             matrix_pos_v = 0;
             matrix_pos_h = 0;
             selected_v = 0;
             selected_h = 0;
-            
-            menuTFTPrintMatrixMenu();
-            menuTFTSelectMatrixItem(matrix_pos_v, 0,matrix_pos_h);
-            menuTFTPrintMatrixAmount(matrix, PRINT_ALL);
-            menuTFTPrintMatrixDestination(matrix, PRINT_ALL);
-
-            //ESP_LOGI("UI", "Entered %d CV Matrix", matrix_pos_v);
+            list = 0;
+            draw = true;
             break;
-        case EV_FWD: ;
-            if(selected_h){
-                if(matrix_pos_h == 1){
-                    incItemAmount(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                    if(matrix[matrix_pos_v].dst != MTX_NONE)
-                        send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
-                }
-                if(matrix_pos_h == 2){      // only shown: the press applies it
-                    incDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                }
-            }else{
-                if(selected_v){
-                    //Moving horizontally
-                    matrix_pos_h++;
-                    if(matrix_pos_h >= items_h) matrix_pos_h = 0;
-                    menuTFTSelectMatrixItem(matrix_pos_v,0,matrix_pos_h);
-                }else{
-                    //Moving vertically
-                    matrix_pos_v++;
-                    if(matrix_pos_v >= items_v) matrix_pos_v = 0;
-                    menuTFTSelectMatrixItem(matrix_pos_v,0,matrix_pos_h);
-                }
+        case EV_FWD:
+        case EV_BWD:
+            if(selected_h){                 // the amount
+                stepItemAmount(matrix, matrix_pos_v, dir);
+                menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
+                if(matrix[matrix_pos_v].dst != MTX_NONE)
+                    send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
+                break;
             }
-            break;
-        case EV_BWD: 
-            if(selected_h){
-                if(matrix_pos_h == 1){
-                    decItemAmount(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                    if(matrix[matrix_pos_v].dst != MTX_NONE)
-                        send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
-                }
-                if(matrix_pos_h == 2){      // only shown: the press applies it
-                    decDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                }
-            }else{
-                if(selected_v){
-                    //Moving horizontally
-                    matrix_pos_h--;
-                    if(matrix_pos_h < 0) matrix_pos_h = items_h - 1;
-                    menuTFTSelectMatrixItem(matrix_pos_v,0,matrix_pos_h);
-                }else{
-                    //Moving vertically
-                    matrix_pos_v--;
-                    if(matrix_pos_v < 0) matrix_pos_v = items_v - 1;
-                    menuTFTSelectMatrixItem(matrix_pos_v,0,matrix_pos_h);
-                }
-            }
+            if(selected_v) matrix_pos_h = (matrix_pos_h + dir + items_h) % items_h;
+            else matrix_pos_v = (matrix_pos_v + dir + items_v) % items_v;
+            menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
             break;
         case EV_SHORT_PRESS:
             if(!selected_v){
                 selected_v = 1;
                 menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
-            }else if(selected_v){
-                if(matrix_pos_h > 0){
-                    selected_h = !selected_h;
-                    if(matrix_pos_h == 2){
-                        if(selected_h) dst_playing = matrix[matrix_pos_v].dst;
-                        else if(matrix[matrix_pos_v].dst != dst_playing){
-                            send_matrix_row(matrix_pos_v, dst_playing, 0);      // lets go of the old one
-                            send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
-                        }
-                    }
-                }else{
-                    selected_v = 0;
-                    menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
-                }
-                menuTFTSelectMatrixItem(matrix_pos_v, selected_h, matrix_pos_h);
+                break;
+            }
+            if(matrix_pos_h == 2){
+                if(matrix_pos_v < 2) break;     // Pitch CV's (Voice > Pitch CV)
+                list = 1;
+                sel = 0;
+                for(int g = 0; g < N_DST_GROUPS; g++)
+                    for(int i = 0; i < dst_count(g); i++) if(dst_at(g, i) == matrix[matrix_pos_v].dst) sel = g;
+                dst_list_show(matrix_pos_v, -1, sel);
+                break;
+            }
+            if(matrix_pos_h == 1){
+                selected_h = !selected_h;
+            }else{
+                selected_v = 0;
+                menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
+            }
+            menuTFTSelectMatrixItem(matrix_pos_v, selected_h, matrix_pos_h);
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            if(list) break;
+            for(int i = 0; i < 8; i++){         // redrawn when it moved by a pixel
+                const int cv = audioCVReading(i);
+                if(cv_shown[i] >= 0 && abs(cv - cv_shown[i]) < 4096 / MATRIX_CV_W) continue;
+                cv_shown[i] = cv;
+                menuTFTPrintMatrixCV(i, (cv * MATRIX_CV_W + 2048) / 4096);
             }
             break;
         case EV_LONG_PRESS:
-            // one step back: release the amount/destination, then the row
+            // one step back: release the amount, then the row
             if(selected_h){
                 selected_h = 0;
-                if(matrix_pos_h == 2 && matrix[matrix_pos_v].dst != dst_playing){       // not applied: the old one back
-                    matrix[matrix_pos_v].dst = dst_playing;
-                    menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                }
                 menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
                 break;
             }
@@ -2154,12 +2307,18 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
                 break;
             }
-            matrix_pos_v = 0;
-            matrix_pos_h = 0;
             return M_PLAY;
-            break;
         default:
             break;
+    }
+    if(draw){
+        TH_BROWSER("", 0, 0);
+        menuTFTPrintMatrixMenu();
+        menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
+        menuTFTPrintMatrixAmount(matrix, PRINT_ALL);
+        menuTFTPrintMatrixDestination(matrix, PRINT_ALL);
+        if(selected_v) menuTFTPrintMatrixRowIndicator(1, matrix_pos_v);
+        for(int i = 0; i < 8; i++) cv_shown[i] = -1;
     }
     return 0;
 }
@@ -2210,6 +2369,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(externel_in_menus, &n_externel_in_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
             menuTFTPrintExtInValues(extin, PRINT_ALL);
+            menuTFTPrintPageTitle("External In");
             break;
         case EV_FWD:
             if(!selected){
@@ -2219,6 +2379,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             }else{
                 incExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintPageTitle("External In");
                 xQueueOverwrite(eff_queue, &effectData);
                 
             }
@@ -2231,6 +2392,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             }else{
                 decExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintPageTitle("External In");
                 xQueueOverwrite(eff_queue, &effectData);
             }
             break;
@@ -2273,6 +2435,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(delay_menus, &n_delay_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             menuTFTPrintDelayValues(delay, PRINT_ALL);
+            menuTFTPrintPageTitle("Delay");
             break;
         case EV_FWD:
             if(!selected){
@@ -2282,6 +2445,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }else{
                 incDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
                 xQueueOverwrite(eff_queue, &effectData);
                 
             }
@@ -2295,6 +2459,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }else{
                 decDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
                 xQueueOverwrite(eff_queue, &effectData);
             }
             break;
@@ -2360,264 +2525,158 @@ static int bank_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
-static int filebrowser_def_handler(int it_id, int event, void* event_data){
-    static list_t *file_list;
-    static int currentFile = 0, activeSlot = 0;
-    static cJSON *info = NULL, *cfgData, *slots, *slotObject;
-    char buf[64], *id;
-    
+// Slot > Freesound / User: the sounds in a list, with what is known about the selected one
+// below it. A press puts it in the slot, a long press goes back with the slot unchanged.
+static struct { names_t ids, labels; int sel, slot; bool fs; } sl;
+
+// a Freesound sound's title; for a user sound its name
+static void slot_list_load(bool fs){
+    char path[96];
+    namesFree(&sl.ids);
+    namesFree(&sl.labels);
+    sl.fs = fs;
+    if(!fs){
+        namesFromDir(&sl.ids, "/sdcard/usr");
+        return;
+    }
+    list_t *l = list_create();
+    getFilesInDir(l, "/sdcard/POOL", ".MP3");
+    for(int i = 0; i < l->count; i++) namesAdd(&sl.ids, (char *)list_get_item(l, i)->value);
+    list_free(l);
+    if(sl.ids.count) qsort(sl.ids.items, sl.ids.count, sizeof(char *), namesCmp);
+    for(int i = 0; i < sl.ids.count; i++){
+        snprintf(path, sizeof(path), "/sdcard/POOL/%s.JSN", sl.ids.items[i]);
+        cJSON *info = readJSONFileAsCJSON(path);
+        const cJSON *title = cJSON_GetObjectItemCaseSensitive(info, "name");
+        namesAdd(&sl.labels, cJSON_IsString(title) && title->valuestring[0] ? title->valuestring : sl.ids.items[i]);
+        cJSON_Delete(info);
+    }
+    if(sl.labels.count != sl.ids.count) return;     // (no memory: the list shows the ids)
+    for(int i = 1; i < sl.ids.count; i++)           // by title
+        for(int k = i; k > 0 && strcasecmp(sl.labels.items[k - 1], sl.labels.items[k]) > 0; k--){
+            char *t = sl.labels.items[k]; sl.labels.items[k] = sl.labels.items[k - 1]; sl.labels.items[k - 1] = t;
+            t = sl.ids.items[k]; sl.ids.items[k] = sl.ids.items[k - 1]; sl.ids.items[k - 1] = t;
+        }
+}
+
+static const char *json_text(const cJSON *o, const char *key){
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : "";
+}
+
+// the licence of a Freesound sound, from its creativecommons.org address
+static const char *licence_name(const char *url){
+    if(strstr(url, "/zero/")) return "CC0";
+    if(strstr(url, "/by-nc/")) return "CC BY-NC";
+    if(strstr(url, "/by/")) return "CC BY";
+    if(strstr(url, "sampling+")) return "Sampling+";
+    return "";
+}
+
+static void slot_list_show(void){
+    char title[56], path[96], more[3][128] = {"", "", ""};
+    const char *id = sl.ids.items[sl.sel];
+    snprintf(title, sizeof(title), "Slot %d, sound %d of %d", sl.slot + 1, sl.sel + 1, sl.ids.count);
+    snprintf(path, sizeof(path), sl.fs ? "/sdcard/POOL/%s.JSN" : "/sdcard/usr/%s.JSN", id);
+    cJSON *info = readJSONFileAsCJSON(path);
+    // who, how long, licence
+    char secs[24] = "";
+    struct stat st;
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(info, "duration");
+    double sec = cJSON_IsNumber(d) ? d->valuedouble : 0.0;
+    if(!sl.fs){
+        snprintf(path, sizeof(path), "/sdcard/usr/%s.RAW", id);
+        if(stat(path, &st) == 0) sec = st.st_size / (44100.0 * 4);
+    }
+    if(sec > 0.0) snprintf(secs, sizeof(secs), "%.2f s", sec < 99999.0 ? sec : 99999.0);
+    if(sl.fs) snprintf(more[0], sizeof(more[0]), "%s  by %.24s  %s", secs, json_text(info, "username"),
+                       licence_name(json_text(info, "license")));
+    else snprintf(more[0], sizeof(more[0]), "%s", secs);
+    // the description, then the tags; what is empty is left out
+    int n = 1;
+    if(json_text(info, "description")[0]) snprintf(more[n++], sizeof(more[0]), "%s", json_text(info, "description"));
+    parseJSONAudioTags(info);
+    if(json_text(info, "tags_s")[0]) snprintf(more[n++], sizeof(more[0]), "%s", json_text(info, "tags_s"));
+    cJSON_Delete(info);
+    const char *const lines[3] = {more[0], more[1], more[2]};
+    menuTFTPrintNameListInfo(title, (const char *const *)(sl.fs && sl.labels.count == sl.ids.count ? sl.labels.items : sl.ids.items), sl.ids.count, sl.sel, lines);
+    TH_BROWSER(id, sl.sel, sl.ids.count);
+}
+
+static void slot_list_free(void){
+    namesFree(&sl.ids);
+    namesFree(&sl.labels);
+}
+
+static int slot_list_handler(bool fs, int event){
+    char buf[96];
     switch(event){
-        case EV_ENTERED_MENU:
-            file_list = list_create();
-            getFilesInDir(file_list, "/sdcard/POOL", ".MP3");
-            // check if sound file pool is empty
-            if(file_list->count == 0){
-                ESP_LOGW("MENU", "No files in pool to browse");
-                list_free(file_list);
-                return M_SLOT_TYPESELECT;
+        case EV_ENTERED_MENU: {
+            sl.slot = (int) _state_data;
+            sl.sel = 0;
+            slot_list_load(fs);
+            if(sl.ids.count == 0){
+                if(fs) menuTFTPrintMessage("No Freesound sounds yet", "Find some: main menu > Sample,", "or the module's web page");
+                else menuTFTPrintMessage("No sounds of your own yet", "Record one: main menu > Rec,", "or upload one on the web page");
+                TH_BROWSER("", 0, 0);
+                break;
             }
-            activeSlot = (int) _state_data;
-            if(file_list->count == 0) break;
-            cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            cfg_open = cfgData;
-            slots = cJSON_GetObjectItem(cfgData, "slots");
-            slotObject = cJSON_GetArrayItem(slots, activeSlot);
-            currentFile = list_find_element(file_list, (void*)cJSON_GetObjectItemCaseSensitive(slotObject, "name")->valuestring, f_compare_strings);
-            if(currentFile == -1) currentFile = 0;
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(id, currentFile, file_list->count);
+            // on the slot's sound
+            cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            const char *now = json_text(cJSON_GetArrayItem(cJSON_GetObjectItem(cfg, "slots"), sl.slot), "name");
+            for(int i = 0; i < sl.ids.count; i++) if(strcasecmp(sl.ids.items[i], now) == 0) sl.sel = i;
+            cJSON_Delete(cfg);
+            slot_list_show();
             break;
+        }
         case EV_FWD:
-            currentFile++;
-            if(currentFile == file_list->count) currentFile = 0;
-            cJSON_Delete(info);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(id, currentFile, file_list->count);
-            break;
         case EV_BWD:
-            currentFile--;
-            if(currentFile < 0) currentFile = file_list->count - 1;
-            cJSON_Delete(info);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = readJSONFileAsCJSON(buf);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(id, currentFile, file_list->count);
+            if(sl.ids.count == 0) break;
+            sl.sel = (sl.sel + (event == EV_FWD ? 1 : sl.ids.count - 1)) % sl.ids.count;
+            slot_list_show();
             break;
-        case EV_SHORT_PRESS:
-            cJSON_Delete(info);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/RAW/%s.RAW", id);
-            cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "name", cJSON_CreateString(id));
-            cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
-            //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-            cfg_open = NULL;
-            cJSON_Delete(cfgData);
-            snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
+        case EV_SHORT_PRESS: {
+            if(sl.ids.count == 0) return M_SLOT;
+            char id[USR_NAME_MAX + 1];
+            snprintf(id, sizeof(id), "%s", sl.ids.items[sl.sel]);
+            if(fs && web_decoding){
+                menuTFTPrintMessage("Still decoding a sound", "for the web page: try again soon", "long press: back");
+                break;
+            }
+            if(!slot_store(sl.slot, fs, id)){
+                menuTFTPrintMessage("The card cannot be written", "long press: back", NULL);
+                break;
+            }
+            slot_list_free();
+            menuTFTFlushMenuDataRect();
+            if(!fs) return M_SLOT;
+            snprintf(buf, sizeof(buf), "/sdcard/RAW/%s.RAW", id);
             if(fileExists(buf) != 0){
-                if(!mp3NeedsConversion(id)){
-                    list_free(file_list);
-                    return M_SLOT;
-                }
+                if(!mp3NeedsConversion(id)) return M_SLOT;
                 // decoded before sample rate conversion existed: decode again, and a voice
                 // still playing the old RAW must let go of it first
-                snprintf(buf, 64, "/RAW/%s.RAW", id);
+                snprintf(buf, sizeof(buf), "/RAW/%s.RAW", id);
                 releaseAudioFile(buf);
             }
-            _state_data = calloc(1, strlen(id) + 1);
-            memcpy(_state_data, id, strlen(id));
-            list_free(file_list);
+            _state_data = strdup(id);
             return M_SLOT_DECODING;
-            break;
+        }
         case EV_LONG_PRESS:
-            // back to the Slot menu, the slot unchanged
-            cJSON_Delete(info);
-            info = NULL;
-            cfg_open = NULL;
-            cJSON_Delete(cfgData);
-            list_free(file_list);
+            slot_list_free();
             menuTFTFlushMenuDataRect();
             return M_SLOT;
-        case EV_TIMER_REPEATING_FAST:
-            if(info)menuTFTAnimateFileBrowser(info);
-            break;
         default:
             break;
     }
-
-    return 0; // remain in current menu
+    return 0;
 }
 
-// a USR sound's description for the browser; a RAW without its JSN gets a stand-in with
-// its file name, so the browser shows it (and can choose it) instead of falling over
-static cJSON *usrInfo(const char *jsn_path, const char *name){
-    cJSON *info = readJSONFileAsCJSON(jsn_path);
-    if(info) return info;
-    info = cJSON_CreateObject();
-    cJSON_AddStringToObject(info, "id", name);
-    cJSON_AddStringToObject(info, "name", name);
-    cJSON_AddStringToObject(info, "description", "(no description file)");
-    return info;
+static int filebrowser_def_handler(int it_id, int event, void* event_data){
+    return slot_list_handler(true, event);
 }
 
 static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
-    static list_t *file_list;
-    static int currentFile = 0, activeSlot = 0;
-    static cJSON *info = NULL, *cfgData, *slots, *slotObject;
-    char buf[128], *name;      // "/sdcard/usr/<name up to 64 chars>.JSN"
-
-    switch(event){
-        case EV_ENTERED_MENU:
-            file_list = list_create();
-            getFilesInDir(file_list, "/sdcard/usr", ".RAW");
-            // check if sound file pool is empty
-            if(file_list->count == 0){
-                ESP_LOGW("MENU", "No files in usr to browse");
-                list_free(file_list);  
-                return M_SLOT_TYPESELECT;
-            }
-            activeSlot = (int) _state_data;
-            if(file_list->count == 0) break;
-            cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            cfg_open = cfgData;
-            slots = cJSON_GetObjectItem(cfgData, "slots");
-            slotObject = cJSON_GetArrayItem(slots, activeSlot);
-            {
-                const cJSON *slotName = cJSON_GetObjectItemCaseSensitive(slotObject, "name");
-                currentFile = cJSON_IsString(slotName) ?
-                    list_find_element(file_list, (void*)slotName->valuestring, f_compare_strings) : -1;
-            }
-            if(currentFile == -1) currentFile = 0;
-            name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
-            //ESP_LOGI("Menu", "jsn file %s", buf);
-            info = usrInfo(buf, name);
-            //ESP_LOGI("Menu", "JSON String %s", cJSON_Print(info));
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(name, currentFile, file_list->count);
-            break;
-        case EV_TIMER_REPEATING_FAST:
-            if(info)menuTFTAnimateFileBrowser(info);
-            break;
-        case EV_FWD:
-            currentFile++;
-            if(currentFile == file_list->count) currentFile = 0;
-            cJSON_Delete(info);
-            name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
-            info = usrInfo(buf, name);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(name, currentFile, file_list->count);
-            break;
-        case EV_BWD:
-            currentFile--;
-            if(currentFile < 0) currentFile = file_list->count - 1;
-            cJSON_Delete(info);
-            name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, sizeof(buf), "/sdcard/usr/%s.JSN", name);
-            info = usrInfo(buf, name);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            TH_BROWSER(name, currentFile, file_list->count);
-            break;
-        case EV_SHORT_PRESS:
-            name = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, sizeof(buf), "/USR/%s.RAW", name);
-            cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "name", cJSON_CreateString(name));
-            cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
-            //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-            cJSON_Delete(info);
-            cfg_open = NULL;
-            cJSON_Delete(cfgData);
-            list_free(file_list);
-            menuTFTFlushMenuDataRect();
-            return M_SLOT;
-            break;
-        case EV_LONG_PRESS:
-            // back to the Slot menu, the slot unchanged
-            cJSON_Delete(info);
-            info = NULL;
-            cfg_open = NULL;
-            cJSON_Delete(cfgData);
-            list_free(file_list);
-            menuTFTFlushMenuDataRect();
-            return M_SLOT;
-        default:
-            break;
-    }
-    /*   
-    switch(event){
-        case EV_ENTERED_MENU:
-            file_list = list_create();
-            getFilesInDir(file_list, "/sdcard/usr", ".RAW");
-            activeSlot = (int) _state_data;
-            if(file_list->count == 0) break;
-            cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            slots = cJSON_GetObjectItem(cfgData, "slots");
-            currentFile = list_find_element(file_list, (void*)cJSON_GetArrayItem(slots, activeSlot)->valuestring, f_compare_strings);
-            if(currentFile == -1) currentFile = 0;
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = usrInfo(buf, name);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            break;
-        case EV_FWD:
-            currentFile++;
-            if(currentFile == file_list->count) currentFile = 0;
-            cJSON_Delete(info);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = usrInfo(buf, name);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            break;
-        case EV_BWD:
-            currentFile--;
-            if(currentFile < 0) currentFile = file_list->count - 1;
-            cJSON_Delete(info);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/POOL/%s.JSN", id);
-            info = usrInfo(buf, name);
-            parseJSONAudioTags(info);
-            menuTFTPrintFileBrowser(currentFile, file_list->count, info);
-            break;
-        case EV_SHORT_PRESS:
-            cJSON_Delete(info);
-            cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
-            writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-            cJSON_Delete(cfgData);
-            id = (char*)list_get_item(file_list, currentFile)->value;
-            snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
-            if(fileExists(buf) != 0){
-                list_free(file_list);
-                return M_SLOT;
-            }
-            _state_data = calloc(1, strlen(id) + 1);
-            memcpy(_state_data, id, strlen(id));
-            list_free(file_list);
-            return M_SLOT_DECODING;
-            break;
-        case EV_TIMER_REPEATING_FAST:
-            menuTFTAnimateFileBrowser(info);
-            break;
-        default:
-            break;
-    }
-    */
-
-
-    return 0; // remain in current menu
+    return slot_list_handler(false, event);
 }
 
 static int decoding_def_handler(int it_id, int event, void* event_data){
@@ -2979,13 +3038,18 @@ static void load_bank_list(list_t **file_list){
 
 // Preset and Banks: a question in place of the list before something is lost. It starts on
 // No; turning chooses, a press answers, a long press is No.
-static bool ask_open, ask_yes;
-static char ask_text[48], ask_do[24];
+static bool ask_open, ask_yes, ask_note;       // ask_note: only a message, any action closes it
+static char ask_text[48], ask_do[48];
 
 static void ask_show(void){
-    char yes[32];
+    char yes[56];
     snprintf(yes, sizeof(yes), "Yes, %s", ask_do);
     menuTFTPrintLine(3, ask_text, 1);       // rows 3-5: the list's first
+    if(ask_note){
+        menuTFTPrintLine(4, ask_do, 0);
+        TH_BROWSER(ask_text, 0, 0);
+        return;
+    }
     menuTFTPrintChoice(4, "No", !ask_yes);
     menuTFTPrintChoice(5, yes, ask_yes);
     TH_BROWSER(ask_text, ask_yes, 2);
@@ -2995,6 +3059,16 @@ static void ask(const char *what, const char *name, const char *yes){
     snprintf(ask_text, sizeof(ask_text), name[0] ? "%s %s?" : "%s%s?", what, name);
     snprintf(ask_do, sizeof(ask_do), "%s", yes);
     ask_open = true;
+    ask_yes = ask_note = false;
+    menuTFTPrintPresetList(NULL, PRINT_CLEAR);
+    ask_show();
+}
+
+// why something was not done, in place of the list until the next action
+static void ask_tell(const char *what, const char *how){
+    snprintf(ask_text, sizeof(ask_text), "%s", what);
+    snprintf(ask_do, sizeof(ask_do), "%s", how);
+    ask_open = ask_note = true;
     ask_yes = false;
     menuTFTPrintPresetList(NULL, PRINT_CLEAR);
     ask_show();
@@ -3005,6 +3079,11 @@ static int ask_event(int event){
     switch(event){
         case EV_FWD:
         case EV_BWD:
+            if(ask_note){
+                ask_open = false;
+                TH_BROWSER("", 0, 0);
+                return 0;
+            }
             ask_yes = event == EV_FWD;
             ask_show();
             return -1;
@@ -3148,7 +3227,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                     menuTFTSelectPreset(&list_pos, bank, selected);
                                 }else{
                                     fb_state = MS_ERROR;
-                                    ESP_LOGE("PRESET", "Cannot delete current loaded preset.");
+                                    ask_tell("This preset is in use", "Load another one first");
                                 }
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
                                 break;
@@ -3167,7 +3246,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                     snprintf(current_preset_name, sizeof(current_preset_name), "%s", getPresetNameAtIndex(bank, &list_pos));
                                     settings_saved();
                                     print_current_preset();
-                                }
+                                }else ask_tell("Not saved", "The card cannot be written");
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
                                 break;
                             default:
@@ -3325,7 +3404,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                         }else{
                             //currentbank == bank to delete, issue error
                             fb_state = MS_ERROR;
-                            ESP_LOGE("UI", "cannot delete currently loaded bank");
+                            ask_tell("This bank is in use", "Load another one first");
                         }
                         setTimerTopmenuFeedback(250, ui_ev_queue); 
                         break;
@@ -3410,19 +3489,25 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                             //Input valid, build preset, then save to bank
                             preset = buildPreset(buf);
                             addPreset(bank, preset);
-                            if(saveBank(root, current_bank, DELETE_JSON)){
-                                snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
-                                settings_saved();
+                            if(!saveBank(root, current_bank, NO_ACTION)){
+                                cJSON_DeleteItemFromArray(bank, cJSON_GetArraySize(bank) - 1);
+                                menuTFTPrintInputError("The card cannot be written");
+                                free(buf);
+                                break;
                             }
+                            cJSON_Delete(root);
+                            snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
+                            settings_saved();
+                            free(buf);
                             root = NULL;
                             bank = NULL;
                             return M_PRESET_P;
                         }else{
                             //name already used
-                            menuTFTPrintInputError("Name not valid!");
+                            menuTFTPrintInputError("That name is in use");
                         }
                     }else{
-                        ESP_LOGE("PRESET", "Bank == NULL");
+                        menuTFTPrintInputError(bank != NULL ? "The bank is full (30 presets)" : "The bank cannot be read");
                     }
                     break;
                 default:
@@ -3525,7 +3610,50 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+// the slot's sound plays from now on; a screen that names it is drawn again
+static void slot_changed(void){
+    assignAudioFiles();
+    const int id = _ms->active_item->id;
+    if(id == M_SLOT) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+}
+
+int menuSetSlot(const set_slot_t *s){
+    char path[96];
+    if(web_decoding) return SLOT_BUSY;
+    snprintf(path, sizeof(path), s->fs ? "/sdcard/POOL/%s.MP3" : "/sdcard/usr/%s.RAW", s->name);
+    if(!fileExists(path)) return SLOT_NO_SOUND;
+    if(s->fs){
+        snprintf(path, sizeof(path), "/sdcard/RAW/%s.RAW", s->name);
+        const bool raw = fileExists(path) != 0;
+        if(!raw || mp3NeedsConversion(s->name)){
+            if(_ms->active_item->id == M_SLOT_DECODING) return SLOT_BUSY;
+            snprintf(path, sizeof(path), "/RAW/%s.RAW", s->name);
+            if(raw) releaseAudioFile(path);
+            web_slot = *s;
+            web_decoding = true;
+            decodeMP3File(s->name);
+            return SLOT_DECODING;
+        }
+    }
+    if(!slot_store(s->slot, s->fs, s->name)) return SLOT_FAILED;
+    slot_changed();
+    return SLOT_SET;
+}
+
+static void web_slot_decoded(void){
+    char path[96];
+    web_decoding = false;
+    snprintf(path, sizeof(path), "/sdcard/RAW/%s.RAW", web_slot.name);
+    const bool ok = fileExists(path) && slot_store(web_slot.slot, true, web_slot.name);
+    slot_changed();         // (also when it failed: a released file opens again)
+    restAPISlotDecoded(ok);
+}
+
 void menuProcessEvent(int ev, void * ev_data){
+    if(ev == EV_DECODING_DONE && ev_data != NULL && web_decoding){
+        web_slot_decoded();
+        return;
+    }
     menusys_process_ev(_ms, ev, ev_data);
 }
 
@@ -3937,7 +4065,8 @@ void loadParams(cJSON* preset){
     {
         cJSON *matrixParams = cJSON_GetArrayItem(paramObject, i);
         val = cJSON_GetObjectItemCaseSensitive(matrixParams, "amount");
-        matrix[i].amt = atoi(val->valuestring);     
+        const int amt = atoi(val->valuestring);
+        matrix[i].amt = amt > 100 ? 100 : amt < (i < 2 ? 0 : -100) ? (i < 2 ? 0 : -100) : amt;     
         val = cJSON_GetObjectItemCaseSensitive(matrixParams, "destination");
         matrix[i].dst = atoi(val->valuestring);  
         if(matrix[i].dst >= MTX_COUNT) matrix[i].dst = MTX_NONE;
@@ -4112,6 +4241,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
         menusys_item_set_default_cb(_ms, M_CV_CAL, cvcal_def_handler);
         menusys_new_item(_ms, M_SETTINGS);
         menusys_item_set_default_cb(_ms, M_SETTINGS, settings_def_handler);
+            menusys_new_item(_ms, M_SETTINGS_WIFI);
+            menusys_item_set_default_cb(_ms, M_SETTINGS_WIFI, settings_wifi_def_handler);
             menusys_new_item(_ms, M_SETTINGS_INPUT);
             menusys_item_set_default_cb(_ms, M_SETTINGS_INPUT, settings_input_def_handler);
 

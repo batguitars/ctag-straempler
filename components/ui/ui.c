@@ -71,6 +71,11 @@ static void ui_ev_loop(void* pvParams)
                 free(ev.event_data);
                 continue;
             }
+            if(ev.event == EV_SET_SLOT){        // here for the same reason
+                restAPISlotAnswer(menuSetSlot((const set_slot_t *)ev.event_data));
+                free(ev.event_data);
+                continue;
+            }
             switch(ev.event){
                 case EV_ENC1_FWD:
                     menuProcessEvent(EV_FWD, NULL);

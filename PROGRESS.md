@@ -15,6 +15,11 @@ section.
 
 ## On the module
 
+**Codec test finished (2026-12-20, 16:24): passed.** 5 hours, 61 readings, the user's sequencer
+playing (about 91,000 and 164,000 trigger edges): no codec repair, no output stall, no restart;
+late blocks 45, over-budget blocks 30, underruns 9 and long gaps 8, all from before the first
+reading (11:23). The faults came about every 2 h before the AES fix.
+
 **Now (2026-12-20):** the test build of `synth-engines` with the API key form, `moslow` and
 the AES fix is flashed and running, the user's sequencer playing it; a codec
 watch (`state` every 5 min) started at 11:24. Before:
@@ -1283,6 +1288,31 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     to make the write fail in the simulator yet). `state`: `preset_now`, `unsaved`.
   - **A long press is 400 ms** (was 500; the user, 2026-12-20): `UI_LONG_PRESS_MS` in
     `ui_events.h`. CI phase 21; `press:MS` holds the button that long.
+- **UI, second round (2026-12-20, the user: "do 1, 3, 4, 5 and 6"; simulator only so far, CI phases
+  26 and 27, full CI passed):**
+  - **Refusals say why:** deleting the preset or bank in use, New with a name in use or a full bank
+    (30), a preset that could not be written, Slot's lists without sounds.
+  - **Voice page:** a long press lets go of a selected value first, as on the other pages.
+    **Playback Speed** shows tenths, so each click shows.
+  - **Slot > Freesound / User is a list**, by title, with length, author, licence, description and
+    tags of the selected sound below it (was one page per sound).
+  - **Web page: Slot 1 / Slot 2 buttons** for your sounds, after an upload and after a Freesound
+    download: `POST /api/slots?slot=1|2&kind=user|freesound&name=`, `GET /api/slots`. The UI task
+    makes the change (`EV_SET_SLOT`), also in an open Settings page's copy of CONFIG.JSN; a
+    Freesound sound without its RAW is decoded in the background first. Clicked through in Firefox
+    against the simulator.
+  - **CV Matrix:** the destination is chosen in two lists (group, parameter; taken ones name
+    their CV); each row shows its CV live; amounts from -100 %: the CV is turned round (4096 - CV)
+    before any destination sees it, so it works for all of them. CV 1/2 (Pitch CV) stay 0 to
+    100 %. Presets keep their format; firmware from before this reads a negative amount wrongly.
+  - **Names and numbers:** voices, gates and slots are 1 and 2 on the screen, in the readme and on the
+    web page (0 and 1 in the code, the logs, `state` and the files); Sample -> Get, Playmodes ->
+    Play Mode, shorter Delay / External In rows with the page's name, "Flt" for "F.", API Key.
+  - **Settings > SSID lists the networks found** (strongest first, "Type the name" on top); one
+    with a password asks for it. `wifiScanStart/Results/Stop` (wifi.c) pause the attempts to
+    connect. The simulator has a made-up list, so **the real search is untested until flashed**.
+  - **To check on the module:** the search (connected and not, while a sound plays), the CV bars
+    with real CVs' noise, the slot buttons while playing, stacks (`tasks`).
 - **Possible to do (the user, 2026-12-20: the way there is now is enough for now): sample the
   Macro Osc into its slot in one step.** Rec > Source: Output, Start: Gate 0/1 records it already
   (with the voice's effects, the other voice and the delay). Would be built:

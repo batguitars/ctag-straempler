@@ -3,6 +3,9 @@
 // the button held this long is a long press (ui.c); some menus also draw when it has passed
 #define UI_LONG_PRESS_MS 400
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+
 typedef enum{
     EV_ENTERED_MENU = -1,
     EV_NONE = 0x0,
@@ -31,7 +34,8 @@ typedef enum{
     EV_SCREENSAVER_STOP,        // end it, the next encoder input counts (test harness)
     EV_WAVE_READY,              // a voice's play screen waveform is worked out (event_data: the voice)
     EV_SCOPE_READY,             // a Macro Osc voice's live waveform has new sound (event_data: the voice)
-    EV_SET_APIKEY               // the web page sent a Freesound API key (event_data: the key, on the heap)
+    EV_SET_APIKEY,              // the web page sent a Freesound API key (event_data: the key, on the heap)
+    EV_SET_SLOT                 // the web page puts a sound in a slot (event_data: a set_slot_t, on the heap)
 } ui_ev_t;
 
 typedef struct{
@@ -39,6 +43,12 @@ typedef struct{
     void * event_data;
     //struct timeval timestamp;
 } ui_ev_ts_t;
+
+// EV_SET_SLOT: slot 0 or 1, a Freesound sound (its id) or a USR sound (its name)
+typedef struct{
+    int slot, fs;
+    char name[65];
+} set_slot_t;
 
 typedef struct {
     QueueHandle_t ui_evt_queue;

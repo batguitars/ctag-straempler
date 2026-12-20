@@ -29,7 +29,7 @@ and checks:
     trimming to a new file (exact content, markers moved along, its peak file); automatic
     slices on a recording of clicks, each at a click
   - Slice play mode: each trigger plays the next slice of the sound's markers (wrapping),
-    a CV on the matrix destination V0 Slice picks one; each slice sounds at its own pitch
+    a CV on the matrix destination V1 Slice picks one; each slice sounds at its own pitch
   - managing recordings: the web page's sound list and WAV download (USR sounds only),
     Delete (asks first, refused for a sound in a slot), Rename (the slot and markers follow)
   - the button rule (short: open/select, long: one step back), Rec > Monitor, kits
@@ -250,6 +250,35 @@ def walk(run, steps):
         if got != menu or (name and br != name):
             return False, f"after '{cmd}': on {got} (browser {br}), expected {menu}" + (f" ({name})" if name else "")
     return True, ""
+
+
+def turn_to(run, name):
+    """turns the encoder on a list until name is framed; False if it is not there"""
+    res = run.do("state")
+    for _ in range(40):
+        br = (res.states[-1].get("browser") if res and res.states else None) or {}
+        if br.get("name") == name:
+            return True
+        res = run.do("fwd:1 wait:60 state")
+    return False
+
+
+def matrix_set(run, cv, group=None, dest=None, amount=None):
+    """Play > CV Matrix from anywhere: CV cv's destination (group, then dest in its list; only
+    group for "None") and amount (None: left as it is); ends in the main menu on Play"""
+    ok = True
+    run.do(f"tab:play idle bwd:1 press idle fwd:{cv - 1} press idle fwd:2")
+    if group:
+        run.do("press idle")
+        ok = turn_to(run, group)
+        run.do("press idle")
+        if dest:
+            ok = turn_to(run, dest) and ok
+            run.do("press idle")
+    if amount is not None:
+        run.do(f"bwd:1 press fwd:200 bwd:{100 - amount} press" if amount < 100 else "bwd:1 press fwd:200 press")
+    run.do("long idle long idle long idle tab:main idle")
+    return ok
 
 
 def wait_menu(run, menu, secs):
@@ -686,7 +715,7 @@ def main():
     r.do("fwd:2 press fwd:1 press bwd:2")                       # Start: Press -> Gate 0
     r.do("press wait:300 state")                                # armed
     r.do("gate:1=1000 wait:600 state")                          # 2: while the gate is high
-    r.do("fwd:2 press fwd:2 press bwd:2")                       # Start: Gate 0 -> Threshold
+    r.do("fwd:2 press fwd:2 press bwd:2")                       # Start: Gate 1 -> Threshold
     r.do("press wait:1000 press wait:600 state")                # 3: the tone (-12 dB) is above -30 dB
     r.do("fwd:3 press fwd:4 press bwd:3")                       # Threshold -30 -> -6 dB
     r.do("press wait:800 state")                                # stays armed: the tone is below
@@ -951,7 +980,7 @@ def main():
     else:
         check(False, f"the clicks recording and its waveform ({name}, {w})")
 
-    print("== 10: Slice play mode: each trigger plays the next slice; a CV picks one (matrix V0 Slice)")
+    print("== 10: Slice play mode: each trigger plays the next slice; a CV picks one (matrix V1 Slice)")
     # the input: 330, 550, 770, 990 Hz, each 0.2 s and 0.05 s of silence, in a loop
     steps = os.path.join(OUT, "input-steps.wav")
     tones = (330, 550, 770, 990)
@@ -965,12 +994,9 @@ def main():
             v = int(12000 * math.sin(2 * math.pi * tones[k] * j / 44100)) if j < 8820 else 0
             out.append(struct.pack("<hh", v, v))
         f.write(b"".join(out))
-    # Play > Voice 0 > Playmodes (the last row), Mode one step back: Single -> Slice
+    # Play > Voice 1 > Play Mode (the last row), Mode one step back: Single -> Slice
     # (two rows back from the top: the last row is Macro Osc since 2026-12)
     SLICE_MODE = "press idle press idle bwd:2 press idle press bwd:1 press idle long idle long idle long idle"
-    # Play > CV Matrix, CV 3 (row 3): destination V0 Slice (the last; 35 steps past the
-    # destinations rows 1-2 use), amount 100 %
-    CV3_SLICE = "press idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle"
     r = Run(sim, img, "10-slice-mode", audio_in=steps)
     r.do("wait:2500 idle")
     r.do("fwd:3 press idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
@@ -989,7 +1015,8 @@ def main():
     for _ in range(n_sl + 1):                                    # every slice, then the first again
         res = r.do("rec:350 gate:1=250 audio state")
         played.append((res.states[-1]["voices"][0]["slice"] if res and res.states else None))
-    r.do(CV3_SLICE + " state")
+    check(matrix_set(r, 3, "Voice 1", "V1 Slice", 100), "CV 3 set to V1 Slice")
+    r.do("state")
     picked = []
     for k in (2, 0, n_sl - 1, 1):
         res = r.do(f"cv:3={int((k + 0.5) / n_sl * 4095)} rec:350 gate:1=250 audio state")
@@ -1002,7 +1029,7 @@ def main():
     check(st_mode is not None and st_mode["mode"] == "slice" and st_mode["slices"] == n_sl,
           f"voice 0 in Slice mode with the recording's {n_sl} slices ({st_mode})")
     check(played == list(range(n_sl)) + [0], f"each trigger plays the next slice, then the first again ({played})")
-    check([g for _, g in picked] == [k for k, _ in picked], f"a CV on V0 Slice picks the slice ({picked})")
+    check([g for _, g in picked] == [k for k, _ in picked], f"a CV on V1 Slice picks the slice ({picked})")
     d = export(sim, img, "card-10")
     raw = find(d, f"USR/{name}.RAW") if name else None
     if raw and len(a) == n_sl + 1 + 4:
@@ -1139,7 +1166,8 @@ def main():
         ("long idle", "main"),
         ("fwd:4 press idle", "more"),                   # Slot + 4 = More
         ("press idle", "settings"),
-        ("press idle", "settings_input"),               # the SSID
+        ("press idle", "settings_wifi"),                # the SSID: the networks found
+        ("press idle", "settings_input"),               # "Type the name"
         ("fwd:5 press idle", "settings_input"),         # typed a character
         ("long idle", "settings"),                      # cancelled
         ("long idle", "more"),
@@ -1282,7 +1310,7 @@ def main():
     kit = w.get("name") or "?"
     found, where = choose_for_slot(r, 1, "user", kit)
     r.do("tab:play idle press idle bwd:2 press idle press bwd:1 press idle long idle long idle long idle")   # Playmodes: Slice
-    r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:35 press bwd:1 press fwd:100 press long idle long idle")
+    matrix_set(r, 3, "Voice 1", "V1 Slice", 100)
     picked = []
     for k in (2, 0, 1):
         res = r.do(f"cv:3={int((k + 0.5) / 3 * 4095)} rec:350 gate:1=250 audio state")
@@ -1390,7 +1418,7 @@ def main():
             return 0, 0
         return sorted(x[1] for x in rows)[len(rows) // 2], sorted(x[4] for x in rows)[len(rows) // 2]
 
-    # Voice 0's Pitch CV one step back, from V/oct to Semitones
+    # Voice 1's Pitch CV one step back, from V/oct to Semitones
     r.do("tab:play idle press idle fwd:4 press bwd:1 press idle long idle long idle long idle")
     hi1, hi2 = level_at(2), level_at(3)
     r.do("gate:1=off cv:1=off")
@@ -1411,7 +1439,7 @@ def main():
           f"(-6.3 expected; without the filter about 0)")
     check(shown and alive, f"a USR RAW without its JSN shows in the User browser, which goes on past it ({shown}, {alive})")
     check(code == 200 and found and v0.get("speed") is not None,
-          f"a 220 Hz tone in slot 1, Voice 0's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")
+          f"a 220 Hz tone in slot 1, Voice 1's Pitch CV on V/oct ({code}, {where or 'chosen'}, speed {v0.get('speed')})")
     check(waves[:1] == [True], f"the play screen shows voct_tone's waveform (voices' waveforms {waves})")
     check(15 < cents(before[2], before[1]) - 1200 < 35,
           f"uncalibrated, this module's octave is about 24 cents too wide ({cents(before[2], before[1]) - 1200:+.1f} cents)")
@@ -1452,16 +1480,14 @@ def main():
           f"three card read errors: reopened each time, the tone plays on ({rd.get('read_errors')} errors, "
           f"{rd.get('reopens')} reopens, last result {rd.get('last_fr')}; {fq[0].split(' from_ms')[0] if fq else 'no freq'})")
 
-    print("== 18: voice 2's filter width follows its own matrix destination (V1 F. Width)")
+    print("== 18: voice 2's filter width follows its own matrix destination (V2 Flt Width)")
     r = Run(sim, img, "18-v1-width")
     r.do("wait:4000 idle")
     code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
-    # voice 2: Filter Active on; matrix row 3 (CV 3): V1 F. Width (24, 22 steps past the
-    # two destinations rows 1-2 use), 100 %
+    # voice 2: Filter Active on; CV 3: V2 Flt Width, 100 %
     r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle long idle long idle long idle")
-    r.do("tab:play idle bwd:1 press idle fwd:2 press fwd:2 press fwd:22 press bwd:1 press fwd:100 press "
-         "long idle long idle long idle long idle")
+    matrix_set(r, 3, "Voice 2", "V2 Flt Width", 100)
     r.do("gate:2=on wait:500")
     lv = []
     for v in (0, 2048):
@@ -1471,7 +1497,7 @@ def main():
     r.do("gate:2=off cv:3=off")
     r.finish()
     check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
-          f"CV 3 on V1 F. Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V0 F. Width "
+          f"CV 3 on V2 Flt Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V1 Flt Width "
           f"before, so stayed the same)")
 
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
@@ -1482,7 +1508,7 @@ def main():
     # each menu visit releases the gate first: a sounding Macro Osc voice redraws its live
     # waveform on the play screen, so "idle" (the screen still for 300 ms) waits till it stops
     REL = "gate:1=off"
-    MO = REL + " tab:play idle press idle bwd:1 press idle"   # Voice 0 > Macro Osc (the last row)
+    MO = REL + " tab:play idle press idle bwd:1 press idle"   # Voice 1 > Macro Osc (the last row)
     BACK = "long idle long idle long idle"
     VOCT = REL + " tab:play idle press idle fwd:4 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
     PCV_OFF = REL + " tab:play idle press idle fwd:4 press bwd:2 press idle " + BACK
@@ -1600,16 +1626,6 @@ def main():
     r.do("wait:4000 idle")
     ON = "gate:{0}=off wait:100 gate:{0}=on wait:300"
 
-    def matrix(steps, amount=None):
-        """CV 3's row: its destination steps further on (rows 1 and 2 hold two of them), its
-        amount (None: left as it is)"""
-        cmd = "gate:1=off gate:2=off tab:play idle bwd:1 press idle fwd:2 press fwd:2"
-        if steps:
-            cmd += f" press fwd:{steps} press"
-        if amount is not None:
-            cmd += " bwd:1 press fwd:100" + (f" bwd:{100 - amount}" if amount < 100 else "") + " press"
-        r.do(cmd + " long idle long idle long idle long idle")
-
     def macro(v, cmd):
         res = r.do(cmd + " state")
         vo = (res.states[-1].get("voices") or [{}, {}])[v] if res and res.states else {}
@@ -1624,17 +1640,18 @@ def main():
     r.do(f"{MO} press fwd:1 press {BACK}")                  # voice 0: Macro Osc (Virtual Analog, 50 %)
     got = {}
     sounds_of = {}
-    matrix(37, 100)                                      # CV 3: V0 Harmonics
+    MO1 = "Voice 1: Macro Osc"
     for i, what in enumerate(("harmonics", "timbre", "morph", "decay")):
-        if i:
-            matrix(1)                                       # the next destination
+        matrix_set(r, 3, MO1, "V1 " + ("MO Decay" if what == "decay" else what.capitalize()), None if i else 100)
         got[what] = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get(what, -1) for cv in (0, 1536, 2048, 2560, 4095)]
         sounds_of[what] = [loud(f"cv:3={cv}") for cv in (0, 4095)]
         others = macro(0, f"cv:3=4095 {ON.format(1)}")[0]
         got[what].append(all(abs(others.get(k, -1) - 0.5) < 0.001 for k in ("harmonics", "timbre", "morph", "decay") if k != what))
-    matrix(0, 50)
+    matrix_set(r, 3, amount=50)
     half = macro(0, f"cv:3=3072 {ON.format(1)}")[0].get("decay", -1)      # +0.5 of full scale, 50 %: +25 %
-    matrix(1, 100)                                          # V0 Model
+    matrix_set(r, 3, amount=-50)                            # the CV turned round: -25 %
+    neg = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get("decay", -1) for cv in (3072, 2048, 0)]
+    matrix_set(r, 3, MO1, "V1 Model", 100)
     at = lambda n: 2048 + round(n * 2048 / 23)              # n models up
     first = macro(0, f"cv:3={at(3)} {ON.format(1)} wait:700")        # Virtual Analog (8) + 3: Granular
     held = macro(0, f"cv:3={at(-1)} wait:300")              # the CV moves, no trigger: still Granular
@@ -1649,7 +1666,7 @@ def main():
     loaded = macro(0, f"tab:main cv:3={at(3)} {ON.format(1)}")[0].get("model")
     # voice 1's own (the last destination): voice 0's model stays the menu's
     r.do(f"gate:1=off tab:play idle fwd:1 press idle bwd:1 press idle press fwd:1 press {BACK}")
-    matrix(5)
+    matrix_set(r, 3, "Voice 2: Macro Osc", "V2 Model")
     v1 = macro(1, f"cv:3={at(3)} {ON.format(2)}")
     v0 = macro(0, ON.format(1))[0].get("model")
     r.do("gate:1=off gate:2=off cv:3=off")
@@ -1658,17 +1675,19 @@ def main():
     want = [0.0, 0.25, 0.5, 0.75, 1.0]
     for what, g in got.items():
         check(all(abs(a - b) < 0.001 for a, b in zip(g, want)) and g[5],
-              f"CV 3 on V0 {what}: -/0/+ around the menu's 50 %, limited, the others unmoved ({g})")
+              f"CV 3 on V1 {what}: -/0/+ around the menu's 50 %, limited, the others unmoved ({g})")
     differ = [w for w, (a, b) in sounds_of.items() if a and b and max(a) > 100 and max(b) > 100 and a != b]
     check(len(differ) == 4, f"each of them changes the sound ({differ})")
     check(abs(half - 0.75) < 0.001, f"amount 50 %: half as far ({half})")
+    check(all(abs(a - b) < 0.001 for a, b in zip(neg, (0.25, 0.5, 1.0))),
+          f"amount -50 %: as far the other way, the middle stays ({neg})")
     check(first[0].get("model") == 11 and first[1] == "Granular",
-          f"a CV on V0 Model: 3 models up, the play screen names it ({first[0].get('model')}, {first[1]!r})")
+          f"a CV on V1 Model: 3 models up, the play screen names it ({first[0].get('model')}, {first[1]!r})")
     check(held[0].get("model") == 11 and struck[0].get("model") == 7 and struck[1] == "Chiptune",
           f"the model changes only at a trigger ({held[0].get('model')}, then {struck[0].get('model')} {struck[1]!r})")
     check(ends == [0, 23, 8], f"its ends and middle: the first, the last and the menu's model ({ends})")
     check(reset == 8 and loaded == 11, f"a preset keeps it (after Reset {reset}, loaded {loaded})")
-    check(v1[0].get("model") == 11 and v0 == 8, f"V1 Model moves voice 1 only ({v1[0].get('model')}, voice 0 {v0})")
+    check(v1[0].get("model") == 11 and v0 == 8, f"V2 Model moves voice 2 only ({v1[0].get('model')}, voice 1 {v0})")
 
     print("== 21: the menus: a quick second press in Presets and Banks; Trig Type left by a long press")
     r = Run(sim, img, "21-menus")
@@ -1734,7 +1753,7 @@ def main():
         r.do("long idle")
     t0, t1 = titles["voice", 0][0], titles["voice", 1][0]
     same = all(titles[k][0] == (t1 if k[1] else t0) and titles[k][1] for k in titles)
-    plain = area("tab:play idle bwd:2 press idle press idle", *TITLE)           # Delay: no voice
+    plain = area("tab:play idle bwd:2 press idle press idle", *TITLE)           # Delay: its own title
 
     def play_names():
         res = r.do("tab:main idle wait:2500 state")
@@ -1750,7 +1769,7 @@ def main():
     check(t0 and t1 and t0 != t1 and any(t0) and same,
           "each page of a voice says which: Voice, Filter, ADSR, Playmodes, Macro Osc, also after its first value turns "
           f"({[k for k in titles if not titles[k][1] or titles[k][0] != (t1 if k[1] else t0)]})")
-    check(plain is not None and not any(plain), "the Delay page names no voice")
+    check(plain is not None and any(plain) and plain not in (t0, t1), "the Delay page has a title of its own")
     check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
           f"the play screen names the sounds: a Freesound title, a file's name ({names})")
 
@@ -1821,9 +1840,10 @@ def main():
     r.do("wait:4000 idle")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
     r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
-    MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press"                # CV 3's destination, selected
-    # V0 Harmonics at 100 %: applied by the press (the page is left by long presses)
-    r.do(f"cv:3=4095 {MTX_AT} fwd:37 press bwd:1 press fwd:100 press idle tab:main gate:1=on wait:400")
+    MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press idle"           # CV 3's destination: the groups
+    r.do("cv:3=4095")
+    matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Harmonics", 100)
+    r.do("gate:1=on wait:400")
 
     def plays(cmd):
         """what voice 0's Macro Osc plays of Harmonics and Timbre"""
@@ -1832,20 +1852,28 @@ def main():
         return round(mo.get("harmonics", -1), 2), round(mo.get("timbre", -1), 2)
 
     start = plays("wait:100")
-    turning = plays(f"{MTX_AT} fwd:1")                  # Timbre shown, Harmonics still plays
+    turning = plays(f"{MTX_AT} press idle fwd:1")       # the list on Harmonics: Timbre framed, Harmonics plays
     pressed = plays("press")
-    far = plays("press bwd:20")                         # on past many: Timbre still plays
-    undone = plays("long")                              # back to Timbre
+    far = plays("press idle press idle fwd:2")          # on past others: Timbre still plays
+    undone = plays("long idle long idle")               # the groups, then the page: nothing changed
     again = plays("tab:main wait:200")
-    kept = plays(f"{MTX_AT} press")                     # selected and released unturned: the same
-    none = plays("press bwd:60 press")                  # None
+    kept = plays(f"{MTX_AT} press idle press")          # chosen again: the same
+    taken = r.do(f"tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:2 press idle fwd:1 press idle state")
+    st_taken = taken.states[-1] if taken and taken.states else {}
+    r.do("tab:main")
+    none = plays(f"{MTX_AT} bwd:2 press")               # None
+    # the page draws each CV's bar, and again when the CV moves
+    bar = [area(f"{c} wait:600", 55, 75, 104, 105) for c in ("cv:3=0", "cv:3=0", "cv:3=3000")]
     r.do("gate:1=off cv:3=off")
     r.finish()
     H, T, N = (1.0, 0.5), (0.5, 1.0), (0.5, 0.5)
     check(start == H and turning == H and pressed == T,
-          f"V0 Harmonics plays on while V0 Timbre is turned to, which the press applies ({start}, {turning}, {pressed})")
+          f"V1 Harmonics plays on while V1 Timbre is turned to, which the press applies ({start}, {turning}, {pressed})")
     check((far, undone, again, kept) == (T,) * 4,
-          f"a long press puts the old destination back ({far}, {undone}, {again}, {kept})")
+          f"a long press keeps the old destination ({far}, {undone}, {again}, {kept})")
+    check((st_taken.get("browser") or {}).get("name") == "V1 Timbre",
+          f"a destination another CV has is not taken ({st_taken.get('browser')})")
+    check(None not in bar and bar[0] == bar[1] != bar[2], "CV Matrix shows the live CV")
     check(none == N, f"None applied by the press ends it ({none})")
 
     print("== 25: the * at the preset's name: settings changed since it was loaded or saved")
@@ -1873,8 +1901,8 @@ def main():
             ("voice", VOL.format("bwd:2"), VOL.format("fwd:2")),
             ("delay", "tab:play idle bwd:2 press idle press idle fwd:4 press fwd:1 press idle",
                       "tab:play idle bwd:2 press idle press idle fwd:4 press bwd:1 press idle"),
-            ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press fwd:3 press idle",
-                       "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press bwd:3 press idle")):
+            ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:1 press idle press idle",
+                       "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle bwd:1 press idle")):
         seen[what] = (preset_now(there)[1], preset_now(back)[1])
     changed = preset_now(VOL.format("bwd:2"))
     look_changed = star_drawn("")
@@ -1904,6 +1932,123 @@ def main():
     check(refused[1] is True and new == ("1", False) and twice == ("1", True) and other == (name, False),
           f"New and Save make the preset the one in use; a refused name does not ({new}, {twice}, {other})")
     check(boot == (name, False), f"after a restart: the same preset, nothing unsaved ({boot})")
+
+    print("== 26: messages when something is refused, the sound list of Slot, slots set from the web page")
+    r = Run(sim, img, "26-slots")
+    r.do("wait:4000 idle")
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def shown(cmd):
+        return (last(cmd).get("browser") or {}).get("name")
+    r.do(f"{PRE} press idle press idle wait:1200")                                  # Load the first
+    inuse = shown(f"{PRE} fwd:3 press idle press idle")                               # Delete it
+    back = shown("fwd:1 idle")
+    still = last("long idle long idle")
+    # Playback Speed: every click shows; a long press lets go of the value, then leaves
+    SPEED = (150, 98, 320, 115)
+    page = last("tab:play idle press idle fwd:5 press idle").get("menu_name")
+    steps = [area(c, *SPEED) for c in ("", "bwd:1 idle", "bwd:1 idle", "fwd:2 idle")]
+    one = last("long idle").get("menu_name")
+    two = last("long idle").get("menu_name")
+    check(inuse == "This preset is in use" and back == "" and still.get("preset_now") == name,
+          f"deleting the preset in use says why not ({inuse!r}, {back!r})")
+    check(page == "voice" and None not in steps and len(set(steps[:3])) == 3 and steps[3] == steps[0],
+          "Playback Speed shows each step")
+    check((one, two) == ("voice", "play"), f"a long press on Voice releases the value first ({one}, {two})")
+
+    # the web page's calls
+    code0, web0 = web_json("GET", "/api/slots")
+    code, body = web("PUT", "/drop_sample", tone_raw(440, 0.5), {"Name": "ci_slot"})
+    put = web_json("POST", "/api/slots?slot=2&kind=user&name=ci_slot")
+    at_once = last("idle").get("slots", [{}, {}])[1]
+    bad = [web("POST", "/api/slots?" + q)[0] for q in
+           ("slot=3&kind=user&name=ci_slot", "slot=1&kind=user&name=..%2FCONFIG", "slot=1&kind=x&name=ci_slot",
+            "slot=1&kind=freesound&name=12ab", "slot=1", "slot=1&kind=user&name=nope", "slot=1&kind=freesound&name=424242")]
+    r.do("gate:2=off wait:100 gate:2=on rec:300 audio gate:2=off")
+    slot_audio = r.audio()
+    # while Settings holds CONFIG.JSN, and a Freesound sound that has to be decoded first
+    r.do("tab:more idle press idle rm:/RAW/578526.RAW")
+    dec = web_json("POST", "/api/slots?slot=1&kind=freesound&name=578526")
+    busy = web("POST", "/api/slots?slot=1&kind=user&name=ci_slot")[0] if dec[1] and dec[1].get("decoding") else None
+    for _ in range(150):
+        time.sleep(0.2)
+        code1, web1 = web_json("GET", "/api/slots")
+        if web1 and not web1.get("decoding"):
+            break
+    r.do("long idle long idle")                                                     # Settings writes it back
+    after = last("idle").get("slots", [{}, {}])
+    # the list: by title, on the slot's sound; the user's sounds
+    fs_list = last("tab:slot idle press idle press wait:800").get("browser") or {}
+    r.do("long idle")
+    shown_list = last("press idle fwd:1 press wait:800").get("browser") or {}
+    r.do("long idle long idle long idle")
+    r.finish()
+    check(code0 == 200 and len((web0 or {}).get("slots", [])) == 2 and web0.get("decoding") is False,
+          f"GET /api/slots names the two slots' sounds ({code0}, {web0})")
+    check(put == (200, {"decoding": False}) and at_once == {"name": "ci_slot", "file": "/USR/ci_slot.RAW"},
+          f"a sound put in slot 2 from the web page is there at once ({put}, {at_once})")
+    check(bool(slot_audio) and sounds(slot_audio[0]), "and voice 2 plays it")
+    check(bad == [400] * 5 + [404] * 2, f"unusable requests are refused ({bad})")
+    check(dec == (200, {"decoding": True}) and busy in (200, 409) and web1 and not web1.get("failed"),
+          f"a Freesound sound without its RAW is decoded first ({dec}, {busy}, {web1})")
+    check(after[0].get("file") == "/RAW/578526.RAW" and after[1].get("name") == "ci_slot",
+          f"leaving Settings does not undo it ({after})")
+    check(fs_list.get("name") == "578526" and shown_list.get("count", 0) >= 1,
+          f"Slot's lists open, on the slot's sound ({fs_list}, {shown_list})")
+
+    # no sounds at all: said, not silently back
+    d = export(sim, img, "card-26")
+    r = Run(sim, img, "26-empty")
+    r.do("wait:4000 idle")
+    usr = find(d, "USR")
+    for f in sorted(os.listdir(usr)) if usr else []:
+        if f.upper().endswith(".RAW"):
+            r.do(f"rm:/USR/{f}")
+    empty = last("tab:slot idle press idle fwd:1 press wait:800")
+    empty_back = last("press idle").get("menu_name")
+    r.finish()
+    check(empty.get("menu_name") == "slot_user" and (empty.get("browser") or {}).get("count") == 0 and empty_back == "slot",
+          f"User without sounds says so ({empty.get('menu_name')}, {empty.get('browser')}, {empty_back})")
+
+    print("== 27: a negative amount in a preset; Settings > SSID: the networks found")
+    r = Run(sim, img, "27-wifi")
+    r.do("wait:4000 idle")
+    r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
+    r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")        # voice 1: Macro Osc
+    matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Timbre", -50)
+
+    def timbre(cmd):
+        mo = last(f"gate:1=off tab:main {cmd} cv:3=4095 gate:1=on wait:400")["voices"][0].get("macro") or {}
+        return round(mo.get("timbre", -1), 2)
+    set_to = timbre("")
+    r.do(f"gate:1=off {PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")  # Save over the first
+    r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
+    r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")
+    no_cv = timbre("")
+    r.do(f"gate:1=off {PRE} press idle press idle wait:1200")                        # Load
+    loaded = timbre("")
+    r.do("gate:1=off cv:3=off")
+    before = last("tab:more idle press idle")
+    searching = last("press idle")
+    found = last("wait:1600 fwd:1 idle")
+    asks = last("press idle").get("menu_name")                                      # its password
+    typed = last("press fwd:1 press bwd:200 press idle").get("menu_name")            # two characters, "="
+    opened = last("press idle wait:1600 fwd:2 idle press idle")                     # an open one: no password
+    back = last("press idle long idle").get("menu_name")                             # left while searching
+    r.do("long idle tab:main idle")
+    r.finish()
+    cfg = json.load(open(find(export(sim, img, "card-27"), "CONFIG.JSN")))["settings"]
+    check((set_to, no_cv, loaded) == (0, 0.5, 0), f"a negative amount is kept in a preset ({set_to}, {no_cv}, {loaded})")
+    names = [(x.get("browser") or {}).get("name") for x in (searching, found)]
+    check(before.get("menu_name") == "settings" and names == ["Type the name", "SimNet"] and
+          (found.get("browser") or {}).get("count") == 4, f"SSID lists the networks found ({names})")
+    check(asks == "settings_input" and typed == "settings", f"one with a password asks for it ({asks}, {typed})")
+    check(opened.get("menu_name") == "settings" and back == "settings" and
+          cfg["ssid"] == "Cafe (guests)" and cfg["passwd"] == "",
+          f"an open one is taken as it is and saved on leaving ({opened.get('menu_name')}, {back}, {cfg['ssid']!r})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

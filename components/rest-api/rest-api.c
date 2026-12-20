@@ -674,6 +674,86 @@ static const httpd_uri_t uri_sounds      = { .uri = "/api/sounds",            .m
 static const httpd_uri_t uri_sound_wav   = { .uri = "/api/sounds/wav",        .method = HTTP_GET,    .handler = sound_wav_handler };
 static const httpd_uri_t uri_logo_delete = { .uri = "/api/bootlogo",          .method = HTTP_DELETE, .handler = logo_delete_handler };
 
+// ---- the slots: the sound each voice plays, set from the page ----
+static SemaphoreHandle_t slot_answered = NULL;  // given by the UI task
+static volatile int slot_answer;
+static volatile bool slot_decoding = false, slot_decode_failed = false;
+
+void restAPISlotAnswer(int result){
+    slot_answer = result;
+    slot_decoding = result == SLOT_DECODING || (result == SLOT_BUSY && slot_decoding);
+    xSemaphoreGive(slot_answered);
+}
+
+void restAPISlotDecoded(bool ok){
+    slot_decode_failed = !ok;
+    slot_decoding = false;
+}
+
+// GET /api/slots -> {"slots":[name, name], "decoding":bool, "failed":bool}
+static esp_err_t slots_handler(httpd_req_t *req){
+    cJSON *o = cJSON_CreateObject(), *cfg = NULL;
+    cJSON_AddBoolToObject(o, "decoding", slot_decoding);
+    cJSON_AddBoolToObject(o, "failed", slot_decode_failed);
+    // the UI task may be writing the file just now: once more then
+    for(int i = 0; i < 3 && cfg == NULL; i++){
+        if(i) vTaskDelay(pdMS_TO_TICKS(100));
+        cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    }
+    cJSON *a = cJSON_AddArrayToObject(o, "slots");
+    const cJSON *slot;
+    cJSON_ArrayForEach(slot, cJSON_GetObjectItemCaseSensitive(cfg, "slots")){
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(slot, "name");
+        cJSON_AddItemToArray(a, cJSON_CreateString(cJSON_IsString(name) ? name->valuestring : ""));
+    }
+    cJSON_Delete(cfg);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+// POST /api/slots?slot=1|2&kind=user|freesound&name=N -> {"decoding":bool}: true if a
+// Freesound sound has to be decoded first; GET /api/slots says when that is done
+static esp_err_t slot_set_handler(httpd_req_t *req){
+    char n[4], kind[12];
+    set_slot_t *s = calloc(1, sizeof(*s));
+    if(s == NULL) return send_error_json(req, "500 Internal Server Error", "out of memory");
+    bool ok = get_query_param(req, "slot", n, sizeof(n)) && (strcmp(n, "1") == 0 || strcmp(n, "2") == 0) &&
+              get_query_param(req, "kind", kind, sizeof(kind)) &&
+              (strcmp(kind, "user") == 0 || strcmp(kind, "freesound") == 0) &&
+              get_query_param(req, "name", s->name, sizeof(s->name)) && usr_name_ok(s->name);
+    if(ok){
+        s->slot = n[0] - '1';
+        s->fs = kind[0] == 'f';
+        if(s->fs && (strspn(s->name, "0123456789") != strlen(s->name) || strlen(s->name) > 12)) ok = false;
+    }
+    if(!ok){
+        free(s);
+        return send_error_json(req, "400 Bad Request", "needs slot=1 or 2, kind=user or freesound, and a sound's name");
+    }
+    ui_ev_ts_t ev = {.event = EV_SET_SLOT, .event_data = s};    // the UI task frees it
+    xSemaphoreTake(slot_answered, 0);   // an answer that came too late for an earlier request
+    slot_decode_failed = false;
+    if(xQueueSend(ui_ev_queue, &ev, pdMS_TO_TICKS(2000)) != pdTRUE){
+        free(s);
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    }
+    if(xSemaphoreTake(slot_answered, pdMS_TO_TICKS(10000)) != pdTRUE)
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    switch(slot_answer){
+        case SLOT_NO_SOUND: return send_error_json(req, "404 Not Found", "no such sound on the module");
+        case SLOT_FAILED:   return send_error_json(req, "500 Internal Server Error", "cannot write to the card");
+        case SLOT_BUSY:     return send_error_json(req, "409 Conflict", "the module is decoding another sound, try again soon");
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "decoding", slot_answer == SLOT_DECODING);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+static const httpd_uri_t uri_slots_get   = { .uri = "/api/slots",             .method = HTTP_GET,    .handler = slots_handler };
+static const httpd_uri_t uri_slots_post  = { .uri = "/api/slots",             .method = HTTP_POST,   .handler = slot_set_handler };
+
 static httpd_handle_t start_webserver(void){
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 4096*3;    // freesound searches run TLS in the server task
@@ -700,6 +780,8 @@ static httpd_handle_t start_webserver(void){
         httpd_register_uri_handler(server, &uri_logo_delete);
         httpd_register_uri_handler(server, &uri_sounds);
         httpd_register_uri_handler(server, &uri_sound_wav);
+        httpd_register_uri_handler(server, &uri_slots_get);
+        httpd_register_uri_handler(server, &uri_slots_post);
         httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
         return server;
     }
@@ -711,6 +793,7 @@ static httpd_handle_t start_webserver(void){
 void startRestAPI(QueueHandle_t queueui){
     ui_ev_queue = queueui;
     key_stored = xSemaphoreCreateBinary();
+    slot_answered = xSemaphoreCreateBinary();
     start_webserver();
 }
 
