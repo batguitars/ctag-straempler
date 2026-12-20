@@ -1,5 +1,8 @@
 #pragma once
 
+// the button held this long is a long press (ui.c); some menus also draw when it has passed
+#define UI_LONG_PRESS_MS 400
+
 typedef enum{
     EV_ENTERED_MENU = -1,
     EV_NONE = 0x0,

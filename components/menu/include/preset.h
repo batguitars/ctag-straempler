@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 
 #include "audio_types.h"
 #include "fileio.h"
@@ -28,7 +29,7 @@ void initBank(char* fileName);
  * @param root          root JSON object
  * @param fileName      name of bank
  */
-void saveBank(cJSON* root, char* fileName, preset_action_t action);
+bool saveBank(cJSON* root, char* fileName, preset_action_t action);
 
 /**
  * @brief deletes bank file

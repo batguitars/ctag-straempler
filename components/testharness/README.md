@@ -72,7 +72,7 @@ At start the harness says `TH> ready`.
 
 Unknown commands answer `TH> err unknown command '...'`. The encoder commands post the
 same events into the UI queue as the encoder's GPIO driver, with the timing the UI loop
-expects (button edges at least 120 ms apart, 500 ms for a long press).
+expects (button edges at least 120 ms apart, 400 ms for a long press; `press:MS` holds it MS).
 
 `state` reports the active menu (`menu`, `menu_name`), the main menu's `tab` (0 Play .. 5 More), WiFi, the slots' files, bank,
 preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/

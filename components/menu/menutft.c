@@ -1619,6 +1619,20 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
     playViewDraw(1);
 }
 
+void menuTFTPrintPlayPreset(const char *name, int unsaved){
+    char s[32];
+    snprintf(s, sizeof(s), "Preset: %s%s", name, unsaved ? "*" : "");
+    TFT_saveClipWin();
+    TFT_resetclipwin();
+    const int y = _height - TFT_getfontheight() - 1;
+    TFT_fillRect(0, y, _width, TFT_getfontheight() + 1, TFT_BLACK);
+    _bg = TFT_BLACK;
+    _fg = TFT_LIGHTGREY;
+    TFT_print(s, 10, y);
+    _fg = TFT_WHITE;
+    TFT_restoreClipWin();
+}
+
 void menuTFTPrintCurrentPresetSettings(char* title, char* data){
     char buf[32];
     strcpy(buf, title);

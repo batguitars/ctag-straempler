@@ -143,19 +143,21 @@ void initBank(char* fileName){
     ESP_LOGI("UI", "Successfully stored preset.");
 }
 
-void saveBank(cJSON* root, char* fileName, preset_action_t action){
+bool saveBank(cJSON* root, char* fileName, preset_action_t action){     // false: not written
+    bool ok = false;
     //ESP_LOGI("PRESET", "Saving bank to %s...", fileName);
     char fn[32];
     char* buf;
     buf = cJSON_PrintUnformatted(root);
     if( buf != NULL){   
         sprintf(fn, "/sdcard/banks/%s.JSN", fileName);
-        writeJSONFile(fn, buf);
+        ok = writeJSONFile(fn, buf);
         free(buf);
     }else{
         ESP_LOGE("PRESET", "JSON char array is NULL");
     }
     if(action == DELETE_JSON)cJSON_Delete(root);    // (also when it could not be printed)
+    return ok;
 }
 
 int deleteBank(const char* fileName){

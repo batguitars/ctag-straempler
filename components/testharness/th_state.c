@@ -117,6 +117,8 @@ char *th_state_json(void)
     cJSON_AddStringToObject(root, "menu_name",
                             id >= M_MAIN && id <= M_MACRO_OSC ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
+    cJSON_AddStringToObject(root, "preset_now", menuPresetName());
+    cJSON_AddBoolToObject(root, "unsaved", menuPresetUnsaved() != 0);
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
 

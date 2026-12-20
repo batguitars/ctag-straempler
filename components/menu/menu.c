@@ -89,6 +89,28 @@ static matrix_event_t matrix_event;
 #define PRESET_NAME_SZ 13
 static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
+// the settings as last loaded or saved: while they differ, the preset's name carries a *
+static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[8]; } saved_settings;
+
+static void settings_saved(void){
+    memcpy(saved_settings.data, data, sizeof(data));
+    memcpy(&saved_settings.effects, &effectData, sizeof(effectData));
+    memcpy(saved_settings.matrix, matrix, sizeof(matrix));
+}
+
+int menuPresetUnsaved(void){
+    return memcmp(saved_settings.data, data, sizeof(data)) != 0 ||
+           memcmp(&saved_settings.effects, &effectData, sizeof(effectData)) != 0 ||
+           memcmp(saved_settings.matrix, matrix, sizeof(matrix)) != 0;
+}
+
+const char *menuPresetName(void){ return current_preset_name; }
+
+static void print_current_preset(void){
+    char s[PRESET_NAME_SZ + 2];
+    snprintf(s, sizeof(s), "%s%s", current_preset_name, menuPresetUnsaved() ? "*" : "");
+    menuTFTPrintCurrentPresetSettings("Current preset: ", s);
+}
 static int current_fb_pos = 0;
 static int tz_index = 0;   // see timezoneLabel()
 static int ss_index = 0;   // see screensaverLabel()
@@ -148,6 +170,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             if(!main_shown) break;                  // initMenu: the boot logo stays (menuShowMain)
             menuTFTSelectMainMenu(main_tab, 0);
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
+            menuTFTPrintPlayPreset(current_preset_name, menuPresetUnsaved());
             playViewRefresh();                      // a slot may have changed
             break;
         case EV_WAVE_READY:
@@ -2938,7 +2961,7 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
 }
 
 // The lists of presets and banks are read when the long-press timer of the press that opened
-// the page ends (500 ms), or by a press that comes before it.
+// the page ends (UI_LONG_PRESS_MS), or by a press that comes before it.
 static void load_preset_list(cJSON **root, cJSON **bank){
     if(*root != NULL) return;
     *root = getBankRoot(current_bank);
@@ -3021,7 +3044,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
             current_fb_pos = 0;
             menuTFTPrintMenuHSpaced(preset_choices, &n_preset_choices);
             menuTFTSelectMenuItemHSpaced(&menu_state_current, selected, preset_choices, &n_preset_choices);
-            menuTFTPrintCurrentPresetSettings("Current preset: ", current_preset_name);
+            print_current_preset();
             break;
         case EV_TIMER_COMPLETE:
             load_preset_list(&root, &bank);
@@ -3076,6 +3099,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                     current_fb_pos = menu_state_current;
                     //Reset current settings
                     initParams();
+                    print_current_preset();     // its * : no longer what the preset holds
                     //Display feedback
                     fb_state = MS_SUCCESS;
                     setTimerTopmenuFeedback(250, ui_ev_queue);
@@ -3099,7 +3123,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                 //Display feedback
                                 fb_state = MS_SUCCESS;
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
-                                menuTFTPrintCurrentPresetSettings("Current preset: ", current_preset_name);  
+                                print_current_preset();  
                                 break;
                             case M_PRESET_DELETE:
                                 //Delete preset from bank
@@ -3137,10 +3161,13 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                 //Save current settings to preset at index list_pos
                                 cJSON* preset = buildPreset(getPresetNameAtIndex(bank, &list_pos));
                                 cJSON_ReplaceItemInArray(bank, list_pos, preset);
-                                //Display feedback
-                                fb_state = MS_SUCCESS;
                                 //Save bank file
-                                saveBank(root, current_bank, NO_ACTION); 
+                                fb_state = saveBank(root, current_bank, NO_ACTION) ? MS_SUCCESS : MS_ERROR;
+                                if(fb_state == MS_SUCCESS){     // the one in use now, as after New
+                                    snprintf(current_preset_name, sizeof(current_preset_name), "%s", getPresetNameAtIndex(bank, &list_pos));
+                                    settings_saved();
+                                    print_current_preset();
+                                }
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
                                 break;
                             default:
@@ -3377,14 +3404,16 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                     name[pos] = '\0';
                     buf = calloc(strlen(name) + 1, 1);
                     strcpy(buf, name);
-                    snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
                     //Check if input is valid -> preset with same name already exists
                     if(bank != NULL && cJSON_GetArraySize(bank) < MAX_PRESET_COUNT){
                         if(validatePresetNameInput(buf, bank)){
                             //Input valid, build preset, then save to bank
                             preset = buildPreset(buf);
                             addPreset(bank, preset);
-                            saveBank(root, current_bank, DELETE_JSON);
+                            if(saveBank(root, current_bank, DELETE_JSON)){
+                                snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
+                                settings_saved();
+                            }
                             root = NULL;
                             bank = NULL;
                             return M_PRESET_P;
@@ -3932,6 +3961,7 @@ void loadParams(cJSON* preset){
         xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
     }
 
+    settings_saved();
     //ESP_LOGI("UI", "Successfully loaded preset data");
 }
 
@@ -3991,6 +4021,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     playViewInit(ev_queue);
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     for(int i = 0; i < 2; i++) macroDefaults(&data[i].macro);
+    settings_saved();       // the defaults, when there is no preset to load
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();

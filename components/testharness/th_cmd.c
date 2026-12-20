@@ -83,7 +83,7 @@ static void post(ui_ev_t event)
 }
 
 /* the UI loop (ui.c) ignores button edges less than 120 ms apart and reports a long press
- * when the button is held for 500 ms */
+ * when the button is held for UI_LONG_PRESS_MS */
 static int64_t last_press_us;
 
 /* Encoder commands first end the screensaver: woken by the encoder, it would take the
@@ -117,7 +117,7 @@ int th_exec(const char *cmd, const char *val)
         }
         sleep_ms(150);
     } else if (strcmp(cmd, "press") == 0) {
-        press(100);
+        press(val ? n : 100);       // press:MS: held for MS
     } else if (strcmp(cmd, "long") == 0) {
         press(800);
     } else if (strcmp(cmd, "tab") == 0 && val) {
@@ -162,9 +162,9 @@ int th_exec(const char *cmd, const char *val)
     } else if (strcmp(cmd, "idle") == 0) {
         /* the clock redraws every second, so quiet times are short */
         int quiet_ms = val ? n : 300;
-        /* a button press starts the UI's 500 ms long-press timer, and some menus draw only
+        /* a button press starts the UI's long-press timer, and some menus draw only
          * when it fires (the preset list, for one): wait for it first */
-        int64_t timer_done = last_press_us + 550 * 1000LL;
+        int64_t timer_done = last_press_us + (UI_LONG_PRESS_MS + 50) * 1000LL;
         while (esp_timer_get_time() < timer_done) sleep_ms(20);
         int64_t end = esp_timer_get_time() + 10 * 1000000LL;
         while (esp_timer_get_time() - display_fb_last_write_us() < quiet_ms * 1000LL) {

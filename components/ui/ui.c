@@ -85,7 +85,7 @@ static void ui_ev_loop(void* pvParams)
                     gettimeofday(&lastBtnEv, NULL);
                     btn_state = EV_ENC1_BT_DWN;
                     btn_serviced = 0;
-                    setTimerSingleShot(500, ui_ev_queue);       
+                    setTimerSingleShot(UI_LONG_PRESS_MS, ui_ev_queue);       
                     break;
                 case EV_ENC1_BT_UP:
                     last = timeval_durationBeforeNow(&lastBtnEv);

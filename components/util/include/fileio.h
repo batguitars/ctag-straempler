@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 
 #include "list.h"
 #include "cJSON.h"
@@ -26,7 +27,7 @@ cJSON* readJSONFileAsCJSON(const char *fileName);
  * @param fileName 
  * @param data 
  */
-void writeJSONFile(const char *fileName, const char* data);
+bool writeJSONFile(const char *fileName, const char* data);
 void writeJSONObject(const char *fileName, const cJSON *obj);
 
 /**

@@ -195,21 +195,21 @@ void parseJSONAudioTags(cJSON* data){
     free(buf);
 }
 
-void writeJSONFile(const char *fileName, const char* data){
+bool writeJSONFile(const char *fileName, const char* data){     // false: not (all) written
     if(data == NULL){
         ESP_LOGE("FILEIO", "data is NULL");
-        return;
+        return false;
     }
     FILE *fout = fopen(fileName, "wb");
     if(fout == NULL){
         ESP_LOGE("FILEIO", "Could not open file %s for writing", fileName);
-        return;
+        return false;
     }
     size_t len = strlen(data);
-    if(fwrite(data, 1, len, fout) != len){
-        ESP_LOGE("FILEIO", "Short write to %s", fileName);
-    }
-    fclose(fout);
+    bool ok = fwrite(data, 1, len, fout) == len;
+    if(fclose(fout) != 0) ok = false;
+    if(!ok) ESP_LOGE("FILEIO", "Short write to %s", fileName);
+    return ok;
 }
 
 // serialises a cJSON object to a file and frees the serialised string

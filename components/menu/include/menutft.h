@@ -49,6 +49,7 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
 void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at the right of its first row
+void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);

@@ -1678,11 +1678,14 @@ def main():
         res = r.do(cmd + " state")
         return res.states[-1].get("menu_name") if res and res.states else None
 
-    # no idle between the presses: the second comes before the page's list is read (500 ms)
+    # no idle between the presses: the second comes before the page's list is read (400 ms)
     quick = [menu_after("tab:preset idle fwd:1 press press fwd:1 bwd:1 wait:700"),      # Banks: Load, its list
              menu_after("tab:preset idle fwd:1 press fwd:1 press wait:700"),            # Banks: New
              menu_after("tab:preset idle press press fwd:1 bwd:1 wait:700"),            # Presets: Load, its list
              menu_after("tab:preset idle press fwd:2 press wait:700")]                  # Presets: New
+
+    # on the Voice page's Filter row: a press opens the page, a long press goes back to Play
+    holds = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
 
     def held(v):
         """voice v still sounds long after a short trigger: Latch"""
@@ -1699,6 +1702,7 @@ def main():
         r.do(f"gate:{v + 1}=on wait:200 gate:{v + 1}=off wait:3500")
         latch.append(held(v))
     r.finish()
+    check(holds == ["filter", "play"], f"held for 300 ms it is a press, for 480 ms a long press ({holds})")
     check(quick == ["preset_b", "preset_bank_new", "preset_p", "preset_new"],
           f"a press before the list is read: no crash, the page goes on ({quick})")
     check(latch == [False, True, False] * 2, f"Trig Type applies as it is turned, on both voices ({latch})")
@@ -1843,6 +1847,63 @@ def main():
     check((far, undone, again, kept) == (T,) * 4,
           f"a long press puts the old destination back ({far}, {undone}, {again}, {kept})")
     check(none == N, f"None applied by the press ends it ({none})")
+
+    print("== 25: the * at the preset's name: settings changed since it was loaded or saved")
+    r = Run(sim, img, "25-unsaved")
+    r.do("wait:4000 idle")
+
+    def preset_now(cmd):
+        res = r.do(cmd + " state")
+        st = res.states[-1] if res and res.states else {}
+        return st.get("preset_now"), st.get("unsaved")
+
+    def star_drawn(cmd):
+        """the pixels of the preset's line after cmd: (on the play screen, on the Preset page)"""
+        play = area(f"{cmd} tab:main idle", 0, 225, 320, 240)
+        return play, area("tab:preset idle press idle", 0, 48, 320, 62)
+
+    PRE = "tab:preset idle press idle"
+    r.do(f"{PRE} press idle press idle wait:1200")                                  # Load the first
+    first = preset_now("tab:main")
+    look = star_drawn("")
+    VOL = "tab:play idle press idle fwd:1 press {} press long idle"
+    # each kind of setting: there and back is not a change
+    seen = {}
+    for what, there, back in (
+            ("voice", VOL.format("bwd:2"), VOL.format("fwd:2")),
+            ("delay", "tab:play idle bwd:2 press idle press idle fwd:4 press fwd:1 press idle",
+                      "tab:play idle bwd:2 press idle press idle fwd:4 press bwd:1 press idle"),
+            ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press fwd:3 press idle",
+                       "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press bwd:3 press idle")):
+        seen[what] = (preset_now(there)[1], preset_now(back)[1])
+    changed = preset_now(VOL.format("bwd:2"))
+    look_changed = star_drawn("")
+    saved = preset_now(f"{PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")     # Save over it
+    look_saved = star_drawn("")
+    reset = preset_now(f"{PRE} bwd:1 press idle fwd:1 press idle wait:1200")                # Reset
+    loaded = preset_now(f"{PRE} press idle press idle wait:1200")
+    refused = preset_now(VOL.format("bwd:2"))
+    new = preset_now(f"{PRE} fwd:2 press idle press idle bwd:2 press idle")                 # New: "1"
+    r.do(VOL.format("bwd:2"))
+    # New with a name that is there already: refused, the preset in use and its * stay
+    twice = preset_now(f"{PRE} fwd:2 press idle press idle bwd:2 press idle long idle")
+    # Save over another preset: that one is in use then, as after New
+    other = preset_now(f"{PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")
+    r.do("long idle long idle long idle long idle wait:500")
+    r.finish()
+    r = Run(sim, img, "25-restart")
+    boot = preset_now("wait:4000 idle")
+    r.finish()
+    name = first[0]
+    check(bool(name) and first[1] is False and all(v == (True, False) for v in seen.values()),
+          f"a changed voice, delay or matrix setting shows as unsaved, turned back it does not ({first}, {seen})")
+    check(changed == (name, True) and saved == (name, False) and reset == (name, True) and loaded == (name, False),
+          f"unsaved after a change and after Reset, not after Save or Load ({changed}, {saved}, {reset}, {loaded})")
+    check(None not in look and look == look_saved and look[0] != look_changed[0] and look[1] != look_changed[1],
+          "the * is drawn on the play screen and on the Preset page, and goes with Save")
+    check(refused[1] is True and new == ("1", False) and twice == ("1", True) and other == (name, False),
+          f"New and Save make the preset the one in use; a refused name does not ({new}, {twice}, {other})")
+    check(boot == (name, False), f"after a restart: the same preset, nothing unsaved ({boot})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

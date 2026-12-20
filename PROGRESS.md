@@ -1271,10 +1271,18 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   - **Questions before something is lost** (CI phase 23, full CI passed): Preset > Delete, Save (over a preset),
     Reset and Banks > Delete ask No / Yes in place of the list; No is selected first, a long press is
     No. Scripts need `fwd:1 press` after the old press. Loading a preset still drops unsaved
-    settings without asking (no "unsaved" mark yet).
+    settings without asking.
   - **CV Matrix: a destination applies on the press** (CI phase 24, full CI passed); while turning, the old one
     plays on; a long press puts it back. Before, each destination passed was applied, and the
     one let go was guessed as the neighbour (wrong when taken ones were skipped).
+  - **The "unsaved" mark** (CI phase 25): a `*` at the preset's name, on the Preset page and on a
+    new last line of the play screen ("Preset: Init*"), while the settings differ from those
+    last loaded or saved (a copy in `menu.c`, compared). With it: Save over another preset makes
+    that one the preset in use, as New did; New with a refused name no longer renames the one in
+    use; a bank that could not be written stays unsaved (Save flashes red; not tested: no way
+    to make the write fail in the simulator yet). `state`: `preset_now`, `unsaved`.
+  - **A long press is 400 ms** (was 500; the user, 2026-12-20): `UI_LONG_PRESS_MS` in
+    `ui_events.h`. CI phase 21; `press:MS` holds the button that long.
 - **Possible to do (the user, 2026-12-20: the way there is now is enough for now): sample the
   Macro Osc into its slot in one step.** Rec > Source: Output, Start: Gate 0/1 records it already
   (with the voice's effects, the other voice and the delay). Would be built:
