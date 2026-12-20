@@ -1561,14 +1561,14 @@ def main():
     PRESET = "tab:preset idle press idle"
     r.do(f"{MO} press fwd:1 press {BACK}")                  # Source: Macro Osc
     r.do(f"{MO} fwd:1 press bwd:30 fwd:11 press {BACK}")    # Model: Granular
-    r.do(f"{PRESET} fwd:1 idle press idle press idle")      # Save (the current preset)
+    r.do(f"{PRESET} fwd:1 idle press idle press idle fwd:1 press idle")      # Save (the current preset)
     r.do(f"{MO} press bwd:1 press {BACK}")                  # Source: Sample
     eng_unsaved = engine()
     r.do(f"{PRESET} press idle press idle")                 # Load it
     res = r.do("tab:main idle state")
     v0 = (res.states[-1].get("voices") or [{}])[0] if res and res.states else {}
     eng_loaded, panel_loaded = v0.get("engine"), v0.get("panel_macro")
-    r.do(f"{PRESET} fwd:4 idle press idle press idle")      # Reset
+    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset
     eng_reset = engine()
     r.finish()
     check(eng_mo == "Macro Osc" and abs(cents(c4, 261.63)) < 5,
@@ -1620,7 +1620,7 @@ def main():
         return [x[1] for x in res.audio[0][2]] if res and res.audio else []
 
     PRESET = "gate:1=off tab:preset idle press idle"
-    r.do(f"{PRESET} fwd:4 idle press idle press idle")      # Reset: phase 19 left a preset with Granular
+    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset: phase 19 left a preset with Granular
     r.do(f"{MO} press fwd:1 press {BACK}")                  # voice 0: Macro Osc (Virtual Analog, 50 %)
     got = {}
     sounds_of = {}
@@ -1641,8 +1641,8 @@ def main():
     struck = macro(0, ON.format(1) + " wait:700")                         # the next trigger takes it: Chiptune
     ends = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get("model") for cv in (0, 4095, 2048)]
     # in a preset: saved, gone after a Reset, back when loaded
-    r.do(f"{PRESET} fwd:1 idle press idle press idle")
-    r.do(f"{PRESET} fwd:4 idle press idle press idle")
+    r.do(f"{PRESET} fwd:1 idle press idle press idle fwd:1 press idle")
+    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")
     r.do(f"{MO} press fwd:1 press {BACK}")
     reset = macro(0, f"cv:3={at(3)} {ON.format(1)}")[0].get("model")
     r.do(f"{PRESET} press idle press idle")
@@ -1653,7 +1653,7 @@ def main():
     v1 = macro(1, f"cv:3={at(3)} {ON.format(2)}")
     v0 = macro(0, ON.format(1))[0].get("model")
     r.do("gate:1=off gate:2=off cv:3=off")
-    r.do(f"{PRESET} fwd:4 idle press idle press idle")
+    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")
     r.finish()
     want = [0.0, 0.25, 0.5, 0.75, 1.0]
     for what, g in got.items():
@@ -1749,6 +1749,68 @@ def main():
     check(plain is not None and not any(plain), "the Delay page names no voice")
     check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
           f"the play screen names the sounds: a Freesound title, a file's name ({names})")
+
+    print("== 23: Preset and Banks ask before Delete, Save over a preset, and Reset")
+    r = Run(sim, img, "23-confirm")
+    r.do("wait:4000 idle")
+    PRE, BNK = "tab:preset idle press idle", "tab:preset idle fwd:1 press idle"
+
+    def card():
+        """the presets in the card's bank now"""
+        res = r.do("tab:main idle get:/BANKS/DEFAULT.JSN")
+        try:
+            return {p["presetName"]: p for p in json.loads(res.files[0][1])["bank"]}
+        except (AttributeError, IndexError, ValueError, KeyError):
+            return {}
+
+    def asked(cmd):
+        res = r.do(cmd + " state")
+        b = (res.states[-1].get("browser") or {}) if res and res.states else {}
+        return b.get("name"), b.get("index")
+
+    # a preset "1" (New: the first letter offered is 1, then back to "=")
+    r.do(f"{PRE} fwd:2 press idle press idle bwd:2 press idle")
+    made = card()
+    r.do(f"{PRE} press idle press idle")                                # Load the first: "1" is not the loaded one
+    # Delete "1": asked, No, then a long press; still there. Then Yes
+    q_del = asked(f"{PRE} bwd:2 press idle fwd:1 press idle")
+    r.do(f"shot:{OUT}/23-ask.png press idle press idle fwd:1 long idle")
+    kept = card()
+    q_yes = asked(f"{PRE} bwd:2 press idle fwd:1 press idle fwd:1")
+    r.do("press idle wait:1200")
+    gone = card()
+    # Save over the first: No leaves it as it was, Yes stores the changed volume
+    r.do("tab:play idle press idle fwd:1 press bwd:7 press idle")
+    r.do(f"{PRE} fwd:1 press idle press idle press idle")
+    s_no = card()
+    q_save = asked(f"{PRE} fwd:1 press idle press idle fwd:1")
+    r.do("press idle wait:1200")
+    s_yes = card()
+    # Reset, also pressed before the list is read: No, then Yes (nothing on the card changes)
+    q_reset = asked("tab:preset idle press bwd:1 press wait:900")
+    r.do("press idle")
+    q_reset2 = asked(f"{PRE} bwd:1 press idle fwd:1")
+    r.do("press idle wait:1200")
+    after = card()
+    # a bank "1": New, Delete: No, then Yes
+    banks = []
+    r.do(f"{BNK} fwd:1 press idle press idle bwd:2 press idle")
+    for answer in ("press", "fwd:1 press"):
+        banks.append(asked(f"{BNK} bwd:1 press idle bwd:1 press idle"))
+        r.do(f"{answer} idle wait:1200")
+        res = r.do("tab:main" + (" get:/BANKS/1.JSN" if answer == "press" else ""))
+        banks.append(len(res.files) if res else None)
+    r.finish()
+    bank_left = find(export(sim, img, "card-23"), "BANKS/1.JSN")
+    first = next(iter(made), None)
+    check("1" in made and "1" in kept and "1" not in gone and q_del == ("Delete 1?", 0) and q_yes == ("Delete 1?", 1),
+          f"Delete asks, starting on No; No and a long press keep the preset, Yes deletes it ({q_del}, {list(kept)}, {list(gone)})")
+    check(bool(gone) and s_no == gone and s_yes != gone and list(s_yes) == list(gone) and q_save == (f"Save over {first}?", 1),
+          f"Save asks: No leaves the preset, Yes stores the new settings ({q_save})")
+    check(q_reset == ("Reset all settings?", 0) and q_reset2 == ("Reset all settings?", 1) and after == s_yes,
+          f"Reset asks, also before the list is read ({q_reset}, {q_reset2})")
+    check(banks == [("Delete bank 1?", 0), 1, ("Delete bank 1?", 0), 0] and not bank_left,
+          f"a bank's Delete asks: No keeps it, Yes deletes it ({banks}, {bank_left})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

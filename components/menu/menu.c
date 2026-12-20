@@ -2972,14 +2972,69 @@ static void load_bank_list(list_t **file_list){
     menuTFTPrintBankList(*file_list, PRINT_FAST);
 }
 
+// Preset and Banks: a question in place of the list before something is lost. It starts on
+// No; turning chooses, a press answers, a long press is No.
+static bool ask_open, ask_yes;
+static char ask_text[48], ask_do[24];
+
+static void ask_show(void){
+    char yes[32];
+    snprintf(yes, sizeof(yes), "Yes, %s", ask_do);
+    menuTFTPrintLine(3, ask_text, 1);       // rows 3-5: the list's first
+    menuTFTPrintChoice(4, "No", !ask_yes);
+    menuTFTPrintChoice(5, yes, ask_yes);
+    TH_BROWSER(ask_text, ask_yes, 2);
+}
+
+static void ask(const char *what, const char *name, const char *yes){
+    snprintf(ask_text, sizeof(ask_text), name[0] ? "%s %s?" : "%s%s?", what, name);
+    snprintf(ask_do, sizeof(ask_do), "%s", yes);
+    ask_open = true;
+    ask_yes = false;
+    menuTFTPrintPresetList(NULL, PRINT_CLEAR);
+    ask_show();
+}
+
+// an event while the question is open: -1 still open, else answered: 1 yes, 0 no
+static int ask_event(int event){
+    switch(event){
+        case EV_FWD:
+        case EV_BWD:
+            ask_yes = event == EV_FWD;
+            ask_show();
+            return -1;
+        case EV_SHORT_PRESS:
+        case EV_LONG_PRESS:
+            ask_open = false;
+            TH_BROWSER("", 0, 0);
+            return event == EV_SHORT_PRESS && ask_yes;
+        default:
+            return -1;
+    }
+}
+
 static int presets_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PRESET_LOAD, M_PRESET_STORE, M_PRESET_NEW, M_PRESET_DELETE, M_PRESET_RESET};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0, list_pos = 0, selected = 0, submenu_active = 0;
     static cJSON *root = NULL, *bank = NULL;
 
+    bool confirmed = false;
+    if(ask_open && event != EV_ENTERED_MENU && event != EV_TIMER_MENU_FB){
+        const int yes = ask_event(event);
+        if(yes < 0) return 0;
+        if(root == NULL) load_preset_list(&root, &bank);    // Reset, pressed before the list was read
+        else menuTFTPrintPresetList(bank, PRINT_CLEAR);
+        if(!yes){
+            if(selected) menuTFTSelectPreset(&list_pos, bank, selected);
+            return 0;
+        }
+        confirmed = true;       // a short press: below, done
+    }
+
     switch(event){
         case EV_ENTERED_MENU:
+            ask_open = false;
             selected = 0;
             current_fb_pos = 0;
             menuTFTPrintMenuHSpaced(preset_choices, &n_preset_choices);
@@ -3032,6 +3087,10 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                     return M_PRESET_NEW;
                     break;
                 case M_PRESET_RESET:
+                    if(!confirmed){
+                        ask("Reset all settings", "", "reset them");
+                        break;
+                    }
                     current_fb_pos = menu_state_current;
                     //Reset current settings
                     initParams();
@@ -3063,6 +3122,10 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                             case M_PRESET_DELETE:
                                 //Delete preset from bank
                                 if(strcasecmp(current_preset_name, getPresetNameAtIndex(bank, &list_pos)) != 0){
+                                    if(!confirmed){
+                                        ask("Delete", getPresetNameAtIndex(bank, &list_pos), "delete it");
+                                        break;
+                                    }
                                     //Display feedback
                                     fb_state = MS_SUCCESS;
                                     //Preset to delete is not current preset
@@ -3084,6 +3147,11 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
                                 break;
                             case M_PRESET_STORE: ;
+                                if(!confirmed){
+                                    ask("Save over", getPresetNameAtIndex(bank, &list_pos), "save");
+                                    break;
+                                }
+                                menuTFTSelectPreset(&list_pos, bank, selected);
                                 //Save current settings to preset at index list_pos
                                 cJSON* preset = buildPreset(getPresetNameAtIndex(bank, &list_pos));
                                 cJSON_ReplaceItemInArray(bank, list_pos, preset);
@@ -3138,8 +3206,21 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
     static int menu_state_current = 0, list_pos = 0, selected = 0, submenu_active = 0;
     static list_t* file_list = NULL;
 
+    bool confirmed = false;
+    if(ask_open && event != EV_ENTERED_MENU && event != EV_TIMER_MENU_FB){
+        const int yes = ask_event(event);
+        if(yes < 0) return 0;
+        menuTFTPrintBankList(file_list, PRINT_CLEAR);
+        if(!yes){
+            menuTFTSelectPresetBank(&list_pos, file_list, selected);
+            return 0;
+        }
+        confirmed = true;       // a short press: below, done
+    }
+
     switch(event){
         case EV_ENTERED_MENU:
+            ask_open = false;
             selected = 0;
             current_fb_pos = 0;
             menuTFTPrintMenuHSpaced(bank_choices, &n_bank_choices);
@@ -3213,6 +3294,10 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                         bn = (char*)list_get_item(file_list, list_pos)->value;
                         if(strcmp(bn, current_bank) != 0){
                             //currentbank != bank to delete
+                            if(!confirmed){
+                                ask("Delete bank", bn, "with its presets");
+                                break;
+                            }
                             deleteBank(bn);
                             fb_state = MS_SUCCESS;
                             //free old list

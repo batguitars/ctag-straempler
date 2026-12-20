@@ -1256,7 +1256,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     the audio core while the render task ran the same Plaits voice on core 0 (both writing
     its state). That rest (under 0.7 ms, after the fade to silence) is silent now.
   - Full CI passed with it (2026-12-20, 274 ok). Not flashed yet: the user says when.
-- **UI review (2026-12-20, the user's request): `UI_SUGGEST.md`.** Two bugs
+- **UI review (2026-12-20, the user's request): `UI_SUGGEST.md`, kept local: not in git (the user).** Two bugs
   found, reproduced in the simulator and **fixed the same day** (CI phase 21, full CI passed, 279 ok;
   not on the module yet): Preset > Banks crashed on a press within 500 ms of entering (the list was read only by
   the long-press timer; now such a press reads it, in Presets too); Trig Type was not applied
@@ -1268,6 +1268,10 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     without the ending; cut with ".." when too long) with the play mode at the right. Read by the
     play screen's background task when the voice's file changes; its stack is 5120 now (was 4096):
     **to check on the module** (`tasks`: stack_left of playview). `state`: each voice's `sound`.
+  - **Questions before something is lost** (CI phase 23, full CI passed): Preset > Delete, Save (over a preset),
+    Reset and Banks > Delete ask No / Yes in place of the list; No is selected first, a long press is
+    No. Scripts need `fwd:1 press` after the old press. Loading a preset still drops unsaved
+    settings without asking (no "unsaved" mark yet).
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a
