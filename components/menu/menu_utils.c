@@ -1,3 +1,4 @@
+#include "distortion.h"
 #include "menu_utils.h"
 #include "menu_config.h"
 #include "macro_osc.h"
@@ -49,12 +50,14 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             }
             break;    
         case SID_DIST_ACTIVE:
-            data->dist_active = !(data->dist_active);
-            //ESP_LOGI("UI","Changed is_active %u", data->dist_active);
-            break;    
+            if(data->dist_type < DIST_TYPES - 1) data->dist_type++;
+            break;
+        case SID_DIST_LEVEL:
+            data->dist_level = !data->dist_level;
+            break;
         case SID_DIST:
-            if((data->dist_drive + 1) >=  255){
-                data->dist_drive = 255;
+            if((data->dist_drive + 1) >= DIST_DRIVE_MAX){
+                data->dist_drive = DIST_DRIVE_MAX;
             }else{
                 data->dist_drive += 1;
             }
@@ -118,9 +121,11 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             }
             break;    
         case SID_DIST_ACTIVE:
-            data->dist_active = !(data->dist_active);
-            //ESP_LOGI("UI","Changed is_active %u", data->dist_active);
-            break;    
+            if(data->dist_type > DIST_OFF) data->dist_type--;
+            break;
+        case SID_DIST_LEVEL:
+            data->dist_level = !data->dist_level;
+            break;
         case SID_DIST:
             if((data->dist_drive -1) <=  0){       
                 data->dist_drive = 0;

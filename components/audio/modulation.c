@@ -2,13 +2,14 @@
 
 void init_ui_params(ui_param_holder_t* params){
     params->delay_send = 0.0f;
-    params->dist_amp = 1.0f;
+    params->dist_step = 0.0f;
+    params->dist_level = false;
     params->filter_base_index = 255;
     params->filter_width_index = 255;
     params->pan = 0.0f;
     params->is_pitch_cv_active = false;
     params->is_pitch_cv_quantized = true;
-    params->is_shaper_active = false;
+    params->dist_type = 0;
     params->playback_speed = 1;
     params->resonance = 1.0f;
     params->volume = 1.0f;
@@ -66,12 +67,12 @@ bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
             voice->adsr.sustain_level = params->adsr.sustain * 0.01;
             voice->adsr.release_time = params->adsr.release * 44.1;
             
-            ui_params->is_shaper_active = params->dist_active;
+            ui_params->dist_type = params->dist_type;
+            ui_params->dist_step = params->dist_drive;
+            ui_params->dist_level = params->dist_level;
             ui_params->pan = FixedToFloat_14(params->pan);
 
 
-            if(ui_params->is_shaper_active)
-                ui_params->dist_amp = dist_q_lut[params->dist_drive];
 
             voice->highpass_filter->is_active = params->filter.is_active;
             voice->lowpass_filter->is_active = voice->highpass_filter->is_active;

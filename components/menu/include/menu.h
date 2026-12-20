@@ -12,6 +12,8 @@ int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 M
 // Saves a Freesound API key in CONFIG.JSN and uses it at once (the UI task only); false if
 // it could not be saved.
 bool menuStoreApiKey(const char *key);
+// Renames (a slot holding it follows) or deletes a USR sound (the UI task only): EDIT_...
+int menuEditSound(const edit_sound_t *e);
 // Puts a sound in a slot as Slot does (the UI task only): SLOT_... of rest-api.h. A Freesound
 // sound may have to be decoded first: SLOT_DECODING, and restAPISlotDecoded() at the end.
 int menuSetSlot(const set_slot_t *s);

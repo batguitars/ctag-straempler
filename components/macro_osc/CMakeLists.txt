@@ -13,6 +13,7 @@ endif()
 idf_component_register(SRCS ${srcs}
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "third_party"
+        LDFRAGMENTS linker.lf
         REQUIRES esp_timer heap freertos log)
 # TEST: stmlib's portable C instead of its ARM assembly (ssat, usat, vsqrt), and Plaits'
 # user data (presets in the STM32's flash) left out. The third-party code's warnings are

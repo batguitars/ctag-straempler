@@ -20,6 +20,7 @@
 #include "fixed.h"
 #include "menu_items.h"
 #include "adsr.h"
+#include "distortion.h"
 #include "modulation.h"
 #include <strings.h>
 #include <math.h>
@@ -756,6 +757,23 @@ static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
     }
 }
 
+// The voices' distortion. A CV moves the drive from its setting: up to the whole range up
+// (amount +100 %) or down (-100 %, matrix_cvs turned the CV round: turned back here).
+static dist_t dist[2];
+
+static float modulated_drive(int vid, const uint16_t *ctrl_data)
+{
+    const int index = mtx_dst(vid, MTX_V0_DIST_DRIVE);
+    for (int i = 0; i < 8; i++) {
+        if (matrix[i].dst != index || matrix[i].amt == 0.0f) continue;
+        const float cv = ctrl_data[i] * (1.0f / 4095.0f);
+        float step = ui_params[vid].dist_step +
+                     (matrix_inverted[i] ? cv - 1.0f : cv) * matrix[i].amt * DIST_DRIVE_MAX;
+        return step < 0.0f ? 0.0f : step > DIST_DRIVE_MAX ? DIST_DRIVE_MAX : step;
+    }
+    return ui_params[vid].dist_step;
+}
+
 float modulateParameter(int index, uint16_t *ctrl_data)
 {
     float amount = 0.0;
@@ -1482,7 +1500,9 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
     const float mod_dly_send = modulateDlySendParameter(vid, mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
     const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
-    const float mod_dist = modulateParameter(mtx_dst(vid, MTX_V0_DIST_DRIVE), ctrl_data);
+    const bool distorted = ui_params[vid].dist_type != DIST_OFF;
+    dist_set(&dist[vid], ui_params[vid].dist_type, distorted ? modulated_drive(vid, ctrl_data) : 0.0f,
+             ui_params[vid].dist_level);
 
     uint32_t th_r0 = TH_PART_T();
     eng->render(vid, eng_l, eng_r, frames, ctrl_data);
@@ -1495,8 +1515,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
             float unused = 0.0f;
             get_next_eg_val(&voice[vid].adsr, &left_sample, &unused);
             left_sample *= ui_params[vid].volume * mod_volume;
-            if (ui_params[vid].is_shaper_active)
-                left_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * left_sample);
+            if (distorted) left_sample = dist_run_mono(&dist[vid], left_sample);
             if (voice[vid].lowpass_filter->is_active)
                 filter_sound_mono(voice[vid].lowpass_filter, &left_sample);
             if (voice[vid].highpass_filter->is_active)
@@ -1511,11 +1530,8 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
         left_sample *= ui_params[vid].volume * mod_volume;
         right_sample *= ui_params[vid].volume * mod_volume;
 
-        if (ui_params[vid].is_shaper_active)
-        { // apply tanh shaper
-            left_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * left_sample);
-            right_sample = fasttanh(ui_params[vid].dist_amp * mod_dist * right_sample);
-        }
+        if (distorted)
+            dist_run(&dist[vid], &left_sample, &right_sample);
 
         if (voice[vid].lowpass_filter->is_active) // apply lowpass filter
             filter_sound(voice[vid].lowpass_filter, &left_sample, &right_sample);

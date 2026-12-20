@@ -1486,7 +1486,7 @@ def main():
     code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
     # voice 2: Filter Active on; CV 3: V2 Flt Width, 100 %
-    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle long idle long idle long idle")
+    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle long idle long idle long idle")
     matrix_set(r, 3, "Voice 2", "V2 Flt Width", 100)
     r.do("gate:2=on wait:500")
     lv = []
@@ -1704,7 +1704,7 @@ def main():
              menu_after("tab:preset idle press fwd:2 press wait:700")]                  # Presets: New
 
     # on the Voice page's Filter row: a press opens the page, a long press goes back to Play
-    holds = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
+    holds = [menu_after(f"tab:play idle press idle fwd:8 press:{ms} idle") for ms in (300, 480)]
 
     def held(v):
         """voice v still sounds long after a short trigger: Latch"""
@@ -2049,6 +2049,114 @@ def main():
     check(opened.get("menu_name") == "settings" and back == "settings" and
           cfg["ssid"] == "Cafe (guests)" and cfg["passwd"] == "",
           f"an open one is taken as it is and saved on leaving ({opened.get('menu_name')}, {back}, {cfg['ssid']!r})")
+
+    print("== 28: sounds renamed and deleted from the web page")
+    r = Run(sim, img, "28-sound-edit")
+    r.do("wait:4000 idle")
+    for n in ("ci_one", "ci_two"):
+        web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": n})
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_one")
+
+    def edit(method, q):
+        return web(method, "/api/sounds?" + q)[0]
+    r.do("tab:more idle press idle")                     # Settings holds CONFIG.JSN
+    renamed = edit("PUT", "name=ci_one&to=ci_new")
+    r.do("long idle")                                    # and writes it back
+    slot = last("long idle").get("slots", [{}])[0]
+    r.do("rec:300 gate:1=200 audio")
+    heard = r.audio()
+    refused = [edit("PUT", "name=ci_new&to=ci_two"), edit("DELETE", "name=ci_new"), edit("DELETE", "name=nope"),
+               edit("PUT", "name=ci_two"), edit("PUT", "name=ci_two&to=..%2Fx"), edit("DELETE", "name=..%2FCONFIG")]
+    listed = last("tab:slot idle press idle fwd:1 press wait:800").get("browser") or {}
+    gone = edit("DELETE", "name=ci_two")                 # while the module lists it
+    listed2 = last("idle").get("browser") or {}
+    r.do("long idle tab:rec idle bwd:1 press idle")      # Rec > Edit > a sound open in the editor
+    in_editor = last("press wait:500 idle").get("menu_name")
+    busy = edit("PUT", "name=ci_new&to=ci_x")
+    r.do("long idle long idle long idle")
+    names = [x["name"] for x in web_json("GET", "/api/sounds")[1]["sounds"]]
+    r.finish()
+    check(renamed == 200 and slot == {"name": "ci_new", "file": "/USR/ci_new.RAW"} and bool(heard) and sounds(heard[-1]),
+          f"a renamed sound stays in its slot and plays, also with Settings open ({renamed}, {slot})")
+    check(refused == [409, 409, 404, 400, 400, 400], f"a taken name, a sound in a slot and bad names are refused ({refused})")
+    check(gone == 200 and listed.get("count", 0) - 1 == listed2.get("count") and "ci_two" not in names and "ci_new" in names,
+          f"a deleted sound is gone, from the module's open list too ({gone}, {listed}, {listed2}, {names})")
+    check(in_editor == "wave" and busy == 409, f"not while the module's editor is open ({in_editor}, {busy})")
+
+    print("== 29: the distortion: types, drive, keep level, its CV, presets")
+    r = Run(sim, img, "29-distortion")
+    r.do("wait:4000 idle")
+    web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_dist"})
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_dist")
+    r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset: as if run alone
+    r.do("tab:play idle press idle press fwd:1 press")          # Trig Type: Latch
+    PAGE = "tab:play idle press idle"
+    BACK = "long idle long idle"
+
+    def rms_at(cmd):
+        r.do(f"{cmd} gate:1=100 wait:300 rec:400 audio gate:1=100 wait:300")
+        rows = r.audio()[-1][3:-1]
+        return sum(x[1] for x in rows) / len(rows) / 32768 if rows else 0.0
+
+    def set_row(row, turn):
+        return f"{PAGE} fwd:7 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle long idle {BACK}"
+    def curve(gain):                                            # Soft's loudness, calculated
+        ys = []
+        for k in range(1000):
+            x = max(-3.0, min(3.0, gain * off * math.sqrt(2) * math.sin(2 * math.pi * k / 1000)))
+            ys.append((x * (27 + x * x) / (27 + 9 * x * x)) ** 2)
+        return math.sqrt(sum(ys) / len(ys))
+    off = rms_at(set_row(0, "bwd:9"))
+    soft = [rms_at(set_row(0, "fwd:1")), rms_at(set_row(1, "fwd:255")), rms_at(set_row(1, "fwd:75")), rms_at(set_row(1, "fwd:90"))]
+    want = [curve(1), curve(5), curve(20), curve(100)]
+    check(all(abs(a / b - 1) < 0.03 for a, b in zip(soft, want)),
+          f"Soft at Drive 1, 5, 20 and 100 as calculated ({[round(x, 3) for x in soft]}, {[round(x, 3) for x in want]})")
+    kept = rms_at(set_row(2, "fwd:1"))
+    check(off < kept < 0.45 < soft[3], f"Keep Level takes the loudness back ({kept:.3f}, off {off:.3f}, without {soft[3]:.3f})")
+    rest = [rms_at(set_row(0, "fwd:1")) for _ in range(3)]
+    check(all(0.1 < x < 0.5 for x in rest), f"Warm, Fold and Crush sound ({[round(x, 3) for x in rest]})")
+    r.do(set_row(0, "bwd:9") + " " + set_row(0, "fwd:1") + " " + set_row(2, "fwd:1") + " " + set_row(1, "bwd:410"))
+    matrix_set(r, 3, "Voice 1", "V1 Drive", 100)
+    up = [rms_at(f"cv:3={v}") for v in (0, 4095)]
+    r.do(set_row(1, "fwd:410"))
+    matrix_set(r, 3, amount=-100)
+    down = [rms_at(f"cv:3={v}") for v in (0, 4095)]
+    check(all(abs(a / b - 1) < 0.04 for a, b in zip(up + down, [want[0], want[3], want[3], want[0]])),
+          f"a CV raises the Drive, a negative amount lowers it ({[round(x, 3) for x in up + down]})")
+    matrix_set(r, 3, "None")
+    r.do(set_row(0, "fwd:1") + " " + set_row(2, "fwd:1"))       # Warm, 100, Keep Level
+    r.do("tab:preset idle press idle fwd:2 press idle fwd:7 press idle bwd:9 press idle wait:800 long idle long idle")   # New: "8" ("1" is there from section 26)
+    r.finish()
+    card = export(sim, img, "card-29")
+    path = next((os.path.join(d, f) for d, _, fs in os.walk(card) for f in fs
+                 if re.search(rb'"dist_more":\s*"155"', open(os.path.join(d, f), "rb").read())), None)
+    if path is None:
+        check(False, "a preset with the distortion's settings is on the card")
+        path = find(card, "CONFIG.JSN")
+    text = open(path).read()
+
+    def saved(o, key):
+        """every value of key in a JSON tree, in order"""
+        if isinstance(o, dict):
+            return [v for k, v in o.items() if k == key] + [x for v in o.values() for x in saved(v, key)]
+        return [x for v in o for x in saved(v, key)] if isinstance(o, list) else []
+    got = [[v for v in saved(json.loads(text), k)] for k in ("dist_active", "dist_type", "dist_drive", "dist_more", "dist_level")]
+    check(all(want_v in v for want_v, v in zip(("1", "2", "255", "155", "1"), got)),
+          f"a preset keeps type, drive and level, the drive in two parts for older firmware ({got})")
+    old = re.sub(r'\s*"dist_(type|more|level)":\s*"\d+",?', "", text)  # as firmware before 2026-12-20 wrote it
+    json.loads(old)
+    old_file = os.path.join(card, "old.jsn")
+    with open(old_file, "w") as f:
+        f.write(old)
+    where = "/" + os.path.relpath(path, card)
+    r = Run(sim, img, "29-old-preset")
+    r.do(f"wait:4000 idle put:{where}={old_file}")
+    r.finish()
+    r = Run(sim, img, "29-old-preset-2")
+    r.do("wait:4000 idle")
+    loaded = rms_at("")
+    r.finish()
+    check(abs(loaded / want[1] - 1) < 0.03, f"an older preset plays as before: Soft at Drive 5 ({loaded:.3f}, {want[1]:.3f})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

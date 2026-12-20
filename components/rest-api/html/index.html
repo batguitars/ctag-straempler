@@ -98,7 +98,8 @@
     <section>
         <h2>Your sounds</h2>
         <p class="note">Recordings, uploads, copies and trims in the module's User folder, to download as
-           WAV files (44.1 kHz, 16 bit, stereo). Rename and delete them on the module (Rec &rarr; Edit).</p>
+           WAV files (44.1 kHz, 16 bit, stereo). A renamed sound stays in its slot; one in a slot
+           cannot be deleted. Deleting cannot be undone.</p>
         <p class="note">Slot 1 and Slot 2 are the sounds the module's two voices play. The slot buttons change
            them at once.</p>
         <p id="slots_now"></p>
@@ -546,6 +547,45 @@
 
     /* ---------- your sounds ---------- */
 
+    function editButton(text, action) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.className = "slot_btn";
+        b.addEventListener("click", action);
+        return b;
+    }
+
+    function editSound(method, query, good, bad) {
+        setSlotButtons(true);
+        return fetch("/api/sounds?" + query, { method: method })
+            .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "failed"); }); })
+            .then(function () {
+                setText("slot_status", good, "ok");
+                _("up_slots").replaceChildren();        // (they may name the old one)
+                loadSounds();
+            })
+            .catch(function (err) { setText("slot_status", bad + ": " + err.message, "error"); })
+            .finally(function () { setSlotButtons(false); });
+    }
+
+    function renameSound(name) {
+        var to = prompt("New name for '" + name + "' (letters, digits, - and _):", name);
+        if (to === null) return;
+        to = to.trim().replace(/ /g, "_");
+        if (to === name) return;
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(to)) {
+            setText("slot_status", "A name has 1 to 64 letters, digits, - and _", "error");
+            return;
+        }
+        editSound("PUT", "name=" + name + "&to=" + to, "'" + name + "' is now '" + to + "'", "'" + name + "' not renamed");
+    }
+
+    function deleteSound(name) {
+        if (!confirm("Delete '" + name + "' from the module? This cannot be undone.")) return;
+        editSound("DELETE", "name=" + name, "'" + name + "' deleted", "'" + name + "' not deleted");
+    }
+
     function loadSounds() {
         _("sounds_btn").disabled = true;
         setText("sounds_status", "Loading…");
@@ -570,7 +610,8 @@
                     a.href = "/api/sounds/wav?name=" + encodeURIComponent(s.name);
                     a.download = s.name + ".wav";
                     a.textContent = "Download WAV";
-                    act.appendChild(a);
+                    act.append(a, " ", editButton("Rename", function () { renameSound(s.name); }), " ",
+                               editButton("Delete", function () { deleteSound(s.name); }));
                     var put = document.createElement("td");
                     put.appendChild(slotButtons("user", s.name, s.name, "slot_status"));
                     tr.append(name, len, size, put, act);

@@ -190,13 +190,15 @@ typedef struct
 } voice_t;
 
 typedef struct{
-    bool is_shaper_active;
+    uint8_t dist_type;
+    bool dist_level;
+    float dist_step;
     bool is_pitch_cv_active;
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
     float playback_speed;
     uint32_t filter_base_index, filter_width_index;
-    float volume, pan, dist_amp, resonance;
+    float volume, pan, resonance;
     int8_t pitch;
     float attack_time, decay_time, sustain_level, release_time;
     uint32_t sample_start, loop_start, loop_end, mode;
@@ -287,8 +289,9 @@ typedef struct
     uint8_t volume;         
     uint8_t pitch;          
     int16_t pan;             //Range -100/100
-    uint16_t dist_drive;    
-    bool dist_active;
+    uint16_t dist_drive;    // 0 to DIST_DRIVE_MAX (dist_gain)
+    uint8_t dist_type;      // DIST_OFF, _SOFT, ... (distortion.h)
+    bool dist_level;        // Keep Level: the drive changes the tone, not the loudness
     int16_t playback_speed;  //Range -100/100
     uint8_t delay_send;
     filter_data_t filter;

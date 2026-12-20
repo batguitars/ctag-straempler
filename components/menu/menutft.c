@@ -1,3 +1,4 @@
+#include "distortion.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -270,7 +271,7 @@ void menuTFTPrintAbout(int page, bool full){
 
 // The Voice page: its values, then (from row VOICE_FIRST_SUB) the pages it opens, below a
 // line in a gap of VOICE_SUB_GAP pixels (a whole row until the Macro Osc row, 2026-12)
-#define VOICE_FIRST_SUB 9
+#define VOICE_FIRST_SUB 7
 #define VOICE_SUB_GAP 8
 
 void menuTFTPrintVoiceMenu(){
@@ -805,19 +806,10 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
             menuTFTFlush(5, &_bg);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);  
             break;
-        case SID_DIST_ACTIVE:
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_active]);
-            menuTFTFlush(6, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
-            break;
-        case SID_DIST:
-            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->dist_drive]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 7); 
-            break;
         case SID_DELAY_SEND:
             snprintf(tmp, sizeof(tmp), "%d %%", data->delay_send);
-            menuTFTFlushValue(data->delay_send, 8, default_conditions, &default_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 8);
+            menuTFTFlushValue(data->delay_send, 6, default_conditions, &default_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6);
             break;
         case PRINT_ALL: ;
         //print all
@@ -848,14 +840,6 @@ void menuTFTPrintVoiceValues(param_data_t* data, int r){
 
             speed_text(tmp, sizeof(tmp), data->playback_speed);
             TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);  
-            y++;
-            
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_active]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
-            y++;
-
-            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->dist_drive]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
             y++;
             
             snprintf(tmp, sizeof(tmp), "%d %%", data->delay_send);
@@ -953,6 +937,23 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
         }
         if(r != PRINT_ALL) menuTFTFlush(row, &_bg);
         TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * row);
+    }
+}
+
+// Voice > Distortion: one value, or PRINT_ALL
+void menuTFTPrintDistortionValues(param_data_t* data, int r){
+    const int items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL};
+    char tmp[16];
+    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_LIGHTGREY;
+    for(int i = 0; i < 3; i++){
+        if(r != PRINT_ALL && r != items[i]) continue;
+        if(i == 0) snprintf(tmp, sizeof(tmp), "%s", dist_items[data->dist_type < DIST_TYPES ? data->dist_type : 0]);
+        else if(i == 1) snprintf(tmp, sizeof(tmp), "%.2f", dist_gain(data->dist_drive));
+        else snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_level]);
+        if(r != PRINT_ALL) menuTFTFlush(i, &_bg);
+        TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * i);
     }
 }
 

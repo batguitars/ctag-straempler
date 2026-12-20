@@ -7,6 +7,9 @@ void restAPIKeyStored(bool ok);
 // the UI task's answer to EV_SET_SLOT
 enum { SLOT_SET = 0, SLOT_DECODING, SLOT_NO_SOUND, SLOT_FAILED, SLOT_BUSY };
 void restAPISlotAnswer(int result);
+// the UI task's answer to EV_EDIT_SOUND
+enum { EDIT_DONE = 0, EDIT_NO_SOUND, EDIT_NAME_TAKEN, EDIT_IN_SLOT, EDIT_BUSY, EDIT_FAILED };
+void restAPIEditAnswer(int result);
 // after SLOT_DECODING: the sound is decoded and in the slot (ok), or it failed
 void restAPISlotDecoded(bool ok);
 void stopRestAPI();

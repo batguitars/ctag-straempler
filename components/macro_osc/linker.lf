@@ -1,0 +1,10 @@
+# Plaits' time goes into fetching code through the flash cache, so its speed changes with
+# where the linker happens to put it (2026-12-20: two Granular voices 531 us a block, 349
+# four days before, from changes elsewhere). What every model runs and the most expensive
+# model, Granular, stay in IRAM: 289 us. No more than these: the IRAM left over holds the
+# card read buffers (fill_buffer.h, 8 KB each), which otherwise take WiFi's internal RAM.
+[mapping:macro_osc]
+archive: libmacro_osc.a
+entries:
+    voice (noflash_text)
+    grain_engine (noflash_text)

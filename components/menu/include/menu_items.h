@@ -10,6 +10,7 @@ extern const char* pitch_cv_items[];
 extern const int n_toggle_items;
 
 extern const char* trig_items[];
+extern const char* dist_items[];
 extern const int n_trig_items;
 
 extern const char* main_menus[];
@@ -37,6 +38,8 @@ extern const char* macro_menus[];
 extern const int n_macro_menus;
 extern const char* source_items[];
 extern const char* aux_items[];
+extern const char* distortion_menus[];
+extern const int n_distortion_menus;
 extern const char* filter_menus[];
 extern const int n_filter_menus;
 

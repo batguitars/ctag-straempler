@@ -31,7 +31,7 @@ static const char *const menu_names[] = {
     "main", "play", "slot", "slot_typeselect", "slot_filebrowser", "slot_decoding", "slot_user",
     "browse", "browse_tag", "browse_tag_results", "browse_search", "browse_id", "browse_id_result",
     "browse_user", "more", "settings", "settings_input", "about", "voice", "voice0", "voice1",
-    "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "adsr", "playmode", "preset",
+    "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "distortion", "adsr", "playmode", "preset",
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",

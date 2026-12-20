@@ -35,6 +35,7 @@ typedef enum{
     EV_WAVE_READY,              // a voice's play screen waveform is worked out (event_data: the voice)
     EV_SCOPE_READY,             // a Macro Osc voice's live waveform has new sound (event_data: the voice)
     EV_SET_APIKEY,              // the web page sent a Freesound API key (event_data: the key, on the heap)
+    EV_EDIT_SOUND,              // the web page renames or deletes a sound (event_data: an edit_sound_t, on the heap)
     EV_SET_SLOT                 // the web page puts a sound in a slot (event_data: a set_slot_t, on the heap)
 } ui_ev_t;
 
@@ -49,6 +50,11 @@ typedef struct{
     int slot, fs;
     char name[65];
 } set_slot_t;
+
+// EV_EDIT_SOUND: a USR sound and its new name ("": delete it)
+typedef struct{
+    char name[65], to[65];
+} edit_sound_t;
 
 typedef struct {
     QueueHandle_t ui_evt_queue;

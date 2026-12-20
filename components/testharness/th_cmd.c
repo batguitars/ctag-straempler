@@ -286,6 +286,9 @@ int th_exec(const char *cmd, const char *val)
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#if !defined(STRAEMPLER_SIM)
+        if (val && strcmp(val, "regions") == 0) heap_caps_print_heap_info(MALLOC_CAP_INTERNAL);
+#endif
     } else if (strcmp(cmd, "tasks") == 0) {
         // every task's state, priority, core and stack left, then every task's backtrace
         // (a frozen screen: where its task waits or spins)

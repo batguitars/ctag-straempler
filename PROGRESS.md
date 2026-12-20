@@ -20,7 +20,10 @@ playing (about 91,000 and 164,000 trigger edges): no codec repair, no output sta
 late blocks 45, over-budget blocks 30, underruns 9 and long gaps 8, all from before the first
 reading (11:23). The faults came about every 2 h before the AES fix.
 
-**Now (2026-12-20):** the test build of `synth-engines` with the API key form, `moslow` and
+**Now (2026-12-20, about 19:10):** the test build with the distortion, rename/delete and Granular's
+code in IRAM is flashed and running (the commit after `c24fc95`), preset "8" loaded.
+
+**Earlier on 2026-12-20:** the test build of `synth-engines` with the API key form, `moslow` and
 the AES fix is flashed and running, the user's sequencer playing it; a codec
 watch (`state` every 5 min) started at 11:24. Before:
 
@@ -1288,6 +1291,46 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     to make the write fail in the simulator yet). `state`: `preset_now`, `unsaved`.
   - **A long press is 400 ms** (was 500; the user, 2026-12-20): `UI_LONG_PRESS_MS` in
     `ui_events.h`. CI phase 21; `press:MS` holds the button that long.
+- **Distortion, rename/delete, Granular's speed (2026-12-20; on the module as a test build, CI
+  phases 28 and 29):**
+  - **Distortion** (`components/audio/distortion.c`; its own page, Voice > Distortion, as one more
+    row pushed Macro Osc off the Voice page): Type Off, Soft, Warm, Fold, Crush; Drive 1 to 100
+    (steps 0-255 as before, 5 to 20 at 330, 100 at 410; five steps a click when turned fast; the
+    user asked for more than 20); Keep Level (calculated from the curve for a
+    sine at half of full scale). Soft is the old curve, now limited at 1 (it rose again above 3).
+    Warm's offset follows the signal's peaks (even harmonics 42 % at high Drive; with a fixed offset
+    6 %, i.e. Soft).
+    The Drive CV adds to or (negative amount) takes from the setting; it used to multiply it by
+    0 to 1, so **presets with a CV on Drive sound different**. Others load as Soft, same Drive.
+    Presets: `dist_type`, `dist_more` (the drive above 255, as older firmware reads a table of 256
+    with `dist_drive`), `dist_level`. On the module per block and voice (mono): Soft 18 us, Warm 37,
+    Fold 13, Crush 9, Fold with Keep Level 13 (of 725). No oversampling: aliasing about -19 dB at
+    Drive 20 on a 3 kHz note (calculated).
+  - **Web page: Rename and Delete** for your sounds (`PUT /api/sounds?name=&to=`, `DELETE
+    /api/sounds?name=`; `EV_EDIT_SOUND`, the UI task does it). Not for a sound in a slot (delete)
+    or while the module's editor is open (409). Clicked through in Firefox against the simulator.
+  - **Slow encoder with two Granular voices** (the user, preset "8"): Plaits took 531 us of each
+    725 us block on core 0 (349 on 2026-12-16), only because code had moved in flash (its cache).
+    `components/macro_osc/linker.lf` keeps `voice` and `grain_engine` in IRAM: **289 us**. Not more
+    than these two: the IRAM left over holds the voices' 8 KB card buffers (4 before, 3 now); with
+    macro_osc.cc in IRAM too only 2 fitted and internal RAM fell to 22 KB (lowest 5.3 KB). Now 33 KB
+    free, lowest 16.2 KB (before: 42.7 and 24.6). Other models were not measured again.
+    New harness command `heap:regions`.
+  - **Harness silent after the flash (17:41 build):** the module played on and its clock ran, the web
+    page hung for a while, then answered; the serial line came back with a USB replug after 30 min,
+    as on 2026-12-15. It came again after a flash at
+    19:52, the module running: **the USB adapter (CP2102N) hangs, not the firmware**; a USB reset of
+    the adapter alone (ioctl USBDEVFS_RESET) brings it back, no replug, no restart. A second silence was this laptop paused for
+    16.5 min. After the fix: 34 rounds of pages, WiFi search and web requests in 7 min, no failure.
+  - **The module's `tasks` command stops the sound for about 0.2 s** (it prints every backtrace).
+  - **Backlight:** the display's brightness command (0x51/0x53) changes nothing on the module (the
+    user watched): the LEDs are on +3.3 V. The test command was removed.
+  - **WiFi search and CV Matrix bars checked on the module:** 8 networks listed while connected, the
+    connection kept; the bars cost next to nothing.
+  - Full CI: 360 checks passed (2026-12-20, 23:21). The user: "all works" (Drive to 20), then the
+    Drive to 100 and the new Warm flashed; then "merge and release": `master` fast-forwarded to this
+    commit, released as pre-release `bleeding-edge-<this commit>`.
+
 - **UI, second round (2026-12-20, the user: "do 1, 3, 4, 5 and 6"; simulator only so far, CI phases
   26 and 27, full CI passed):**
   - **Refusals say why:** deleting the preset or bank in use, New with a name in use or a full bank

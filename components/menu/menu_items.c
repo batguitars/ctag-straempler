@@ -3,6 +3,7 @@
 
 const char* toggle_items[] = {"OFF", "ON"};
 const char* pitch_cv_items[] = {"OFF", "Semitones", "V/oct"};   // PITCH_CV_OFF, _SEMITONES, _VOCT
+const char* dist_items[] = {"OFF", "Soft", "Warm", "Fold", "Crush"};   // DIST_OFF, ...
 const int n_toggle_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 
 const char* trig_items[] = {"Gate", "Latch"};
@@ -23,7 +24,7 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char* effect_menus[] = {"Delay", "External In"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Distortion", "Drive", "Delay Send", "Filter", "ADSR", "Play Mode", "Macro Osc"};
+const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Delay Send", "Distortion", "Filter", "ADSR", "Play Mode", "Macro Osc"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
 const char* externel_in_menus[] = {"Active", "Volume", "Pan", "Delay Send"};
@@ -33,6 +34,8 @@ const char* macro_menus[] = {"Source", "Model", "Harmonics", "Timbre", "Morph", 
 const char* aux_items[] = {"OFF", "Right"};     // Aux: off (mono) or on the right channel
 const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
 const char* source_items[] = {"Sample", "Macro Osc"};
+const char* distortion_menus[] = {"Type", "Drive", "Keep Level"};
+const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
 const char* filter_menus[] = {"Active", "Base" , "Width", "Q"};
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 

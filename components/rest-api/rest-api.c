@@ -754,12 +754,57 @@ static esp_err_t slot_set_handler(httpd_req_t *req){
 static const httpd_uri_t uri_slots_get   = { .uri = "/api/slots",             .method = HTTP_GET,    .handler = slots_handler };
 static const httpd_uri_t uri_slots_post  = { .uri = "/api/slots",             .method = HTTP_POST,   .handler = slot_set_handler };
 
+// ---- rename and delete a sound, as Rec > Edit does ----
+static SemaphoreHandle_t edit_answered = NULL;  // given by the UI task
+static volatile int edit_answer;
+
+void restAPIEditAnswer(int result){
+    edit_answer = result;
+    xSemaphoreGive(edit_answered);
+}
+
+// PUT /api/sounds?name=N&to=M renames, DELETE /api/sounds?name=N deletes. (Not POST: browsers
+// let any web page send that to the module; these only its own page.)
+static esp_err_t sound_edit_handler(httpd_req_t *req){
+    edit_sound_t *e = calloc(1, sizeof(*e));
+    if(e == NULL) return send_error_json(req, "500 Internal Server Error", "out of memory");
+    const bool rename = req->method == HTTP_PUT;
+    if(!get_query_param(req, "name", e->name, sizeof(e->name)) || !usr_name_ok(e->name) ||
+       (rename && (!get_query_param(req, "to", e->to, sizeof(e->to)) || !usr_name_ok(e->to)))){
+        free(e);
+        return send_error_json(req, "400 Bad Request", "a name has 1 to 64 letters, digits, - and _");
+    }
+    ui_ev_ts_t ev = {.event = EV_EDIT_SOUND, .event_data = e};  // the UI task frees it
+    xSemaphoreTake(edit_answered, 0);   // an answer that came too late for an earlier request
+    if(xQueueSend(ui_ev_queue, &ev, pdMS_TO_TICKS(2000)) != pdTRUE){
+        free(e);
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    }
+    if(xSemaphoreTake(edit_answered, pdMS_TO_TICKS(10000)) != pdTRUE)
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    switch(edit_answer){
+        case EDIT_DONE: break;
+        case EDIT_NO_SOUND:   return send_error_json(req, "404 Not Found", "no such sound");
+        case EDIT_NAME_TAKEN: return send_error_json(req, "409 Conflict", "that name is taken");
+        case EDIT_IN_SLOT:    return send_error_json(req, "409 Conflict", "it is in a slot: put another sound there first");
+        case EDIT_BUSY:       return send_error_json(req, "409 Conflict", "the sound editor is open on the module (Rec > Edit): leave it first");
+        default:              return send_error_json(req, "500 Internal Server Error", "the card refused it");
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    esp_err_t r = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return r;
+}
+static const httpd_uri_t uri_sound_ren   = { .uri = "/api/sounds",            .method = HTTP_PUT,    .handler = sound_edit_handler };
+static const httpd_uri_t uri_sound_del   = { .uri = "/api/sounds",            .method = HTTP_DELETE, .handler = sound_edit_handler };
+
 static httpd_handle_t start_webserver(void){
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 4096*3;    // freesound searches run TLS in the server task
     config.core_id = 0;
     config.task_priority = 5;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 20;
     config.lru_purge_enable = true;
 
     // Start the httpd server
@@ -782,6 +827,8 @@ static httpd_handle_t start_webserver(void){
         httpd_register_uri_handler(server, &uri_sound_wav);
         httpd_register_uri_handler(server, &uri_slots_get);
         httpd_register_uri_handler(server, &uri_slots_post);
+        httpd_register_uri_handler(server, &uri_sound_ren);
+        httpd_register_uri_handler(server, &uri_sound_del);
         httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
         return server;
     }
@@ -794,6 +841,7 @@ void startRestAPI(QueueHandle_t queueui){
     ui_ev_queue = queueui;
     key_stored = xSemaphoreCreateBinary();
     slot_answered = xSemaphoreCreateBinary();
+    edit_answered = xSemaphoreCreateBinary();
     start_webserver();
 }
 

@@ -27,7 +27,7 @@ static const char *TAG = "HTTPD-SIM";
 
 int sim_http_port = 8080;
 
-#define MAX_HANDLERS 16
+#define MAX_HANDLERS 24
 #define MAX_HDR 8192
 #define MAX_RESP_HDRS 8
 

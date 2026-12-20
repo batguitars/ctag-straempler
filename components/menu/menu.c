@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "menu.h"
+#include "distortion.h"
 #include "tft.h"
 #include "freesound.h"
 #include "list.h"
@@ -921,14 +922,16 @@ static int renameSound(const char *from, const char *to){
     if(r == 0){
         cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
         cJSON *slots = cJSON_GetObjectItemCaseSensitive(cfg, "slots"), *slot;
-        int changed = 0;
+        int changed = 0, i = 0;
         cJSON_ArrayForEach(slot, slots){
             const cJSON *f = cJSON_GetObjectItemCaseSensitive(slot, "file");
             if(cJSON_IsString(f) && strcasecmp(f->valuestring, old_path) == 0){
                 cJSON_ReplaceItemInObjectCaseSensitive(slot, "file", cJSON_CreateString(new_path));
                 cJSON_ReplaceItemInObjectCaseSensitive(slot, "name", cJSON_CreateString(to));
+                if(cfg_open != NULL) slot_put(cfg_open, i, false, to);     // an open Settings page writes its copy
                 changed = 1;
             }
+            i++;
         }
         if(changed) writeJSONObject("/sdcard/CONFIG.JSN", cfg);
         cJSON_Delete(cfg);
@@ -1706,8 +1709,8 @@ static void apply_trig_type(int vid){
 }
 
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
-    const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DIST_ACTIVE, SID_DIST, SID_DELAY_SEND};
+    const int menu_states[] = {M_DISTORTION, M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
+    const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
     const int all_items = items + states;
@@ -1861,6 +1864,60 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             if(selected){       // one step back: release the value first
                 selected = 0;
                 menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+                break;
+            }
+            menu_pos = 0;
+            return M_VOICE;
+        default:
+            break;
+    }
+    return 0;
+}
+
+static int distortion_def_handler(int it_id, int event, void* event_data){
+    const int menu_items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL};
+    const int items = sizeof(menu_items)/sizeof(int);
+    static int menu_pos = 0;
+    static int vid = 0;
+    static int selected = 0;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            vid = (int) _state_voice;
+            menuTFTPrintMenu(distortion_menus, &n_distortion_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
+            menuTFTPrintDistortionValues(&data[vid], PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : items - 1)) % items;
+                menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
+                break;
+            }
+            {   // the Drive has 410 steps: turned fast, five at a click
+                static int64_t last_us = 0;
+                const int64_t now = esp_timer_get_time();
+                const int n = menu_items[menu_pos] == SID_DIST && now - last_us < 45000 ? 5 : 1;
+                last_us = now;
+                for(int i = 0; i < n; i++){
+                    if(event == EV_FWD) incParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
+                    else decParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
+                }
+            }
+            menuTFTPrintDistortionValues(&data[vid], menu_items[menu_pos]);
+            if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
+            xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
+            break;
+        case EV_SHORT_PRESS:
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
                 break;
             }
             menu_pos = 0;
@@ -3617,6 +3674,37 @@ static void slot_changed(void){
     if(id == M_SLOT) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
 }
 
+int menuEditSound(const edit_sound_t *e){
+    char path[96];
+    const int id = _ms->active_item->id;
+    // these show or use a sound of their own
+    if(id == M_WAVE || id == M_REC_RENAME || id == M_REC_COPY || id == M_REC_KIT) return EDIT_BUSY;
+    snprintf(path, sizeof(path), "/sdcard/usr/%s.RAW", e->name);
+    struct stat st;
+    if(stat(path, &st) != 0) return EDIT_NO_SOUND;
+    int r = -1;
+    if(e->to[0] == 0){
+        if(slotHolding(e->name) >= 0) return EDIT_IN_SLOT;
+        snprintf(path, sizeof(path), "/USR/%s.RAW", e->name);
+        releaseAudioFile(path);         // (Slot open with another sound chosen: the voice still has the old one)
+        for(int i = 0; i < 3 && r != 0; i++){       // the play screen may be reading it just now
+            if(i) vTaskDelay(pdMS_TO_TICKS(200));
+            r = wave_delete(e->name);
+        }
+        assignAudioFiles();
+    }else{
+        for(int i = 0; i < 3 && r == -1; i++){
+            if(i) vTaskDelay(pdMS_TO_TICKS(200));
+            r = renameSound(e->name, e->to);
+        }
+    }
+    if(r == -2) return EDIT_NAME_TAKEN;
+    if(r != 0) return EDIT_FAILED;
+    // the pages that list or name sounds
+    if(id == M_SLOT || id == M_SLOT_USER || id == M_REC_FILES) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    return EDIT_DONE;
+}
+
 int menuSetSlot(const set_slot_t *s){
     char path[96];
     if(web_decoding) return SLOT_BUSY;
@@ -3705,7 +3793,8 @@ void initParams(){
             play_state_v0 = SINGLE;
         }
         data[i].dist_drive = 0;            
-        data[i].dist_active = 0;            //0 = OFF, 1 = ON
+        data[i].dist_type = DIST_OFF;
+        data[i].dist_level = false;
         data[i].delay_send = 0;
         data[i].filter.is_active = 0;       //0 = OFF, 1 = ON
         data[i].filter.base = 255;          //DUMMY 0 - 511
@@ -3844,10 +3933,13 @@ cJSON* buildPreset(const char* name){
             val = cJSON_CreateString (itoa(play_state_v0, buf, 10));
             cJSON_AddItemToObject(paramObject, "play_state", val);
         }
-        val = cJSON_CreateString (itoa(data[i].dist_drive, buf, 10));
-        cJSON_AddItemToObject(paramObject, "dist_drive", val);
-        val = cJSON_CreateString (itoa(data[i].dist_active, buf, 10));
-        cJSON_AddItemToObject(paramObject, "dist_active", val);
+        // dist_drive and dist_active as ever (255 at most: older firmware reads a table of 256
+        // with it), the rest in keys of its own
+        cJSON_AddItemToObject(paramObject, "dist_drive", cJSON_CreateString(itoa(data[i].dist_drive > 255 ? 255 : data[i].dist_drive, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_active", cJSON_CreateString(itoa(data[i].dist_type != DIST_OFF, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_type", cJSON_CreateString(itoa(data[i].dist_type, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_more", cJSON_CreateString(itoa(data[i].dist_drive > 255 ? data[i].dist_drive - 255 : 0, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_level", cJSON_CreateString(itoa(data[i].dist_level, buf, 10)));
         val = cJSON_CreateString (itoa(data[i].filter.is_active, buf, 10));
         cJSON_AddItemToObject(paramObject, "filter_is_active", val);
         val = cJSON_CreateString (itoa(data[i].filter.base, buf, 10));
@@ -3992,7 +4084,11 @@ void loadParams(cJSON* preset){
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "dist_drive");    
         data[i].dist_drive = atoi(val->valuestring);      
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "dist_active");       
-        data[i].dist_active = atoi(val->valuestring);  
+        // (before 2026-12-20: on or off only, which is Soft)
+        data[i].dist_type = macroJsonInt(voiceParams, "dist_type", DIST_TYPES - 1, atoi(val->valuestring) ? DIST_SOFT : DIST_OFF);
+        if(data[i].dist_drive > 255) data[i].dist_drive = 255;
+        data[i].dist_drive += macroJsonInt(voiceParams, "dist_more", DIST_DRIVE_MAX - 255, 0);
+        data[i].dist_level = macroJsonInt(voiceParams, "dist_level", 1, 0);
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_is_active");
         data[i].filter.is_active = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_base");
@@ -4165,6 +4261,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     menusys_item_set_default_cb(_ms, M_PLAY, play_def_handler);
             menusys_new_item(_ms, M_VOICE);
             menusys_item_set_default_cb(_ms, M_VOICE, voice_def_handler);
+                menusys_new_item(_ms, M_DISTORTION);
+                menusys_item_set_default_cb(_ms, M_DISTORTION, distortion_def_handler);
                 menusys_new_item(_ms, M_FILTER);
                 menusys_item_set_default_cb(_ms, M_FILTER, filter_def_handler);
                 menusys_new_item(_ms, M_ADSR);
