@@ -48,6 +48,7 @@ void menuTFTPrintFilterValues(filter_data_t* data, int);
 void menuTFTPrintMacroValues(macro_osc_data_t* data, int);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
+void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);
 void menuTFTPrintDelayValues(delay_data_t* data, int);
 void menuTFTPrintExtInValues(ext_in_data_t* data, int);

@@ -1595,6 +1595,81 @@ def main():
     check(code_mo == 200 and found_mo and eng_back == "Sampler" and abs(cents(tone, 440.0)) < 10,
           f"Source Sample again: the voice plays its sample ({eng_back}, {tone:.2f} Hz, 440 expected)")
 
+    print("== 20: the CV matrix on the Macro Osc: Harmonics, Timbre, Morph, Decay, and the model per trigger")
+    r = Run(sim, img, "20-macro-cv")
+    r.do("wait:4000 idle")
+    ON = "gate:{0}=off wait:100 gate:{0}=on wait:300"
+
+    def matrix(steps, amount=None):
+        """CV 3's row: its destination steps further on (rows 1 and 2 hold two of them), its
+        amount (None: left as it is)"""
+        cmd = "gate:1=off gate:2=off tab:play idle bwd:1 press idle fwd:2 press fwd:2"
+        if steps:
+            cmd += f" press fwd:{steps} press"
+        if amount is not None:
+            cmd += " bwd:1 press fwd:100" + (f" bwd:{100 - amount}" if amount < 100 else "") + " press"
+        r.do(cmd + " long idle long idle long idle long idle")
+
+    def macro(v, cmd):
+        res = r.do(cmd + " state")
+        vo = (res.states[-1].get("voices") or [{}, {}])[v] if res and res.states else {}
+        return vo.get("macro") or {}, vo.get("panel_macro")
+
+    def loud(cmd):
+        res = r.do(cmd + " gate:1=off wait:100 rec:400 gate:1=on audio")    # from the strike
+        return [x[1] for x in res.audio[0][2]] if res and res.audio else []
+
+    PRESET = "gate:1=off tab:preset idle press idle"
+    r.do(f"{PRESET} fwd:4 idle press idle press idle")      # Reset: phase 19 left a preset with Granular
+    r.do(f"{MO} press fwd:1 press {BACK}")                  # voice 0: Macro Osc (Virtual Analog, 50 %)
+    got = {}
+    sounds_of = {}
+    matrix(37, 100)                                      # CV 3: V0 Harmonics
+    for i, what in enumerate(("harmonics", "timbre", "morph", "decay")):
+        if i:
+            matrix(1)                                       # the next destination
+        got[what] = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get(what, -1) for cv in (0, 1536, 2048, 2560, 4095)]
+        sounds_of[what] = [loud(f"cv:3={cv}") for cv in (0, 4095)]
+        others = macro(0, f"cv:3=4095 {ON.format(1)}")[0]
+        got[what].append(all(abs(others.get(k, -1) - 0.5) < 0.001 for k in ("harmonics", "timbre", "morph", "decay") if k != what))
+    matrix(0, 50)
+    half = macro(0, f"cv:3=3072 {ON.format(1)}")[0].get("decay", -1)      # +0.5 of full scale, 50 %: +25 %
+    matrix(1, 100)                                          # V0 Model
+    at = lambda n: 2048 + round(n * 2048 / 23)              # n models up
+    first = macro(0, f"cv:3={at(3)} {ON.format(1)} wait:700")        # Virtual Analog (8) + 3: Granular
+    held = macro(0, f"cv:3={at(-1)} wait:300")              # the CV moves, no trigger: still Granular
+    struck = macro(0, ON.format(1) + " wait:700")                         # the next trigger takes it: Chiptune
+    ends = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get("model") for cv in (0, 4095, 2048)]
+    # in a preset: saved, gone after a Reset, back when loaded
+    r.do(f"{PRESET} fwd:1 idle press idle press idle")
+    r.do(f"{PRESET} fwd:4 idle press idle press idle")
+    r.do(f"{MO} press fwd:1 press {BACK}")
+    reset = macro(0, f"cv:3={at(3)} {ON.format(1)}")[0].get("model")
+    r.do(f"{PRESET} press idle press idle")
+    loaded = macro(0, f"tab:main cv:3={at(3)} {ON.format(1)}")[0].get("model")
+    # voice 1's own (the last destination): voice 0's model stays the menu's
+    r.do(f"gate:1=off tab:play idle fwd:1 press idle bwd:1 press idle press fwd:1 press {BACK}")
+    matrix(5)
+    v1 = macro(1, f"cv:3={at(3)} {ON.format(2)}")
+    v0 = macro(0, ON.format(1))[0].get("model")
+    r.do("gate:1=off gate:2=off cv:3=off")
+    r.do(f"{PRESET} fwd:4 idle press idle press idle")
+    r.finish()
+    want = [0.0, 0.25, 0.5, 0.75, 1.0]
+    for what, g in got.items():
+        check(all(abs(a - b) < 0.001 for a, b in zip(g, want)) and g[5],
+              f"CV 3 on V0 {what}: -/0/+ around the menu's 50 %, limited, the others unmoved ({g})")
+    differ = [w for w, (a, b) in sounds_of.items() if a and b and max(a) > 100 and max(b) > 100 and a != b]
+    check(len(differ) == 4, f"each of them changes the sound ({differ})")
+    check(abs(half - 0.75) < 0.001, f"amount 50 %: half as far ({half})")
+    check(first[0].get("model") == 11 and first[1] == "Granular",
+          f"a CV on V0 Model: 3 models up, the play screen names it ({first[0].get('model')}, {first[1]!r})")
+    check(held[0].get("model") == 11 and struck[0].get("model") == 7 and struck[1] == "Chiptune",
+          f"the model changes only at a trigger ({held[0].get('model')}, then {struck[0].get('model')} {struck[1]!r})")
+    check(ends == [0, 23, 8], f"its ends and middle: the first, the last and the menu's model ({ends})")
+    check(reset == 8 and loaded == 11, f"a preset keeps it (after Reset {reset}, loaded {loaded})")
+    check(v1[0].get("model") == 11 and v0 == 8, f"V1 Model moves voice 1 only ({v1[0].get('model')}, voice 0 {v0})")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 

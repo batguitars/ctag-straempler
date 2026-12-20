@@ -1,4 +1,5 @@
 #include "menu_items.h"
+#include "audio_types.h"
 
 const char* toggle_items[] = {"OFF", "ON"};
 const char* pitch_cv_items[] = {"OFF", "Semitones", "V/oct"};   // PITCH_CV_OFF, _SEMITONES, _VOCT
@@ -56,7 +57,10 @@ const char* matrix_parameter_items[] = {"None","V0 Volume", "V0 Pan", "V0 Pitch"
                                                 "V0 Decay", "V0 Sustain", "V0 Release", "V0 Start", "V0 Loop Start", "V0 Loop End", "V1 Volume", "V1 Pan", "V1 Pitch", "V1 PB Speed",
                                                 "V1 Dist Drive", "V1 Dly Send", "V1 F. Base", "V1 F. Width", "V1 F. Q", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start",
                                                 "V1 Loop Start", "V1 Loop End", "Dly Time", "Dly Pan", "Dly Feedback", "Dly Volume",
-                                                "V0 Slice", "V1 Slice"};   // matrix_param_t order
+                                                "V0 Slice", "V1 Slice",
+                                                "V0 Harmonics", "V0 Timbre", "V0 Morph", "V0 MO Decay", "V0 Model",
+                                                "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 MO Decay", "V1 Model"};   // matrix_param_t order
+_Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);
 
 const char* preset_menus[] = {"Presets", "Banks"};

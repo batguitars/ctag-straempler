@@ -133,11 +133,14 @@ static inline int mtx_dst(int vid, matrix_param_t v0)
 {
     if (v0 == MTX_V0_SLICE)
         return MTX_V0_SLICE + vid;
+    if (v0 >= MTX_V0_MO_HARMONICS)
+        return v0 + vid * (MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS);
     return v0 + vid * (MTX_V1_VOLUME - MTX_V0_VOLUME);
 }
 _Static_assert(MTX_V1_MODE_LEND - MTX_V0_MODE_LEND == MTX_V1_VOLUME - MTX_V0_VOLUME &&
                MTX_V1_PB_SPEED - MTX_V0_PB_SPEED == MTX_V1_VOLUME - MTX_V0_VOLUME &&
-               MTX_V1_SLICE == MTX_V0_SLICE + 1, "the matrix destinations: voice 1's follow voice 0's in the same order");
+               MTX_V1_SLICE == MTX_V0_SLICE + 1 &&
+               MTX_V1_MO_MODEL - MTX_V0_MO_MODEL == MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS, "the matrix destinations: voice 1's follow voice 0's in the same order");
 
 // playback position scaled to the 300 px wide position bar; safe for empty/tiny files
 static inline int position_on_bar(const audio_f_t *f)
@@ -1300,14 +1303,87 @@ static float macro_osc_note(int vid, const uint16_t *ctrl)
     return 60.0f + semis;
 }
 
+// The CV matrix on the Macro Osc: the CV (-1..1, 0 at 0 V or a pot's middle) times the
+// row's amount, added to what the menu sets. The model is taken at each trigger: a CV
+// wavering between two models would otherwise start the model afresh again and again.
+static const uint16_t *macro_ctrl;              // the audio task's CV readings
+static macro_osc_data_t macro_applied[2];       // the menu's settings
+static bool macro_applied_once[2];
+static macro_osc_params_t macro_sent[2];        // what plays: with the matrix
+static int macro_model_off[2];                  // the model CV's, in models
+
+static bool macro_cv(int vid, matrix_param_t v0, float *mod)
+{
+    const int index = mtx_dst(vid, v0);
+    *mod = 0.0f;
+    for (int i = 2; i < 8; i++)                 // (CV 1 and 2 are Pitch CV's)
+    {
+        if (matrix[i].dst != index)
+            continue;
+        if (macro_ctrl)
+            *mod = ((float)macro_ctrl[i] - 2048.0f) * (1.0f / 2048.0f) * matrix[i].amt;
+        return matrix[i].amt > 0.0f;
+    }
+    return false;
+}
+
+static float macro_value(int vid, matrix_param_t v0, uint8_t percent)
+{
+    float mod;
+    macro_cv(vid, v0, &mod);
+    const float v = percent * 0.01f + mod;
+    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+// once a block, and at a trigger (struck): sent on only when something changed
+static void macro_update(int vid, bool struck)
+{
+    const macro_osc_data_t *m = &macro_applied[vid];
+    if (!macro_applied_once[vid])
+        return;
+    float mod;
+    if (!macro_cv(vid, MTX_V0_MO_MODEL, &mod))
+        macro_model_off[vid] = 0;
+    else if (struck)
+        macro_model_off[vid] = (int)lroundf(mod * (MACRO_OSC_MODELS - 1));
+    int model = m->model + macro_model_off[vid];
+    model = model < 0 ? 0 : model >= MACRO_OSC_MODELS ? MACRO_OSC_MODELS - 1 : model;
+    macro_osc_params_t p;
+    memset(&p, 0, sizeof(p));                   // (compared below, padding included)
+    p.model = model;
+    p.harmonics = macro_value(vid, MTX_V0_MO_HARMONICS, m->harmonics);
+    p.timbre = macro_value(vid, MTX_V0_MO_TIMBRE, m->timbre);
+    p.morph = macro_value(vid, MTX_V0_MO_MORPH, m->morph);
+    p.decay = macro_value(vid, MTX_V0_MO_DECAY, m->decay);
+    p.lpg_colour = m->lpg_colour * 0.01f;
+    p.lpg = m->lpg;
+    p.aux = m->aux;
+    if (memcmp(&p, &macro_sent[vid], sizeof(p)) == 0)
+        return;
+    macro_sent[vid] = p;
+    macro_osc_set(vid, &p);
+}
+
+int audioMacroModel(int vid) { return vid >= 0 && vid < 2 ? macro_sent[vid].model : 0; }
+void audioMacroValues(int vid, float v[4])
+{
+    const macro_osc_params_t *p = &macro_sent[vid & 1];
+    v[0] = p->harmonics;
+    v[1] = p->timbre;
+    v[2] = p->morph;
+    v[3] = p->decay;
+}
+
 static void macro_start(int vid)
 {
+    macro_update(vid, true);
     macro_osc_trigger(vid);
 }
 
 static void macro_block(int vid, const uint16_t *ctrl)
 {
     macro_note[vid] = macro_osc_note(vid, ctrl);
+    macro_update(vid, false);
 }
 
 static void macro_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
@@ -1351,26 +1427,13 @@ static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == 
 // parameters (once a block: a comparison unless they changed). A voice that is playing
 // goes on with its new source from the start (the filters cleared: the sampler's right
 // channel was not run by the Macro Osc).
-static macro_osc_data_t macro_applied[2];
-static bool macro_applied_once[2];
-
 static void apply_source(int vid, const macro_osc_data_t *m)
 {
     if (!macro_applied_once[vid] || memcmp(m, &macro_applied[vid], sizeof(*m)) != 0)
     {
         macro_applied[vid] = *m;
         macro_applied_once[vid] = true;
-        const macro_osc_params_t p = {
-            .model = m->model,
-            .harmonics = m->harmonics * 0.01f,
-            .timbre = m->timbre * 0.01f,
-            .morph = m->morph * 0.01f,
-            .decay = m->decay * 0.01f,
-            .lpg_colour = m->lpg_colour * 0.01f,
-            .lpg = m->lpg,
-            .aux = m->aux,
-        };
-        macro_osc_set(vid, &p);
+        macro_update(vid, false);
     }
     const voice_engine_t *want = &sampler_engine;
     if (m->source == VOICE_SOURCE_MACRO_OSC && macro_osc_ok[vid])
@@ -1641,6 +1704,7 @@ static void audio_task(void *pvParams)
     extInCfg.pan = 0.0f;
     extInCfg.delay_send = 0.0f;
 
+    macro_ctrl = ctrlData;
     uint8_t trigPreVal[2], trigVal[2];
     const uint8_t trigPin[2] = {TRIG0_PIN, TRIG1_PIN};
     trigPreVal[0] = trigVal[0] = TH_TRIG_LEVEL(0, gpio_get_level(trigPin[0]));

@@ -1245,6 +1245,21 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   Macro Osc + Granular, switched to Sample, loaded: Macro Osc, Granular; Reset: Sample.
   CI 240 passed. (One run before it failed phase 13's last check once, 420 Hz measured for
   440 at the right level: a glitch in the simulator's audio; passed on the rerun.)
+- **The CV matrix on the Macro Osc (2026-12-20, the user's go-ahead, Model included;
+  simulator only so far):** destinations V0/V1 Harmonics, Timbre, Morph, MO Decay and Model
+  (numbers 39-48, at the end: presets keep their meaning). CV 3-8 (a pot's middle or 0 V: no
+  change) times the amount is added to what the menu sets; full scale at 100 % is the whole
+  range either way, for Model 23 models. The model is taken at each trigger, so a CV wavering
+  between two models does not restart them; the play screen names the model that plays.
+  `state`: each Macro Osc voice's `macro` (the values in use). CI phase 20.
+  - Fixed with it: on a retrigger of a sounding voice the rest of that block was rendered on
+    the audio core while the render task ran the same Plaits voice on core 0 (both writing
+    its state). That rest (under 0.7 ms, after the fade to silence) is silent now.
+  - Full CI passed with it (2026-12-20, 274 ok). Not flashed yet: the user says when.
+- **UI review (2026-12-20, the user's request): `UI_SUGGEST.md`.** Nothing changed yet. Two bugs
+  found, reproduced in the simulator, **open**: Preset > Banks crashes on a press within 500 ms
+  of entering (the list is loaded by the long-press timer, `menutft.c:726`); Trig Type is not
+  applied when the Voice page is left by a long press (`menu.c:1661`).
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a

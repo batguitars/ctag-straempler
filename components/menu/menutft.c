@@ -1517,6 +1517,32 @@ void menuTFTInitAdsrCurve(){
 
 // the main menu's play screen: per voice its play mode and its sound's waveform, with the
 // playhead (menu_playview.c)
+static void print_play_label(int v, const char *text){
+    const int y = playViewLabelY(v), x = TFT_getStringWidth("Voice: 0") + 40;
+    // (the line's old text cleared: "Mode: Single" and "Macro Osc" differ in width)
+    TFT_fillRect(x, y, _width - x, TFT_getfontheight(), _bg);
+    TFT_print((char *)text, x, y);
+}
+
+static void print_macro_label(int v, int model){
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC], macro_osc_model_name(model));
+    print_play_label(v, buf);
+    playViewSetMacro(v, macro_osc_model_name(model));
+}
+
+// the model a Macro Osc voice plays now, when a CV picked another than the one shown
+void menuTFTUpdateMacroModel(int v){
+    const char *now = macro_osc_model_name(audioMacroModel(v)), *shown = playViewMacro(v);
+    if(!shown[0] || strcmp(now, shown) == 0) return;
+    TFT_saveClipWin();
+    TFT_resetclipwin();
+    _bg = TFT_BLACK;
+    _fg = TFT_WHITE;
+    print_macro_label(v, audioMacroModel(v));
+    TFT_restoreClipWin();
+}
+
 void menuTFTPrintCurrentSettings(param_data_t* data){
     TFT_saveClipWin();
     TFT_resetclipwin();
@@ -1529,14 +1555,13 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
         snprintf(buf, sizeof(buf), "Voice: %d", v);
         TFT_print(buf, 10, y);
         // the Macro Osc: its model on the label line (its panel shows the live waveform)
-        if(macro) snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC],
-                           macro_osc_model_name(data[v].macro.model));
-        else snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
-        // (the line's old text cleared: "Mode: Single" and "Macro Osc" differ in width)
-        TFT_fillRect(TFT_getStringWidth("Voice: 0") + 40, y, _width - TFT_getStringWidth("Voice: 0") - 40,
-                     TFT_getfontheight(), _bg);
-        TFT_print(buf, TFT_getStringWidth("Voice: 0") + 40, y);
-        playViewSetMacro(v, macro ? macro_osc_model_name(data[v].macro.model) : NULL);
+        if(macro){
+            print_macro_label(v, data[v].macro.model);
+        }else{
+            snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
+            print_play_label(v, buf);
+            playViewSetMacro(v, NULL);
+        }
     }
     TFT_restoreClipWin();
     playViewDraw(0);

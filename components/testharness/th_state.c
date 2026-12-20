@@ -199,8 +199,17 @@ char *th_state_json(void)
         if (v == 0) cJSON_AddNumberToObject(root, "i2s_underruns", audioI2sUnderruns());
         if (v == 0) cJSON_AddNumberToObject(root, "long_gaps", audioLongGaps());
         if (v == 0) cJSON_AddNumberToObject(root, "codec_repairs", audioCodecRepairs());
-        if (strcmp(audioEngineName(v), "Macro Osc") == 0)
+        if (strcmp(audioEngineName(v), "Macro Osc") == 0) {
             cJSON_AddNumberToObject(o, "note", (double)audioMacroNote(v));
+            float mv[4];                /* with the CV matrix */
+            audioMacroValues(v, mv);
+            cJSON *mo = cJSON_AddObjectToObject(o, "macro");
+            cJSON_AddNumberToObject(mo, "model", audioMacroModel(v));
+            cJSON_AddNumberToObject(mo, "harmonics", (double)mv[0]);
+            cJSON_AddNumberToObject(mo, "timbre", (double)mv[1]);
+            cJSON_AddNumberToObject(mo, "morph", (double)mv[2]);
+            cJSON_AddNumberToObject(mo, "decay", (double)mv[3]);
+        }
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
         if (sp > 0.0f) {                /* Pitch CV on: what it plays */

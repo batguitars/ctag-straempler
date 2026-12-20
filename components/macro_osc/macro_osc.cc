@@ -269,8 +269,15 @@ extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, flo
         if (aux) memset(aux, 0, sizeof(float) * frames);
         return true;
     }
-    if (!render_task || frames != kRender) {
+    if (!render_task) {
         render_now(o, note, gate, out, aux, frames);
+        return true;
+    }
+    if (frames != kRender) {
+        // the rest of a block after a retrigger's fade: silent, the strike goes with the next
+        // request (rendering it here would run Plaits on both cores at once)
+        memset(out, 0, sizeof(float) * frames);
+        if (aux) memset(aux, 0, sizeof(float) * frames);
         return true;
     }
     Async &a = async[vid];

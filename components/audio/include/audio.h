@@ -52,6 +52,10 @@ void audioI2sPrefill(void);          // test builds: the spare output buffers fi
 uint32_t audioI2sStalls(void);      // the I2S link restarted after a stall (should stay 0)
 uint32_t audioCodecRepairs(void);   // the codec's setup sent again after a stall (should stay 0)
 float audioMacroNote(int vid);
+// what the Macro Osc plays now, the CV matrix included: its model, and Harmonics, Timbre,
+// Morph and Decay (0..1)
+int audioMacroModel(int vid);
+void audioMacroValues(int vid, float v[4]);
 // a voice's reader task and buffers (the test harness's state, for a voice whose reader
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
 // the buffer in use and the three buffers' lengths, the FIFO, envelope and the last read

@@ -73,6 +73,16 @@ typedef enum{
     MTX_DELAY_VOL,
     MTX_V0_SLICE,       // added at the end: presets store these numbers
     MTX_V1_SLICE,
+    MTX_V0_MO_HARMONICS,    // the Macro Osc's: added to what the menu sets
+    MTX_V0_MO_TIMBRE,
+    MTX_V0_MO_MORPH,
+    MTX_V0_MO_DECAY,
+    MTX_V0_MO_MODEL,        // taken at each trigger
+    MTX_V1_MO_HARMONICS,
+    MTX_V1_MO_TIMBRE,
+    MTX_V1_MO_MORPH,
+    MTX_V1_MO_DECAY,
+    MTX_V1_MO_MODEL,
     MTX_COUNT
 } matrix_param_t;
 
