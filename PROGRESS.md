@@ -119,6 +119,21 @@ header and a size field equal to the file's length.
     was made in 4.6 s (from 6.3 s after start), the 808 in /USR had its PKS already;
     `wave` true for both voices. The user checked the screen: "it all works as
     expected" (the waveforms, the playhead, the screen after other menus).
+- **Freesound API key from the web page** (2026-12-20, `synth-engines`, the user's
+  request; on the module in the test build since 2026-12-20): Freesound > API key on the page sends a key
+  to the module, which saves it in CONFIG.JSN and uses it at once. REST: `PUT
+  /api/freesound/key` (the key as the body: 1-47 letters, digits, - and _), `GET` tells only
+  whether one is set, never the key. The UI task writes it (`EV_SET_APIKEY`,
+  `menuStoreApiKey`), since the menus write CONFIG.JSN too; Settings and the slot file
+  browsers hold the file while open and write it back later, so their copy is changed as
+  well (`cfg_open`). "Saved" means read back from the card. A new card's placeholder
+  "myapikey" now counts as no key (also in More > About). The page has no login: anyone on
+  the network can replace the key, and it travels unencrypted.
+  - Tested: CI phase 5a (refusals, 47 characters, used at once, Settings and a slot's
+    browser open meanwhile, kept over a restart), full CI passed (260 ok lines); the form in headless
+    Firefox against the simulator; release and test firmware build. Module: the page has the
+    form, GET says a key is set, a bad key is refused, a search works; sending a real key
+    from the page not tried there yet.
 - **Sample tab without WiFi** (2026-12-15): it used to
   drop back to the main menu silently (all of it needs the network: Freesound and the
   web page's uploads). Now it shows "No WiFi" / "Sample needs a network connection" for

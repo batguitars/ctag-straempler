@@ -118,6 +118,7 @@ class FakeFreesound:
     def __init__(self, mp3_path):
         self.mp3 = open(mp3_path, "rb").read()
         self.requests = []    # (path, the token was right)
+        self.key = API_KEY
         fake = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -137,8 +138,8 @@ class FakeFreesound:
             def do_GET(self):
                 url = urllib.parse.urlsplit(self.path)
                 q = urllib.parse.parse_qs(url.query)
-                fake.requests.append((url.path, q.get("token") == [API_KEY]))
-                if url.path.startswith("/apiv2/") and q.get("token") != [API_KEY]:
+                fake.requests.append((url.path, q.get("token") == [fake.key]))
+                if url.path.startswith("/apiv2/") and q.get("token") != [fake.key]:
                     return self.reply(401, b'{"detail": "Invalid token"}')
                 if url.path == "/apiv2/search/":
                     # no Content-Length: the end of the body is the end of the connection
@@ -494,6 +495,59 @@ def main():
     usr = find(d, "USR/ci_upload.RAW")
     check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")
     check(find(d, "USR/ci_upload.JSN") is not None, "with its description USR/ci_upload.JSN")
+
+    print("== 5a: the Freesound API key sent from the web page, also while menus hold CONFIG.JSN")
+
+    def config():
+        with open(find(export(sim, img, "card-key"), "CONFIG.JSN")) as f:
+            return json.load(f)
+
+    def set_key(key):
+        code, body = web("PUT", "/api/freesound/key", key.encode(), {"Content-Type": "text/plain"})
+        return code
+
+    def search():
+        return web("GET", "/api/freesound/search?q=snare")[0]
+    before = config()
+    r = Run(sim, img, "5a-key")
+    r.do("wait:2500 idle")
+    check(web_json("GET", "/api/freesound/key") == (200, {"set": False}), "a new card's placeholder is no API key")
+    bad = [set_key(k) for k in ("", "x" * 48, "a b", "key&page=2", "k\n")]
+    check(bad == [400] * 5, f"unusable keys are refused ({bad})")
+    check(search() == 200, "a refused key changes nothing")
+    FAKE.key = "x" * 47
+    check(search() == 502, "freesound refuses the old key")
+    check(set_key(FAKE.key) == 200 and search() == 200, "a key of 47 characters is saved and used at once")
+    check(web_json("GET", "/api/freesound/key") == (200, {"set": True}), "the module says it has a key, not which")
+    # Settings open: leaving it writes the CONFIG.JSN it read on entering
+    res = r.do("tab:more idle press idle state")
+    menu = res.states[-1].get("menu_name") if res and res.states else None
+    check(menu == "settings", f"Settings is open ({menu})")
+    FAKE.key = "WhileSettingsOpen-1"
+    check(set_key(FAKE.key) == 200, "a key sent while Settings is open")
+    r.do("long idle")
+    check(search() == 200, "is still used after leaving Settings")
+    r.finish()
+    after = config()
+    want = json.loads(json.dumps(before))
+    want["settings"]["apikey"] = FAKE.key
+    for c in (want, after):                     # leaving Settings also stores these
+        for k in ("timezone", "screensaver"):
+            c["settings"].pop(k, None)
+    check(after == want, "and is in CONFIG.JSN, the rest unchanged")
+    # a slot's file browser holds it too, and writes it when a sound is chosen
+    r = Run(sim, img, "5a-key-browser")
+    r.do("wait:2500 idle")
+    check(search() == 200, "the key is there after a restart")
+    res = r.do("tab:slot idle press idle press wait:800 state")
+    menu = res.states[-1].get("menu_name") if res and res.states else None
+    FAKE.key = API_KEY
+    check(menu == "slot_filebrowser", f"slot 1's browser is open ({menu})")
+    check(set_key(FAKE.key) == 200, "a key sent while a slot's browser is open")
+    res = r.do("press wait:500 state")
+    menu2 = res.states[-1].get("menu_name") if res and res.states else None
+    r.finish()
+    check(menu2 == "slot" and config()["settings"]["apikey"] == API_KEY, f"is kept when a sound is chosen ({menu2})")
 
     print("== 5b: the boot logo over the web page (PUT, GET, DELETE /api/bootlogo), shown at boot")
 

@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
@@ -375,10 +376,72 @@ static esp_err_t fs_status_handler(httpd_req_t *req){
     return e;
 }
 
+// ---- the Freesound API key: can be set from the page, never read back ----
+static SemaphoreHandle_t key_stored = NULL;     // given by the UI task when it has saved a key
+static volatile bool key_stored_ok = false;
+
+void restAPIKeyStored(bool ok){
+    key_stored_ok = ok;
+    xSemaphoreGive(key_stored);
+}
+
+// GET /api/freesound/key -> {"set": bool}
+static esp_err_t fs_key_get_handler(httpd_req_t *req){
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "set", freesoundHasToken());
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
+// PUT /api/freesound/key (body: the key) -> saved in CONFIG.JSN and used at once. In the
+// body, not the URL, so it stays out of logs and the browser's history.
+static esp_err_t fs_key_put_handler(httpd_req_t *req){
+    const int len = req->content_len;
+    if(len < 1 || len > FREESOUND_KEY_MAX)
+        return send_error_json(req, "400 Bad Request", "an API key has 1 to 47 characters");
+    char *key = calloc(1, FREESOUND_KEY_MAX + 1);
+    if(key == NULL) return send_error_json(req, "500 Internal Server Error", "out of memory");
+    for(int got = 0, timeouts = 0; got < len;){
+        int ret = httpd_req_recv(req, key + got, len - got);
+        if(ret > 0){
+            got += ret;
+        }else if(ret != HTTPD_SOCK_ERR_TIMEOUT || ++timeouts >= 10){
+            free(key);
+            return ESP_FAIL;
+        }
+    }
+    // it goes into freesound's URLs as it is
+    for(int i = 0; i < len; i++){
+        char c = key[i];
+        if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')){
+            free(key);
+            return send_error_json(req, "400 Bad Request", "an API key has only letters, digits, - and _");
+        }
+    }
+    // saved by the UI task, as the menus also write CONFIG.JSN; it frees the key
+    ui_ev_ts_t ev = {.event = EV_SET_APIKEY, .event_data = key};
+    xSemaphoreTake(key_stored, 0);      // an answer that came too late for an earlier request
+    if(xQueueSend(ui_ev_queue, &ev, pdMS_TO_TICKS(2000)) != pdTRUE){
+        free(key);
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    }
+    if(xSemaphoreTake(key_stored, pdMS_TO_TICKS(10000)) != pdTRUE)
+        return send_error_json(req, "503 Service Unavailable", "the module is busy, try again");
+    if(!key_stored_ok)
+        return send_error_json(req, "500 Internal Server Error", "cannot write to the card");
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    esp_err_t e = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return e;
+}
+
 // ---- the boot logo: /sdcard/bootlogo.bmp, shown by ui.c when the module starts ----
 // The TFT library draws only uncompressed 24 bit BMPs with the 40-byte header and a file
 // size field equal to the file's size; the page converts any picture to that. Nothing
-// else on the card can be read or written over the network (CONFIG.JSN holds secrets).
+// else on the card can be read or written over the network (CONFIG.JSN holds secrets),
+// except the sounds below and setting the API key above.
 #define LOGO_PATH "/sdcard/bootlogo.bmp"
 #define LOGO_TMP  "/sdcard/bootlogo.tmp"
 #define LOGO_MAX  (54 + 320 * 240 * 3)
@@ -603,6 +666,8 @@ static const httpd_uri_t uri_state       = { .uri = "/api/state",             .m
 static const httpd_uri_t uri_fs_search   = { .uri = "/api/freesound/search",  .method = HTTP_GET,  .handler = fs_search_handler };
 static const httpd_uri_t uri_fs_download = { .uri = "/api/freesound/download",.method = HTTP_POST, .handler = fs_download_handler };
 static const httpd_uri_t uri_fs_status   = { .uri = "/api/freesound/status",  .method = HTTP_GET,  .handler = fs_status_handler };
+static const httpd_uri_t uri_fs_key_get  = { .uri = "/api/freesound/key",     .method = HTTP_GET,  .handler = fs_key_get_handler };
+static const httpd_uri_t uri_fs_key_put  = { .uri = "/api/freesound/key",     .method = HTTP_PUT,  .handler = fs_key_put_handler };
 static const httpd_uri_t uri_logo_get    = { .uri = "/api/bootlogo",          .method = HTTP_GET,    .handler = logo_get_handler };
 static const httpd_uri_t uri_logo_put    = { .uri = "/api/bootlogo",          .method = HTTP_PUT,    .handler = logo_put_handler };
 static const httpd_uri_t uri_sounds      = { .uri = "/api/sounds",            .method = HTTP_GET,    .handler = sounds_handler };
@@ -614,7 +679,7 @@ static httpd_handle_t start_webserver(void){
     config.stack_size = 4096*3;    // freesound searches run TLS in the server task
     config.core_id = 0;
     config.task_priority = 5;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 16;
     config.lru_purge_enable = true;
 
     // Start the httpd server
@@ -627,6 +692,8 @@ static httpd_handle_t start_webserver(void){
         httpd_register_uri_handler(server, &uri_fs_search);
         httpd_register_uri_handler(server, &uri_fs_download);
         httpd_register_uri_handler(server, &uri_fs_status);
+        httpd_register_uri_handler(server, &uri_fs_key_get);
+        httpd_register_uri_handler(server, &uri_fs_key_put);
         httpd_register_uri_handler(server, &drop_sample);
         httpd_register_uri_handler(server, &uri_logo_get);
         httpd_register_uri_handler(server, &uri_logo_put);
@@ -643,6 +710,7 @@ static httpd_handle_t start_webserver(void){
 
 void startRestAPI(QueueHandle_t queueui){
     ui_ev_queue = queueui;
+    key_stored = xSemaphoreCreateBinary();
     start_webserver();
 }
 

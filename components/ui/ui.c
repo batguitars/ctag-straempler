@@ -65,6 +65,12 @@ static void ui_ev_loop(void* pvParams)
             if(ev.event == EV_TIMER_REPEATING_SLOW) screensaverTick();
             if(ev.event == EV_SCREENSAVER_START){ screensaverStart(); continue; }
             if(ev.event == EV_SCREENSAVER_STOP){ screensaverStop(); continue; }
+            if(ev.event == EV_SET_APIKEY){
+                // here, as this task makes all of CONFIG.JSN's changes while the module runs
+                restAPIKeyStored(menuStoreApiKey((const char *)ev.event_data));
+                free(ev.event_data);
+                continue;
+            }
             switch(ev.event){
                 case EV_ENC1_FWD:
                     menuProcessEvent(EV_FWD, NULL);

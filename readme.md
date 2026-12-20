@@ -116,6 +116,8 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 ## Uploading sounds and kits
 The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Assign uploaded sounds under Slot > User.
 
+To search Freesound, the module needs an API key of your own (free, from [freesound.org/apiv2/apply](https://freesound.org/apiv2/apply)): paste it under **Freesound > API key** on the web page, or enter it with the encoder under More > Settings.
+
 ## Build instructions
 The easiest way is to create a fork on Github from this repository. Then make sure GitHub Actions are activated for your fork by going to the corresponding tab at your fork and clicking on the green button.
 Every time you push new commits into your fork (master or dev branch) the action will build a new draft release, which will upon successful run of the action be available at your fork's release tab.

@@ -35,7 +35,7 @@ static const char *TAG = "FREESOUND";
 #define FREESOUND_ID_MAX_DIGITS  10
 
 static QueueHandle_t ui_ev_queue = NULL;
-static char freesound_token[48];
+static char freesound_token[FREESOUND_KEY_MAX + 1];
 static volatile int last_status;    // the last request's HTTP status; -1: no connection (About)
 
 /* ---------------------------------------------------------------------------------------
@@ -598,7 +598,8 @@ void freesoundInit(QueueHandle_t queueui)
     init_token();
 }
 
-bool freesoundHasToken(void) { return freesound_token[0] != 0; }
+// "myapikey" is what a new CONFIG.JSN holds (fileio.c)
+bool freesoundHasToken(void) { return freesound_token[0] != 0 && strcmp(freesound_token, "myapikey") != 0; }
 int freesoundLastStatus(void) { return last_status; }
 
 void freesoundSetToken(const char *token)

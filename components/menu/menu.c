@@ -44,6 +44,38 @@
 
 #define N_MAIN_MENUS 6
 
+// CONFIG.JSN as an open menu holds it (Settings, a slot's file browser) to write it back
+// later, or NULL: a change made meanwhile must go in here too, or it would be undone
+static cJSON *cfg_open = NULL;
+
+static void set_api_key(cJSON *cfg, const char *key){
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfg, "settings");
+    if(settings == NULL) return;
+    cJSON *val = cJSON_CreateString(key);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "apikey", val))
+        cJSON_AddItemToObject(settings, "apikey", val);
+}
+
+bool menuStoreApiKey(const char *key){
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    if(cfg != NULL){
+        set_api_key(cfg, key);
+        writeJSONObject("/sdcard/CONFIG.JSN", cfg);
+        cJSON_Delete(cfg);
+    }
+    // read back: did it reach the card?
+    cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const cJSON *val = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cfg, "settings"), "apikey");
+    bool ok = cJSON_IsString(val) && strcmp(val->valuestring, key) == 0;
+    cJSON_Delete(cfg);
+    if(ok){
+        set_api_key(cfg_open, key);
+        freesoundSetToken(key);
+    }
+    ESP_LOGI("SETTINGS", "Freesound API key from the web page %s", ok ? "saved" : "NOT saved (write failed?)");
+    return ok;
+}
+
 
 static param_data_t data [2]; //data that gets displayed
 static effect_data_t effectData;
@@ -1243,6 +1275,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
             if(_state_json != NULL)cfgData = (cJSON*) _state_json;  
             else cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            cfg_open = cfgData;
             ESP_LOGI("SETTINGS", "Settings menu entered (%s)", _state_json != NULL ? "returning from input, edits kept" : "loaded CONFIG.JSN");
             if(cfgData != NULL){
                 settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
@@ -1324,6 +1357,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             _state_data = NULL;
             _state_json = NULL;
             menu_pos = 0;
+            cfg_open = NULL;
             cJSON_Delete(cfgData);
             return M_MORE;
             break;
@@ -2316,6 +2350,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             activeSlot = (int) _state_data;
             if(file_list->count == 0) break;
             cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            cfg_open = cfgData;
             slots = cJSON_GetObjectItem(cfgData, "slots");
             slotObject = cJSON_GetArrayItem(slots, activeSlot);
             currentFile = list_find_element(file_list, (void*)cJSON_GetObjectItemCaseSensitive(slotObject, "name")->valuestring, f_compare_strings);
@@ -2357,6 +2392,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             cJSON_ReplaceItemInObjectCaseSensitive(slotObject, "file", cJSON_CreateString(buf));
             //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
             writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+            cfg_open = NULL;
             cJSON_Delete(cfgData);
             snprintf(buf, 64, "/sdcard/RAW/%s.RAW", id);
             if(fileExists(buf) != 0){
@@ -2378,6 +2414,7 @@ static int filebrowser_def_handler(int it_id, int event, void* event_data){
             // back to the Slot menu, the slot unchanged
             cJSON_Delete(info);
             info = NULL;
+            cfg_open = NULL;
             cJSON_Delete(cfgData);
             list_free(file_list);
             menuTFTFlushMenuDataRect();
@@ -2423,6 +2460,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             activeSlot = (int) _state_data;
             if(file_list->count == 0) break;
             cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            cfg_open = cfgData;
             slots = cJSON_GetObjectItem(cfgData, "slots");
             slotObject = cJSON_GetArrayItem(slots, activeSlot);
             {
@@ -2470,6 +2508,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             //cJSON_ReplaceItemInArray(slots, (int)_state_data, cJSON_CreateString(list_get_item(file_list, currentFile)->value));
             writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
             cJSON_Delete(info);
+            cfg_open = NULL;
             cJSON_Delete(cfgData);
             list_free(file_list);
             menuTFTFlushMenuDataRect();
@@ -2479,6 +2518,7 @@ static int userfilebrowser_def_handler(int it_id, int event, void* event_data){
             // back to the Slot menu, the slot unchanged
             cJSON_Delete(info);
             info = NULL;
+            cfg_open = NULL;
             cJSON_Delete(cfgData);
             list_free(file_list);
             menuTFTFlushMenuDataRect();

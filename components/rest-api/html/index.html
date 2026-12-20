@@ -45,6 +45,17 @@
         </table>
         <p id="dl_status"></p>
         <progress id="dl_progress" value="0" max="100" hidden></progress>
+        <h3>API key</h3>
+        <form id="key_form">
+            <input type="text" id="api_key" maxlength="80" size="44" autocomplete="off" autocapitalize="off"
+                   spellcheck="false" aria-label="Freesound API key" placeholder="Paste your API key" required>
+            <button type="submit" id="key_btn">Send to module</button>
+        </form>
+        <p id="key_status"></p>
+        <p class="note">Freesound needs a key of your own: get one for free at
+           <a href="https://freesound.org/apiv2/apply" target="_blank" rel="noopener">freesound.org/apiv2/apply</a>
+           (the column "Client secret/Api key"). It is saved on the module's SD card and used at once. This page
+           cannot show the saved key. It is sent unencrypted over your local network.</p>
     </section>
 
     <section>
@@ -234,6 +245,41 @@
         _("dl_progress").hidden = true;
         setText("dl_status", text, cls);
     }
+
+    /* ---------- freesound API key ---------- */
+
+    function showKeyState() {
+        fetch("/api/freesound/key")
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                setText("key_status", d.set ? "The module has an API key. Sending another replaces it."
+                                            : "The module has no API key yet: searches need one.");
+            })
+            .catch(function () { setText("key_status", "No answer from the module", "error"); });
+    }
+
+    _("key_form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var key = _("api_key").value.trim();
+        if (!/^[A-Za-z0-9_-]{1,47}$/.test(key)) {
+            setText("key_status", "That is not an API key: up to 47 letters, digits, - and _", "error");
+            return;
+        }
+        _("key_btn").disabled = true;
+        setText("key_status", "Sending...");
+        fetch("/api/freesound/key", { method: "PUT", headers: { "Content-Type": "text/plain" }, body: key })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                if (!res.ok) {
+                    setText("key_status", "Not saved: " + (res.data.error || "failed"), "error");
+                    return;
+                }
+                _("api_key").value = "";
+                setText("key_status", "Saved on the module. Search for something to try it.", "ok");
+            })
+            .catch(function () { setText("key_status", "Not saved: no answer from the module", "error"); })
+            .finally(function () { _("key_btn").disabled = false; });
+    });
 
     /* ---------- upload ---------- */
 
@@ -563,6 +609,7 @@
         });
     });
 
+    showKeyState();
     drawLogo();
     showCurrentLogo();
     loadSounds();

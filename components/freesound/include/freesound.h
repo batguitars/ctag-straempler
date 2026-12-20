@@ -33,6 +33,8 @@ typedef struct {
 #define FREESOUND_QUERY_MAX 48   // longest search query / tag accepted
 
 void freesoundInit(QueueHandle_t);
+#define FREESOUND_KEY_MAX 47     // longest API key
+
 void freesoundSetToken(const char *token);
 bool freesoundHasToken(void);
 // the last request's HTTP status (200: fine), -1 if it could not connect, 0 if none yet
