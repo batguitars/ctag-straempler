@@ -1812,6 +1812,38 @@ def main():
     check(banks == [("Delete bank 1?", 0), 1, ("Delete bank 1?", 0), 0] and not bank_left,
           f"a bank's Delete asks: No keeps it, Yes deletes it ({banks}, {bank_left})")
 
+    print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
+    r = Run(sim, img, "24-matrix-press")
+    r.do("wait:4000 idle")
+    r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
+    r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
+    MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press"                # CV 3's destination, selected
+    # V0 Harmonics at 100 %: applied by the press (the page is left by long presses)
+    r.do(f"cv:3=4095 {MTX_AT} fwd:37 press bwd:1 press fwd:100 press idle tab:main gate:1=on wait:400")
+
+    def plays(cmd):
+        """what voice 0's Macro Osc plays of Harmonics and Timbre"""
+        res = r.do(cmd + " wait:400 state")
+        mo = res.states[-1]["voices"][0].get("macro") or {} if res and res.states else {}
+        return round(mo.get("harmonics", -1), 2), round(mo.get("timbre", -1), 2)
+
+    start = plays("wait:100")
+    turning = plays(f"{MTX_AT} fwd:1")                  # Timbre shown, Harmonics still plays
+    pressed = plays("press")
+    far = plays("press bwd:20")                         # on past many: Timbre still plays
+    undone = plays("long")                              # back to Timbre
+    again = plays("tab:main wait:200")
+    kept = plays(f"{MTX_AT} press")                     # selected and released unturned: the same
+    none = plays("press bwd:60 press")                  # None
+    r.do("gate:1=off cv:3=off")
+    r.finish()
+    H, T, N = (1.0, 0.5), (0.5, 1.0), (0.5, 0.5)
+    check(start == H and turning == H and pressed == T,
+          f"V0 Harmonics plays on while V0 Timbre is turned to, which the press applies ({start}, {turning}, {pressed})")
+    check((far, undone, again, kept) == (T,) * 4,
+          f"a long press puts the old destination back ({far}, {undone}, {again}, {kept})")
+    check(none == N, f"None applied by the press ends it ({none})")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 

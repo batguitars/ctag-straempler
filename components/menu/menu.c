@@ -2010,12 +2010,19 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// a matrix row to the audio task
+static void send_matrix_row(int row, int dst, int amt){
+    matrix_event.changed_param = dst;
+    matrix_event.source = row;
+    matrix_event.amount = amt;
+    xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
+}
+
 static int matrix_def_handler(int it_id, int event, void* event_data){
     static int matrix_pos_v = 0, matrix_pos_h = 0;  //vertical/horizontal position
     static bool selected_v = 0, selected_h = 0;
     static int items_v = 8, items_h = 3;            //vertical/horizontal number of items in matrix
-    static int dst_changed = 0;
-    static int cur_destination = 0;
+    static int dst_playing = MTX_NONE;      // the selected destination before it was turned: plays until the press
     switch(event){
         case EV_ENTERED_MENU:
             matrix_pos_v = 0;
@@ -2032,35 +2039,16 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_FWD: ;
             if(selected_h){
-                //Incr Amount/Destination
                 if(matrix_pos_h == 1){
                     incItemAmount(matrix, matrix_pos_v);
-                    //Print matrix amount
                     menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-
-                } 
-                if(matrix_pos_h == 2){
-                    dst_changed = 1;
+                    if(matrix[matrix_pos_v].dst != MTX_NONE)
+                        send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
+                }
+                if(matrix_pos_h == 2){      // only shown: the press applies it
                     incDestination(matrix, matrix_pos_v);
                     menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
-                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);        
-                }
-                //Prepare & send event to audio thread
-                if(matrix_pos_h != 2 || (matrix[matrix_pos_v].dst != MTX_V0_PITCH && matrix[matrix_pos_v].dst != MTX_V1_PITCH)){
-                    if(!((matrix_pos_h == 1) && (matrix[matrix_pos_v].dst == MTX_NONE))){
-                        if(dst_changed){
-                            //ESP_LOGI("UI", "Destination changed");
-                            matrix_event.changed_param = matrix[matrix_pos_v].dst - 1;
-                            matrix_event.source = matrix_pos_v;
-                            matrix_event.amount = 0;
-                            dst_changed = 0;
-                            xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-                        }
-                        matrix_event.changed_param = matrix[matrix_pos_v].dst;
-                        matrix_event.source = matrix_pos_v;
-                        matrix_event.amount = matrix[matrix_pos_v].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-                    }
+                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
                 }
             }else{
                 if(selected_v){
@@ -2078,33 +2066,16 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_BWD: 
             if(selected_h){
-                //Decr Amount/Destination
                 if(matrix_pos_h == 1){
                     decItemAmount(matrix, matrix_pos_v);
                     menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                } 
-                if(matrix_pos_h == 2){
-                    dst_changed = 1;
+                    if(matrix[matrix_pos_v].dst != MTX_NONE)
+                        send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
+                }
+                if(matrix_pos_h == 2){      // only shown: the press applies it
                     decDestination(matrix, matrix_pos_v);
                     menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
                     menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                } 
-
-               //Prepare & send event to audio thread
-                if(matrix_pos_h != 2 || (matrix[matrix_pos_v].dst != MTX_V0_PITCH && matrix[matrix_pos_v].dst != MTX_V1_PITCH)){
-                    if(!((matrix_pos_h == 1) && (matrix[matrix_pos_v].dst == MTX_NONE))){
-                        if(dst_changed){
-                            matrix_event.changed_param = matrix[matrix_pos_v].dst + 1;
-                            matrix_event.source = matrix_pos_v;
-                            matrix_event.amount = 0;
-                            dst_changed = 0;
-                            xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT); 
-                        }
-                        matrix_event.changed_param = matrix[matrix_pos_v].dst;
-                        matrix_event.source = matrix_pos_v;
-                        matrix_event.amount = matrix[matrix_pos_v].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-                    }
                 }
             }else{
                 if(selected_v){
@@ -2127,6 +2098,13 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             }else if(selected_v){
                 if(matrix_pos_h > 0){
                     selected_h = !selected_h;
+                    if(matrix_pos_h == 2){
+                        if(selected_h) dst_playing = matrix[matrix_pos_v].dst;
+                        else if(matrix[matrix_pos_v].dst != dst_playing){
+                            send_matrix_row(matrix_pos_v, dst_playing, 0);      // lets go of the old one
+                            send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
+                        }
+                    }
                 }else{
                     selected_v = 0;
                     menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
@@ -2138,6 +2116,11 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             // one step back: release the amount/destination, then the row
             if(selected_h){
                 selected_h = 0;
+                if(matrix_pos_h == 2 && matrix[matrix_pos_v].dst != dst_playing){       // not applied: the old one back
+                    matrix[matrix_pos_v].dst = dst_playing;
+                    menuTFTPrintMatrixDestination(matrix, matrix_pos_v);
+                    menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
+                }
                 menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
                 break;
             }
@@ -2150,7 +2133,6 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             }
             matrix_pos_v = 0;
             matrix_pos_h = 0;
-            cur_destination = 0;
             return M_PLAY;
             break;
         default:

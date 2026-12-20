@@ -1272,8 +1272,12 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     Reset and Banks > Delete ask No / Yes in place of the list; No is selected first, a long press is
     No. Scripts need `fwd:1 press` after the old press. Loading a preset still drops unsaved
     settings without asking (no "unsaved" mark yet).
-- **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
-  Source: Output records it already (with the other voice and the delay). To build:
+  - **CV Matrix: a destination applies on the press** (CI phase 24, full CI passed); while turning, the old one
+    plays on; a long press puts it back. Before, each destination passed was applied, and the
+    one let go was guessed as the neighbour (wrong when taken ones were skipped).
+- **Possible to do (the user, 2026-12-20: the way there is now is enough for now): sample the
+  Macro Osc into its slot in one step.** Rec > Source: Output, Start: Gate 0/1 records it already
+  (with the voice's effects, the other voice and the delay). Would be built:
   the recorder's source a single voice (before or after its effects); one step from a
   Macro Osc voice to a sample in its slot (a length or the gate held; the slot's Source
   then Sample); recorded at a known note (C4: speed 1 in both engines) so it plays in tune
