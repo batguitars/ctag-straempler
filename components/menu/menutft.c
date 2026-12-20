@@ -1517,8 +1517,29 @@ void menuTFTInitAdsrCurve(){
 
 // the main menu's play screen: per voice its play mode and its sound's waveform, with the
 // playhead (menu_playview.c)
+// "Voice N" at the right of a voice page's first row. A changed value of that row clears the
+// row's right half, so it is drawn again after it.
+void menuTFTPrintVoiceTitle(int vid){
+    char s[12];
+    snprintf(s, sizeof(s), "Voice %d", vid);
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_WHITE;
+    TFT_print(s, _width - 6 - TFT_getStringWidth(s), 3);
+    _fg = TFT_LIGHTGREY;
+}
+
+// text cut to w pixels, ".." at a cut end
+static void fit_text(char *s, int w){
+    if(TFT_getStringWidth(s) <= w) return;
+    for(int n = strlen(s) - 1; n > 0; n--){
+        strcpy(s + n, "..");            // (needs two bytes more than the text)
+        if(TFT_getStringWidth(s) <= w) return;
+    }
+}
+
 static void print_play_label(int v, const char *text){
-    const int y = playViewLabelY(v), x = TFT_getStringWidth("Voice: 0") + 40;
+    const int y = playViewLabelY(v), x = TFT_getStringWidth("Voice: 0") + 26;
     // (the line's old text cleared: "Mode: Single" and "Macro Osc" differ in width)
     TFT_fillRect(x, y, _width - x, TFT_getfontheight(), _bg);
     TFT_print((char *)text, x, y);
@@ -1529,6 +1550,37 @@ static void print_macro_label(int v, int model){
     snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC], macro_osc_model_name(model));
     print_play_label(v, buf);
     playViewSetMacro(v, macro_osc_model_name(model));
+}
+
+// the voice's sound and, at the right, its play mode
+static void print_sample_label(int v, int mode){
+    char name[PLAYVIEW_NAME_SZ + 2];
+    const char *m = mode == SINGLE ? "Single" : playmode_modes[mode];   // short: room for the name
+    const int x = TFT_getStringWidth("Voice: 0") + 26;
+    playViewName(v, name, PLAYVIEW_NAME_SZ);
+    if(!name[0]){                       // not known (yet), or no sound
+        char buf[32];
+        snprintf(buf, sizeof(buf), "Mode: %s", m);
+        print_play_label(v, buf);
+        return;
+    }
+    const int mx = _width - 9 - TFT_getStringWidth((char *)m);     // ends where the panel does
+    fit_text(name, mx - 12 - x);
+    print_play_label(v, name);
+    _fg = TFT_LIGHTGREY;
+    TFT_print((char *)m, mx, playViewLabelY(v));
+    _fg = TFT_WHITE;
+}
+
+// a voice's sound changed while the play screen shows
+void menuTFTUpdateSampleLabel(int v, const param_data_t *data){
+    if(data->macro.source == VOICE_SOURCE_MACRO_OSC) return;
+    TFT_saveClipWin();
+    TFT_resetclipwin();
+    _bg = TFT_BLACK;
+    _fg = TFT_WHITE;
+    print_sample_label(v, data->play_state.mode);
+    TFT_restoreClipWin();
 }
 
 // the model a Macro Osc voice plays now, when a CV picked another than the one shown
@@ -1558,9 +1610,8 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
         if(macro){
             print_macro_label(v, data[v].macro.model);
         }else{
-            snprintf(buf, sizeof(buf), "Mode: %s", playmode_modes[data[v].play_state.mode]);
-            print_play_label(v, buf);
             playViewSetMacro(v, NULL);
+            print_sample_label(v, data[v].play_state.mode);
         }
     }
     TFT_restoreClipWin();

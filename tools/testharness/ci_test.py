@@ -1703,6 +1703,53 @@ def main():
           f"a press before the list is read: no crash, the page goes on ({quick})")
     check(latch == [False, True, False] * 2, f"Trig Type applies as it is turned, on both voices ({latch})")
 
+    print("== 22: which voice a page sets; the sounds' names on the play screen")
+    r = Run(sim, img, "22-titles")
+    r.do("wait:4000 idle")
+
+    def area(cmd, x0, y0, x1, y1):
+        """the screen's pixels there after cmd"""
+        res = r.do(f"{cmd} shot")
+        if not res or not res.shots:
+            return None
+        rgb = res.shots[-1][1].rgb
+        return b"".join(rgb[(y * 320 + x0) * 3:(y * 320 + x1) * 3] for y in range(y0, y1))
+
+    TITLE = (262, 22, 320, 38)                      # the right of the first row
+    titles = {}
+    for page, row in (("voice", 0), ("filter", 9), ("adsr", 10), ("playmode", 11), ("macro_osc", 12)):
+        for v in (0, 1):
+            go = "tab:play idle " + (f"fwd:{v} " if v else "") + "press idle"
+            if row:
+                go += f" fwd:{row} press idle"
+            t = area(go, *TITLE)
+            # the first row's value turned there and back: the title is drawn again
+            turned = area("press fwd:1 idle", *TITLE)
+            back = area("bwd:1 press idle", *TITLE)
+            titles[page, v] = (t, t is not None and t == turned == back)
+        r.do("long idle")
+    t0, t1 = titles["voice", 0][0], titles["voice", 1][0]
+    same = all(titles[k][0] == (t1 if k[1] else t0) and titles[k][1] for k in titles)
+    plain = area("tab:play idle bwd:2 press idle press idle", *TITLE)           # Delay: no voice
+
+    def play_names():
+        res = r.do("tab:main idle wait:2500 state")
+        return [v.get("sound") for v in res.states[-1]["voices"]] if res and res.states else []
+
+    long_name = "a_very_long_name_for_a_sound_that_does_not_fit_on_the_line_1234"
+    web("PUT", "/drop_sample", tone_raw(440, 1), {"Name": long_name})
+    f1, _ = choose_for_slot(r, 1, "fs", "610124")
+    f2, _ = choose_for_slot(r, 2, "user", long_name)
+    names = play_names()
+    r.do(f"shot:{OUT}/22-play-screen.png")
+    r.finish()
+    check(t0 and t1 and t0 != t1 and any(t0) and same,
+          "each page of a voice says which: Voice, Filter, ADSR, Playmodes, Macro Osc, also after its first value turns "
+          f"({[k for k in titles if not titles[k][1] or titles[k][0] != (t1 if k[1] else t0)]})")
+    check(plain is not None and not any(plain), "the Delay page names no voice")
+    check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
+          f"the play screen names the sounds: a Freesound title, a file's name ({names})")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 

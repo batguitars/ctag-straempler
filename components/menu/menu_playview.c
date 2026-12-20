@@ -21,6 +21,8 @@
 #include "ui_events.h"
 #include "menu_playview.h"
 #include "display.h"
+#include "cJSON.h"
+#include "fileio.h"
 
 #define PV_X 10
 #define PV_COLS 301             // as the playhead's positions (audio.c: position_on_bar, 0-300)
@@ -35,6 +37,7 @@ static const color_t PV_MID = {60, 70, 90};
 typedef struct {
     char path[96];              // the file the columns are of ("" none)
     uint32_t fsize;
+    char name[PLAYVIEW_NAME_SZ];    // the sound's, for the screen
     int ready;                  // the columns are there
     int16_t mins[PV_COLS], maxs[PV_COLS];
     int peak;                   // the largest magnitude, for the scale
@@ -78,6 +81,40 @@ static int pv_columns(const char *path, uint32_t fsize, int16_t *mins, int16_t *
     return r;
 }
 
+// the name to show for the voice's file: /USR/<name>.RAW its own; /RAW/<id>.RAW, a Freesound
+// sound, its title from /POOL/<id>.JSN without the ending (the id when there is none)
+static void pv_sound_name(const char *path, char *name, size_t size)
+{
+    name[0] = '\0';
+    const char *base = strrchr(path, '/');
+    if (!base || !base[1]) return;
+    char id[PLAYVIEW_NAME_SZ];
+    snprintf(id, sizeof(id), "%s", base + 1);
+    char *dot = strrchr(id, '.');
+    if (dot) *dot = '\0';
+    snprintf(name, size, "%s", id);
+    if (strncasecmp(path, "/RAW/", 5) != 0) return;
+    char jsn[96];
+    snprintf(jsn, sizeof(jsn), "/sdcard/POOL/%s.JSN", id);
+    cJSON *info = readJSONFileAsCJSON(jsn);
+    const cJSON *title = cJSON_GetObjectItemCaseSensitive(info, "name");
+    if (cJSON_IsString(title) && title->valuestring[0]) {
+        size_t n = 0;
+        for (const char *p = title->valuestring; *p && n + 1 < size; p++) {     // the font is ASCII
+            const unsigned char c = (unsigned char)*p;
+            if ((c & 0xc0) == 0x80) continue;                       // the rest of a UTF-8 character
+            name[n++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
+        }
+        name[n] = '\0';
+        static const char *const ends[] = {".wav", ".mp3", ".aif", ".aiff", ".flac", ".ogg", ".m4a"};
+        for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+            const size_t l = strlen(ends[i]);
+            if (n > l && strcasecmp(name + n - l, ends[i]) == 0) { name[n - l] = '\0'; break; }
+        }
+    }
+    cJSON_Delete(info);
+}
+
 static void pv_task(void *arg)
 {
     static int16_t mins[PV_COLS], maxs[PV_COLS];
@@ -91,6 +128,11 @@ static void pv_task(void *arg)
             int same = strcmp(path, pv[vid].path) == 0 && fsize == pv[vid].fsize;
             xSemaphoreGive(pv_lock);
             if (same) continue;
+            char name[PLAYVIEW_NAME_SZ];
+            pv_sound_name(path, name, sizeof(name));
+            xSemaphoreTake(pv_lock, portMAX_DELAY);
+            memcpy(pv[vid].name, name, sizeof(name));   // shown with the waveform, below
+            xSemaphoreGive(pv_lock);
             int ok = path[0] && pv_columns(path, fsize, mins, maxs) == 0;
             int peak = 1024;            // a quiet sound is drawn larger, noise not to full height
             for (int c = 0; ok && c < PV_COLS; c++) {
@@ -118,12 +160,21 @@ void playViewInit(QueueHandle_t ui_queue)
     pv_ui_queue = ui_queue;
     pv_lock = xSemaphoreCreateMutex();
     // below the UI (11) and the voices' readers (22): it reads a whole RAW once per sound
-    xTaskCreatePinnedToCore(pv_task, "playview", 4096, NULL, 3, &pv_task_h, 0);
+    xTaskCreatePinnedToCore(pv_task, "playview", 5120, NULL, 3, &pv_task_h, 0);
 }
 
 void playViewRefresh(void)
 {
     if (pv_task_h) xTaskNotifyGive(pv_task_h);
+}
+
+void playViewName(int vid, char *name, size_t size)
+{
+    name[0] = '\0';
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    snprintf(name, size, "%s", pv[vid].name);
+    xSemaphoreGive(pv_lock);
 }
 
 int playViewReady(int vid)

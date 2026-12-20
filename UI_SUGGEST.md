@@ -4,7 +4,7 @@ Reviewed 2026-12-20, branch `synth-engines` with the CV destinations for the Mac
 
 **How:** about 40 module screens captured in the simulator, plus the menu code and the
 web page's code. **Not covered:** how the encoder feels and how the screen reads on the real module,
-and the web page was read as code, not tried again in a browser. Fixed since: 1.1 and 1.2. The rest is open.
+and the web page was read as code, not tried again in a browser. Done since: 1.1, 1.2, the voice titles and the sounds' names on the play screen (4). The rest is open.
 
 Size: **S** = a few lines, **M** = one page or handler, **L** = several pages or new storage.
 
@@ -77,10 +77,10 @@ next long press. *Fix:* do the same here; that also covers 1.2's path.
 
 ## 4. Always knowing where you are
 
-- **A title on each page.** Filter, ADSR, Playmodes and Macro Osc do not say which voice they
+- **(done 2026-12-20) A title on each page.** Filter, ADSR, Playmodes and Macro Osc do not say which voice they
   change. "Voice 1 > Filter" on the first line, or at the right of the last free line. The Voice
   page itself is full (13 rows), so there it needs the top bar or a smaller gap. (S-M)
-- **The play screen** has room on its label line: show the slot's sound name with a short mode
+- **(done 2026-12-20, without the preset's name) The play screen** has room on its label line: show the slot's sound name with a short mode
   ("kick_01  Single"), as the Macro Osc already shows its model. The loaded preset's name
   would also help. (S)
 - **One numbering.** Voices are 0 and 1, slots are #1 and #2, CVs start at 1, so CV 1 drives V0

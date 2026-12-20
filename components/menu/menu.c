@@ -151,6 +151,8 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             playViewRefresh();                      // a slot may have changed
             break;
         case EV_WAVE_READY:
+            if(!main_shown) break;
+            menuTFTUpdateSampleLabel((int)(intptr_t)event_data, &data[(int)(intptr_t)event_data]);
             playViewDraw((int)(intptr_t)event_data);
             break;
         case EV_FWD:
@@ -1588,6 +1590,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintVoiceMenu();
             menuTFTSelectVoiceMenu(menu_pos,selected);
             menuTFTPrintVoiceValues(&data[vid], PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
            if(!selected){
@@ -1600,6 +1603,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 else
                     incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
 
                 // at once, as every value (the page may be left by a long press)
                 if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
@@ -1632,6 +1636,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 else
                     decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
 
                 // at once, as every value (the page may be left by a long press)
                 if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
@@ -1697,6 +1702,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(macro_menus, &n_macro_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
             menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
         case EV_BWD:
@@ -1708,6 +1714,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             }else{
                 stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
                 menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + menu_pos);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             }
             break;
@@ -1742,6 +1749,7 @@ static int filter_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(filter_menus, &n_filter_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
             menuTFTPrintFilterValues(&data[vid].filter, PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
            if(!selected){
@@ -1753,6 +1761,7 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 incFilterValue(&data[vid].filter, menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 //Push data into queue
                 if(vid){
                     xQueueOverwrite(v1_queue, (void*) &data[vid]);
@@ -1771,6 +1780,7 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 decFilterValue(&data[vid].filter, menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 //Push data into queue
                 if(vid){
                     xQueueOverwrite(v1_queue, (void*) &data[vid]);
@@ -1818,6 +1828,7 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintADSRMenu();
             menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
             menuTFTPrintADSRValues(&data[vid].adsr, PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
             menuTFTInitAdsrCurve(&data[vid].adsr);
             menuTFTPrintADSRCurve(&data[vid].adsr);
             break;
@@ -1831,6 +1842,7 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 incADSRValue(&data[vid].adsr, envelopeIndex[vid],menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintADSRValues(&data[vid].adsr, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 menuTFTPrintADSRCurve(&data[vid].adsr);
                 //Push data into queue
                 if(vid){
@@ -1850,6 +1862,7 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 decADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintADSRValues(&data[vid].adsr,menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 menuTFTPrintADSRCurve(&data[vid].adsr);
                 //Push data into queue
                 if(vid){
@@ -1902,6 +1915,7 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
 
             menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
+            menuTFTPrintVoiceTitle(vid);
             menuTFTInitPlaymodeIndicators();
             menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
             if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
@@ -1922,6 +1936,7 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
                     incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
                 //Reprint values
                 menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
                 //Push data into queue
                 if(vid){
@@ -1947,6 +1962,7 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
                     decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
                 //Reprint values
                 menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
+                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
                 //Push data into queue
                 
@@ -1985,6 +2001,7 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
         menuTFTPrintPlaymodeMenu();
         menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
         menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
+        menuTFTPrintVoiceTitle(vid);
         menuTFTInitPlaymodeIndicators();
         menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
         if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();

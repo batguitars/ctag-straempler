@@ -190,6 +190,9 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rd, "read_errors", d.read_errors);
         cJSON_AddNumberToObject(rd, "reopens", d.reopens);
         cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
+        char sound[PLAYVIEW_NAME_SZ];
+        playViewName(v, sound, sizeof(sound));
+        cJSON_AddStringToObject(o, "sound", sound);           /* its name on the play screen */
         cJSON_AddStringToObject(o, "panel_macro", playViewMacro(v));  /* its panel: the Macro Osc's model */
         cJSON_AddNumberToObject(o, "scope_frames", playViewScopeFrames(v));  /* its live waveforms drawn */
         cJSON_AddStringToObject(o, "engine", audioEngineName(v));

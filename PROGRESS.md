@@ -1260,7 +1260,14 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   found, reproduced in the simulator and **fixed the same day** (CI phase 21, full CI passed, 279 ok;
   not on the module yet): Preset > Banks crashed on a press within 500 ms of entering (the list was read only by
   the long-press timer; now such a press reads it, in Presets too); Trig Type was not applied
-  when the Voice page was left by a long press (now at each turn). The suggestions: none done.
+  when the Voice page was left by a long press (now at each turn). The suggestions done
+  (2026-12-20, the user's go-ahead; simulator only so far, CI phase 22, full CI 285 ok):
+  - **Voice titles:** "Voice 0/1" at the right of the first row of Voice, Filter, ADSR,
+    Playmodes and Macro Osc.
+  - **The play screen names each voice's sound** (a Freesound sound's title from its JSN in POOL,
+    without the ending; cut with ".." when too long) with the play mode at the right. Read by the
+    play screen's background task when the voice's file changes; its stack is 5120 now (was 4096):
+    **to check on the module** (`tasks`: stack_left of playview). `state`: each voice's `sound`.
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a
