@@ -1256,10 +1256,11 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     the audio core while the render task ran the same Plaits voice on core 0 (both writing
     its state). That rest (under 0.7 ms, after the fade to silence) is silent now.
   - Full CI passed with it (2026-12-20, 274 ok). Not flashed yet: the user says when.
-- **UI review (2026-12-20, the user's request): `UI_SUGGEST.md`.** Nothing changed yet. Two bugs
-  found, reproduced in the simulator, **open**: Preset > Banks crashes on a press within 500 ms
-  of entering (the list is loaded by the long-press timer, `menutft.c:726`); Trig Type is not
-  applied when the Voice page is left by a long press (`menu.c:1661`).
+- **UI review (2026-12-20, the user's request): `UI_SUGGEST.md`.** Two bugs
+  found, reproduced in the simulator and **fixed the same day** (CI phase 21, full CI passed, 279 ok;
+  not on the module yet): Preset > Banks crashed on a press within 500 ms of entering (the list was read only by
+  the long-press timer; now such a press reads it, in Presets too); Trig Type was not applied
+  when the Voice page was left by a long press (now at each turn). The suggestions: none done.
 - **Wanted later (the user, 2026-12-15): sample the Macro Osc into a sample.** Rec >
   Source: Output records it already (with the other voice and the delay). To build:
   the recorder's source a single voice (before or after its effects); one step from a

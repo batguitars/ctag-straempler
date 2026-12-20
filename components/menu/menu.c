@@ -1567,6 +1567,11 @@ static int play_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+static void apply_trig_type(int vid){
+    if(data[vid].trig_mode_latch) enableTrigModeLatch(vid);
+    else disableTrigModeLatch(vid);
+}
+
 static int voice_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
     const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DIST_ACTIVE, SID_DIST, SID_DELAY_SEND};
@@ -1596,6 +1601,9 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                     incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
 
+                // at once, as every value (the page may be left by a long press)
+                if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
+
                 //Push new matrix event when pitch cv active changed
                 if(menu_pos == SID_PITCH_CV_ACTIVE){
                         if(vid) matrix_event.changed_param = MTX_V1_PITCH;
@@ -1624,6 +1632,9 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 else
                     decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
+
+                // at once, as every value (the page may be left by a long press)
+                if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
 
                 //Push new matrix event when pitch cv active changed
                 if(menu_pos == SID_PITCH_CV_ACTIVE){
@@ -1656,11 +1667,6 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             }else{
                 selected = 0;
                 menuTFTSelectVoiceMenu(menu_pos,selected);
-                // set latch mode
-                if(data[vid].trig_mode_latch)
-                    enableTrigModeLatch(vid);
-                else
-                    disableTrigModeLatch(vid);
                 break;
             }
             break;
@@ -2932,6 +2938,23 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+// The lists of presets and banks are read when the long-press timer of the press that opened
+// the page ends (500 ms), or by a press that comes before it.
+static void load_preset_list(cJSON **root, cJSON **bank){
+    if(*root != NULL) return;
+    *root = getBankRoot(current_bank);
+    *bank = cJSON_GetObjectItemCaseSensitive(*root, "bank");
+    if(*root == NULL) menuTFTPrintInputError("Error reading bank file");
+    else menuTFTPrintPresetList(*bank, PRINT_FAST);
+}
+
+static void load_bank_list(list_t **file_list){
+    if(*file_list != NULL) return;
+    *file_list = list_create();
+    getFilesInDir(*file_list, "/sdcard/banks", ".JSN");
+    menuTFTPrintBankList(*file_list, PRINT_FAST);
+}
+
 static int presets_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PRESET_LOAD, M_PRESET_STORE, M_PRESET_NEW, M_PRESET_DELETE, M_PRESET_RESET};
     const int states = sizeof(menu_states)/sizeof(int);
@@ -2947,12 +2970,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintCurrentPresetSettings("Current preset: ", current_preset_name);
             break;
         case EV_TIMER_COMPLETE:
-            if(root == NULL){
-                root = getBankRoot(current_bank); 
-                if(root != NULL)bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
-                else menuTFTPrintInputError("Error reading bank file");
-                menuTFTPrintPresetList(bank, PRINT_FAST);
-            }
+            load_preset_list(&root, &bank);
             break;
         case EV_FWD:
             if(selected){
@@ -2981,6 +2999,12 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_SHORT_PRESS:
+            if(menu_states[menu_state_current] != M_PRESET_RESET){
+                load_preset_list(&root, &bank);
+                if(root == NULL) break;         // not readable: said on the screen
+                // nothing to choose (New still works)
+                if(menu_states[menu_state_current] != M_PRESET_NEW && cJSON_GetArraySize(bank) == 0) break;
+            }
             switch(menu_states[menu_state_current]){
                 case M_PRESET_NEW:
                     //Selected new bank menu, prepare and return new menu state
@@ -3106,11 +3130,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintCurrentPresetSettings("Current bank: ", current_bank);
             break;
         case EV_TIMER_COMPLETE:
-            if(file_list == NULL){
-                file_list = list_create();
-                getFilesInDir(file_list, "/sdcard/banks", ".JSN");
-                menuTFTPrintBankList(file_list, PRINT_FAST);
-            }
+            load_bank_list(&file_list);
             break;
         case EV_FWD:
             if(selected){
@@ -3139,6 +3159,8 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMenuItemHSpaced(&menu_state_current, 0, bank_choices, &n_bank_choices);
             break;
         case EV_SHORT_PRESS:
+            load_bank_list(&file_list);
+            if(menu_states[menu_state_current] != M_PRESET_BANK_NEW && file_list->count == 0) break;    // none to choose
             if(menu_states[menu_state_current] == M_PRESET_BANK_NEW){
                 //Selected new bank menu, prepare and return new menu state
                 _state_data = (void*) file_list;

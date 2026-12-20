@@ -1670,6 +1670,39 @@ def main():
     check(reset == 8 and loaded == 11, f"a preset keeps it (after Reset {reset}, loaded {loaded})")
     check(v1[0].get("model") == 11 and v0 == 8, f"V1 Model moves voice 1 only ({v1[0].get('model')}, voice 0 {v0})")
 
+    print("== 21: the menus: a quick second press in Presets and Banks; Trig Type left by a long press")
+    r = Run(sim, img, "21-menus")
+    r.do("wait:4000 idle")
+
+    def menu_after(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1].get("menu_name") if res and res.states else None
+
+    # no idle between the presses: the second comes before the page's list is read (500 ms)
+    quick = [menu_after("tab:preset idle fwd:1 press press fwd:1 bwd:1 wait:700"),      # Banks: Load, its list
+             menu_after("tab:preset idle fwd:1 press fwd:1 press wait:700"),            # Banks: New
+             menu_after("tab:preset idle press press fwd:1 bwd:1 wait:700"),            # Presets: Load, its list
+             menu_after("tab:preset idle press fwd:2 press wait:700")]                  # Presets: New
+
+    def held(v):
+        """voice v still sounds long after a short trigger: Latch"""
+        res = r.do(f"tab:main gate:{v + 1}=on wait:200 gate:{v + 1}=off wait:3500 state")
+        return res.states[-1]["voices"][v]["reader"]["adsr"] != 0 if res and res.states else None
+
+    latch = []
+    for v in (0, 1):
+        page = f"tab:play idle fwd:{v} press idle" if v else "tab:play idle press idle"
+        latch.append(held(v))                                           # Gate
+        r.do(f"{page} press fwd:1 long idle")                           # to Latch, left by a long press
+        latch.append(held(v))
+        r.do(f"{page} press bwd:1 long idle")                           # back to Gate (the next trigger ends it)
+        r.do(f"gate:{v + 1}=on wait:200 gate:{v + 1}=off wait:3500")
+        latch.append(held(v))
+    r.finish()
+    check(quick == ["preset_b", "preset_bank_new", "preset_p", "preset_new"],
+          f"a press before the list is read: no crash, the page goes on ({quick})")
+    check(latch == [False, True, False] * 2, f"Trig Type applies as it is turned, on both voices ({latch})")
+
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 

@@ -4,7 +4,7 @@ Reviewed 2026-12-20, branch `synth-engines` with the CV destinations for the Mac
 
 **How:** about 40 module screens captured in the simulator, plus the menu code and the
 web page's code. **Not covered:** how the encoder feels and how the screen reads on the real module,
-and the web page was read as code, not tried again in a browser. Nothing here has been changed yet.
+and the web page was read as code, not tried again in a browser. Fixed since: 1.1 and 1.2. The rest is open.
 
 Size: **S** = a few lines, **M** = one page or handler, **L** = several pages or new storage.
 
@@ -25,14 +25,14 @@ I would do 1, 2, 5 and 6 first: small, low risk, noticed every day. Then 3 and 4
 
 ## 1. Bugs found
 
-**1.1 Preset > Banks: a quick second press crashes.** The list of banks is read only when the
+**1.1 (fixed 2026-12-20) Preset > Banks: a quick second press crashes.** The list of banks is read only when the
 500 ms long-press timer fires. A press before that uses a list that does not exist yet
 (`menutft.c:726`, from `menu.c:3155`). Reproduced in the simulator: null pointer, program
 ends. On the module this should be a crash and restart; not tried there.
 *Fix:* read the list on entering the page, or ignore presses until it is there. The Presets page
 loads the same way: a quick press there did not crash, but it should get the same fix.
 
-**1.2 Trig Type: Latch is not applied when you leave with a long press.** The setting reaches
+**1.2 (fixed 2026-12-20) Trig Type: Latch is not applied when you leave with a long press.** The setting reaches
 the audio only on the short press that releases the value (`menu.c:1661`). Reproduced: turn to
 Latch, long press; the page shows Latch, a trigger still behaves as Gate.
 *Fix:* apply it on each turn, like the other values.
