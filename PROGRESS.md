@@ -15,7 +15,11 @@ section.
 
 ## On the module
 
-**Now (2026-12-16, end of session):** the test build of `synth-engines` with the boot-logo
+**Now (2026-12-20):** the test build of `synth-engines` with the API key form, `moslow` and
+the AES fix is flashed and running, the user's sequencer playing it; a codec
+watch (`state` every 5 min) started at 11:24. Before:
+
+**2026-12-16, end of session:** the test build of `synth-engines` with the boot-logo
 fix and the test build's watchdog change (the commit after `4c64930`) is flashed and
 running, the user's sequencer sending CV and gates. Since the codec fix (`368b94d`, about
 18:37) no "codec repaired" in any build; the faults came about every 2 h of playing
@@ -1268,7 +1272,25 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
-- **Late Macro Osc blocks during a freesound download (2026-12-16, open):** single silent
+- **Late Macro Osc blocks during a freesound download: fixed (2026-12-20, on the
+  module).** New test-build command `moslow`: the last late starts (> 1.5 ms) and silent
+  blocks, with the time, core 0's task and what the download was doing (`TH_STAGE`). Both
+  voices Granular, the sequencer running, sound 449751: every disturbance logged came in
+  bursts about 0.28 s apart, while receiving (not in the card writes). Cause: ESP-IDF's
+  hardware AES for the ESP32 keeps interrupts off on its core for a whole call, and TLS
+  decrypts a record (up to 16 KB, about 3.4 ms) in one; the renders are 3.6 ms ahead. Fix:
+  `components/freesound/aes_chunks.c`, the linker sends `esp_aes_crypt_ctr` there (--wrap)
+  and it goes on in 512-byte pieces. Same sound each time:
+
+  | | late blocks | longest wait for a render | download |
+  |---|---|---|---|
+  | before | 100 (v0 11, v1 89) | 4.1 ms | 92 s |
+  | software AES (tried, not kept) | 0 | 0.9 ms | 222 s |
+  | hardware AES in pieces | 0, 0 | 0.87 ms | 97 s, 65 s |
+
+  Internal RAM's lowest after the downloads: 21.6 KB (33.3 KB on 2026-12-16 without one).
+  The entry as it was:
+- **Late Macro Osc blocks during a freesound download (2026-12-16):** single silent
   blocks (0.7 ms) while a sound downloads, the render task held off up to 3.9 ms on core 0;
   not during the search. Details, reasoning and the plan in the entry "Downloads, the boot
   logo, the test build's watchdog". A WAV download from the web page: fine.

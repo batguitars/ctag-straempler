@@ -104,6 +104,8 @@ static void press(int hold_ms)
     sleep_ms(200);
 }
 
+const char *volatile th_stage = "";      // TH_STAGE
+
 int th_exec(const char *cmd, const char *val)
 {
     int n = val ? atoi(val) : 1;
@@ -323,6 +325,15 @@ int th_exec(const char *cmd, const char *val)
                  "v1_late_run_max=%u v1_start_max_us=%u", s0.async,
                  s0.renders, s0.lates, s0.waits, s0.avg_us, s0.max_us, s0.late_run_max, s0.start_max_us,
                  s1.renders, s1.lates, s1.waits, s1.avg_us, s1.max_us, s1.late_run_max, s1.start_max_us);
+    } else if (strcmp(cmd, "moslow") == 0) {
+        // the last renders that started late (> 1.5 ms after the request) and blocks that
+        // went silent: when, what core 0 ran, the background job's stage (val "reset": then
+        // forget them)
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+        macro_osc_slow_report(val && strcmp(val, "reset") == 0);
+#else
+        th_reply("err moslow: on the module's test build only");
+#endif
     } else if (strcmp(cmd, "macroosc") == 0) {
         // the Macro Osc models' time on this CPU (val: blocks per model, 'p': PSRAM)
 #ifdef STRAEMPLER_SIM

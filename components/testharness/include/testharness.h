@@ -96,6 +96,20 @@ void th_wave_edit_hook(const char *action, uint32_t start, uint32_t end, int n, 
 #define TH_WAVE_EDIT(action, start, end, n, slices) ((void)0)
 #endif
 
+/* TH_STAGE("text"): what a background job (a freesound download, an MP3 decode) is doing
+ * now, so "moslow" can say what went on when the Macro Osc's renders were held up */
+#if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
+#ifdef __cplusplus
+extern "C"
+#else
+extern
+#endif
+const char *volatile th_stage;
+#define TH_STAGE(text) (th_stage = (text))
+#else
+#define TH_STAGE(text) ((void)0)
+#endif
+
 /* Hooks in the audio task (audio.c): in test builds and the simulator only. */
 #if CONFIG_STRAEMPLER_TEST_HARNESS || defined(STRAEMPLER_SIM)
 int th_trig_hook(int vid, int level);

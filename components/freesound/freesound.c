@@ -18,6 +18,7 @@
 #include "ui_events.h"
 #include "list.h"
 #include "freesound.h"
+#include "testharness.h"
 
 static const char *TAG = "FREESOUND";
 
@@ -104,7 +105,9 @@ static char *https_get(const char *url, int max_len, int *status, char *err, siz
     }
 
     int64_t t_start = esp_timer_get_time();
+    TH_STAGE("api connect");
     esp_err_t e = esp_http_client_open(client, 0);
+    TH_STAGE("api read");
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "Connecting to freesound.org failed after %lld ms: %s",
                  (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
@@ -165,8 +168,10 @@ fail:
     heap_caps_free(buf);
     buf = NULL;
 out:
+    TH_STAGE("api close");
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
+    TH_STAGE("");
     return buf;
 }
 
@@ -268,6 +273,7 @@ static void download_task(void *pvParameters)
 
     snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
     ESP_LOGI(TAG, "mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
+    TH_STAGE("dl file open");
     FRESULT fr = f_open(&mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
     if (fr != FR_OK) {
         snprintf(err, sizeof(err), "could not create /pool/%d.mp3 (SD card?)", i_id);
@@ -291,7 +297,9 @@ static void download_task(void *pvParameters)
     }
     set_dl_status(FS_DL_RUNNING, i_id, 0, "downloading preview");
     int64_t t_start = esp_timer_get_time();
+    TH_STAGE("dl connect");
     esp_err_t e = esp_http_client_open(client, 0);
+    TH_STAGE("dl headers");
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "Connecting for the mp3 preview failed after %lld ms: %s",
                  (esp_timer_get_time() - t_start) / 1000, esp_err_to_name(e));
@@ -313,7 +321,9 @@ static void download_task(void *pvParameters)
     int64_t total = 0;
     while (total < content_length) {
         int to_read = content_length - total > 512 ? 512 : (int)(content_length - total);
+        TH_STAGE("dl receive");
         int read_len = esp_http_client_read(client, buffer, to_read);
+        TH_STAGE("dl card write");
         if (read_len <= 0) {
             snprintf(err, sizeof(err), "error reading preview data");
             ESP_LOGE(TAG, "%s", err);
@@ -325,6 +335,7 @@ static void download_task(void *pvParameters)
             ESP_LOGE(TAG, "%s", err);
             goto done;
         }
+        TH_STAGE("dl progress");
         total += read_len;
         progress = (int)(total * 100 / content_length);
         if (progress != old_progress) {
@@ -334,6 +345,7 @@ static void download_task(void *pvParameters)
         old_progress = progress;
     }
 
+    TH_STAGE("dl file close");
     f_close(&mp3_file);
     file_open = false;
     // keep the sound's metadata next to it, only once the preview is complete
@@ -349,10 +361,12 @@ done:
         snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
         f_unlink(fnamebuf);
     }
+    TH_STAGE("dl close");
     if (client != NULL) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
     }
+    TH_STAGE("");
     if (locked) xSemaphoreGive(net_lock());
     cJSON_Delete(root);
     heap_caps_free(body);

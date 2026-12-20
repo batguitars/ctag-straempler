@@ -57,6 +57,8 @@ typedef struct {
     unsigned start_max_us;  // the longest from a request to its render's start (normal: < 725)
 } macro_osc_stats_t;
 void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset);
+// test builds: the last late starts and silent blocks (`moslow` harness command)
+void macro_osc_slow_report(bool reset);
 // the model's name in the menu
 const char *macro_osc_model_name(int model);
 

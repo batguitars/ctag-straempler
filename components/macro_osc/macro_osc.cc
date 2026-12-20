@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
 
 #include "plaits/dsp/voice.h"
 #include "macro_osc.h"
@@ -88,6 +89,43 @@ struct Async {
 Async async[2];
 TaskHandle_t render_task;           // NULL: rendering in the caller (the simulator, before start)
 
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+}  // namespace
+extern "C" const char *volatile th_stage;       // testharness.h
+extern "C" void th_reply(const char *fmt, ...);
+namespace {
+// what held the renders up: the last kSlowN late starts and silent blocks
+const uint32_t kSlowStartUs = 1500;
+const int kSlowN = 48;
+struct Slow {
+    int64_t at;
+    uint32_t wait_us;               // since the request
+    int8_t vid;
+    bool silent;                    // the audio task found no sound (else: a late start)
+    const char *stage;
+    char task[12];                  // silent: the task on core 0 at that moment
+};
+Slow slow_log[kSlowN];
+std::atomic<uint32_t> slow_n{0};
+
+void note_slow(int vid, uint32_t wait_us, bool silent)
+{
+    Slow &s = slow_log[slow_n.fetch_add(1) % kSlowN];
+    s.at = esp_timer_get_time();
+    s.wait_us = wait_us;
+    s.vid = (int8_t)vid;
+    s.silent = silent;
+    s.stage = th_stage;
+    s.task[0] = 0;
+    if (silent) strlcpy(s.task, pcTaskGetName(xTaskGetCurrentTaskHandleForCore(0)), sizeof(s.task));
+}
+#define NOTE_START(vid, us) do { if ((us) > kSlowStartUs) note_slow((vid), (us), false); } while (0)
+#define NOTE_SILENT(vid, us) note_slow((vid), (us), true)
+#else
+#define NOTE_START(vid, us) ((void)0)
+#define NOTE_SILENT(vid, us) ((void)0)
+#endif
+
 void apply_params(MacroOsc *o, const macro_osc_params_t *p)
 {
     int model = p->model;
@@ -147,6 +185,7 @@ void render_task_main(void *)
                 const int64_t t0 = esp_timer_get_time();
                 const uint32_t wait_us = (uint32_t)(t0 - sl.posted_at);
                 if (wait_us > a.start_max_us) a.start_max_us = wait_us;
+                NOTE_START(v, wait_us);
                 if (sl.req.set) apply_params(o, &sl.req.params);
                 if (sl.req.strike) o->low = kStrikeLowRenders;
                 render_now(o, sl.req.note, sl.req.gate, sl.out, sl.aux, kRender);
@@ -257,6 +296,7 @@ extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, flo
             memset(out, 0, sizeof(float) * frames);
             if (aux) memset(aux, 0, sizeof(float) * frames);
             a.lates++;
+            NOTE_SILENT(vid, (uint32_t)(esp_timer_get_time() - sl.posted_at));
             a.late_run++;
             if (a.late_run > a.late_run_max) a.late_run_max = a.late_run;
             on_time = false;
@@ -303,6 +343,21 @@ extern "C" void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset)
     s->start_max_us = a.start_max_us;
     if (reset) a.renders = a.lates = a.waits = a.sum_us = a.max_us = a.late_run_max = a.start_max_us = 0;
 }
+
+#if CONFIG_STRAEMPLER_TEST_HARNESS
+extern "C" void macro_osc_slow_report(bool reset)
+{
+    const uint32_t n = slow_n.load();
+    for (uint32_t i = n > (uint32_t)kSlowN ? n - kSlowN : 0; i < n; i++) {
+        const Slow s = slow_log[i % kSlowN];
+        th_reply("moslow %.1f ms v%d %s %u us after the request, stage '%s'%s%s", s.at / 1000.0, s.vid,
+                 s.silent ? "SILENT" : "start", (unsigned)s.wait_us, s.stage ? s.stage : "",
+                 s.silent ? ", core 0 on " : "", s.task);
+    }
+    th_reply("moslow total=%u", (unsigned)n);
+    if (reset) slow_n.store(0);
+}
+#endif
 
 extern "C" const char *macro_osc_model_name(int model)
 {
