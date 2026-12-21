@@ -16,6 +16,7 @@ static int16_t *buf;
 static atomic_int playing;
 static atomic_uint pos, len;    // frames into the buffer
 static uint32_t origin;         // the sound's frame at buf[0]
+static char last_file[48];      // the file played last (preview_file)
 
 void preview_stop(void)
 {
@@ -33,13 +34,18 @@ void preview_release(void)
 int preview_play(const char *name, uint32_t start, uint32_t frames)
 {
     char path[96];
+    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
+    return preview_play_file(path, start, frames);
+}
+
+int preview_play_file(const char *path, uint32_t start, uint32_t frames)
+{
     UINT br = 0;
     preview_stop();
     vTaskDelay(pdMS_TO_TICKS(5));
     if (buf == NULL) buf = heap_caps_malloc(PREVIEW_MAX_FRAMES * 4, MALLOC_CAP_SPIRAM);
     if (buf == NULL) return -1;
     if (frames > PREVIEW_MAX_FRAMES) frames = PREVIEW_MAX_FRAMES;
-    snprintf(path, sizeof(path), "/USR/%s.RAW", name);
     FIL *f = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);    // over 4 KB: not on the stack
     int ok = f && f_open(f, path, FA_READ) == FR_OK;
     if (ok) {
@@ -49,6 +55,7 @@ int preview_play(const char *name, uint32_t start, uint32_t frames)
     heap_caps_free(f);
     if (!ok || br < 4) return -1;
     origin = start;
+    snprintf(last_file, sizeof(last_file), "%s", path);
     atomic_store(&len, br / 4);
     atomic_store(&pos, 0);
     atomic_store(&playing, 1);
@@ -60,6 +67,11 @@ bool preview_status(uint32_t *p)
     bool on = atomic_load(&playing);
     if (p) *p = origin + atomic_load(&pos);
     return on;
+}
+
+const char *preview_file(void)
+{
+    return last_file;
 }
 
 void preview_mix(float *sum, int n)

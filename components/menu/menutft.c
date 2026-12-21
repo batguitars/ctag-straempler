@@ -30,6 +30,7 @@
 #include "esp_heap_caps.h"
 #include "menu_playview.h"
 #include <math.h>
+#include "qrcodegen.h"
 
 //definitions for element highlighting and selection
 int _cur_row = 0, _cur_el = -1;
@@ -38,8 +39,6 @@ list_t *_bbox_list = NULL;
 //definitions for general menu elements
 static uint16_t loopMarker[3]; 
 static uint16_t prevLoopMarker[3];
-static int16_t twrap = 0;
-static int16_t wrap_pos = 0;
 
 static vec2d_t adsrStartPoint;
 static vec2d_t curAdsrPoints[4];
@@ -48,6 +47,21 @@ static vec2d_t prevAdsrPoints[4];
 
 //Menu printing functions
 //-------------------------------------------------------------------------------------------------------
+// rows with no effect now, drawn dim (still selectable): for one item list only, so no other
+// page picks the mask up
+static const char **dim_items;
+static uint32_t dim_rows;
+static const color_t dim_colour = {80, 80, 80};
+
+void menuTFTSetDimRows(const char **items, uint32_t rows){
+    dim_items = items;
+    dim_rows = rows;
+}
+
+static int dimmed(const char **items, int row){
+    return items == dim_items && row >= 0 && row < 32 && (dim_rows >> row & 1);
+}
+
 void menuTFTPrintMenu(const char** items, const int* n_items){
     int y = 0, x = 4;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
@@ -58,9 +72,11 @@ void menuTFTPrintMenu(const char** items, const int* n_items){
     int i;
     _cur_row = 0;
     for(i = 0; i < *n_items; i++){
+        _fg = dimmed(items, i) ? dim_colour : TFT_LIGHTGREY;
         TFT_print((char *)items[i], x, 3 + (TFT_getfontheight() + 3) *_cur_row);
         _cur_row++;
     }
+    _fg = TFT_LIGHTGREY;
 }
 
 void menuTFTPrintMenuH(const char** items, const int* n_items){
@@ -110,7 +126,8 @@ void menuTFTPrintMainMenus(){
     }
 }
 
-// More > About, two pages (turning the encoder switches): the module, the system.
+// More > About, three pages (turning the encoder goes round): the module, the system, the
+// web page's address as a QR code.
 // full: clear first (a new page); otherwise (once a second, for uptime, memory and signal)
 // only lines whose text changed are cleared and written again, so nothing flickers.
 #define ABOUT_LINES 12
@@ -200,7 +217,53 @@ static void card_scan_start(void)
     if (xTaskCreate(card_scan_task, "about_card", 4096, NULL, 2, NULL) != pdPASS) card_busy = false;
 }
 
+// About's third page: the web page's address as a QR code, to open it on a phone
+static void about_qr(bool full)
+{
+    static char shown[24];
+    char ip[16], url[24] = "";
+    if (wifiGetIP(ip, sizeof(ip))) snprintf(url, sizeof(url), "http://%s", ip);
+    if (!full && strcmp(url, shown) == 0) return;       // once a second: only when it changed
+    snprintf(shown, sizeof(shown), "%s", url);
+    TFT_fillWindow(TFT_BLACK);
+    _fg = TFT_WHITE;
+    _bg = TFT_BLACK;
+    if (!url[0]) {
+        TFT_print("WiFi: not connected", 4, 4);
+        _fg = TFT_LIGHTGREY;
+        TFT_print("The web page needs the network", 4, 4 + 2 * (TFT_getfontheight() + 3));
+        _fg = TFT_WHITE;
+        return;
+    }
+    // "http://" and up to 15 characters fit version 2 (25 modules) at medium error correction
+    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(3)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(3)];
+    if (!qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 3, qrcodegen_Mask_AUTO, true)) {
+        TFT_print(url, 4, 4);
+        return;
+    }
+    const int n = qrcodegen_getSize(qr);
+    const int top = TFT_getfontheight() + 10;
+    // the window's height below the title, less a line for the address under the code
+    const int room = (_height - (TFT_getfontheight() + 9)) - top - (TFT_getfontheight() + 4);
+    const int scale = room / (n + 4);                                   // a quiet zone of 2 modules each side
+    const int side = scale * (n + 4), x0 = (_width - side) / 2;
+    TFT_print("Scan to open the web page:", CENTER, 4);
+    TFT_fillRect(x0, top, side, side, TFT_WHITE);
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+            if (qrcodegen_getModule(qr, x, y))
+                TFT_fillRect(x0 + (x + 2) * scale, top + (y + 2) * scale, scale, scale, TFT_BLACK);
+    _fg = TFT_LIGHTGREY;
+    TFT_print(url, CENTER, top + side + 2);
+    _fg = TFT_WHITE;
+}
+
 void menuTFTPrintAbout(int page, bool full){
+    if (page == 2) {
+        TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+        about_qr(full);
+        return;
+    }
     // the card's figures change rarely and take a moment: read on a new page only
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     if (full) {
@@ -231,7 +294,7 @@ void menuTFTPrintAbout(int page, bool full){
         if (sysinfoMAC(mac))
             about_line("MAC %02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         _fg = TFT_LIGHTGREY;
-        about_line("Turn for system info");
+        about_line("Turn for system info and a QR code");
     } else {
         if (full) card_scan_start();
         about_line("Built %s", sysinfoBuildDate());
@@ -288,9 +351,11 @@ void menuTFTPrintVoiceMenu(){
         if(i >= VOICE_FIRST_SUB) gap = VOICE_SUB_GAP;
         if(i == VOICE_FIRST_SUB)
             TFT_drawFastHLine(2, row_h * i + VOICE_SUB_GAP / 2, _width - 2, TFT_WHITE);
+        _fg = dimmed(voice_menus, i) ? dim_colour : TFT_LIGHTGREY;
         TFT_print((char *)voice_menus[i], x, 3 + row_h * _cur_row + gap);
         _cur_row++;
     }
+    _fg = TFT_LIGHTGREY;
 }
 
 void menuTFTPrintADSRMenu(){
@@ -440,16 +505,24 @@ void menuTFTPrintUserFileMenu(){
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 3;
-    TFT_print("Go http://ctag-modular (long press rtrn)", x, 4);
-}
-
-void menuTFTPrintSelectIDMenu(){
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    // the number address first: names like ctag-modular.local do not resolve on every network
+    const int lh = TFT_getfontheight() + 3;
+    char ip[16], line[48];
+    TFT_print("Upload your sounds on the web page:", 3, 4);
+    if (wifiGetIP(ip, sizeof(ip))) {
+        snprintf(line, sizeof(line), "http://%s", ip);
+        _fg = TFT_CYAN;
+        TFT_print(line, 3, 4 + 2 * lh);
+        _fg = TFT_LIGHTGREY;
+        TFT_print("or http://ctag-modular.local", 3, 4 + 3 * lh);
+    } else {
+        _fg = TFT_RED;
+        TFT_print("WiFi: not connected", 3, 4 + 2 * lh);
+    }
+    _fg = TFT_DARKGREY;
+    TFT_print("Hold the button to go back", 3, 4 + 5 * lh);
     _fg = TFT_WHITE;
-    _bg = TFT_BLACK;
-    TFT_X = 3;
-    TFT_print("Enter sound ID:", TFT_X, 4);
+    (void)x;
 }
 
 
@@ -459,15 +532,6 @@ void menuTFTPrintPresetLayout(){
     
     int y = TFT_getfontheight() + 8;
     TFT_drawFastHLine(0, (2*y) + 2, _width, TFT_WHITE);
-}
-
-void menuTFTPrintInputMenu(char* title){
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
-    _fg = TFT_WHITE;
-    _bg = TFT_BLACK;
-    TFT_X = 3;
-    TFT_print(title, TFT_X, 4);
 }
 
 void menuTFTPrintPresetList(cJSON* bank, print_ids_t action){
@@ -936,8 +1000,10 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
                 continue;
         }
         if(r != PRINT_ALL) menuTFTFlush(row, &_bg);
+        _fg = dimmed(macro_menus, row) ? dim_colour : TFT_LIGHTGREY;
         TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * row);
     }
+    _fg = TFT_LIGHTGREY;
 }
 
 // Voice > Distortion: one value, or PRINT_ALL
@@ -1138,34 +1204,25 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
     
     _bg = TFT_BLACK;
 
-    switch(r){
-        case PRINT_ALL:
-            for(int i = 0; i < 8; i++)
-            {
-                if(matrix[i].dst == MTX_NONE){
-                    snprintf(tmp, sizeof(tmp), "---");
-                }else{
-                    snprintf(tmp, sizeof(tmp), "%d %%", matrix[i].amt);
-                }
-                
-                TFT_print(tmp, CENTER, y);
-                y += TFT_getfontheight() + 8;
-            }
-            break;
-        default: ;
-            y += (TFT_getfontheight() + 8) * r;
-
-            if(matrix[r].dst == MTX_NONE){
-                snprintf(tmp, sizeof(tmp), "---");
-            }else{
-                snprintf(tmp, sizeof(tmp), "%d %%", matrix[r].amt);
-            }
-            
-            TFT_fillRect(4, y, x_incr - 6, TFT_getfontheight(), _bg);
-            
-            TFT_print(tmp, CENTER, y);
-            break;
+    for(int i = 0; i < 8; i++){
+        if(r != PRINT_ALL && r != i){
+            y += TFT_getfontheight() + 8;
+            continue;
+        }
+        _fg = TFT_WHITE;
+        if(i < 2){                  // CV 1 and 2: Pitch CV's, set in Voice > Pitch CV
+            snprintf(tmp, sizeof(tmp), "in Voice");
+            _fg = dim_colour;
+        }else if(matrix[i].dst == MTX_NONE){
+            snprintf(tmp, sizeof(tmp), "---");
+        }else{
+            snprintf(tmp, sizeof(tmp), "%d %%", matrix[i].amt);
+        }
+        if(r != PRINT_ALL) TFT_fillRect(4, y, x_incr - 6, TFT_getfontheight(), _bg);
+        TFT_print(tmp, CENTER, y);
+        y += TFT_getfontheight() + 8;
     }
+    _fg = TFT_WHITE;
 }
 
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
@@ -1183,9 +1240,11 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
             for(int i = 0; i < 8; i++)
             {
                 snprintf(tmp, sizeof(tmp), "%s", matrix_parameter_items[matrix[i].dst]); 
+                _fg = i < 2 ? dim_colour : TFT_WHITE;      // CV 1 and 2: set in Voice
                 TFT_print(tmp, CENTER, y);
                 y += TFT_getfontheight() + 8;
             }
+            _fg = TFT_WHITE;
             break;
         default:
             if(row != 0 && row != 1){
@@ -1400,6 +1459,20 @@ void menuTFTPrintTime(void){
     _fg = fg;
     TFT_print(s, _width - TFT_getStringWidth(s) - 4, 4);
     _fg = TFT_WHITE;
+    // the WiFi mark, between the tabs (to x = 244) and the clock: three bars, as many lit as
+    // the signal is good; all dim when not connected
+    char ip[16];
+    int rssi = -100, bars = 0;
+    if(wifiGetIP(ip, sizeof(ip))){
+        bars = 1;
+        if(sysinfoRSSI(&rssi)) bars = rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1;
+    }
+    const int base = TFT_getfontheight() + 5;
+    for(int i = 0; i < 3; i++){
+        const int h = 3 + 3 * i;
+        TFT_fillRect(245 + 2 * i, 4, 1, base - 4, (color_t){ 64, 64, 64 });
+        TFT_fillRect(245 + 2 * i, base - h, 1, h, i < bars ? TFT_WHITE : (color_t){ 110, 110, 110 });
+    }
     TFT_restoreClipWin();
 }
 
@@ -1421,7 +1494,9 @@ void menuTFTPrintSettingValue(const char** items, const int* n_items, const char
     }
     menuTFTFlushValue(0, _cur_row, NULL, NULL, &_bg);
     snprintf(buf, sizeof(buf), "%s", label);
+    if(dimmed(items, _cur_row)) _fg = dim_colour;
     TFT_print(buf, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
+    _fg = TFT_WHITE;
 }
 
 void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int ind){
@@ -1716,63 +1791,6 @@ int menuTFTHighlightPrevEl(){
     return _cur_el;
 }
 
-void menuTFTPrintCharFix(char c, int pos){
-    //printing with fixed space of 14px
-    _fg = TFT_WHITE;
-    _bg = TFT_BLACK;
-    TFT_X = 3 + pos * 14;
-    char s[2] = "\0";
-    s[0] = c;
-    int y = 8 + TFT_getfontheight();
-    Font f = cfont;
-
-    TFT_setFont(UBUNTU16_FONT, NULL);
-    TFT_fillRect(TFT_X, y, 14, TFT_getfontheight(), _bg);                       //flush previous char
-    TFT_print(s, TFT_X, y);                                                     //print new char
-    TFT_fillRect(TFT_X, y, 14, TFT_getfontheight(), _bg);    
-    cfont = f;
-}
-
-void menuTFTPrintChar(char* str, int pos, char c, print_ids_t id){
-    _fg = TFT_WHITE;
-    _bg = TFT_BLACK;
-    char s[2] = "\0";       
-    int x = 0, w = 20, y =  8 + TFT_getfontheight();
-    //Check if char should be printed in upper case
-    s[0] = (id == PRINT_UPPER && isalpha(c) != 0) ? toupper(c) : c;
-    //Set font
-    Font f = cfont;
-    TFT_setFont(UBUNTU16_FONT, NULL);
-    //Get x position for char
-    x = menuTFTGetCharPos(str, pos);
-    //Check if text is wrapped
-    if(x >= _width - 12){
-        if(!twrap){
-            twrap = 1;
-            wrap_pos = x;
-        }
-        TFT_X = 3 + x - wrap_pos;
-        y *= 2;
-    }else{
-        TFT_X = x;
-        TFT_fillRect(0, y*2, w, TFT_getfontheight(), _bg); 
-        twrap = wrap_pos = 0;
-    }
-    //print
-    TFT_fillRect(TFT_X, y, w, TFT_getfontheight(), _bg);    //clear previous 
-    TFT_print(s, TFT_X, y);
-    TFT_fillRect(TFT_X + 2, y, w, TFT_getfontheight(), _bg);    //clear everything to right of char
-    cfont = f;
-}
-
-int menuTFTPrintAllCharSettings(char* str){
-    int sz = strlen(str);
-    int i = 0;
-    for(; i < sz; i++)
-        menuTFTPrintChar(str, i, str[i], PRINT_NORM);
-    return i;
-}
-
 // a sound description's string field, "" when the description or the field is missing (a
 // RAW without its JSN, or a JSN written elsewhere): the browser must not fall over it
 static char *descStr(const cJSON *desc, const char *key){
@@ -1904,10 +1922,6 @@ void menuTFTClearListItem(int* activeSlot){
     TFT_fillRect(x, y_draw - 4, x_incr-1, TFT_getfontheight() + 4, _bg);     
 }
 
-void menuTFTResetTextWrap(){
-    twrap = 0;
-    wrap_pos = 0;
-}
 //-------------------------------------------------------------------------------------------------------
 // up to three lines of text at the top of the menu area (status / error screens);
 // lines after the first are grey
@@ -2162,4 +2176,15 @@ void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs
         TFT_print((char *)name, 4, 3);
     }
     waveSend(0, WAVE_COLS, mins, maxs, cursor);
+}
+
+// one row's label again (its dimming may have changed): the label's part of the row
+void menuTFTPrintRowLabel(const char **items, int row){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    const int y = 3 + (TFT_getfontheight() + 3) * row;
+    TFT_fillRect(4, y, _width / 2 - 6, TFT_getfontheight(), TFT_BLACK);
+    _bg = TFT_BLACK;
+    _fg = dimmed(items, row) ? dim_colour : TFT_LIGHTGREY;
+    TFT_print((char *)items[row], 4, y);
+    _fg = TFT_LIGHTGREY;
 }

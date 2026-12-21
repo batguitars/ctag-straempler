@@ -144,7 +144,9 @@ class FakeFreesound:
                 if url.path == "/apiv2/search/":
                     # no Content-Length: the end of the body is the end of the connection
                     res = {"count": 1, "results": [{"id": fake.SOUND, "name": "CI download test",
-                                                    "username": "ci", "duration": 0.458}]}
+                                                    "username": "ci", "duration": 0.458,
+                                                    "previews": {"preview-lq-mp3": f"https://cdn.freesound.org/previews/{fake.SOUND}-lq.mp3",
+                                                                 "preview-hq-mp3": f"https://cdn.freesound.org/previews/{fake.SOUND}-hq.mp3"}}]}
                     return self.reply(200, json.dumps(res).encode(), length=False)
                 if url.path == f"/apiv2/sounds/{fake.SOUND}/":
                     info = {"id": fake.SOUND, "name": "CI download test", "username": "ci",
@@ -479,7 +481,11 @@ def main():
     r = Run(sim, img, "5-network")
     r.do("wait:2500 idle")
     code, body = web("GET", "/")
-    check(code == 200 and b"Upload your own sample" in body, f"GET /: the web page ({code}, {len(body)} bytes)")
+    check(code == 200 and b"Upload a sound" in body, f"GET /: the web page ({code}, {len(body)} bytes)")
+    code, j = web_json("GET", "/api/info")
+    check(code == 200 and j and j.get("version", "").endswith("-sim") and j.get("card_size", 0) > j.get("card_free", -1) > 0
+          and j.get("ip") == "127.0.0.1" and j.get("ssid") and isinstance(j.get("rssi"), int),
+          f"GET /api/info: the page's status line (version, card space, network): {code} {j}")
     code, j = web_json("GET", "/api/state")
     check(code == 200 and j == {"receive_mode": False}, f"GET /api/state: {code} {j}")
     check(web("GET", "/nope")[0] == 404, "an unknown path: 404")
@@ -487,6 +493,8 @@ def main():
     code, j = web_json("GET", "/api/freesound/search?q=snare&tag=1")
     check(code == 200 and j and [x["id"] for x in j["results"]] == [FAKE.SOUND],
           f"search: {code} {j}")
+    check(bool(j) and j["results"][0].get("preview") == f"https://cdn.freesound.org/previews/{FAKE.SOUND}-lq.mp3",
+          "a result has its low-quality preview link, for the page's player")
     check(any(p == "/apiv2/search/" and ok for p, ok in FAKE.requests), "search sent the card's API key")
 
     def download(sid):
@@ -561,7 +569,7 @@ def main():
     want = json.loads(json.dumps(before))
     want["settings"]["apikey"] = FAKE.key
     for c in (want, after):                     # leaving Settings also stores these
-        for k in ("timezone", "screensaver"):
+        for k in ("timezone", "screensaver", "preview"):
             c["settings"].pop(k, None)
     check(after == want, "and is in CONFIG.JSN, the rest unchanged")
     # a slot's file browser holds it too, and writes it when a sound is chosen
@@ -720,8 +728,8 @@ def main():
     r.do("fwd:3 press fwd:4 press bwd:3")                       # Threshold -30 -> -6 dB
     r.do("press wait:800 state")                                # stays armed: the tone is below
     r.do("press wait:300 state")                                # cancelled: nothing saved
-    r.do("fwd:2 press fwd:1 press fwd:2 press fwd:1 press")     # Start -> Press; Format -> Mono
-    r.do("fwd:1 press bwd:4 press fwd:3")                       # Max length 60 -> 5 s; past Monitor, Edit to Record
+    r.do("fwd:2 press fwd:2 press fwd:2 press fwd:1 press")     # Start: Threshold -> (Play) -> Press; Format -> Mono
+    r.do("fwd:1 press bwd:4 press fwd:4")                       # Max length 60 -> 5 s; past Then, Monitor, Edit to Record
     r.do("press wait:6000 state")                               # 4: stops by itself after 5 s
     r.do("long idle state")                                     # back to main: settings saved
     # REC_0001 into slot 1 (main is still on Rec), then play it
@@ -777,7 +785,7 @@ def main():
     cfg = json.load(open(find(d, "CONFIG.JSN")))
     rec_cfg = cfg.get("settings", {}).get("record")
     check(rec_cfg == {"source": "input", "start": "press", "threshold_db": -6, "mono": True, "max_s": 5,
-                     "monitor": False},
+                     "monitor": False, "then_slot": 0},
           f"the Rec settings are kept in CONFIG.JSN ({rec_cfg})")
 
     print("== 8: Rec > Edit: the file list, the waveform view, peak files, copies of sounds")
@@ -1093,11 +1101,11 @@ def main():
     r.do("press press idle state")                                 # the list opens on Delete again
     yes = r.do("fwd:1 idle state").states[-1]
     gone = r.do("press wait:1000 idle state").states[-1]
-    # rename slot 1's sound: append "X" ('0' + 33 = 'X', then back to '=')
+    # rename slot 1's sound: append "X"
     slot_name = ((slots0.get("slots") or [{}])[0]).get("name", "?")
     pick(slot_name, "")
     ren = r.do("press fwd:14 press idle state").states[-1]
-    done = r.do("fwd:33 press bwd:34 press wait:800 idle state").states[-1]
+    done = r.do("type:X key:save wait:800 idle state").states[-1]
     # delete is refused for a sound in a slot
     refused = r.do("press fwd:15 press idle state").states[-1]
     home()
@@ -1155,7 +1163,8 @@ def main():
         ("long idle", "voice"),
         ("long idle", "play"),
         ("bwd:1 press idle", "cv_matrix"),
-        ("press fwd:1 press idle", "cv_matrix"),        # row 1, its amount selected
+        ("press idle", "cv_matrix"),                    # CV 1: set in Voice, not selected
+        ("fwd:2 press fwd:1 press idle", "cv_matrix"),  # CV 3, its amount selected
         ("long idle", "cv_matrix"),                     # the amount released
         ("long idle", "cv_matrix"),                     # the row released
         ("long idle", "play"),
@@ -1200,9 +1209,9 @@ def main():
     r.do("rec:500 audio state")                                  # Monitor off
     r.do("bwd:2 press fwd:1 press idle")                         # Monitor (2nd last row) on
     r.do("rec:500 audio state")
-    r.do("bwd:5 press fwd:1 press idle")                         # Source: Input -> Output
+    r.do("bwd:6 press fwd:1 press idle")                         # Source: Input -> Output
     r.do("rec:500 audio state")
-    r.do("press fwd:1 press idle")                               # Source back to Input
+    r.do("press bwd:1 press idle")                               # Source back to Input
     r.do("rec:500 audio state")
     r.do("long idle")                                            # leave the Rec screen
     r.do("rec:500 audio state")
@@ -1791,8 +1800,8 @@ def main():
         b = (res.states[-1].get("browser") or {}) if res and res.states else {}
         return b.get("name"), b.get("index")
 
-    # a preset "1" (New: the first letter offered is 1, then back to "=")
-    r.do(f"{PRE} fwd:2 press idle press idle bwd:2 press idle")
+    # a preset "1" (New)
+    r.do(f"{PRE} fwd:2 press idle type:1 key:save idle")
     made = card()
     r.do(f"{PRE} press idle press idle")                                # Load the first: "1" is not the loaded one
     # Delete "1": asked, No, then a long press; still there. Then Yes
@@ -1817,7 +1826,7 @@ def main():
     after = card()
     # a bank "1": New, Delete: No, then Yes
     banks = []
-    r.do(f"{BNK} fwd:1 press idle press idle bwd:2 press idle")
+    r.do(f"{BNK} fwd:1 press idle type:1 key:save idle")
     for answer in ("press", "fwd:1 press"):
         banks.append(asked(f"{BNK} bwd:1 press idle bwd:1 press idle"))
         r.do(f"{answer} idle wait:1200")
@@ -1911,10 +1920,10 @@ def main():
     reset = preset_now(f"{PRE} bwd:1 press idle fwd:1 press idle wait:1200")                # Reset
     loaded = preset_now(f"{PRE} press idle press idle wait:1200")
     refused = preset_now(VOL.format("bwd:2"))
-    new = preset_now(f"{PRE} fwd:2 press idle press idle bwd:2 press idle")                 # New: "1"
+    new = preset_now(f"{PRE} fwd:2 press idle type:1 key:save idle")                        # New: "1"
     r.do(VOL.format("bwd:2"))
     # New with a name that is there already: refused, the preset in use and its * stay
-    twice = preset_now(f"{PRE} fwd:2 press idle press idle bwd:2 press idle long idle")
+    twice = preset_now(f"{PRE} fwd:2 press idle type:1 key:save idle long idle")
     # Save over another preset: that one is in use then, as after New
     other = preset_now(f"{PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")
     r.do("long idle long idle long idle long idle wait:500")
@@ -2035,7 +2044,7 @@ def main():
     searching = last("press idle")
     found = last("wait:1600 fwd:1 idle")
     asks = last("press idle").get("menu_name")                                      # its password
-    typed = last("press fwd:1 press bwd:200 press idle").get("menu_name")            # two characters, "="
+    typed = last("type:ab key:save idle").get("menu_name")                          # two characters, Save
     opened = last("press idle wait:1600 fwd:2 idle press idle")                     # an open one: no password
     back = last("press idle long idle").get("menu_name")                             # left while searching
     r.do("long idle tab:main idle")
@@ -2125,7 +2134,7 @@ def main():
           f"a CV raises the Drive, a negative amount lowers it ({[round(x, 3) for x in up + down]})")
     matrix_set(r, 3, "None")
     r.do(set_row(0, "fwd:1") + " " + set_row(2, "fwd:1"))       # Warm, 100, Keep Level
-    r.do("tab:preset idle press idle fwd:2 press idle fwd:7 press idle bwd:9 press idle wait:800 long idle long idle")   # New: "8" ("1" is there from section 26)
+    r.do("tab:preset idle press idle fwd:2 press idle type:8 key:save idle wait:800 long idle long idle")   # New: "8" ("1" is there from section 26)
     r.finish()
     card = export(sim, img, "card-29")
     path = next((os.path.join(d, f) for d, _, fs in os.walk(card) for f in fs
@@ -2157,6 +2166,308 @@ def main():
     loaded = rms_at("")
     r.finish()
     check(abs(loaded / want[1] - 1) < 0.03, f"an older preset plays as before: Soft at Drive 5 ({loaded:.3f}, {want[1]:.3f})")
+
+    print("== 30: turned fast, values take bigger steps; the text entry (groups, Save/Delete/Cancel, wrapping)")
+    r = Run(sim, img, "30-input")
+    r.do("wait:4000 idle")
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def v1(cmd, key):
+        return (last(cmd).get("voice_settings") or [{}])[0].get(key)
+    vol0 = v1("tab:play idle press idle fwd:1 press idle", "volume")       # Voice 1 > Volume selected
+    slow = v1("bwd:5", "volume")
+    fast = v1("fbwd:6", "volume")
+    faster = v1("ffwd:14", "volume")
+    pitch0 = v1("press idle fwd:2 press idle", "pitch")                     # Pitch: semitones, one a click
+    pitch1 = v1("fbwd:3", "pitch")
+    r.do("ffwd:3 press idle long idle")
+    check(slow == vol0 - 5, f"turned slowly, a click is one step ({vol0} -> {slow})")
+    check(None not in (fast, faster) and slow - fast >= 15 and faster - fast >= 60,
+          f"turned fast, bigger steps, bigger still after 10 clicks ({slow} -> {fast} -> {faster})")
+    check(pitch1 == pitch0 - 3, f"semitones stay one a click when turned fast ({pitch0} -> {pitch1})")
+
+    # Preset > New: the keyboard starts on "q" (QWERTY); one click back is Save, round the other way
+    def te(cmd):
+        return last(cmd).get("text_entry") or {}
+    start = te("tab:preset idle press idle fwd:2 press idle")
+    wrapped = [te("bwd:1").get("at"), te("bwd:1").get("at"), te("fwd:2").get("at")]
+    typed = te("type:ab12x key:delete").get("text")
+    saved = last("key:save idle wait:500")
+    # Settings > Password: capitals, digits and symbols are groups of their own; Save, then
+    # leaving Settings stores it
+    pw = te("tab:more idle press idle fwd:1 press idle key:delete type:Pa$s%20w0rd! idle").get("text")
+    r.do("key:save idle long idle long idle wait:500")
+    # Cancel leaves the setting as it was
+    cancelled = last("tab:more idle press idle fwd:1 press idle type:x key:cancel idle")
+    r.do("long idle long idle wait:500")
+    # Bank names: at most 8 characters
+    bank = te("tab:preset idle fwd:1 press idle fwd:1 press idle type:abcdefgh").get("text")
+    more = last("type:i")
+    r.do("long idle long idle long idle")
+    r.finish()
+    cfg = json.load(open(find(export(sim, img, "card-30"), "CONFIG.JSN")))["settings"]
+    check(start.get("text") == "" and start.get("at") == "q" and wrapped == ["save", "delete", "q"],
+          f"the keyboard starts on q, Save is one click back ({start}, {wrapped})")
+    check(typed == "ab12" and saved.get("menu_name") == "preset_p" and saved.get("preset_now") == "ab12",
+          f"typed ab12x, x deleted, saved: a preset named ab12 ({typed!r}, {saved.get('menu_name')}, {saved.get('preset_now')})")
+    check(pw == "Pa$s w0rd!" and cfg.get("passwd") == "Pa$s w0rd!",
+          f"capitals, digits, symbols and a space in a password ({pw!r}, {cfg.get('passwd')!r})")
+    check(cancelled.get("menu_name") == "settings", f"Cancel goes back ({cancelled.get('menu_name')})")
+    check(bank == "abcdefgh" and (more.get("text_entry") or {}).get("text") == "abcdefgh",
+          f"a bank name stops at 8 characters ({bank!r}, {(more.get('text_entry') or {}).get('text')!r})")
+
+    print("== 31: the About page's QR code, rows without effect dimmed, the place kept, the WiFi mark, "
+          "Settings > Preview")
+    r = Run(sim, img, "31-ui")
+    r.do("wait:4000 idle")
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def screen(cmd):
+        res = r.do(cmd + " shot")
+        return res.shots[-1][1].rgb if res and res.shots else None
+
+    def px(rgb, x, y):
+        o = (y * 320 + x) * 3
+        return tuple(rgb[o:o + 3])
+
+    def near(c, want, tol=6):
+        return all(abs(a - b) <= tol for a, b in zip(c, want))
+
+    def count(rgb, want, x0=0, y0=24, x1=320, y1=240):
+        """pixels of colour want in the area (the menus' area: below the top bar)"""
+        return sum(1 for y in range(y0, y1) for x in range(x0, x1) if rgb and near(px(rgb, x, y), want))
+    DIM, WHITE, CYAN = (80, 80, 80), (255, 255, 255), (0, 255, 255)
+
+    def cursor_row(rgb):
+        """the top of the cyan frame round the cursor's row label (left half), or None"""
+        ys = [y for y in range(24, 240) for x in range(0, 6) if rgb and near(px(rgb, x, y), CYAN)]
+        return min(ys) if ys else None
+
+    # More > About, its third page: a QR code. Its modules are read off the screen: three finder
+    # patterns and the timing rows where the standard puts them, at a whole number of pixels each
+    qr = screen("tab:more idle fwd:2 press idle fwd:2 idle")
+    top = next((y for y in range(40, 240) if qr and sum(near(px(qr, x, y), WHITE) for x in range(320)) > 120), None)
+    layout = None
+    if top is not None:
+        xs = [x for x in range(320) if near(px(qr, x, top), WHITE)]
+        x0, side = xs[0], xs[-1] - xs[0] + 1
+        for n in (21, 25, 29):
+            if side % (n + 4):
+                continue
+            k = side // (n + 4)
+
+            def dark(mx, my):
+                return near(px(qr, x0 + (mx + 2) * k + k // 2, top + (my + 2) * k + k // 2), (0, 0, 0), 40)
+
+            def finder(cx, cy):
+                return all(dark(cx + dx, cy + dy) == (max(abs(dx), abs(dy)) != 2)
+                           for dy in range(-3, 4) for dx in range(-3, 4))
+            timing = all(dark(i, 6) == (i % 2 == 0) and dark(6, i) == (i % 2 == 0) for i in range(8, n - 8))
+            if finder(3, 3) and finder(n - 4, 3) and finder(3, n - 4) and timing:
+                layout = (n, k)
+    check(layout is not None and layout[1] >= 4,
+          f"About's third page: a QR code ({layout and f'{layout[0]} modules, {layout[1]} px each'}: "
+          "finder patterns and timing rows in place)")
+    r.do("long idle long idle")
+
+    # Rec: Threshold dimmed except with Start: Threshold (Start turned once round its four values)
+    # (Start's five values once round; only the Threshold row's band is counted: Monitor dims too)
+    dims = [count(screen("tab:rec idle fwd:2 press idle" if i == 0 else "fwd:1 idle"), DIM, 0, 66, 160, 90) > 0
+            for i in range(6)]
+    r.do("long idle long idle")
+    check(dims.count(False) == 1 and dims[0] == dims[5],
+          f"Rec: Threshold dimmed with every Start but Threshold ({dims})")
+
+    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Macro Osc page's rows but
+    # Source dimmed for a sample
+    st = last("tab:play idle fwd:1 press idle")
+    macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
+    vdim = count(screen("idle"), DIM) > 0
+    mdim = count(screen("bwd:1 press idle"), DIM) > 0
+    r.do("long idle long idle long idle")
+    check(vdim == macro and mdim == (not macro),
+          f"voice 2 ({'Macro Osc' if macro else 'sample'}): rows without effect dimmed "
+          f"(Voice page {vdim}, Macro Osc page {mdim})")
+
+    # CV Matrix: CV 1 and 2 (set in Voice) dimmed
+    check(count(screen("tab:play idle bwd:1 press idle"), DIM) > 0, "CV Matrix: CV 1 and 2 dimmed (set in Voice)")
+    r.do("long idle long idle")
+
+    # a page keeps its row while the menus stay in its tab; the main menu forgets it
+    at3 = cursor_row(screen("tab:play idle press idle fwd:3 idle"))
+    kept = cursor_row(screen("long idle press idle"))
+    forgot = cursor_row(screen("tab:main idle tab:play idle press idle"))
+    r.do("long idle long idle")
+    check(at3 is not None and kept == at3 and forgot is not None and forgot < at3,
+          f"Voice keeps its row in the tab ({at3} -> {kept}), forgets it from the main menu ({forgot})")
+
+    # Get > User: the web page's address
+    user = screen("tab:sample idle fwd:3 press idle")
+    check(count(user, CYAN, 0, 40, 320, 120) > 50, "Get > User: the web page's address, in cyan")
+    r.do("long idle long idle")
+
+    # the top bar's WiFi mark: three bars lit at -55 dBm
+    bar = screen("idle")
+    lit = [any(near(px(bar, x, y), WHITE) for y in range(0, 22)) for x in (245, 247, 249)] if bar else None
+    check(lit == [True, True, True], f"the WiFi mark: three bars at -55 dBm ({lit})")
+
+    # Settings > Preview: off, turning in Slot's Freesound list plays nothing; on, the framed
+    # sound plays once the turning stops; a long press stops it
+    def fs_list():
+        return last("tab:slot idle press idle press wait:800")
+
+    def toggle_preview():
+        """Settings > Preview turned over and stored (the More list keeps its row: About, above)"""
+        st = last("tab:more idle")
+        for _ in range(3):
+            if (st := last("press idle")).get("menu_name") == "settings":
+                break
+            st = last("long idle fwd:1")
+        r.do("fwd:5 press fwd:1 long idle long idle")
+    st = fs_list()
+    n = (st.get("browser") or {}).get("count", 0)
+    off = [(last("fwd:1 wait:800").get("preview") or {}).get("file") for _ in range(2)]
+    r.do("long idle long idle long idle")
+    toggle_preview()
+    st = fs_list()
+    played = []
+    for _ in range(max(n, 1)):
+        st = last("fwd:1 wait:800")
+        played.append(((st.get("browser") or {}).get("name"), (st.get("preview") or {}).get("file")))
+    stopped = last("long idle").get("preview") or {}
+    r.do("long idle long idle")
+    toggle_preview()                                                                  # off again
+    r.finish()
+    cfg = json.load(open(find(export(sim, img, "card-31"), "CONFIG.JSN")))["settings"]
+    check(n >= 2 and off == ["", ""], f"Preview off: turning plays nothing ({n} sounds, {off})")
+    check(any(f == f"/RAW/{nm}.RAW" for nm, f in played) and
+          all(f in [""] + [f"/RAW/{p}.RAW" for p, _ in played] for _, f in played),
+          f"Preview on: the framed sound plays after turning ({played})")
+    check(stopped.get("playing") is False, f"a long press stops it ({stopped})")
+    check(cfg.get("preview") is False and any(f for _, f in played),
+          f"Settings > Preview is stored in CONFIG.JSN (on, then off again: {cfg.get('preview')!r})")
+
+    print("== 32: Preset and Banks say why: a full bank before typing, an empty or damaged bank")
+    r = Run(sim, img, "32-why")
+    r.do("wait:4000 idle")
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def said(cmd):
+        return (last(cmd).get("browser") or {}).get("name")
+    # banks of the card's files: 30 copies of the bank in use's first preset, none, not JSON
+    res = r.do("get:/BANKS/DEFAULT.JSN")
+    first = json.loads(res.files[0][1])["bank"][0] if res and res.files else None
+    files = {"ZFULL": json.dumps({"bank": [first] * 30}).encode(), "ZEMPTY": b'{"bank": []}', "ZBAD": b"{not json"}
+    for n, data in files.items():
+        path = os.path.join(OUT, f"32-{n}.JSN")
+        open(path, "wb").write(data)
+        r.do(f"put:/BANKS/{n}.JSN={path}")
+
+    def load_bank(name):
+        r.do("tab:preset idle fwd:1 press idle press idle")
+        return turn_to(r, name) and said("press idle")
+    before = last("").get("preset_now")
+    empty = load_bank("ZEMPTY")
+    bad = load_bank("ZBAD")
+    still = last("long idle long idle").get("preset_now")
+    load_bank("ZFULL")
+    full = said("long idle long idle tab:preset idle press idle fwd:2 press idle")
+    page = last("").get("menu_name")
+    load_bank("DEFAULT")
+    for n in files:
+        r.do(f"rm:/BANKS/{n}.JSN")
+    r.do("long idle long idle")
+    r.finish()
+    check(empty == "The bank has no presets" and bad == "The bank cannot be read",
+          f"Banks > Load of an empty or damaged bank says why ({empty!r}, {bad!r})")
+    check(still == before, f"and the preset in use stays ({before!r} -> {still!r})")
+    check(full == "The bank is full (30 presets)" and page == "preset_p",
+          f"Preset > New in a full bank says so before the keyboard ({full!r}, {page})")
+
+    print("== 33: resampling: a voice alone, raw, a note played into a sample (Start: Play), "
+          "the recording put into a slot (Then)")
+    r = Run(sim, img, "33-resample")
+    r.do("wait:4000 idle")
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+    ROWS = {"source": 1, "start": 2, "max_s": 5, "then_slot": 6}
+
+    def rec_set(key, want):
+        """turns a Rec row until the setting is want (from the Rec page's top), then releases it"""
+        row = ROWS[key]
+        st = last(f"tab:rec idle fwd:{row} press idle")
+        for _ in range(12):
+            if (st.get("recorder") or {}).get(key) == want:
+                break
+            st = last("fwd:1 idle" if key != "max_s" else "bwd:1 idle")
+        r.do("press idle")
+        return (st.get("recorder") or {}).get(key) == want
+
+    def record(cmd):
+        """Record pressed, cmd, then waits until it is saved: (the recorder's state, the slots)"""
+        st = last(f"tab:rec idle press {cmd}")
+        for _ in range(40):
+            if (st.get("recorder") or {}).get("state") in ("done", "error", "idle"):
+                break
+            st = last("wait:250")
+        return st.get("recorder") or {}, [x.get("name") for x in st.get("slots") or []]
+
+    # voice 1 plays the Macro Osc (its low-pass gate: each strike pings it)
+    if ((last("").get("voices") or [{}])[0]).get("engine") != "Macro Osc":
+        r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press long idle long idle long idle")
+    eng = ((last("").get("voices") or [{}])[0]).get("engine")
+    # its volume up (the preset loaded by now may have it at 0)
+    vol = ((last("tab:play idle press idle fwd:1 press ffwd:40 press long idle long idle long idle")
+            .get("voice_settings") or [{}])[0]).get("volume")
+    STRIKES = " ".join(["gate:1=on wait:150 gate:1=off wait:100"] * 6)
+    ok_set = [rec_set("then_slot", 0), rec_set("start", "press"), rec_set("max_s", 5)]
+
+    # a voice alone: voice 2 is silent while only voice 1 plays; voice 1 is heard
+    ok_set.append(rec_set("source", "voice 2 raw"))
+    v2, _ = record(STRIKES + " press")
+    ok_set.append(rec_set("source", "voice 1"))
+    v1, _ = record(STRIKES + " press")
+    # Start: Play, voice 1 raw: the note from the first block, for Max length (5 s)
+    ok_set += [rec_set("source", "voice 1 raw"), rec_set("start", "play")]
+    play, _ = record("wait:5500")
+    # Then: Slot 2: the recording goes into slot 2
+    ok_set += [rec_set("source", "output"), rec_set("start", "press"), rec_set("then_slot", 2)]
+    then, slots = record(STRIKES + " press wait:1500")
+    slots_later = [x.get("name") for x in last("wait:1200").get("slots") or []]
+    ok_set += [rec_set("then_slot", 0), rec_set("source", "input")]
+    r.do("long idle long idle")
+    r.finish()
+    d = export(sim, img, "card-33")
+
+    def audio_of(rs):
+        f = find(d, f"USR/{rs.get('name')}.RAW") if rs.get("name") else None
+        return read_raw(f) if f else ([], [])
+    check(eng == "Macro Osc" and (vol or 0) > 50 and all(ok_set),
+          f"voice 1 on the Macro Osc, volume {vol}, the Rec settings set ({eng}, {ok_set})")
+    L2, _ = audio_of(v2)
+    L1, _ = audio_of(v1)
+    check(v2.get("state") == "done" and len(L2) > 0 and rms_of(L2) < 30,
+          f"Source Voice 2 raw: silent while only voice 1 plays (RMS {rms_of(L2):.0f})")
+    check(v1.get("state") == "done" and rms_of(L1) > 300, f"Source Voice 1: voice 1 is heard (RMS {rms_of(L1):.0f})")
+    Lp, Rp = audio_of(play)
+    jsn = find(d, f"USR/{play.get('name')}.JSN") if play.get("name") else None
+    src = json.load(open(jsn)).get("source") if jsn else None
+    check(play.get("state") == "done" and len(Lp) == 5 * OUT_RATE and rms_of(Lp[:441]) > 300 and src == "voice 1 raw",
+          f"Start Play, Voice 1 raw: the note from its first 10 ms, 5 s, described as {src!r} "
+          f"({len(Lp)} frames, first 10 ms RMS {rms_of(Lp[:441]):.0f})")
+    check(then.get("state") == "done" and len(slots_later) > 1 and slots_later[1] == then.get("name"),
+          f"Then Slot 2: {then.get('name')} is in slot 2 ({slots_later})")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

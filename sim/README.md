@@ -80,7 +80,7 @@ straempler-sim --headless --wav out.wav --script "wait:3000 gate:1=500 wait:1500
 |---|---|
 | Right / Down / mouse wheel down | turn clockwise |
 | Left / Up / mouse wheel up | turn anticlockwise |
-| Enter / Space / click on the screen | press; hold for 0.5 s for a long press |
+| Enter / Space / click on the screen | press; hold for 0.4 s for a long press |
 | 1, 2 (hold) | trigger input 1, 2 |
 | F12 | screenshot of the display (PNG) |
 | Esc | quit |
@@ -130,7 +130,10 @@ console), plus a few of the simulator's own:
 
 | Command | Action |
 |---|---|
-| `fwd[:N]`, `bwd[:N]` | turn the encoder N steps (default 1) |
+| `fwd[:N]`, `bwd[:N]` | turn the encoder N steps (default 1), 60 ms apart: one step each |
+| `ffwd[:N]`, `fbwd[:N]` | turned fast: N clicks 20 ms apart, so the menus take bigger steps on values (as a person turning fast) |
+| `type:TEXT` | types TEXT in the text entry on the screen, turning to each character the shorter way round (through the group buttons) and pressing; `%XX` is the character of hex code XX (`%20` a space, `%25` a percent sign); `err` if a character cannot be typed there |
+| `key:NAME` | presses a button of the text entry: `save`, `delete`, `cancel`, `abc`, `ABC`, `123`, `sym` |
 | `press`, `long` | short press, long press (encoder commands end the screensaver first) |
 | `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |

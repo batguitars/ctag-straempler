@@ -1483,7 +1483,13 @@ float audioMacroNote(int vid) { return vid >= 0 && vid < 2 ? macro_note[vid] : 0
 // A voice's block: its engine's sound, then what every engine shares (envelope, volume,
 // distortion, filter, pan, delay send, the retrigger fade). When a retrigger's fade ends
 // mid-block the engine starts again and renders the rest of the block afresh.
-static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data)
+// tap: the voice's own signal for the recorder (NULL: not wanted), as it goes into the mix or,
+// raw, as its engine renders it
+static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
+static int32_t voice_tap_i[2][BUF_SZ];
+
+static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data,
+                                               float *tap, bool raw)
 {
     float left_sample, right_sample;
     const voice_engine_t *eng = voice_engine[vid];
@@ -1510,6 +1516,11 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
     for (int sample = 0; sample < frames; sample++)
     {
         left_sample = eng_l[sample];
+        if (tap && raw)
+        {
+            tap[2 * sample] = left_sample;
+            tap[2 * sample + 1] = eng->mono ? left_sample : eng_r[sample];
+        }
         if (eng->mono)
         { // one channel up to the pan: envelope, volume, distortion, filters once
             float unused = 0.0f;
@@ -1546,8 +1557,15 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
         dly_send[2 * sample] += left_sample * ui_params[vid].delay_send * mod_dly_send;
         dly_send[2 * sample + 1] += right_sample * ui_params[vid].delay_send * mod_dly_send;
 
-        buffer[2 * sample] += left_sample * fade(&voice[vid].fade[0]);
-        buffer[2 * sample + 1] += right_sample * fade(&voice[vid].fade[1]);
+        left_sample *= fade(&voice[vid].fade[0]);
+        right_sample *= fade(&voice[vid].fade[1]);
+        buffer[2 * sample] += left_sample;
+        buffer[2 * sample + 1] += right_sample;
+        if (tap && !raw)
+        {
+            tap[2 * sample] = left_sample;
+            tap[2 * sample + 1] = right_sample;
+        }
 
         if (voice[vid].fade[0].state == OFF)
         {
@@ -1799,6 +1817,7 @@ static void audio_task(void *pvParams)
             audio_ev_t event = EV_NONE;
             // poll trig button 
             trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
+            if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
             // derive event state from trig buttons
             if(trigVal[vid] != trigPreVal[vid]){
                 trigPreVal[vid] = trigVal[vid];
@@ -1872,7 +1891,19 @@ static void audio_task(void *pvParams)
             pitch_cv_update(vid, ctrlData[vid]);
         }
 
-        // do the DSP
+        // do the DSP; the recorder may want a voice on its own (silence while it is off)
+        float *tap[2] = {NULL, NULL};
+        bool tap_raw[2] = {false, false};
+        for (int i = 0; i < 2; i++)
+        {
+            const int t = recorder_voice_tap(i);
+            if (t)
+            {
+                tap[i] = voice_tap[i];
+                tap_raw[i] = t == 2;
+                memset(voice_tap[i], 0, sizeof(voice_tap[i]));
+            }
+        }
         for (int i = 0; i < 2; i++)
         {
             if (check_state(i))
@@ -1884,7 +1915,7 @@ static void audio_task(void *pvParams)
             voice_engine[i]->block(i, ctrlData);
             TH_PART(i ? TH_P_V1_BLOCK : TH_P_V0_BLOCK, th_v0);
             th_v0 = TH_PART_T();
-            process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData);
+            process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData, tap[i], tap_raw[i]);
             TH_PART(i ? TH_P_V1_CHAIN : TH_P_V0_CHAIN, th_v0);    // with its render: subtracted in th_blocktime
         }
 
@@ -1928,7 +1959,14 @@ static void audio_task(void *pvParams)
         TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording
         {
             const bool gate[2] = {trigVal[0] == 0, trigVal[1] == 0};   // as EV_TRG_DOWN
-            recorder_audio_block(in_read ? in : NULL, out, BUF_SZ, gate);
+            const int32_t *vtap[2] = {NULL, NULL};
+            for (int i = 0; i < 2; i++)
+                if (tap[i])
+                {
+                    float_to_int(voice_tap_i[i], tap[i], BUF_SZ);
+                    vtap[i] = voice_tap_i[i];
+                }
+            recorder_audio_block(in_read ? in : NULL, out, vtap, BUF_SZ, gate);
         }
 
         i2sPerSwapPairs(out, BUF_SZ);        // the codec takes the right channel first (i2s_per.h)

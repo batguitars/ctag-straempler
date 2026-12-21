@@ -32,6 +32,7 @@ uint32_t audioLateBlocks(void);
 void audioI2sPrefill(void);
 #include "esp_log.h"
 #include "macro_osc.h"
+#include "textentry.h"
 
 // "wifistress": restarts the radio once a second (a calibration and a connect attempt each
 // time), counting what the audio side saw meanwhile
@@ -106,16 +107,67 @@ static void press(int hold_ms)
 
 const char *volatile th_stage = "";      // TH_STAGE
 
+/* the text entry (textentry.h): turns to an item the shorter way round and presses it, as
+ * a person would; a character of another group goes through that group's button first */
+static int te_go(int item)
+{
+    for (int tries = 0; tries < 3; tries++) {
+        int clicks, via;
+        if (!te_active() || te_route(item, &clicks, &via) != 0) return -1;
+        for (int i = 0; i < (clicks < 0 ? -clicks : clicks); i++) {
+            post(clicks > 0 ? EV_ENC1_FWD : EV_ENC1_BWD);
+            sleep_ms(60);
+        }
+        sleep_ms(100);
+        press(100);
+        if (!via) return 0;
+    }
+    return -1;
+}
+
 int th_exec(const char *cmd, const char *val)
 {
     int n = val ? atoi(val) : 1;
-    if (strcmp(cmd, "fwd") == 0 || strcmp(cmd, "bwd") == 0) {
+    if (strcmp(cmd, "fwd") == 0 || strcmp(cmd, "bwd") == 0 || strcmp(cmd, "ffwd") == 0 || strcmp(cmd, "fbwd") == 0) {
+        /* fwd:N, bwd:N: clicks 60 ms apart (one step each); ffwd:N, fbwd:N: turned fast,
+         * 20 ms apart (the menus take bigger steps: encoderSteps) */
+        const int fast = cmd[0] == 'f' && cmd[1] != 'w';
+        const int forward = cmd[fast ? 1 : 0] == 'f';
         wake_screen();
         for (int i = 0; i < n; i++) {
-            post(cmd[0] == 'f' ? EV_ENC1_FWD : EV_ENC1_BWD);
-            sleep_ms(60);
+            post(forward ? EV_ENC1_FWD : EV_ENC1_BWD);
+            sleep_ms(fast ? 20 : 60);
         }
         sleep_ms(150);
+    } else if (strcmp(cmd, "type") == 0 && val) {
+        /* type:TEXT: types TEXT in the text entry on the screen (%XX: the character of hex
+         * code XX, e.g. %20 a space, %25 a percent sign) */
+        wake_screen();
+        for (const char *p = val; *p; p++) {
+            int c = (unsigned char)*p;
+            if (c == '%' && p[1] && p[2]) {
+                char hex[3] = {p[1], p[2], 0};
+                c = (int)strtol(hex, NULL, 16);
+                p += 2;
+            }
+            if (te_go(c) != 0) {
+                th_reply("err type: '%c' cannot be typed here", c);
+                return 1;
+            }
+        }
+    } else if (strcmp(cmd, "key") == 0 && val) {
+        /* key:save|delete|cancel|abc|ABC|123|sym: presses that button of the text entry */
+        static const char *const keys[] = {"save", "cancel", "delete", "abc", "ABC", "123", "sym"};
+        static const int items[] = {TE_SAVE, TE_CANCEL, TE_DELETE, TE_GROUP, TE_GROUP + 1, TE_GROUP + 2,
+                                    TE_GROUP + 3};
+        int k = -1;
+        for (int i = 0; i < 7; i++)
+            if (strcmp(val, keys[i]) == 0) k = i;
+        wake_screen();
+        if (k < 0 || te_go(items[k]) != 0) {
+            th_reply("err key: %s is not a button of a text entry on the screen", val);
+            return 1;
+        }
     } else if (strcmp(cmd, "press") == 0) {
         press(val ? n : 100);       // press:MS: held for MS
     } else if (strcmp(cmd, "long") == 0) {

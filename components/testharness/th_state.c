@@ -4,6 +4,7 @@
  * "info"; everything else should match after the same commands on the same SD card.
  * Never includes the WiFi SSID, password or freesound API key.
  */
+#include "textentry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -118,10 +119,33 @@ char *th_state_json(void)
     cJSON_AddStringToObject(root, "menu_name",
                             id >= M_MAIN && id <= M_SETTINGS_WIFI ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
+    cJSON *vs = cJSON_AddArrayToObject(root, "voice_settings");    /* as the menus hold them */
+    for (int v = 0; v < 2; v++) {
+        const param_data_t *p = menuVoiceSettings(v);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "volume", p->volume);
+        cJSON_AddNumberToObject(o, "pitch", p->pitch);
+        cJSON_AddNumberToObject(o, "pan", p->pan);
+        cJSON_AddNumberToObject(o, "playback_speed", p->playback_speed);
+        cJSON_AddNumberToObject(o, "drive", p->dist_drive);
+        cJSON_AddNumberToObject(o, "filter_base", p->filter.base);
+        cJSON_AddItemToArray(vs, o);
+    }
+    if (te_active()) {      /* a text entry: its text and the item under the cursor */
+        cJSON *te = cJSON_AddObjectToObject(root, "text_entry");
+        const int at = te_at();
+        char one[2] = {(char)at, 0};
+        cJSON_AddStringToObject(te, "text", te_text());
+        cJSON_AddStringToObject(te, "at", at == TE_SAVE ? "save" : at == TE_CANCEL ? "cancel" :
+                                          at == TE_DELETE ? "delete" : at >= TE_GROUP ? "group" : one);
+    }
     cJSON_AddStringToObject(root, "preset_now", menuPresetName());
     cJSON_AddBoolToObject(root, "unsaved", menuPresetUnsaved() != 0);
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
+    cJSON *pv = cJSON_AddObjectToObject(root, "preview");  /* the Rec editor's or Slot's list's */
+    cJSON_AddBoolToObject(pv, "playing", preview_status(NULL));
+    cJSON_AddStringToObject(pv, "file", preview_file());
 
     /* the parts of CONFIG.JSN that are not secrets */
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
@@ -308,6 +332,14 @@ char *th_state_json(void)
     cJSON_AddBoolToObject(rec, "cut_short", rs.cut_short);
     cJSON_AddBoolToObject(rec, "monitor", recorder_listening());
     if (rs.error) cJSON_AddStringToObject(rec, "error", rs.error);
+    {   /* the Rec page's settings */
+        static const char *const starts[] = {"press", "gate1", "gate2", "threshold", "play"};
+        const rec_cfg_t *rc = menuRecordSettings();
+        cJSON_AddStringToObject(rec, "source", recorder_source_name(rc->source));
+        cJSON_AddStringToObject(rec, "start", (unsigned)rc->start < REC_START_COUNT ? starts[rc->start] : "?");
+        cJSON_AddNumberToObject(rec, "max_s", rc->max_s);
+        cJSON_AddNumberToObject(rec, "then_slot", rc->then_slot);
+    }
 
     cJSON *info = cJSON_AddObjectToObject(root, "info");
     cJSON_AddNumberToObject(info, "uptime_ms", (double)(esp_timer_get_time() / 1000));

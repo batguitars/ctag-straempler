@@ -21,10 +21,8 @@ void menuTFTPrintPlaymodeMenu();
 void menuTFTPrintMatrixMenu();
 void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot);
 void menuTFTPrintSettings(const cJSON *data);
-void menuTFTPrintSelectIDMenu();
 void menuTFTPrintPresetMenu(const char** items, const int* n_items);
 void menuTFTPrintPresetLayout();
-void menuTFTPrintInputMenu(char* title);
 void menuTFTPrintPresetList(cJSON* bank, print_ids_t action);
 void menuTFTPrintBankList(list_t* list, print_ids_t action);
 void menuTFTPrintUserFileMenu();
@@ -95,9 +93,6 @@ void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char** items, cons
 void menuTFTUpdateProgress(char *text, int progress);
 int menuTFTHighlightNextEl();
 int menuTFTHighlightPrevEl();
-void menuTFTPrintCharFix(char, int);
-void menuTFTPrintChar(char* str, int pos, char c, print_ids_t id);
-int menuTFTPrintAllCharSettings(char*);
 void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc);
 void menuTFTPrintDecoding();
 void menuTFTAnimateFileBrowser(const cJSON* desc);
@@ -105,7 +100,10 @@ int printSubStringIfTooWide(char *s, int x, int y, int pos);
 void menuTFTUpdatePlayState();
 void menuTFTPrintInputError(char*);
 void menuTFTClearListItem(int* activeSlot);
-void menuTFTResetTextWrap();
 
 void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3);
 int menuTFTPrintSearchResults(list_t *results);
+
+// rows of an item list that have no effect now: drawn dim, still selectable (bit n: row n)
+void menuTFTSetDimRows(const char **items, uint32_t rows);
+void menuTFTPrintRowLabel(const char **items, int row);

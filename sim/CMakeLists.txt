@@ -63,6 +63,7 @@ file(GLOB FW_SRCS
     ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${FW}/components/freesound/freesound.c   # over src/http_client_sim.c (curl)
     ${FW}/components/rest-api/rest-api.c     # over src/http_server_sim.c (127.0.0.1)
+    ${FW}/components/qrcode/qrcodegen.c      # About's QR code
     ${TFTLIB}/*.c)
 list(FILTER FW_SRCS EXCLUDE REGEX ".*/tftspi\\.c$")   # replaced by src/tft_sim.c
 
@@ -116,6 +117,7 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/display/include
     ${FW}/components/freesound/include
     ${FW}/components/rest-api/include
+    ${FW}/components/qrcode/include
     ${FW}/components/wifi/include
     ${FW}/components/helix
     ${FW}/components/helix/include

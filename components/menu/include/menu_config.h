@@ -1,5 +1,6 @@
 #pragma once
 #include <stddef.h>
+#include <stdbool.h>
 #include "cJSON.h"
 #include "recorder.h"
 
@@ -16,6 +17,8 @@ const char *screensaverLabel(int idx);
 void applyScreensaver(int idx);        // sets the screensaver's timeout
 int initScreensaver(void);             // loads the timeout from CONFIG.JSN and applies it
 void storeScreensaver(cJSON *settings, int idx);
+bool initPreview(void);
+void storePreview(cJSON *settings, bool on);
 
 // Record menu settings: stored in CONFIG.JSN as settings.record
 void initRecordSettings(rec_cfg_t *cfg);   // defaults, then what CONFIG.JSN has

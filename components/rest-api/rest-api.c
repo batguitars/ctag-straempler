@@ -18,6 +18,9 @@
 #include "fileio.h"
 #include "freesound.h"
 #include "cJSON.h"
+#include "wifi.h"
+#include "sysinfo.h"
+#include "strampler_version.h"
 
 static const char *TAG="REST-API";
 static httpd_handle_t server = NULL;
@@ -329,7 +332,33 @@ static esp_err_t state_handler(httpd_req_t *req){
     return err;
 }
 
-// GET /api/freesound/search?q=<text>&tag=0|1 -> {"results":[{id,name,username,duration}]}
+// GET /api/info -> {"version", "card_free", "card_size" (bytes; absent when the card cannot be
+// read), "ip", "ssid", "rssi" (absent while not connected)}: the page's status line
+static esp_err_t info_handler(httpd_req_t *req){
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "version", STRAMPLER_FW_VERSION);
+    FATFS *fs;
+    DWORD free_cl;
+    if(f_getfree("", &free_cl, &fs) == FR_OK){
+#if FF_MAX_SS != FF_MIN_SS
+        double cl = (double)fs->csize * fs->ssize;
+#else
+        double cl = (double)fs->csize * FF_MAX_SS;
+#endif
+        cJSON_AddNumberToObject(o, "card_free", free_cl * cl);
+        cJSON_AddNumberToObject(o, "card_size", (fs->n_fatent - 2) * cl);
+    }
+    char ip[16], ssid[33];
+    int rssi;
+    if(wifiGetIP(ip, sizeof(ip))) cJSON_AddStringToObject(o, "ip", ip);
+    if(sysinfoSSID(ssid, sizeof(ssid))) cJSON_AddStringToObject(o, "ssid", ssid);
+    if(sysinfoRSSI(&rssi)) cJSON_AddNumberToObject(o, "rssi", rssi);
+    esp_err_t err = send_json(req, "200 OK", o);
+    cJSON_Delete(o);
+    return err;
+}
+
+// GET /api/freesound/search?q=<text>&tag=0|1 -> {"results":[{id,name,username,duration,preview}]}
 static esp_err_t fs_search_handler(httpd_req_t *req){
     char q[FREESOUND_QUERY_MAX * 3 + 1], tag[4] = "0", err[64];
     if(!get_query_param(req, "q", q, sizeof(q)) || q[0] == '\0')
@@ -663,6 +692,7 @@ static esp_err_t sound_wav_handler(httpd_req_t *req){
 
 static const httpd_uri_t uri_page        = { .uri = "/",                      .method = HTTP_GET,  .handler = page_handler };
 static const httpd_uri_t uri_state       = { .uri = "/api/state",             .method = HTTP_GET,  .handler = state_handler };
+static const httpd_uri_t uri_info        = { .uri = "/api/info",              .method = HTTP_GET,  .handler = info_handler };
 static const httpd_uri_t uri_fs_search   = { .uri = "/api/freesound/search",  .method = HTTP_GET,  .handler = fs_search_handler };
 static const httpd_uri_t uri_fs_download = { .uri = "/api/freesound/download",.method = HTTP_POST, .handler = fs_download_handler };
 static const httpd_uri_t uri_fs_status   = { .uri = "/api/freesound/status",  .method = HTTP_GET,  .handler = fs_status_handler };
@@ -804,7 +834,7 @@ static httpd_handle_t start_webserver(void){
     config.stack_size = 4096*3;    // freesound searches run TLS in the server task
     config.core_id = 0;
     config.task_priority = 5;
-    config.max_uri_handlers = 20;
+    config.max_uri_handlers = 24;
     config.lru_purge_enable = true;
 
     // Start the httpd server
@@ -814,6 +844,7 @@ static httpd_handle_t start_webserver(void){
         ESP_LOGI(TAG, "Registering URI handlers");
         httpd_register_uri_handler(server, &uri_page);
         httpd_register_uri_handler(server, &uri_state);
+        httpd_register_uri_handler(server, &uri_info);
         httpd_register_uri_handler(server, &uri_fs_search);
         httpd_register_uri_handler(server, &uri_fs_download);
         httpd_register_uri_handler(server, &uri_fs_status);

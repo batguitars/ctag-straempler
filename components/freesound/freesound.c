@@ -454,12 +454,12 @@ cJSON *freesoundSearchBlocking(const char *query, bool by_tag, int max_results, 
     if (by_tag)
         n = snprintf(url, sizeof(url),
                      "https://freesound.org/apiv2/search/?query=&filter=tag:%%22%s%%22"
-                     "&fields=id,name,username,duration&page_size=%d&token=%s",
+                     "&fields=id,name,username,duration,previews&page_size=%d&token=%s",
                      enc, max_results, freesound_token);
     else
         n = snprintf(url, sizeof(url),
                      "https://freesound.org/apiv2/search/?query=%s"
-                     "&fields=id,name,username,duration&page_size=%d&token=%s",
+                     "&fields=id,name,username,duration,previews&page_size=%d&token=%s",
                      enc, max_results, freesound_token);
     if (n < 0 || n >= (int)sizeof(url)) {
         snprintf(err, err_sz, "query too long");
@@ -505,6 +505,10 @@ cJSON *freesoundSearchBlocking(const char *query, bool by_tag, int max_results, 
         cJSON_AddStringToObject(o, "name", name->valuestring);
         cJSON_AddStringToObject(o, "username", cJSON_IsString(user) ? user->valuestring : "");
         cJSON_AddNumberToObject(o, "duration", cJSON_IsNumber(dur) ? dur->valuedouble : 0);
+        // the page plays it from freesound's servers (a plain https link, no token)
+        cJSON *pv = cJSON_GetObjectItem(cJSON_GetObjectItem(item, "previews"), "preview-lq-mp3");
+        if (cJSON_IsString(pv) && strncmp(pv->valuestring, "https://", 8) == 0)
+            cJSON_AddStringToObject(o, "preview", pv->valuestring);
         cJSON_AddItemToArray(out, o);
     }
     cJSON *count = cJSON_GetObjectItem(root, "count");

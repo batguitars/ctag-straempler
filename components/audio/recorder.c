@@ -62,6 +62,12 @@ const char *recorder_state_name(rec_state_t s)
     return (unsigned)s < sizeof(names) / sizeof(names[0]) ? names[s] : "?";
 }
 
+const char *recorder_source_name(rec_source_t s)
+{
+    static const char *const names[] = {"input", "output", "voice 1", "voice 2", "voice 1 raw", "voice 2 raw"};
+    return (unsigned)s < REC_SRC_COUNT ? names[s] : "?";
+}
+
 int recorder_arm(const rec_cfg_t *c)
 {
     int st = atomic_load(&state);
@@ -79,9 +85,10 @@ int recorder_arm(const rec_cfg_t *c)
     cut_short = false;
     error_msg = NULL;
     saved_name[0] = '\0';
-    ESP_LOGI(TAG, "%s: %s, %s, max %d s", cfg.start == REC_START_PRESS ? "Recording" : "Armed",
-             cfg.source == REC_SRC_INPUT ? "input" : "output", cfg.mono ? "mono" : "stereo", cfg.max_s);
-    atomic_store(&state, cfg.start == REC_START_PRESS ? REC_RECORDING : REC_ARMED);
+    const bool now = cfg.start == REC_START_PRESS || cfg.start == REC_START_PLAY;
+    ESP_LOGI(TAG, "%s: %s, %s, max %d s%s", now ? "Recording" : "Armed", recorder_source_name(cfg.source),
+             cfg.mono ? "mono" : "stereo", cfg.max_s, cfg.start == REC_START_PLAY ? ", playing the voice" : "");
+    atomic_store(&state, now ? REC_RECORDING : REC_ARMED);
     return 0;
 }
 
@@ -149,20 +156,42 @@ bool recorder_needs_input(void)
     return atomic_load(&monitor_on) && atomic_load(&monitor_src) == REC_SRC_INPUT;
 }
 
+// the source of this block: what is recorded, or else what the meter shows; -1 nothing
+static int block_source(void)
+{
+    if (active(atomic_load(&state))) return cfg.source;
+    return atomic_load(&monitor_on) ? atomic_load(&monitor_src) : -1;
+}
+
+int recorder_voice_tap(int vid)
+{
+    const int s = block_source();
+    if (s < 0 || rec_src_voice((rec_source_t)s) != vid) return 0;
+    return rec_src_raw((rec_source_t)s) ? 2 : 1;
+}
+
+bool recorder_play_gate(int vid)
+{
+    if (atomic_load(&state) != REC_RECORDING || cfg.start != REC_START_PLAY) return false;
+    return cfg.source == REC_SRC_OUTPUT || rec_src_voice(cfg.source) == vid;
+}
+
 // 24 bit left-justified codec samples to 16 bit (arithmetic shift, as GCC does)
 static inline int16_t to16(int32_t s)
 {
     return (int16_t)(s >> 16);
 }
 
-void recorder_audio_block(const int32_t *in, const int32_t *out, int n, const bool gate[2])
+void recorder_audio_block(const int32_t *in, const int32_t *out, const int32_t *const voice[2], int n,
+                          const bool gate[2])
 {
     int st = atomic_load(&state);
     rec_source_t src_sel;
     if (active(st)) src_sel = cfg.source;
     else if (atomic_load(&monitor_on)) src_sel = atomic_load(&monitor_src);
     else return;
-    const int32_t *src = src_sel == REC_SRC_INPUT ? in : out;
+    const int v = rec_src_voice(src_sel);
+    const int32_t *src = src_sel == REC_SRC_INPUT ? in : v >= 0 ? voice[v] : out;
     if (src == NULL) return;    // the input was not read in this block (it will be next)
 
     int32_t pl = 0, pr = 0;
@@ -279,7 +308,7 @@ static void write_info(const char *name, uint32_t frames)
     snprintf(buf, sizeof(buf), "%s.raw", name);
     cJSON_AddStringToObject(root, "name", buf);
     cJSON_AddStringToObject(root, "id", name);
-    snprintf(buf, sizeof(buf), "Recorded from the %s, %.1f s%s%s", cfg.source == REC_SRC_INPUT ? "input" : "output",
+    snprintf(buf, sizeof(buf), "Recorded from the %s, %.1f s%s%s", recorder_source_name(cfg.source),
              frames / (float)REC_SAMPLE_RATE, cfg.mono ? ", mono" : "", date);
     cJSON_AddStringToObject(root, "description", buf);
     cJSON_AddStringToObject(root, "tags_s", "recording");
@@ -287,7 +316,7 @@ static void write_info(const char *name, uint32_t frames)
     cJSON_AddStringToObject(root, "url", "recorded");
     cJSON_AddStringToObject(root, "license", "own license");
     cJSON_AddNumberToObject(root, "frames", frames);
-    cJSON_AddStringToObject(root, "source", cfg.source == REC_SRC_INPUT ? "input" : "output");
+    cJSON_AddStringToObject(root, "source", recorder_source_name(cfg.source));
     cJSON_AddBoolToObject(root, "mono", cfg.mono);
     snprintf(buf, sizeof(buf), "/sdcard/USR/%s.JSN", name);
     writeJSONObject(buf, root);

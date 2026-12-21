@@ -76,6 +76,15 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 ## How to get started / user manual:
 See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of this project.
 
+## Using the encoder
+Turn to move, press to open or select, hold (0.4 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
+
+A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc, the Macro Osc rows but Source while it plays a sample, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
+
+The bars beside the clock show the WiFi signal (all grey: not connected).
+
+Where the module asks for text (the WiFi name and password, the API key, preset and bank names, Rename, the Freesound search) it shows a keyboard: the characters in groups (**abc**, **ABC**, **123** and symbols, as far as the input allows them) and the buttons **Cancel**, **Delete** and **Save** under them. Turn to a character and press to type it; press a group's button to show its characters. The keyboard goes round: one click back from the first character is Save. Holding the button cancels, as Cancel does.
+
 ## Pitch CV and calibration
 CV 1 sets the pitch of Voice 1, CV 2 that of Voice 2. Choose how under Play > Voice 1 (or 2) > Pitch CV:
 - **OFF**: the CV does not change the pitch.
@@ -96,11 +105,12 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 ## Recording and slicing
 **Rec** records to the SD card's User folder as `REC_0001`, `REC_0002` and so on; nothing is overwritten, and a recording appears under Slot > User once it is finished. The Rec screen shows a level meter of the source. Its settings:
 - **Record**: press to start (or, with a gate or threshold start, to arm), press again to stop or cancel. A recording goes on when you leave the screen; the top bar shows it.
-- **Source**: **Input** (the stereo input jacks) or **Output** (the module's own mix, for resampling).
-- **Start**: **Press**, **Gate 1** or **Gate 2** (records while the gate is high), or **Threshold** (starts when the source gets louder than the Threshold setting, in dB).
+- **Source**: **Input** (the stereo input jacks), **Output** (the module's own mix, for resampling), **Voice 1** or **Voice 2** (that voice alone, as it goes into the mix: with its envelope, volume, distortion, filters and pan, without the delay), or **Voice 1 raw** / **Voice 2 raw** (the voice's sound before all of those: a Macro Osc voice's bare oscillator, a sample as it plays).
+- **Start**: **Press**, **Gate 1** or **Gate 2** (records while the gate is high), **Threshold** (starts when the source gets louder than the Threshold setting, in dB), or **Play** (the press plays the source voice, holding its gate for the whole recording, and records it from the note's first sample: a Macro Osc note rendered into a sample; with Source Output both voices play).
 - **Format**: **Stereo** or **Mono**.
-- **Max length**: 5 s to 300 s; the recording stops there.
-- **Monitor**: hear the input on the outputs while the Rec screen is open (Source Input only).
+- **Max length**: 5 s to 300 s; the recording stops there (with Start Play, the note's length).
+- **Then**: **Nothing**, **Slot 1** or **Slot 2**: the finished recording goes into that slot at once, wherever the menus are.
+- **Monitor**: hear the input on the outputs while the Rec screen is open (Source Input only; grey otherwise).
 - **Edit**: the sound editor (below).
 
 **Rec > Edit** lists your User sounds in name order (after a recording it opens on the new one), and two more entries: **+ Copy a sound** (copies a Freesound or User sound into the User folder, to edit it without touching the original) and **+ Make a kit** (joins up to 16 sounds into one, with a slice at each joint). Choose a sound to see its waveform: turning moves the cursor; pressing opens the actions:
@@ -120,15 +130,20 @@ Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its 
 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 
+## Choosing a sound for a slot
+Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot.
+
 ## Macro Osc
 Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Macro Osc > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
 
 ## Uploading sounds and kits
-The module's web page (its address is shown under More > About) uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Put an uploaded sound in a slot with the page's **Slot 1** and **Slot 2** buttons (after the upload, or in the list under Your sounds; the voice plays it at once), or on the module under Slot > User. A sound downloaded from Freesound gets the same buttons. Your sounds can be **renamed** and **deleted** in that list too: a renamed sound stays in its slot, a sound that is in a slot cannot be deleted, and neither works while a sound is open in the module's waveform editor.
+The web page's address is shown under Get > User and More > About; turn on to About's third page for a QR code that opens it on a phone. The page shows the firmware, the card's free space and the network at its top, and has a ▶ player for each of your sounds and each Freesound result (Freesound's previews play from freesound.org). The Freesound API key and the boot logo are under **Setup**, at the bottom. It follows the browser's dark mode.
+
+The module's web page uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Put an uploaded sound in a slot with the page's **Slot 1** and **Slot 2** buttons (after the upload, or in the list under Your sounds; the voice plays it at once), or on the module under Slot > User. A sound downloaded from Freesound gets the same buttons. Your sounds can be **renamed** and **deleted** in that list too: a renamed sound stays in its slot, a sound that is in a slot cannot be deleted, and neither works while a sound is open in the module's waveform editor.
 
 The module needs your WiFi for this: More > Settings > SSID lists the networks it finds; choose yours and enter its password. The change applies when you leave Settings.
 
-To search Freesound, the module needs an API key of your own (free, from [freesound.org/apiv2/apply](https://freesound.org/apiv2/apply)): paste it under **Freesound > API key** on the web page, or enter it with the encoder under More > Settings.
+To search Freesound, the module needs an API key of your own (free, from [freesound.org/apiv2/apply](https://freesound.org/apiv2/apply)): paste it under **Setup > Freesound API key** on the web page, or enter it with the encoder under More > Settings.
 
 ## Build instructions
 The easiest way is to create a fork on Github from this repository. Then make sure GitHub Actions are activated for your fork by going to the corresponding tab at your fork and clicking on the green button.

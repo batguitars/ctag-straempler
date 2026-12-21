@@ -38,6 +38,7 @@
 #include "string_tools.h"
 #include "menu_config.h"
 #include "recorder.h"
+#include "textentry.h"
 #include "wave.h"
 #include "menu_cvcal.h"
 #include "preview.h"
@@ -139,6 +140,7 @@ int menuPresetUnsaved(void){
 }
 
 const char *menuPresetName(void){ return current_preset_name; }
+const param_data_t *menuVoiceSettings(int vid){ return &data[vid ? 1 : 0]; }
 
 static void print_current_preset(void){
     char s[PRESET_NAME_SZ + 2];
@@ -148,6 +150,7 @@ static void print_current_preset(void){
 static int current_fb_pos = 0;
 static int tz_index = 0;   // see timezoneLabel()
 static int ss_index = 0;   // see screensaverLabel()
+static bool preview_on;    // Settings > Preview
 static menu_fb_state_t fb_state;
 
 menusys_t *_ms = NULL;
@@ -176,12 +179,15 @@ void *_state_json = NULL;
 void *_fb_state = NULL;
 
 // handler has format caller_id, caller_name, caller_item data, event, event data
-static int about_page;           // More > About: 0 the module, 1 the system
+static int about_page;           // More > About: 0 the module, 1 the system, 2 the web page's QR code
 // the Sample tab without WiFi: its message stays until this time (esp_timer us), 0: none
 static int64_t browse_nowifi_until;
 
+static void recordThen(void);
+
 static int timer_handler(int it_id, int event, void* event_data){
     menuTFTPrintTime();
+    recordThen();
     if (it_id == M_BROWSE && browse_nowifi_until && esp_timer_get_time() >= browse_nowifi_until) {
         browse_nowifi_until = 0;        // the No WiFi message has been read: back to the main menu
         menuTFTFlushMenuDataRect();
@@ -195,12 +201,23 @@ static int main_tab = 0;        // the main menu's selected tab (it stays betwee
 static bool main_shown;         // menuShowMain has run: the boot logo is gone
 int menuMainTab(void){ return main_tab; }
 
+// a page keeps its cursor row while the menus stay in one main tab (Voice 1 and 2 and their
+// pages share theirs, for comparing a setting); back at the main menu they start at the top
+static unsigned place_gen = 1;
+
+static bool place_forgotten(unsigned *seen){
+    const bool f = *seen != place_gen;
+    *seen = place_gen;
+    return f;
+}
+
 static int main_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PLAY, M_SLOT, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
     const int states = sizeof(menu_states)/sizeof(int);
 
     switch(event){
         case EV_ENTERED_MENU:
+            place_gen++;                            // the pages start at their top again
             if(!main_shown) break;                  // initMenu: the boot logo stays (menuShowMain)
             menuTFTSelectMainMenu(main_tab, 0);
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
@@ -248,8 +265,11 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 // length; below them a level meter of the source and a status line. Long press leaves (a
 // recording goes on; the top bar shows it). Settings are saved to CONFIG.JSN on leaving.
 static rec_cfg_t rec_cfg;
-static const char *const rec_start_labels[] = {"Press", "Gate 1", "Gate 2", "Threshold"};
-enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_MONITOR, REC_ROW_EDIT };
+static const char *const rec_start_labels[] = {"Press", "Gate 1", "Gate 2", "Threshold", "Play"};
+static const char *const rec_source_labels[] = {"Input", "Output", "Voice 1", "Voice 2", "Voice 1 raw", "Voice 2 raw"};
+static const char *const rec_then_labels[] = {"Nothing", "Slot 1", "Slot 2"};
+enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_THEN,
+       REC_ROW_MONITOR, REC_ROW_EDIT };
 
 static void recordPrintValue(int row){
     char buf[24];
@@ -261,10 +281,12 @@ static void recordPrintValue(int row){
                      st.state == REC_ARMED ? "Press: cancel" :
                      st.state == REC_RECORDING ? "Press: stop" :
                      st.state == REC_SAVING ? "Saving" :
-                     rec_cfg.start == REC_START_PRESS ? "Press: start" : "Press: arm");
+                     rec_cfg.start == REC_START_PRESS ? "Press: start" :
+                     rec_cfg.start == REC_START_PLAY ? "Press: play" : "Press: arm");
             break;
-        case REC_ROW_SOURCE:    snprintf(buf, sizeof(buf), "%s", rec_cfg.source == REC_SRC_INPUT ? "Input" : "Output"); break;
-        case REC_ROW_START:     snprintf(buf, sizeof(buf), "%s", rec_start_labels[rec_cfg.start & 3]); break;
+        case REC_ROW_SOURCE:    snprintf(buf, sizeof(buf), "%s", rec_source_labels[rec_cfg.source % REC_SRC_COUNT]); break;
+        case REC_ROW_START:     snprintf(buf, sizeof(buf), "%s", rec_start_labels[rec_cfg.start % REC_START_COUNT]); break;
+        case REC_ROW_THEN:      snprintf(buf, sizeof(buf), "%s", rec_then_labels[rec_cfg.then_slot % 3]); break;
         case REC_ROW_THRESHOLD: snprintf(buf, sizeof(buf), "%d dB", rec_cfg.threshold_db); break;
         case REC_ROW_FORMAT:    snprintf(buf, sizeof(buf), "%s", rec_cfg.mono ? "Mono" : "Stereo"); break;
         case REC_ROW_MAXLEN:    snprintf(buf, sizeof(buf), "%d s", rec_cfg.max_s); break;
@@ -276,20 +298,34 @@ static void recordPrintValue(int row){
     menuTFTPrintSettingValue(record_menus, &n_record_menus, record_menus[row], buf);
 }
 
+// Threshold has an effect only with Start: Threshold, Monitor only with Source: Input
+static void recordDim(void){
+    menuTFTSetDimRows(record_menus, (rec_cfg.start == REC_START_THRESHOLD ? 0 : 1u << REC_ROW_THRESHOLD) |
+                                    (rec_cfg.source == REC_SRC_INPUT ? 0 : 1u << REC_ROW_MONITOR));
+}
+
 static void recordChangeValue(int row, int dir){
     switch(row){
         case REC_ROW_SOURCE:
-            rec_cfg.source = rec_cfg.source == REC_SRC_INPUT ? REC_SRC_OUTPUT : REC_SRC_INPUT;
+            rec_cfg.source = (rec_source_t)((rec_cfg.source + REC_SRC_COUNT + dir) % REC_SRC_COUNT);
             recorder_set_monitor(true, rec_cfg.source);
+            recordDim();
+            menuTFTPrintRowLabel(record_menus, REC_ROW_MONITOR);
             recordPrintValue(REC_ROW_MONITOR);
+            break;
+        case REC_ROW_THEN:
+            rec_cfg.then_slot = (rec_cfg.then_slot + 3 + dir) % 3;
             break;
         case REC_ROW_MONITOR:
             rec_cfg.monitor = !rec_cfg.monitor;
             recorder_set_listen(rec_cfg.monitor);
             break;
         case REC_ROW_START:
-            rec_cfg.start = (rec_start_t)((rec_cfg.start + 4 + dir) % 4);
+            rec_cfg.start = (rec_start_t)((rec_cfg.start + REC_START_COUNT + dir) % REC_START_COUNT);
             recordPrintValue(REC_ROW_RECORD);
+            recordDim();
+            menuTFTPrintRowLabel(record_menus, REC_ROW_THRESHOLD);
+            recordPrintValue(REC_ROW_THRESHOLD);
             break;
         case REC_ROW_THRESHOLD:
             rec_cfg.threshold_db += 6 * dir;
@@ -310,6 +346,31 @@ static void recordChangeValue(int row, int dir){
     recordPrintValue(row);
 }
 
+const rec_cfg_t *menuRecordSettings(void){ return &rec_cfg; }
+
+static void slot_changed(void);
+static int rec_then_done;   // the slot (1, 2) the last recording went into, 0: none
+
+// Rec > Then: a finished recording goes into that slot (once; from the 1 s timer, on any page)
+static void recordThen(void){
+    static char handled[16];
+    rec_status_t st;
+    recorder_get_status(&st);
+    if(st.state != REC_DONE){
+        if(st.state == REC_RECORDING || st.state == REC_ARMED) rec_then_done = 0;
+        if(st.state == REC_IDLE) handled[0] = 0;
+        return;
+    }
+    if(strcmp(handled, st.name) == 0) return;
+    snprintf(handled, sizeof(handled), "%s", st.name);
+    if(rec_cfg.then_slot < 1 || rec_cfg.then_slot > 2) return;
+    if(slot_store(rec_cfg.then_slot - 1, false, st.name)){
+        rec_then_done = rec_cfg.then_slot;
+        slot_changed();
+        ESP_LOGI("REC", "%s is now in slot %d", st.name, rec_cfg.then_slot);
+    }else ESP_LOGE("REC", "%s could not go into slot %d: the card was not written", st.name, rec_cfg.then_slot);
+}
+
 // the status line; redrawn only when its text changes
 static void recordPrintStatus(int force){
     static char last[48];
@@ -320,7 +381,7 @@ static void recordPrintStatus(int force){
     switch(st.state){
         case REC_ARMED:
             if(rec_cfg.start == REC_START_THRESHOLD) snprintf(buf, sizeof(buf), "Waiting for %d dB", rec_cfg.threshold_db);
-            else snprintf(buf, sizeof(buf), "Waiting for %s", rec_start_labels[rec_cfg.start & 3]);
+            else snprintf(buf, sizeof(buf), "Waiting for %s", rec_start_labels[rec_cfg.start % REC_START_COUNT]);
             break;
         case REC_RECORDING:
             snprintf(buf, sizeof(buf), "Recording %.1f of %lu s", st.frames / (float)REC_SAMPLE_RATE,
@@ -330,8 +391,8 @@ static void recordPrintStatus(int force){
             snprintf(buf, sizeof(buf), "Saving...");
             break;
         case REC_DONE:
-            snprintf(buf, sizeof(buf), "Saved %s, %.1f s%s", st.name, st.frames / (float)REC_SAMPLE_RATE,
-                     st.cut_short ? " (cut)" : "");
+            snprintf(buf, sizeof(buf), "Saved %s, %.1f s%s%s", st.name, st.frames / (float)REC_SAMPLE_RATE,
+                     st.cut_short ? " (cut)" : "", rec_then_done ? (rec_then_done == 1 ? ", in slot 1" : ", in slot 2") : "");
             error = st.cut_short;
             break;
         case REC_ERROR:
@@ -361,6 +422,7 @@ static void recordSaveSettings(void){
     cJSON_Delete(cfgData);
 }
 
+
 static int record_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0, selected = 0, loaded = 0;
     static rec_state_t shown_state = REC_IDLE;
@@ -369,10 +431,12 @@ static int record_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             if(!loaded){
                 initRecordSettings(&rec_cfg);
                 loaded = 1;
             }
+            recordDim();
             menuTFTPrintMenu(record_menus, &n_record_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, record_menus, &n_record_menus);
             for(int i = 0; i < n_record_menus; i++) recordPrintValue(i);
@@ -425,7 +489,6 @@ static int record_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_LONG_PRESS:
             selected = 0;
-            menu_pos = 0;
             recorder_set_monitor(false, rec_cfg.source);
             recorder_set_listen(false);
             recordSaveSettings();
@@ -1194,56 +1257,35 @@ static int wave_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-// Rename (from the waveform's actions): the text input of the settings, with the
-// characters a file name may have. '=' saves, '<' deletes a character, '^' or a long press
-// cancels.
+// Rename (from the waveform's actions): letters, digits, - and _ (a file name's characters)
 static int rec_rename_def_handler(int it_id, int event, void* event_data){
-    static const char *c_list = "=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_<^";
-    const int c_max = strlen(c_list) - 1;
-    static int pos = 0, c = 1;
     static char input[USR_NAME_MAX + 1];
     switch(event){
         case EV_ENTERED_MENU:
-            menuTFTResetTextWrap();
-            menuTFTPrintInputMenu("New name:");
-            menuTFTPrintLine(6, "Turn: pick a character, press: add it", 0);
-            menuTFTPrintLine(7, "= saves  < deletes  hold: cancel", 0);
             snprintf(input, sizeof(input), "%.*s", USR_NAME_MAX, edit_name);
-            pos = menuTFTPrintAllCharSettings(input);
-            c = 1;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            TH_BROWSER(input, pos, USR_NAME_MAX);
+            te_begin("New name:", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_",
+                     input, USR_NAME_MAX);
+            TH_BROWSER(input, strlen(input), USR_NAME_MAX);
             break;
         case EV_FWD:
         case EV_BWD:
-            c += event == EV_FWD ? 1 : -1;
-            if(c > c_max) c = c_max;
-            if(c < 0) c = 0;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '^':
+            switch(te_event(event)){
+                case TE_CANCEL:
                     return M_WAVE;
-                case '<':
-                    if(pos > 0) pos--;
-                    input[pos] = '\0';
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=': {
-                    input[pos] = '\0';
+                case TE_SAVE: {
                     if(strcmp(input, edit_name) == 0) return M_WAVE;
                     if(!wave_name_ok(input)){
-                        menuTFTPrintLine(8, "Letters, digits, - and _ only", 1);
+                        te_message(input[0] ? "Letters, digits, - and _ only" : "Empty: type a name, or Cancel", 1);
                         break;
                     }
                     int r = renameSound(edit_name, input);
                     if(r == -2){
-                        menuTFTPrintLine(8, "That name is taken", 1);
+                        te_message("That name is taken", 1);
                         break;
                     }
                     if(r != 0){
-                        menuTFTPrintLine(8, "Renaming failed", 1);
+                        te_message("Renaming failed", 1);
                         vTaskDelay(pdMS_TO_TICKS(1500));
                         return M_WAVE;
                     }
@@ -1251,13 +1293,9 @@ static int rec_rename_def_handler(int it_id, int event, void* event_data){
                     return M_WAVE;
                 }
                 default:
-                    if(pos >= USR_NAME_MAX) pos = USR_NAME_MAX - 1;
-                    input[pos++] = c_list[c];
-                    input[pos] = '\0';
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
                     break;
             }
-            TH_BROWSER(input, pos, USR_NAME_MAX);
+            TH_BROWSER(input, strlen(input), USR_NAME_MAX);
             break;
         case EV_LONG_PRESS:
             return M_WAVE;      // back: cancel, the name unchanged
@@ -1275,7 +1313,7 @@ static int about_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_FWD:
         case EV_BWD:
-            about_page = !about_page;
+            about_page = (about_page + (event == EV_FWD ? 1 : 2)) % 3;
             menuTFTPrintAbout(about_page, true);
             //unmountSDStorage();
             break;
@@ -1326,7 +1364,7 @@ static int more_def_handler(int it_id, int event, void* event_data){
 }
 
 static int settings_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER};
+    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_PREVIEW};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
@@ -1344,6 +1382,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 if(settings != NULL)menuTFTPrintSettings(settings);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
             }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
             break;
         case EV_FWD:
@@ -1354,6 +1393,9 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_SCREENSAVER){
                 incSettingsItem(&ss_index, SID_SCREENSAVER);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            }else if(menu_items[menu_pos] == SID_PREVIEW){
+                preview_on = !preview_on;
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
             }else{
                 incSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -1367,13 +1409,17 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_SCREENSAVER){
                 decSettingsItem(&ss_index, SID_SCREENSAVER);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            }else if(menu_items[menu_pos] == SID_PREVIEW){
+                preview_on = !preview_on;
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
             }else{
                 decSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
             }
             break;
         case EV_SHORT_PRESS:
-            if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER){
+            if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER
+               && menu_items[menu_pos] != SID_PREVIEW){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
@@ -1393,6 +1439,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
             storeTimezone(settings, tz_index);
             storeScreensaver(settings, ss_index);
+            storePreview(settings, preview_on);
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             {
@@ -1515,25 +1562,20 @@ static int settings_wifi_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// every printable ASCII character: WiFi names and passwords may have any of them
+static const char te_ascii[] = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+
 static int settings_input_def_handler(int it_id, int event, void* event_data){
-    // '=' (save), '<' (backspace) and '^' (cancel) are controls and must stay at the
-    // start/end; everything in between can be typed. Includes the printable ASCII
-    // symbols common in WiFi passwords.
-    const char *c_list = "=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_ !?.,:;@#$%&*+/\\()[]{}'\"~`|><^";
-    const int c_max = strlen(c_list) - 1;
-    static int pos = 0, c = 1, menu_pos = 0, max_len = 32;
+    static int menu_pos = 0, max_len = 32;
     static char input[65];
-    char title[32];
+    char title[40];
     static cJSON *root = NULL, *settings = NULL;
 
     switch(event){
         case EV_ENTERED_MENU:
             bzero(input, sizeof(input));
-            bzero(title, sizeof(title));
-            pos = 0;
-            c = 41;
             menu_pos = 0;
-            menuTFTResetTextWrap();
+            settings = NULL;
             //Get settings object from _state_json & menu_pos from _state_data
             if(_state_json != NULL && _state_data != NULL){
                 root = (cJSON*) _state_json;
@@ -1541,68 +1583,42 @@ static int settings_input_def_handler(int it_id, int event, void* event_data){
                 menu_pos = *((int*) _state_data);
                 if(menu_pos < 0 || menu_pos >= (int)N_SETTINGS_KEYS) menu_pos = 0;
                 max_len = settings_max_len[menu_pos];
-                snprintf(title, sizeof(title), "Enter %s:", settings_menus[menu_pos]);
-                menuTFTPrintInputMenu(title);
                 cJSON *val = cJSON_GetObjectItemCaseSensitive(settings, settings_keys[menu_pos]);
-                //print current valuestring, copy to input buffer and increase pos to stringlength
-                if(cJSON_IsString(val) && !input_empty){
+                // starts from the current value
+                if(cJSON_IsString(val) && !input_empty)
                     snprintf(input, sizeof(input), "%.*s", max_len, val->valuestring);
-                    pos = menuTFTPrintAllCharSettings(input);
-                }
                 input_empty = false;
-                ESP_LOGI("SETTINGS", "Input for '%s': current length %d, max %d%s", settings_keys[menu_pos], pos, max_len,
-                         cJSON_IsString(val) ? "" : " (key missing in CONFIG.JSN)");
+                ESP_LOGI("SETTINGS", "Input for '%s': current length %d, max %d%s", settings_keys[menu_pos],
+                         (int)strlen(input), max_len, cJSON_IsString(val) ? "" : " (key missing in CONFIG.JSN)");
             }else ESP_LOGE("SETTINGS", "_state_json is NULL");
+            snprintf(title, sizeof(title), "Enter %s:", settings_menus[menu_pos]);
+            te_begin(title, te_ascii, input, max_len);
+            break;
         case EV_FWD:
-            c++;
-            if(c>c_max) c = c_max;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_BWD:
-            c--;
-            if(c<0)c=0;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '^':
+            switch(te_event(event)){
+                case TE_CANCEL:
                     ESP_LOGI("SETTINGS", "Input for '%s' cancelled, value unchanged", settings_keys[menu_pos]);
                     _state_data = NULL;
                     menuTFTFlushMenuDataRect();
                     return M_SETTINGS;
-                    break;
-                case '<':
-                    input[pos] = '\0';
-                    pos--;
-                    if(pos<0)pos=0;
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=':
-                    if(pos == 0){
-                        ESP_LOGW("SETTINGS", "'=' ignored: value is empty");
+                case TE_SAVE:
+                    if(input[0] == 0){
+                        te_message("Empty: type something, or Cancel", 1);
                         break;
                     }
-                    input[pos] = '\0';
-                    ESP_LOGI("SETTINGS", "Accepted new value for '%s' (length %d)%s", settings_keys[menu_pos], pos,
-                             settings != NULL ? "" : " but settings object is NULL, NOT stored");
-                    if(settings != NULL){
-                        set_setting(settings, settings_keys[menu_pos], input);
-                    }
+                    ESP_LOGI("SETTINGS", "Accepted new value for '%s' (length %d)%s", settings_keys[menu_pos],
+                             (int)strlen(input), settings != NULL ? "" : " but settings object is NULL, NOT stored");
+                    if(settings != NULL) set_setting(settings, settings_keys[menu_pos], input);
                     _state_data = NULL;
-                    pos = 0;
                     return M_SETTINGS;
-                    break;
                 default:
-                    // the last position may be overwritten, but never beyond max_len
-                    if(pos >= max_len) pos = max_len - 1;
-                    input[pos] = c_list[c];
-                    pos++;
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
         case EV_LONG_PRESS:
-            // back: cancel, the value unchanged ('=' saves)
+            // back: cancel, the value unchanged (Save saves)
             ESP_LOGI("SETTINGS", "Input for '%s' cancelled, value unchanged", settings_keys[menu_pos]);
             _state_data = NULL;
             menuTFTFlushMenuDataRect();
@@ -1708,6 +1724,18 @@ static void apply_trig_type(int vid){
     else disableTrigModeLatch(vid);
 }
 
+// a voice's rows with no effect: Play Mode for a Macro Osc voice; on its Macro Osc page,
+// everything but Source for a sample voice
+static void voiceDim(int vid){
+    int pm = 0;
+    while(pm < n_voice_menus && strcmp(voice_menus[pm], "Play Mode") != 0) pm++;
+    menuTFTSetDimRows(voice_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 1u << pm : 0);
+}
+
+static void macroDim(int vid){
+    menuTFTSetDimRows(macro_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 0 : ~1u);
+}
+
 static int voice_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_DISTORTION, M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
     const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND};
@@ -1720,7 +1748,9 @@ static int voice_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
+            voiceDim(vid);
             menuTFTPrintVoiceMenu();
             menuTFTSelectVoiceMenu(menu_pos,selected);
             menuTFTPrintVoiceValues(&data[vid], PRINT_ALL);
@@ -1732,10 +1762,12 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos >= all_items) menu_pos = 0;
                 menuTFTSelectVoiceMenu(menu_pos,selected);
             }else{
-                if(vid)
-                    incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
-                else
-                    incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--){
+                    if(vid)
+                        incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
+                    else
+                        incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
+                }
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
 
@@ -1765,10 +1797,12 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = all_items - 1;
                 menuTFTSelectVoiceMenu(menu_pos,selected);
             }else{
-                if(vid)
-                    decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
-                else
-                    decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--){
+                    if(vid)
+                        decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
+                    else
+                        decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
+                }
                 menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
 
@@ -1815,7 +1849,6 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectVoiceMenu(menu_pos, selected);
                 break;
             }
-            menu_pos = 0;
             return M_PLAY;
             break;
         default:
@@ -1836,7 +1869,9 @@ static int macro_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
+            macroDim(vid);
             menuTFTPrintMenu(macro_menus, &n_macro_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
             menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
@@ -1850,7 +1885,15 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
             }else{
-                stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
+                for(int k = encoderSteps(SID_SOURCE + menu_pos); k > 0; k--)
+                    stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
+                if(menu_pos == 0){      // Source: the other rows' dimming changes
+                    macroDim(vid);
+                    for(int row = 1; row < items; row++){
+                        menuTFTPrintRowLabel(macro_menus, row);
+                        menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + row);
+                    }
+                }
                 menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + menu_pos);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
@@ -1866,7 +1909,6 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
                 break;
             }
-            menu_pos = 0;
             return M_VOICE;
         default:
             break;
@@ -1883,6 +1925,7 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
             menuTFTPrintMenu(distortion_menus, &n_distortion_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
@@ -1896,11 +1939,8 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
                 break;
             }
-            {   // the Drive has 410 steps: turned fast, five at a click
-                static int64_t last_us = 0;
-                const int64_t now = esp_timer_get_time();
-                const int n = menu_items[menu_pos] == SID_DIST && now - last_us < 45000 ? 5 : 1;
-                last_us = now;
+            {   // turned fast, bigger steps (encoderSteps)
+                const int n = encoderSteps(menu_items[menu_pos]);
                 for(int i = 0; i < n; i++){
                     if(event == EV_FWD) incParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
                     else decParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
@@ -1920,7 +1960,6 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
                 break;
             }
-            menu_pos = 0;
             return M_VOICE;
         default:
             break;
@@ -1937,6 +1976,7 @@ static int filter_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
             menuTFTPrintMenu(filter_menus, &n_filter_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
@@ -1950,7 +1990,8 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
             }else{
                 //Increment value
-                incFilterValue(&data[vid].filter, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    incFilterValue(&data[vid].filter, menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -1969,7 +2010,8 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
             }else{
                 //Decrement value
-                decFilterValue(&data[vid].filter, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    decFilterValue(&data[vid].filter, menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -1997,7 +2039,6 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
                 break;
             }
-            menu_pos = 0;
             return M_VOICE;
             break;
         default:
@@ -2016,6 +2057,7 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
             menuTFTPrintADSRMenu();
             menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
@@ -2031,7 +2073,8 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
             }else{
                 //Increment value
-                incADSRValue(&data[vid].adsr, envelopeIndex[vid],menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    incADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintADSRValues(&data[vid].adsr, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -2051,7 +2094,8 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
             }else{
                 //Decrement value
-                decADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    decADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
                 //Reprint values
                 menuTFTPrintADSRValues(&data[vid].adsr,menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -2081,7 +2125,6 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
                 break;
             }
-            menu_pos = 0;
             return M_VOICE;
             break;
         default:
@@ -2101,6 +2144,7 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
             if(data[vid].play_state.mode == SLICE) menu_pos = 0;
             menuTFTPrintPlaymodeMenu();
@@ -2122,10 +2166,12 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
             }else{
                 //Increment value
                 if(vid){
-                    incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
+                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                        incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
                 }
                 else
-                    incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
+                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                        incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
                 //Reprint values
                 menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -2148,10 +2194,12 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
             }else{
                 //Decrement value
                 if(vid){
-                    decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
+                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                        decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
                 }
                 else
-                    decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
+                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                        decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
                 //Reprint values
                 menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
@@ -2182,7 +2230,6 @@ static int playmode_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
                 break;
             }
-            menu_pos = 0;
             return M_VOICE;
             break;
         default:
@@ -2297,8 +2344,10 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
         list = 0;
         draw = true;
     }else switch(event){
-        case EV_ENTERED_MENU:
-            matrix_pos_v = 0;
+        case EV_ENTERED_MENU: {
+            static unsigned seen;
+            if(place_forgotten(&seen)) matrix_pos_v = 0;
+        }
             matrix_pos_h = 0;
             selected_v = 0;
             selected_h = 0;
@@ -2308,7 +2357,8 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
         case EV_FWD:
         case EV_BWD:
             if(selected_h){                 // the amount
-                stepItemAmount(matrix, matrix_pos_v, dir);
+                for(int k = encoderSteps(SID_MTX_AMOUNT); k > 0; k--)
+                    stepItemAmount(matrix, matrix_pos_v, dir);
                 menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
                 if(matrix[matrix_pos_v].dst != MTX_NONE)
                     send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
@@ -2320,6 +2370,7 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(!selected_v){
+                if(matrix_pos_v < 2) break;     // CV 1 and 2: set in Voice > Pitch CV
                 selected_v = 1;
                 menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
                 break;
@@ -2423,6 +2474,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             menuTFTPrintMenu(externel_in_menus, &n_externel_in_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
             menuTFTPrintExtInValues(extin, PRINT_ALL);
@@ -2434,7 +2486,8 @@ static int extin_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos >= items) menu_pos = 0;
                 menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
             }else{
-                incExtInValue(extin, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    incExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintPageTitle("External In");
                 xQueueOverwrite(eff_queue, &effectData);
@@ -2447,7 +2500,8 @@ static int extin_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
             }else{
-                decExtInValue(extin, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    decExtInValue(extin, menu_items[menu_pos]);
                 menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintPageTitle("External In");
                 xQueueOverwrite(eff_queue, &effectData);
@@ -2469,7 +2523,6 @@ static int extin_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
                 break;
             }
-            menu_pos = 0;
             return M_EFFECTS;
             break;
         default:
@@ -2489,6 +2542,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
 
     switch(event){
         case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             menuTFTPrintMenu(delay_menus, &n_delay_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             menuTFTPrintDelayValues(delay, PRINT_ALL);
@@ -2500,7 +2554,8 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos >= items) menu_pos = 0;
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             }else{
-                incDelayValue(delay, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    incDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
                 xQueueOverwrite(eff_queue, &effectData);
@@ -2514,7 +2569,8 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             }else{
-                decDelayValue(delay, menu_items[menu_pos]);
+                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
+                    decDelayValue(delay, menu_items[menu_pos]);
                 menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
                 if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
                 xQueueOverwrite(eff_queue, &effectData);
@@ -2536,7 +2592,6 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
                 break;
             }
-            menu_pos = 0;
             return M_EFFECTS;
             break;
         default:
@@ -2665,12 +2720,33 @@ static void slot_list_free(void){
     namesFree(&sl.labels);
 }
 
+// Settings > Preview on: the highlighted sound plays (its first seconds, mixed into the output
+// as the Rec editor's slice player does, so the slot keeps its own sound) once turning has
+// stopped for a moment; a Freesound sound only once it has been decoded (used in a slot)
+#define SL_PREVIEW_WAIT_US 250000
+#define SL_PREVIEW_FRAMES  (3 * 44100)
+static int sl_preview_sel = -1;         // the row to play, waiting for the turning to stop
+static int64_t sl_preview_at;
+
+static void slot_list_preview(void){
+    char path[48];
+    sl_preview_sel = -1;
+    if(sl.sel < 0 || sl.sel >= sl.ids.count) return;
+    const char *id = sl.ids.items[sl.sel];
+    if(sl.fs){
+        if(web_decoding || mp3NeedsConversion(id)) return;     // (none yet, or at the old rate)
+        snprintf(path, sizeof(path), "/RAW/%s.RAW", id);
+    }else snprintf(path, sizeof(path), "/USR/%s.RAW", id);
+    if(preview_play_file(path, 0, SL_PREVIEW_FRAMES) != 0) ESP_LOGI("UI", "Preview: cannot play %s", path);
+}
+
 static int slot_list_handler(bool fs, int event){
     char buf[96];
     switch(event){
         case EV_ENTERED_MENU: {
             sl.slot = (int) _state_data;
             sl.sel = 0;
+            sl_preview_sel = -1;
             slot_list_load(fs);
             if(sl.ids.count == 0){
                 if(fs) menuTFTPrintMessage("No Freesound sounds yet", "Find some: main menu > Sample,", "or the module's web page");
@@ -2691,8 +2767,18 @@ static int slot_list_handler(bool fs, int event){
             if(sl.ids.count == 0) break;
             sl.sel = (sl.sel + (event == EV_FWD ? 1 : sl.ids.count - 1)) % sl.ids.count;
             slot_list_show();
+            if(preview_on){
+                preview_stop();
+                sl_preview_sel = sl.sel;
+                sl_preview_at = esp_timer_get_time();
+            }
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            if(sl_preview_sel >= 0 && esp_timer_get_time() - sl_preview_at >= SL_PREVIEW_WAIT_US) slot_list_preview();
             break;
         case EV_SHORT_PRESS: {
+            sl_preview_sel = -1;
+            preview_release();
             if(sl.ids.count == 0) return M_SLOT;
             char id[USR_NAME_MAX + 1];
             snprintf(id, sizeof(id), "%s", sl.ids.items[sl.sel]);
@@ -2719,6 +2805,8 @@ static int slot_list_handler(bool fs, int event){
             return M_SLOT_DECODING;
         }
         case EV_LONG_PRESS:
+            sl_preview_sel = -1;
+            preview_release();
             slot_list_free();
             menuTFTFlushMenuDataRect();
             return M_SLOT;
@@ -2787,52 +2875,33 @@ static bool search_by_tag = false;
 
 // Tag and Text search: enter a tag or search text, then show the results
 static int browse_query_def_handler(int it_id, int event, void* event_data){
-    const bool by_tag = (it_id == M_BROWSE_TAG);
-    // '=' search, '<' backspace; tags are single words, so no space for them
-    const char *c_list = by_tag ? "=abcdefghijklmnopqrstuvwxyz0123456789-<"
-                                : "=abcdefghijklmnopqrstuvwxyz0123456789 -<";
-    const int c_max = strlen(c_list) - 1;
-    const int max_len = 24;            // fits on one line of the input screen
-    static int pos = 0, c = 0;
-    static char input[24 + 1];
+    // (it_id is the page left when this one is entered: the page in use decides)
+    const bool by_tag = _ms->active_item->id == M_BROWSE_TAG;
+    static char input[24 + 1];      // fits on one line of the results screen
 
     switch(event){
         case EV_ENTERED_MENU:
             bzero(input, sizeof(input));
-            pos = 0;
-            c = 0;
-            menuTFTResetTextWrap();
-            menuTFTPrintInputMenu(by_tag ? "Enter tag:" : "Enter search text:");
-            // fall through: show the first selectable character
+            // tags are single words, so no space for them
+            te_begin(by_tag ? "Enter tag:" : "Enter search text:",
+                     by_tag ? "abcdefghijklmnopqrstuvwxyz0123456789-" : "abcdefghijklmnopqrstuvwxyz0123456789 -",
+                     input, sizeof(input) - 1);
+            break;
         case EV_FWD:
-            c++;
-            if(c > c_max) c = c_max;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_BWD:
-            c--;
-            if(c < 0) c = 0;
-            menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '<':
-                    input[pos] = '\0';
-                    pos--;
-                    if(pos < 0) pos = 0;
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=':
-                    if(pos == 0) break;
-                    input[pos] = '\0';
+            switch(te_event(event)){
+                case TE_CANCEL:
+                    return M_BROWSE;
+                case TE_SAVE:
+                    if(input[0] == 0){
+                        te_message("Empty: type something, or Cancel", 1);
+                        break;
+                    }
                     snprintf(search_query, sizeof(search_query), "%s", input);
                     search_by_tag = by_tag;
                     return M_BROWSE_TAG_RESULTS;
                 default:
-                    if(pos >= max_len) pos = max_len - 1;
-                    input[pos] = c_list[c];
-                    pos++;
-                    menuTFTPrintChar(input, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
@@ -2947,55 +3016,35 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
 }
 
 static int browse_id_def_handler(int it_id, int event, void* event_data){
-    const char *c_list = "=0123456789<";
-    static int pos = 0, c = 1;
-    static char num_s[12];     // up to 10 digits; pos may reach 10, keep a NUL after it
+    static char num_s[11];      // up to 10 digits
     char *buf;
-    
+
     switch(event){
         case EV_ENTERED_MENU:
             bzero(num_s, sizeof(num_s));
-            pos = 0;
-            c = 1;
-            menuTFTPrintSelectIDMenu();
-            menuTFTPrintChar(num_s, pos, c_list[c], PRINT_NORM);
+            te_begin("Enter sound ID:", "0123456789", num_s, sizeof(num_s) - 1);
+            break;
         case EV_FWD:
-            c++;
-            if(c>11)c=11;
-            menuTFTPrintChar(num_s, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_BWD:
-            c--;
-            if(c<0)c=0;
-            menuTFTPrintChar(num_s, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '<':
-                    num_s[pos] = '\0';
-                    pos--;
-                    if(pos<0)pos=0;
-                    menuTFTPrintChar(num_s, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=':
-                    if(pos == 0) break;
-                    num_s[pos] = '\0';
-                    buf = calloc(strlen(num_s) + 1, 1);
-                    strcpy(buf, num_s);
+            switch(te_event(event)){
+                case TE_CANCEL:
+                    return M_BROWSE;
+                case TE_SAVE:
+                    if(num_s[0] == 0){
+                        te_message("Empty: type a number, or Cancel", 1);
+                        break;
+                    }
+                    buf = strdup(num_s);
+                    if(buf == NULL) break;
                     _state_data = buf;
                     return M_BROWSE_ID_RESULT;
-                    break;
                 default:
-                    num_s[pos] = c_list[c];
-                    pos++;
-                    if(pos>10)pos=10;
-                    menuTFTPrintChar(num_s, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
         case EV_LONG_PRESS:
             return M_BROWSE;
-            break;
         default:
             break;
     }
@@ -3216,10 +3265,17 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                 load_preset_list(&root, &bank);
                 if(root == NULL) break;         // not readable: said on the screen
                 // nothing to choose (New still works)
-                if(menu_states[menu_state_current] != M_PRESET_NEW && cJSON_GetArraySize(bank) == 0) break;
+                if(menu_states[menu_state_current] != M_PRESET_NEW && cJSON_GetArraySize(bank) == 0){
+                    ask_tell("No presets in this bank", "Save one with New");
+                    break;
+                }
             }
             switch(menu_states[menu_state_current]){
                 case M_PRESET_NEW:
+                    if(cJSON_GetArraySize(bank) >= MAX_PRESET_COUNT){   // before typing a name
+                        ask_tell("The bank is full (30 presets)", "Delete one, or use another bank");
+                        break;
+                    }
                     //Selected new bank menu, prepare and return new menu state
                     menu_state_current = 0;
                     _state_json = (void*) root;
@@ -3268,12 +3324,15 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                         ask("Delete", getPresetNameAtIndex(bank, &list_pos), "delete it");
                                         break;
                                     }
-                                    //Display feedback
-                                    fb_state = MS_SUCCESS;
                                     //Preset to delete is not current preset
                                     deletePreset(bank, &list_pos);
-                                    //Save to bank
-                                    saveBank(root, current_bank, NO_ACTION);
+                                    if(!saveBank(root, current_bank, NO_ACTION)){
+                                        fb_state = MS_ERROR;
+                                        ask_tell("Not deleted", "The card cannot be written");
+                                        setTimerTopmenuFeedback(250, ui_ev_queue);
+                                        break;
+                                    }
+                                    fb_state = MS_SUCCESS;
                                     //Clearing list item
                                     if(list_pos != cJSON_GetArraySize(bank)){
                                         //deleted item not last in list, refresh
@@ -3345,6 +3404,13 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu  
 }
 
+// Preset > Banks: frames a bank in the list (and tells the test harness which)
+static void bank_select(int *pos, list_t *files, int selected){
+    menuTFTSelectPresetBank(pos, files, selected);
+    if(selected && files != NULL && *pos >= 0 && *pos < files->count)
+        TH_BROWSER((char *)list_get_item(files, *pos)->value, *pos, files->count);
+}
+
 static int banks_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PRESET_BANK_LOAD, M_PRESET_BANK_NEW, M_PRESET_BANK_DELETE};
     const int states = sizeof(menu_states)/sizeof(int);
@@ -3357,7 +3423,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
         if(yes < 0) return 0;
         menuTFTPrintBankList(file_list, PRINT_CLEAR);
         if(!yes){
-            menuTFTSelectPresetBank(&list_pos, file_list, selected);
+            bank_select(&list_pos, file_list, selected);
             return 0;
         }
         confirmed = true;       // a short press: below, done
@@ -3380,7 +3446,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 //In list selection
                 list_pos++;
                 if(list_pos >= file_list->count) list_pos = 0;
-                menuTFTSelectPresetBank(&list_pos, file_list,selected);
+                bank_select(&list_pos, file_list, selected);
                 break;
             }
             //In topmenu selection
@@ -3393,7 +3459,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 //In list selection
                 list_pos--;
                 if(list_pos < 0) list_pos = file_list->count - 1;
-                menuTFTSelectPresetBank(&list_pos, file_list, selected);
+                bank_select(&list_pos, file_list, selected);
                 break;
             }
             //In topmenu selection
@@ -3403,7 +3469,10 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             load_bank_list(&file_list);
-            if(menu_states[menu_state_current] != M_PRESET_BANK_NEW && file_list->count == 0) break;    // none to choose
+            if(menu_states[menu_state_current] != M_PRESET_BANK_NEW && file_list->count == 0){    // none to choose
+                ask_tell("No banks on the card", "Make one with New");
+                break;
+            }
             if(menu_states[menu_state_current] == M_PRESET_BANK_NEW){
                 //Selected new bank menu, prepare and return new menu state
                 _state_data = (void*) file_list;
@@ -3417,16 +3486,25 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 if(!submenu_active) submenu_active = 1;
                 menuTFTSelectMenuItemHSpaced(&menu_state_current, selected, bank_choices, &n_bank_choices);
                 //Print bank selection
-                menuTFTSelectPresetBank(&list_pos, file_list, selected);
+                bank_select(&list_pos, file_list, selected);
             }else if(selected && submenu_active){   //in submenu
                 current_fb_pos = menu_state_current;
                 switch (menu_states[menu_state_current]){
                     case M_PRESET_BANK_LOAD:
-                        //Loading bank and preset at index 0
-                        snprintf(current_bank, sizeof(current_bank), "%s", (char*)list_get_item(file_list, list_pos)->value);
-                        cJSON* root = getBankRoot(current_bank);
+                        //Loading bank and preset at index 0 (the bank in use changes only if it has one)
+                        char *bname = (char*)list_get_item(file_list, list_pos)->value;
+                        cJSON* root = getBankRoot(bname);
                         cJSON* bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
                         cJSON* preset = cJSON_GetArrayItem(bank, 0);
+                        if(preset == NULL){
+                            cJSON_Delete(root);
+                            fb_state = MS_ERROR;
+                            if(root == NULL) ask_tell("The bank cannot be read", "Its file on the card is damaged");
+                            else ask_tell("The bank has no presets", "Load it after saving one into it");
+                            setTimerTopmenuFeedback(250, ui_ev_queue);
+                            break;
+                        }
+                        snprintf(current_bank, sizeof(current_bank), "%s", bname);
                         loadParams(preset);
                         fb_state = MS_SUCCESS;
                         cJSON_Delete(root);
@@ -3443,7 +3521,12 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                                 ask("Delete bank", bn, "with its presets");
                                 break;
                             }
-                            deleteBank(bn);
+                            if(!deleteBank(bn)){
+                                fb_state = MS_ERROR;
+                                ask_tell("Not deleted", "The card cannot be written");
+                                setTimerTopmenuFeedback(250, ui_ev_queue);
+                                break;
+                            }
                             fb_state = MS_SUCCESS;
                             //free old list
                             list_free(file_list);
@@ -3457,7 +3540,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                             }else menuTFTClearListItem(&list_pos); //clear last item
                                  
                             if(list_pos > 0) list_pos--;
-                            menuTFTSelectPresetBank(&list_pos, file_list, selected);
+                            bank_select(&list_pos, file_list, selected);
                         }else{
                             //currentbank == bank to delete, issue error
                             fb_state = MS_ERROR;
@@ -3484,7 +3567,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 selected = 0;
                 list_pos = 0;
                 if(submenu_active) submenu_active = 0;
-                menuTFTSelectPresetBank(&list_pos, file_list, selected);
+                bank_select(&list_pos, file_list, selected);
                 menuTFTSelectMenuItemHSpaced(&menu_state_current, selected, bank_choices, &n_bank_choices);
             }
             break;
@@ -3500,55 +3583,43 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
 }
 
 static int preset_new_def_handler(int it_id, int event, void* event_data){
-    const char *c_list = "=0123456789abcdefghijklmnopqrstuvwxyz<";
-    static int pos = 0, c = 1;
-    static char name[PRESET_NAME_SZ + 1]; // pos is capped at 12, name[pos] must stay in bounds and NUL-terminated
+    static char name[PRESET_NAME_SZ + 1];
     char *buf;
     static cJSON *root, *bank, *preset;
     switch(event){
         case EV_ENTERED_MENU:
             bzero(name, sizeof(name));
-            pos = 0;
-            c = 1;
-            menuTFTResetTextWrap();
+            root = bank = NULL;
             if(_state_json != NULL){
                 root = (cJSON*) _state_json;
                 bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
-                menuTFTPrintInputMenu("Enter preset name:");
-                //if(cJSON_IsArray(bank)) ESP_LOGI("PRESET", "bank is an array");
             }else ESP_LOGE("PRESET", "_state_json is NULL");
+            te_begin("Enter preset name:", "abcdefghijklmnopqrstuvwxyz0123456789", name, 12);
+            break;
         case EV_FWD:
-            c++;
-            if(c>37) c = 37;
-            menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_BWD:
-            c--;
-            if(c<0)c=0;
-            menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '<':
-                    name[pos] = '\0';
-                    pos--;
-                    if(pos<0)pos=0;
-                    menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=':
-                    if(pos == 0) break;
-                    name[pos] = '\0';
-                    buf = calloc(strlen(name) + 1, 1);
-                    strcpy(buf, name);
+            switch(te_event(event)){
+                case TE_CANCEL:
+                    root = NULL;
+                    bank = NULL;
+                    return M_PRESET_P;
+                case TE_SAVE:
+                    if(name[0] == 0){
+                        te_message("Empty: type a name, or Cancel", 1);
+                        break;
+                    }
                     //Check if input is valid -> preset with same name already exists
                     if(bank != NULL && cJSON_GetArraySize(bank) < MAX_PRESET_COUNT){
+                        buf = strdup(name);
+                        if(buf == NULL) break;
                         if(validatePresetNameInput(buf, bank)){
                             //Input valid, build preset, then save to bank
                             preset = buildPreset(buf);
                             addPreset(bank, preset);
                             if(!saveBank(root, current_bank, NO_ACTION)){
                                 cJSON_DeleteItemFromArray(bank, cJSON_GetArraySize(bank) - 1);
-                                menuTFTPrintInputError("The card cannot be written");
+                                te_message("The card cannot be written", 1);
                                 free(buf);
                                 break;
                             }
@@ -3559,19 +3630,14 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                             root = NULL;
                             bank = NULL;
                             return M_PRESET_P;
-                        }else{
-                            //name already used
-                            menuTFTPrintInputError("That name is in use");
                         }
+                        free(buf);
+                        te_message("That name is in use", 1);
                     }else{
-                        menuTFTPrintInputError(bank != NULL ? "The bank is full (30 presets)" : "The bank cannot be read");
+                        te_message(bank != NULL ? "The bank is full (30 presets)" : "The bank cannot be read", 1);
                     }
                     break;
                 default:
-                    name[pos] = c_list[c];
-                    pos++;
-                    if(pos>12)pos=12;
-                    menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
@@ -3579,7 +3645,6 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
             root = NULL;
             bank = NULL;
             return M_PRESET_P;
-            break;
         default:
             break;
     }
@@ -3588,80 +3653,47 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
 }
 
 static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
-    const char *c_list = "=0123456789abcdefghijklmnopqrstuvwxyz<";
-    static int pos = 0, c = 1;
-    static char name[10];
-    char *buf;
+    static char name[9];
     char nbuf[64];
     static list_t* file_list;
     switch(event){
         case EV_ENTERED_MENU:
-            bzero(name, 10);
-            pos = 0;
-            c = 1;
-            menuTFTResetTextWrap();
+            bzero(name, sizeof(name));
             file_list = (list_t*) _state_data;
-            menuTFTPrintInputMenu("Enter bank name:");
+            te_begin("Enter bank name:", "abcdefghijklmnopqrstuvwxyz0123456789", name, 8);
+            break;
         case EV_FWD:
-            c++;
-            if(c>37) c = 37;
-            menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_BWD:
-            c--;
-            if(c<0)c=0;
-            menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-            break;
         case EV_SHORT_PRESS:
-            switch(c_list[c]){
-                case '<':
-                    name[pos] = '\0';
-                    pos--;
-                    if(pos<0)pos=0;
-                    menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
-                    break;
-                case '=':
-                    if(pos == 0) break;
-                    name[pos] = '\0';
-                    buf = calloc(strlen(name) + 1, 1);
-                    strcpy(buf, name);
-
-                    //Check if input is valid -> bank with same name already exists
-                    //Create bank
-                    snprintf(nbuf, 64, "/sdcard/banks/%s.JSN",buf);
-                    //ESP_LOGI("UI", "Bank New, file list count: %d", file_list->count);
-
-                    if(file_list != NULL){
-                        if(file_list->count < MAX_BANK_COUNT){
-                            if(fileExists(nbuf) != 0){
-                                //File already exists
-                                menuTFTPrintInputError("File already exists");
-                            }else{
-                                //Create bank
-                                //ESP_LOGI("UI", "Creating %s ...", nbuf);
-                                initBank(nbuf);
-                                menuTFTFlushMenuDataRect();
-                                file_list = NULL;
-                                return M_PRESET_B;
-                            }        
-                        }else{
-                            //reached max bank count
-                            menuTFTPrintInputError("Reached max bank count");
-                        }
+            switch(te_event(event)){
+                case TE_CANCEL:
+                    file_list = NULL;
+                    return M_PRESET_B;
+                case TE_SAVE:
+                    if(name[0] == 0){
+                        te_message("Empty: type a name, or Cancel", 1);
+                        break;
+                    }
+                    snprintf(nbuf, sizeof(nbuf), "/sdcard/banks/%s.JSN", name);
+                    if(file_list == NULL) break;
+                    if(file_list->count >= MAX_BANK_COUNT){
+                        te_message("No room for more banks", 1);
+                    }else if(fileExists(nbuf) != 0){
+                        te_message("A bank has that name", 1);
+                    }else{
+                        initBank(nbuf);
+                        menuTFTFlushMenuDataRect();
+                        file_list = NULL;
+                        return M_PRESET_B;
                     }
                     break;
                 default:
-                    name[pos] = c_list[c];
-                    pos++;
-                    if(pos>8)pos=8;
-                    menuTFTPrintChar(name, pos, c_list[c], PRINT_NORM);
                     break;
             }
             break;
         case EV_LONG_PRESS:
             file_list = NULL;
             return M_PRESET_B;
-            break;
     }
 
     return 0; // remain in current menu
@@ -4250,6 +4282,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();
+    preview_on = initPreview();
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus

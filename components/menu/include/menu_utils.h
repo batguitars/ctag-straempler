@@ -16,6 +16,14 @@
  * @param pbs_state pointer to array that holds current playback speed state 
  * @param handle    QueueHandle to playback speed queue
  */
+/**
+ * @brief how many single steps one click of the encoder is worth for a value (sid, a
+ * submenu_ids_t): 1 when turned slowly; turned fast (clicks under ENC_FAST_US apart, on the
+ * same value) the value's fast step, doubled after ENC_FASTER_CLICKS fast clicks in a row.
+ * Switches, lists and semitones always 1. Call once per click.
+ */
+int encoderSteps(int sid);
+
 void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state , matrix_ui_row_t* matrix, QueueHandle_t handle);
 void stepMacroValue(macro_osc_data_t* data, int index, int dir);
 void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle);

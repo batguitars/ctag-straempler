@@ -102,7 +102,9 @@ typedef enum{
     SID_MO_DECAY,
     SID_MO_LPG_COLOUR,
     SID_MO_LPG,
-    SID_MO_AUX
+    SID_MO_AUX,
+    SID_MTX_AMOUNT,         // CV Matrix: a row's amount (for encoderSteps)
+    SID_PREVIEW             // Settings > Preview: turning in Slot's sound lists plays the sound
 } submenu_ids_t;
 
 typedef enum{

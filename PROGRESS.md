@@ -11,7 +11,8 @@ section.
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
-| `master` | fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
+| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM | yes (no PR); `master` fast-forwarded to it at `b6df588` |
+| `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
 ## On the module
 
@@ -20,8 +21,62 @@ playing (about 91,000 and 164,000 trigger edges): no codec repair, no output sta
 late blocks 45, over-budget blocks 30, underruns 9 and long gaps 8, all from before the first
 reading (11:23). The faults came about every 2 h before the AES fix.
 
-**Now (2026-12-20, about 19:10):** the test build with the distortion, rename/delete and Granular's
-code in IRAM is flashed and running (the commit after `c24fc95`), preset "8" loaded.
+**2026-12-21, on `synth-engines`, not committed yet, not on the module:** the UI list's items 3
+and 4 and the text entry (UI_SUGGEST.md, local):
+- **Encoder acceleration** for every value (`encoderSteps`, `menu_utils.c`): clicks under 45 ms
+  apart take bigger steps, doubled after 10 fast clicks; switches, lists and Pitch stay at one.
+- **Text entry** (`textentry.c`) for all six inputs: QWERTY groups abc/ABC/123/symbols, Cancel,
+  Delete, Save, wrapping; harness `type:` and `key:`.
+- **Item 3:** pages keep their row until the main menu; rows without effect dimmed (Rec Threshold,
+  Play Mode for Macro Osc, Macro Osc rows for a sample, CV 1/2 in the matrix); a WiFi mark in the
+  top bar; Get > User shows the IP; About's third page a QR code of the web address (vendored
+  Nayuki qrcodegen v1.8.0, MIT, `components/qrcode`); **Settings > Preview** (off by default):
+  Slot's sound lists play the framed sound's first 3 s through the editor's preview mixer, the
+  slot keeps its sound. Web page: Your sounds, Upload, Freesound, a closed Setup (API key, boot
+  logo); a ▶ player per sound and per Freesound result (`preview-lq-mp3` links, no token); the
+  upload's name, progress (MB) and result in one box; dark mode, 44 px touch targets; a status
+  line from the new `GET /api/info` (version, card space, network). Old text-input drawing code
+  removed.
+- CI: phase 30 (fast turning, the text entry) and phase 31 (the QR code read off the screen,
+  dimmed rows, the place, the WiFi mark, Preview, /api/info) added; phase 31 passed alone on
+  the dev simulator (`sim/build-dev`). Full run on the QWERTY build (before item 3): 370 ok, 1
+  fail (phase 30 expected "ab1" after typing "ab12x" and one Delete: the test was wrong, now
+  "ab12"). Firmware with all of it builds: release 0x19ba00 (20 % free), test 0x1a9f90 (17 %).
+  Full CI on all of it (2026-12-21): 386 ok, 1 fail: phase 5a compares CONFIG.JSN after leaving
+  Settings and did not expect the new `preview` key (stored like timezone and screensaver); the
+  test now leaves it out, and phases 1-5a then passed. Phase 31 passed in the full run.
+- **Say why** (the last open UI_SUGGEST item): Preset > New in a full bank says so before the
+  keyboard; Load/Save/Delete with no presets, Banks with no banks, Banks > Load of an empty or
+  unreadable bank (the bank in use stays), and a Delete the card did not take each say why on
+  the screen instead of flashing. The bank list reports its framed bank to the harness. CI
+  phase 32 (bank files put on the card: 30 presets, none, not JSON) passed alone.
+
+**2026-12-21, later: internal sampling 1-3 (not committed yet, not on the module).**
+Rec > Source: Input, Output, Voice 1, Voice 2, Voice 1 raw, Voice 2 raw (a voice alone before
+the delay; raw = its engine before envelope, volume, distortion, filters, pan; `voice_tap` in
+`audio.c`). Rec > Start: Play (holds the source voice's gate while recording: renders a note;
+Output: both voices). Rec > Then: Nothing / Slot 1 / Slot 2 (`recordThen()`, 1 s timer, any
+page). Monitor dims unless Source is Input. CONFIG keys: the source names, "play",
+`then_slot`; the harness's `recorder` reports the Rec settings. CI phase 33 (Voice 2 raw silent
+while voice 1 plays, Voice 1 heard, Play + Voice 1 raw sounds from its first 10 ms and lasts
+5 s, Then Slot 2) passed alone; phases 7 and 31 adapted. Firmware builds: release 0x19c390
+(19 % free), test 0x1aa990 (17 %). Full CI: 399 ok, 2 fails in the tests (phase 13 walked to
+Source with the old row count; phase 33 relied on voice 1's volume, 0 in the preset loaded by
+then: it sets it now); both phases then passed. Committed on `synth-engines` (not pushed). Known: a voice in Latch trig mode stays on
+after a Play render. The run before (ci5, the UI work): 392 ok, 1 fail in phase 32's own check
+(the preset in use compared with the bank's first; now with the one before), fixed.
+
+**End of session (2026-12-20, 23:30):** the module runs the **test build of `b6df588`** (released
+as `bleeding-edge-b6df588`; flashed 19:52), preset "8" loaded (both voices Macro Osc, Granular).
+The user tried it: "all works". Where to pick up:
+- **USB adapter hangs** (the module plays on, web page fine, serial silent; twice after a flash):
+  reset only that adapter (USBDEVFS_RESET on its /dev/bus/usb node, found by its serial number),
+  no replug needed. Why it hangs is unknown.
+- **The user's other ESP32** (adapter `52a11b63...`, another project) left the USB bus at 19:51:04,
+  before the Straempler's flash; not touched by us. Never open, reset or flash it.
+- Offered, not asked for: a full (non-pre) release; encoder acceleration for the other values;
+  oversampling for the distortion; the other Plaits models' speed measured again.
+- The laptop sleeps when locked: long test runs pause (the full CI takes 30 min awake).
 
 **Earlier on 2026-12-20:** the test build of `synth-engines` with the API key form, `moslow` and
 the AES fix is flashed and running, the user's sequencer playing it; a codec

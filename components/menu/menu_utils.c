@@ -2,6 +2,43 @@
 #include "menu_utils.h"
 #include "menu_config.h"
 #include "macro_osc.h"
+#include "esp_timer.h"
+
+#define ENC_FAST_US 45000       // clicks closer than this are turning fast (as Drive had it)
+#define ENC_FASTER_CLICKS 10    // this many fast clicks in a row: the step doubles
+
+// a fast click's step, in the value's single steps: about 1/50 to 1/100 of its range
+static int encoderFastStep(int sid){
+    switch(sid){
+        case SID_PBSPEED: return 20;            // 2048 steps
+        case SID_DELAY_TIME: return 10;         // 750
+        case SID_BASE: case SID_WIDTH: return 8;    // 511
+        case SID_START: case SID_LSTART: case SID_LEND: case SID_LPOSITION: return 8;  // 800
+        case SID_ATTACK: case SID_DECAY: case SID_RELEASE: case SID_Q: return 5;   // 255
+        case SID_DIST: return 5;                // 410
+        case SID_VOLUME: case SID_DELAY_VOLUME: case SID_EXTIN_VOLUME: return 4;   // 200
+        case SID_PAN: case SID_EXTIN_PAN: return 4;     // 256
+        case SID_MTX_AMOUNT: return 4;          // 200
+        case SID_DELAY_PAN: return 2;           // 128
+        case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
+        case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
+        case SID_MO_LPG_COLOUR: return 3;       // 100
+        default: return 1;                      // switches, lists, Pitch (semitones)
+    }
+}
+
+int encoderSteps(int sid){
+    static int64_t last_us = 0;
+    static int last_sid = -1, run = 0;
+    const int64_t now = esp_timer_get_time();
+    const int fast = sid == last_sid && now - last_us < ENC_FAST_US;
+    last_us = now;
+    last_sid = sid;
+    run = fast ? run + 1 : 0;
+    if(!fast) return 1;
+    const int step = encoderFastStep(sid);
+    return run >= ENC_FASTER_CLICKS ? 2 * step : step;
+}
 
 void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matrix_ui_row_t* matrix, QueueHandle_t handle){
     switch (index)
