@@ -104,7 +104,10 @@ typedef enum{
     SID_MO_LPG,
     SID_MO_AUX,
     SID_MTX_AMOUNT,         // CV Matrix: a row's amount (for encoderSteps)
-    SID_PREVIEW             // Settings > Preview: turning in Slot's sound lists plays the sound
+    SID_PREVIEW,            // Settings > Preview: turning in Slot's sound lists plays the sound
+    SID_DIST_BITS,          // Distortion > Bits (Crush)
+    SID_DIST_SNAP,          // Distortion > Snap (Crush)
+    SID_REVERB              // Effects > Reverb: its values (0 to 100, for encoderSteps)
 } submenu_ids_t;
 
 typedef enum{

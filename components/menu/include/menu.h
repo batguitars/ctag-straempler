@@ -13,6 +13,7 @@ int menuPresetUnsaved(void);       // the settings differ from it since
 int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 More
 const param_data_t *menuVoiceSettings(int vid);   // a voice's settings as the menus hold them
 const rec_cfg_t *menuRecordSettings(void);        // the Rec page's settings
+const effect_data_t *menuEffectSettings(void);    // Effects' settings as the menus hold them
 // Saves a Freesound API key in CONFIG.JSN and uses it at once (the UI task only); false if
 // it could not be saved.
 bool menuStoreApiKey(const char *key);

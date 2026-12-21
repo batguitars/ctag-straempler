@@ -10,6 +10,7 @@
 // a helper that ESP-IDF places in IRAM, which is full. Requests to the audio task (stop,
 // meter reset) are counters it acknowledges. Measured on the module (PROGRESS.md, sdbench): 8 KB writes take at most 15 ms
 // while both voices play, so the 1 MB buffer (5.9 s of stereo) is a wide margin.
+#include "esp_attr.h"
 #include "recorder.h"
 #include <stdio.h>
 #include <string.h>
@@ -126,7 +127,7 @@ void recorder_set_listen(bool on)
     atomic_store(&listen_on, on);
 }
 
-bool recorder_listening(void)
+IRAM_ATTR bool recorder_listening(void)
 {
     return atomic_load(&listen_on) && atomic_load(&monitor_on) && atomic_load(&monitor_src) == REC_SRC_INPUT;
 }
@@ -149,7 +150,7 @@ static bool active(int st)
     return st == REC_ARMED || st == REC_RECORDING;
 }
 
-bool recorder_needs_input(void)
+IRAM_ATTR bool recorder_needs_input(void)
 {
     int st = atomic_load(&state);
     if (active(st)) return cfg.source == REC_SRC_INPUT;
@@ -163,14 +164,14 @@ static int block_source(void)
     return atomic_load(&monitor_on) ? atomic_load(&monitor_src) : -1;
 }
 
-int recorder_voice_tap(int vid)
+IRAM_ATTR int recorder_voice_tap(int vid)
 {
     const int s = block_source();
     if (s < 0 || rec_src_voice((rec_source_t)s) != vid) return 0;
     return rec_src_raw((rec_source_t)s) ? 2 : 1;
 }
 
-bool recorder_play_gate(int vid)
+IRAM_ATTR bool recorder_play_gate(int vid)
 {
     if (atomic_load(&state) != REC_RECORDING || cfg.start != REC_START_PLAY) return false;
     return cfg.source == REC_SRC_OUTPUT || rec_src_voice(cfg.source) == vid;
@@ -182,7 +183,7 @@ static inline int16_t to16(int32_t s)
     return (int16_t)(s >> 16);
 }
 
-void recorder_audio_block(const int32_t *in, const int32_t *out, const int32_t *const voice[2], int n,
+IRAM_ATTR void recorder_audio_block(const int32_t *in, const int32_t *out, const int32_t *const voice[2], int n,
                           const bool gate[2])
 {
     int st = atomic_load(&state);

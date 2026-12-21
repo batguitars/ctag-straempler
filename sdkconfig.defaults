@@ -56,3 +56,6 @@ CONFIG_ULP_COPROC_RESERVE_MEM=4096
 # The I2S interrupt in IRAM: it runs while the flash cache is off (flash writes), so the
 # codec's DMA buffers always come back (a missed one stalls the audio: audio.c i2s_recover)
 CONFIG_I2S_ISR_IRAM_SAFE=y
+
+# the audio task polls the trigger inputs each block: gpio_get_level in IRAM
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y

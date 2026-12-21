@@ -23,7 +23,7 @@ void init_adsr(adsr_t* adsr){
     adsr->last_val = 0.0f;
 }
 
-void calculate_adsr_phase_increment(adsr_t* adsr){
+IRAM_ATTR void calculate_adsr_phase_increment(adsr_t* adsr){
     switch(adsr->adsr_state){
         case A:
             adsr->adsr_increment = ENV_LUT_SIZE / adsr->attack_time;
@@ -62,7 +62,7 @@ void update_eg_state(adsr_t* adsr, int ev)
 
 // per sample, in IRAM (as the rest of the audio path's per-sample code: the flash cache is
 // shared with the Macro Osc's code and tables)
-IRAM_ATTR void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right)
+static inline float eg_step(adsr_t* adsr)
 {
     
     float eg_value = 0.0;
@@ -115,10 +115,31 @@ IRAM_ATTR void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_r
             break;
     }
     
+    return eg_value;
+}
+
+IRAM_ATTR void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right)
+{
+    const float eg_value = eg_step(adsr);
     *sample_left *= eg_value;
     *sample_right *= eg_value;
-    
-    return;
+}
+
+// the envelope's next n values into g, as get_next_eg_val sample by sample; Sustain and Off
+// (the usual states) without a step per sample
+IRAM_ATTR void adsr_block(adsr_t* adsr, float* g, int n)
+{
+    int i = 0;
+    while (i < n) {
+        if (adsr->adsr_state == S) {
+            const float s = adsr->sustain_level;
+            for (; i < n; i++) g[i] = s;
+        } else if (adsr->adsr_state == OFF) {
+            for (; i < n; i++) g[i] = 0.0f;
+        } else {
+            g[i++] = eg_step(adsr);
+        }
+    }
 }
 
 void process_fade(voice_t* voice, float* buffer, int buffer_size){
@@ -158,6 +179,23 @@ IRAM_ATTR float fade(fade_t* fade){
     fade->phase += fade->increment;
     return eg_value;
 
+}
+
+// the fade's next values into g, as fade() sample by sample, up to and including the sample at
+// which it reaches OFF: returns how many (n if it does not)
+IRAM_ATTR int fade_block(fade_t* f, float* g, int n)
+{
+    int i = 0;
+    if (f->state != R && f->state != OFF) {         // LISTEN: 1
+        for (; i < n; i++) g[i] = 1.0f;
+        f->phase += f->increment * n;
+        return n;
+    }
+    for (; i < n; i++) {
+        g[i] = fade(f);
+        if (f->state == OFF) return i + 1;
+    }
+    return n;
 }
 
 void process_fade_state(voice_t* voice, int ev){

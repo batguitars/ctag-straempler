@@ -1,9 +1,12 @@
+#include "esp_attr.h"
 #include "modulation.h"
 
 void init_ui_params(ui_param_holder_t* params){
     params->delay_send = 0.0f;
     params->dist_step = 0.0f;
     params->dist_level = false;
+    params->dist_bits = 0;
+    params->dist_snap = false;
     params->filter_base_index = 255;
     params->filter_width_index = 255;
     params->pan = 0.0f;
@@ -24,7 +27,7 @@ void init_ui_params(ui_param_holder_t* params){
     params->mode = SINGLE;
 }
 
-void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
+IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
     bool dir;
 
     if(xQueueReceive(*queue, &dir, 0)){
@@ -40,7 +43,7 @@ void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice
 }
 
 
-bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
+IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
     if(!xQueueReceive(*queue ,params, 0)) return false;
     {
             
@@ -70,6 +73,8 @@ bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
             ui_params->dist_type = params->dist_type;
             ui_params->dist_step = params->dist_drive;
             ui_params->dist_level = params->dist_level;
+            ui_params->dist_bits = params->dist_bits;
+            ui_params->dist_snap = params->dist_snap;
             ui_params->pan = FixedToFloat_14(params->pan);
 
 
@@ -83,7 +88,7 @@ bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
     return true;
 }
 
-void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
+IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
     
     if(xQueueReceive(*queue, play_state_data, 0))
     {

@@ -315,7 +315,9 @@ void th_sdread(const char *val)
  *                (the voices, effects, recorder; not the waits for the codec).
  * Reply:
  *   TH> blocktime n=N avg_us=A max_us=M over_363=N over_544=N budget_us=725
- *   TH> blockparts pre=.. v0_block=.. v0_render=.. v0_chain=.. v1_..=.. delay=.. post=..
+ *   TH> blockparts pre=.. v0_block=.. v0_render=.. v0_chain=.. v1_..=.. delay=.. reverb=.. post=..
+ *   TH> chainparts setup=.. env=.. dist=.. out=..   (both voices' chains, part by part)
+ *   TH> otherparts trig=.. parse=.. mod=.. misc=..   (triggers, settings queues, modulation, the rest)
  *       (microseconds per block on average: External In and clearing; per voice the
  *       engine's block (the sampler's FIFO), its render and the shared chain; the delay;
  *       the output: preview, conversion, recorder)
@@ -366,13 +368,18 @@ void th_slowblock(const char *val)
     for (int p = 0; p < TH_P_N; p++) us[p] = (double)w[p] / TH_CYCLES_PER_US;
     us[TH_P_V0_CHAIN] -= us[TH_P_V0_RENDER];
     us[TH_P_V1_CHAIN] -= us[TH_P_V1_RENDER];
-    for (int p = 0; p < TH_P_N; p++) sum += us[p];
+    for (int p = 0; p < TH_P_SUB_FIRST; p++) sum += us[p];
     th_reply("slowblock us=%lld age_ms=%lld pre=%.0f v0_block=%.0f v0_render=%.0f v0_chain=%.0f "
-             "v1_block=%.0f v1_render=%.0f v1_chain=%.0f delay=%.0f post=%.0f rest=%.0f",
+             "v1_block=%.0f v1_render=%.0f v1_chain=%.0f delay=%.0f reverb=%.0f post=%.0f rest=%.0f "
+             "chain_setup=%.0f chain_env=%.0f chain_dist=%.0f chain_out=%.0f trig=%.0f parse=%.0f mod=%.0f "
+             "(queue %.0f, play modes %.0f, pitch %.0f) misc=%.0f",
              (long long)sb_worst_us, (long long)((esp_timer_get_time() - sb_worst_at) / 1000),
              us[TH_P_PRE], us[TH_P_V0_BLOCK], us[TH_P_V0_RENDER], us[TH_P_V0_CHAIN],
              us[TH_P_V1_BLOCK], us[TH_P_V1_RENDER], us[TH_P_V1_CHAIN], us[TH_P_DELAY],
-             us[TH_P_POST], (double)sb_worst_us - sum);
+             us[TH_P_REVERB], us[TH_P_POST], (double)sb_worst_us - sum,
+             us[TH_P_CH_SETUP], us[TH_P_CH_ENV], us[TH_P_CH_DIST], us[TH_P_CH_OUT],
+             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_Q], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
+             us[TH_P_MISC]);
 }
 
 void th_blocktime(const char *val)
@@ -395,7 +402,12 @@ void th_blocktime(const char *val)
     us[TH_P_V0_CHAIN] -= us[TH_P_V0_RENDER];   /* timed with the render in it */
     us[TH_P_V1_CHAIN] -= us[TH_P_V1_RENDER];
     th_reply("blockparts pre=%.1f v0_block=%.1f v0_render=%.1f v0_chain=%.1f v1_block=%.1f "
-             "v1_render=%.1f v1_chain=%.1f delay=%.1f post=%.1f", us[TH_P_PRE], us[TH_P_V0_BLOCK],
+             "v1_render=%.1f v1_chain=%.1f delay=%.1f reverb=%.1f post=%.1f", us[TH_P_PRE], us[TH_P_V0_BLOCK],
              us[TH_P_V0_RENDER], us[TH_P_V0_CHAIN], us[TH_P_V1_BLOCK], us[TH_P_V1_RENDER],
-             us[TH_P_V1_CHAIN], us[TH_P_DELAY], us[TH_P_POST]);
+             us[TH_P_V1_CHAIN], us[TH_P_DELAY], us[TH_P_REVERB], us[TH_P_POST]);
+    th_reply("chainparts setup=%.1f env=%.1f dist=%.1f out=%.1f", us[TH_P_CH_SETUP], us[TH_P_CH_ENV],
+             us[TH_P_CH_DIST], us[TH_P_CH_OUT]);
+    th_reply("otherparts trig=%.1f parse=%.1f mod=%.1f (queue %.1f, play modes %.1f, pitch %.1f) misc=%.1f",
+             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_Q], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
+             us[TH_P_MISC]);
 }

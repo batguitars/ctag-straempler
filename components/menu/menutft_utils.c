@@ -1,3 +1,4 @@
+#include "menutft.h"
 #include "menutft_utils.h"
 
 //Flush conditions, for additional conditions expand default_conditions or add new array and size
@@ -42,5 +43,6 @@ void menuTFTFlush(int multiplier, color_t* color){
 
 void menuTFTFlushMenuDataRect(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
+    menuTFTListForget();
     TFT_fillWindow(TFT_BLACK);
 }

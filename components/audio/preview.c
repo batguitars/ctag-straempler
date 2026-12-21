@@ -2,6 +2,7 @@
 //
 // The UI task stops the player, fills the buffer and starts it again; only then does the
 // audio task read the buffer (32-bit atomic loads and stores only: see recorder.c).
+#include "esp_attr.h"
 #include "preview.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,7 +75,7 @@ const char *preview_file(void)
     return last_file;
 }
 
-void preview_mix(float *sum, int n)
+IRAM_ATTR void preview_mix(float *sum, int n)
 {
     if (!atomic_load(&playing)) return;
     uint32_t p = atomic_load(&pos), l = atomic_load(&len);

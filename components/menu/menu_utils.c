@@ -22,7 +22,7 @@ static int encoderFastStep(int sid){
         case SID_DELAY_PAN: return 2;           // 128
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
-        case SID_MO_LPG_COLOUR: return 3;       // 100
+        case SID_MO_LPG_COLOUR: case SID_REVERB: return 3;      // 100
         default: return 1;                      // switches, lists, Pitch (semitones)
     }
 }
@@ -91,6 +91,13 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             break;
         case SID_DIST_LEVEL:
             data->dist_level = !data->dist_level;
+            break;
+        case SID_DIST_BITS:     // more bits: 1, 2 ... 16, then with Drive
+            if(data->dist_bits >= DIST_BITS_MAX) data->dist_bits = 0;
+            else if(data->dist_bits > 0) data->dist_bits++;
+            break;
+        case SID_DIST_SNAP:
+            data->dist_snap = !data->dist_snap;
             break;
         case SID_DIST:
             if((data->dist_drive + 1) >= DIST_DRIVE_MAX){
@@ -162,6 +169,13 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             break;
         case SID_DIST_LEVEL:
             data->dist_level = !data->dist_level;
+            break;
+        case SID_DIST_BITS:     // fewer: with Drive, 16, 15 ... 1
+            if(data->dist_bits == 0) data->dist_bits = DIST_BITS_MAX;
+            else if(data->dist_bits > 1) data->dist_bits--;
+            break;
+        case SID_DIST_SNAP:
+            data->dist_snap = !data->dist_snap;
             break;
         case SID_DIST:
             if((data->dist_drive -1) <=  0){       

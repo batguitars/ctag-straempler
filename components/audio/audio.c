@@ -17,6 +17,8 @@
 #include "audio_utils.h"
 #include "ui_events.h"
 #include "delay.h"
+#include "reverb.h"
+#include "fast_math.h"
 #include "fixed.h"
 #include "menu_items.h"
 #include "adsr.h"
@@ -361,7 +363,7 @@ static float pitch_cv_inc[2] = {1.0f, 1.0f};
 static float pitch_cv_free[2];      // semitones before the sampler's limits (the Macro Osc's)
 static bool pitch_cv_started[2];
 
-static void pitch_cv_update(int vid, uint16_t reading)
+IRAM_ATTR static void pitch_cv_update(int vid, uint16_t reading)
 {
     if (!ui_params[vid].is_pitch_cv_active) {
         pitch_cv_started[vid] = false;
@@ -384,7 +386,7 @@ static void pitch_cv_update(int vid, uint16_t reading)
     pitch_cv_free[vid] = s;
     if (s < PITCH_CV_MIN_SEMIS) s = PITCH_CV_MIN_SEMIS;
     if (s > PITCH_CV_MAX_SEMIS) s = PITCH_CV_MAX_SEMIS;
-    pitch_cv_inc[vid] = exp2f(s / 12.0f);
+    pitch_cv_inc[vid] = fast_exp2f(s * (1.0f / 12.0f));   // (exp2f: powf from flash, 15 to 40 us a block)
 }
 
 // The CV inputs as the audio task reads them, and a measurement for the calibration
@@ -395,7 +397,7 @@ static uint32_t cv_meas_n;
 static uint64_t cv_meas_sum[CV_CAL_JACKS], cv_meas_sq[CV_CAL_JACKS];
 static uint16_t cv_meas_min[CV_CAL_JACKS], cv_meas_max[CV_CAL_JACKS];
 
-static void cv_take(const uint16_t *ctrl)
+IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 {
     for (int ch = 0; ch < 8; ch++) cv_now[ch] = ctrl[ch];
     if (!cv_meas_on) return;
@@ -449,7 +451,7 @@ void audioPitchCV(int vid, float *volts, float *semis, float *speed)
     *speed = ui_params[vid].is_pitch_cv_active ? pitch_cv_inc[vid] : 0.0f;
 }
 
-static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
+IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
 {
     float amount = 0.0;
     float input_value = 0.0;
@@ -547,7 +549,7 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
 
 // The matrix's PB Speed as modulate_pitch gives it, without its effects on the sampler
 // (direction, buffer reload): for the Macro Osc, which has no direction
-static float pitch_mod_factor(int vid, const uint16_t *ctrl_data)
+static IRAM_ATTR float pitch_mod_factor(int vid, const uint16_t *ctrl_data)
 {
     const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
     for (size_t i = 0; i < 8; i++)
@@ -739,13 +741,13 @@ static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
 // positive one. 2048 (no modulation where a CV goes both ways) stays 2048.
 static bool matrix_inverted[8];
 
-static void matrix_cvs(uint16_t *ctrl, const uint16_t *cv)
+IRAM_ATTR static void matrix_cvs(uint16_t *ctrl, const uint16_t *cv)
 {
     for (int i = 0; i < 8; i++)
         ctrl[i] = !matrix_inverted[i] ? cv[i] : cv[i] == 0 ? 4095 : cv[i] >= 4095 ? 0 : 4096 - cv[i];
 }
 
-static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
+IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
     //Fetch matrix events
     if (xQueueReceive(m_event_queue, m_ev, 0))
@@ -761,7 +763,7 @@ static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 // (amount +100 %) or down (-100 %, matrix_cvs turned the CV round: turned back here).
 static dist_t dist[2];
 
-static float modulated_drive(int vid, const uint16_t *ctrl_data)
+IRAM_ATTR static float modulated_drive(int vid, const uint16_t *ctrl_data)
 {
     const int index = mtx_dst(vid, MTX_V0_DIST_DRIVE);
     for (int i = 0; i < 8; i++) {
@@ -774,7 +776,7 @@ static float modulated_drive(int vid, const uint16_t *ctrl_data)
     return ui_params[vid].dist_step;
 }
 
-float modulateParameter(int index, uint16_t *ctrl_data)
+IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
 {
     float amount = 0.0;
     float input_value = 0.0;
@@ -807,7 +809,7 @@ float modulateParameter(int index, uint16_t *ctrl_data)
     return 1.0;
 }
 
-static void modulateFilterParameter(int vid, int base, int width, int q_index, uint16_t *ctrl_data)
+IRAM_ATTR static void modulateFilterParameter(int vid, int base, int width, int q_index, uint16_t *ctrl_data)
 {
     float amount = 0.0;
     float input_value = 0.0;
@@ -951,7 +953,7 @@ static void modulateFilterParameter(int vid, int base, int width, int q_index, u
     set_filter_params(voice[vid].lowpass_filter, cutoff_lp, resonance);
 }
 
-static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
+IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
 {
     float ui_send = ui_params[vid].delay_send;
     float amount = 0.0;
@@ -986,7 +988,7 @@ static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
     return ui_send;
 }
 
-static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
+IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 {
     bool time_value_modulated = false;
     
@@ -1030,7 +1032,7 @@ static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
     
 }
 
-static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
+IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
 {
     uint32_t temp_sample_start = voice[vid].playback_engine.sample_start,
              temp_loop_start = voice[vid].playback_engine.loop_start,
@@ -1092,7 +1094,7 @@ static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
     }
 }
 
-static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData)
+IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData)
 {
     bool isModulated = false;
     for (size_t i = 2; i < 8; i++) // first two are for pitch cv
@@ -1163,7 +1165,7 @@ static void sampler_start(int vid)
     pitch_init(vid);
 }
 
-static void sampler_block(int vid, const uint16_t *ctrl)
+static IRAM_ATTR void sampler_block(int vid, const uint16_t *ctrl)
 {
     (void)ctrl;
     fill_FiFo(vid);             // from the card buffers, every block
@@ -1280,7 +1282,7 @@ static float out_gain;
 void audioStartupDone(void) { out_ready = true; }
 bool audioReady(void) { return out_ready; }
 
-static void startup_gate(float *buf, int n_words)
+IRAM_ATTR static void startup_gate(float *buf, int n_words)
 {
     if (out_gain >= 1.0f) return;
     if (!out_ready) {
@@ -1314,7 +1316,7 @@ static struct {
     volatile uint32_t n;            // set last: the repair to report
 } mon_repair;
 
-static void load_block(int64_t us)
+IRAM_ATTR static void load_block(int64_t us)
 {
     if (us > LOAD_BLOCK_US) load_over_blocks++;
     // a Macro Osc block late this block (macro_osc_late_run: late in a row, 1 = just now)
@@ -1322,12 +1324,12 @@ static void load_block(int64_t us)
         if (voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) load_late_blocks++;
 }
 
-static float macro_osc_note(int vid, const uint16_t *ctrl)
+static IRAM_ATTR float macro_osc_note(int vid, const uint16_t *ctrl)
 {
     float semis = ui_params[vid].is_pitch_cv_active ? pitch_cv_free[vid]
-                                                    : 12.0f * log2f(voice[vid].playback_engine.pitch_increment);
+                                                    : 12.0f * fast_log2f(voice[vid].playback_engine.pitch_increment);
     const float m = pitch_mod_factor(vid, ctrl);
-    semis += m > 0.0f ? 12.0f * log2f(m) : -120.0f;
+    semis += m > 0.0f ? 12.0f * fast_log2f(m) : -120.0f;   // (log2f: logf from flash)
     if (!(semis > -120.0f)) semis = -120.0f;    // speed 0 (and NaN): far below hearing
     return 60.0f + semis;
 }
@@ -1341,7 +1343,7 @@ static bool macro_applied_once[2];
 static macro_osc_params_t macro_sent[2];        // what plays: with the matrix
 static int macro_model_off[2];                  // the model CV's, in models
 
-static bool macro_cv(int vid, matrix_param_t v0, float *mod)
+static IRAM_ATTR bool macro_cv(int vid, matrix_param_t v0, float *mod)
 {
     const int index = mtx_dst(vid, v0);
     *mod = 0.0f;
@@ -1356,7 +1358,7 @@ static bool macro_cv(int vid, matrix_param_t v0, float *mod)
     return false;
 }
 
-static float macro_value(int vid, matrix_param_t v0, uint8_t percent)
+static IRAM_ATTR float macro_value(int vid, matrix_param_t v0, uint8_t percent)
 {
     float mod;
     macro_cv(vid, v0, &mod);
@@ -1365,7 +1367,7 @@ static float macro_value(int vid, matrix_param_t v0, uint8_t percent)
 }
 
 // once a block, and at a trigger (struck): sent on only when something changed
-static void macro_update(int vid, bool struck)
+static IRAM_ATTR void macro_update(int vid, bool struck)
 {
     const macro_osc_data_t *m = &macro_applied[vid];
     if (!macro_applied_once[vid])
@@ -1409,7 +1411,7 @@ static void macro_start(int vid)
     macro_osc_trigger(vid);
 }
 
-static void macro_block(int vid, const uint16_t *ctrl)
+static IRAM_ATTR void macro_block(int vid, const uint16_t *ctrl)
 {
     macro_note[vid] = macro_osc_note(vid, ctrl);
     macro_update(vid, false);
@@ -1456,7 +1458,7 @@ static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == 
 // parameters (once a block: a comparison unless they changed). A voice that is playing
 // goes on with its new source from the start (the filters cleared: the sampler's right
 // channel was not run by the Macro Osc).
-static void apply_source(int vid, const macro_osc_data_t *m)
+IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m)
 {
     if (!macro_applied_once[vid] || memcmp(m, &macro_applied[vid], sizeof(*m)) != 0)
     {
@@ -1488,13 +1490,13 @@ float audioMacroNote(int vid) { return vid >= 0 && vid < 2 ? macro_note[vid] : 0
 static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
 static int32_t voice_tap_i[2][BUF_SZ];
 
-static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, int32_t buffer_len, int8_t vid, uint16_t *ctrl_data,
-                                               float *tap, bool raw)
+static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, float *rev_send, float rev_gain,
+                                               int32_t buffer_len, int8_t vid, uint16_t *ctrl_data, float *tap, bool raw)
 {
-    float left_sample, right_sample;
     const voice_engine_t *eng = voice_engine[vid];
     const int frames = buffer_len / 2;
     float eng_l[BUF_SZ / 2], eng_r[BUF_SZ / 2];
+    uint32_t th_c0 = TH_PART_T();
 
     // the voice's own matrix destinations (voice 1's filter width used voice 0's until 2026-12)
     if (voice[vid].lowpass_filter->is_active)
@@ -1508,65 +1510,95 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
     dist_set(&dist[vid], ui_params[vid].dist_type, distorted ? modulated_drive(vid, ctrl_data) : 0.0f,
-             ui_params[vid].dist_level);
+             ui_params[vid].dist_level, ui_params[vid].dist_bits, ui_params[vid].dist_snap);
 
+    TH_PART(TH_P_CH_SETUP, th_c0);
     uint32_t th_r0 = TH_PART_T();
     eng->render(vid, eng_l, eng_r, frames, ctrl_data);
     TH_PART(vid ? TH_P_V1_RENDER : TH_P_V0_RENDER, th_r0);
-    for (int sample = 0; sample < frames; sample++)
+    // in passes over the samples (a distortion pass in one go is much cheaper); a fade that
+    // ends restarts the engine, and the passes go on from the next sample
+    const float vol = ui_params[vid].volume * mod_volume;
+    int start = 0;
+    while (start < frames)
     {
-        left_sample = eng_l[sample];
-        if (tap && raw)
-        {
-            tap[2 * sample] = left_sample;
-            tap[2 * sample + 1] = eng->mono ? left_sample : eng_r[sample];
+        const int n = frames - start;
+        float *L = eng_l + start, *R = eng_r + start;
+        th_c0 = TH_PART_T();
+        if (tap && raw)                     // the raw tap: the engine's own output
+            for (int i = 0; i < n; i++)
+            {
+                tap[2 * (start + i)] = L[i];
+                tap[2 * (start + i) + 1] = eng->mono ? L[i] : R[i];
+            }
+        {                                   // envelope and volume (mono: one channel up to the pan)
+            float eg[BUF_SZ / 2];
+            adsr_block(&voice[vid].adsr, eg, n);
+            if (eng->mono)
+                for (int i = 0; i < n; i++) L[i] = L[i] * eg[i] * vol;
+            else
+                for (int i = 0; i < n; i++)
+                {
+                    L[i] = L[i] * eg[i] * vol;
+                    R[i] = R[i] * eg[i] * vol;
+                }
         }
-        if (eng->mono)
-        { // one channel up to the pan: envelope, volume, distortion, filters once
-            float unused = 0.0f;
-            get_next_eg_val(&voice[vid].adsr, &left_sample, &unused);
-            left_sample *= ui_params[vid].volume * mod_volume;
-            if (distorted) left_sample = dist_run_mono(&dist[vid], left_sample);
-            if (voice[vid].lowpass_filter->is_active)
-                filter_sound_mono(voice[vid].lowpass_filter, &left_sample);
-            if (voice[vid].highpass_filter->is_active)
-                filter_sound_mono(voice[vid].highpass_filter, &left_sample);
-            right_sample = left_sample;
-        }
-        else
-        {
-        right_sample = eng_r[sample];
-        get_next_eg_val(&voice[vid].adsr, &left_sample, &right_sample);  // calculate envelope value for sample
-
-        left_sample *= ui_params[vid].volume * mod_volume;
-        right_sample *= ui_params[vid].volume * mod_volume;
-
+        TH_PART(TH_P_CH_ENV, th_c0);
+        th_c0 = TH_PART_T();
         if (distorted)
-            dist_run(&dist[vid], &left_sample, &right_sample);
-
-        if (voice[vid].lowpass_filter->is_active) // apply lowpass filter
-            filter_sound(voice[vid].lowpass_filter, &left_sample, &right_sample);
-        if (voice[vid].highpass_filter->is_active) // apply highpass filter
-            filter_sound(voice[vid].highpass_filter, &left_sample, &right_sample);
-        }
-
-        // more consistent semantic needed here, compare with previous modulations
-        stereo_balance(mod_pan, &left_sample, &right_sample);
-
-        // todo same semantics as before, i.e. return default ui param in modDlySend
-        dly_send[2 * sample] += left_sample * ui_params[vid].delay_send * mod_dly_send;
-        dly_send[2 * sample + 1] += right_sample * ui_params[vid].delay_send * mod_dly_send;
-
-        left_sample *= fade(&voice[vid].fade[0]);
-        right_sample *= fade(&voice[vid].fade[1]);
-        buffer[2 * sample] += left_sample;
-        buffer[2 * sample + 1] += right_sample;
-        if (tap && !raw)
         {
-            tap[2 * sample] = left_sample;
-            tap[2 * sample + 1] = right_sample;
+            if (eng->mono) dist_block_mono(&dist[vid], L, n);
+            else dist_block(&dist[vid], L, R, n);
         }
-
+        TH_PART(TH_P_CH_DIST, th_c0);
+        th_c0 = TH_PART_T();
+        // filters, pan, delay and reverb sends, fade, the mix: up to the sample at which the
+        // fade ends (then the engine starts again and the passes go on from the next sample)
+        float g0[BUF_SZ / 2], g1[BUF_SZ / 2];
+        const int m = fade_block(&voice[vid].fade[0], g0, n);
+        fade_block(&voice[vid].fade[1], g1, m);
+        Filter_t *const lp = voice[vid].lowpass_filter, *const hp = voice[vid].highpass_filter;
+        if (lp->is_active || hp->is_active)
+            for (int i = 0; i < m; i++)
+            {
+                if (eng->mono)
+                {
+                    if (lp->is_active) filter_sound_mono(lp, &L[i]);
+                    if (hp->is_active) filter_sound_mono(hp, &L[i]);
+                }
+                else
+                {
+                    if (lp->is_active) filter_sound(lp, &L[i], &R[i]);
+                    if (hp->is_active) filter_sound(hp, &L[i], &R[i]);
+                }
+            }
+        const float *Rs = eng->mono ? L : R;
+        // stereo_balance: the far side turned down
+        const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
+        const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
+        const float dsend = ui_params[vid].delay_send * mod_dly_send;
+        float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start, *const rs = rev_send + 2 * start;
+        for (int i = 0; i < m; i++)
+        {
+            const float l = L[i] * pan_l, r = Rs[i] * pan_r;
+            ds[2 * i] += l * dsend;
+            ds[2 * i + 1] += r * dsend;
+            out[2 * i] += l * g0[i];
+            out[2 * i + 1] += r * g1[i];
+        }
+        if (rev_gain > 0.0f)
+            for (int i = 0; i < m; i++)
+            {
+                rs[2 * i] += L[i] * pan_l * rev_gain;
+                rs[2 * i + 1] += Rs[i] * pan_r * rev_gain;
+            }
+        if (tap && !raw)
+            for (int i = 0; i < m; i++)
+            {
+                tap[2 * (start + i)] = L[i] * pan_l * g0[i];
+                tap[2 * (start + i) + 1] = Rs[i] * pan_r * g1[i];
+            }
+        int next = start + m;
         if (voice[vid].fade[0].state == OFF)
         {
             eng->start(vid);    // from the beginning
@@ -1575,13 +1607,15 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, i
             update_eg_state(&voice[vid].adsr, 1);
             voice[vid].fade[0].state = LISTEN;
             voice[vid].fade[1].state = LISTEN;
-            if (sample + 1 < frames)    // the rest of the block from the new start
-                eng->render(vid, eng_l + sample + 1, eng_r + sample + 1, frames - sample - 1, ctrl_data);
+            if (next < frames)    // the rest of the block from the new start
+                eng->render(vid, eng_l + next, eng_r + next, frames - next, ctrl_data);
         }
+        TH_PART(TH_P_CH_OUT, th_c0);    // (a restart's render in it: rare)
+        start = next;
     }
 }
 
-static int check_state(int vid)
+IRAM_ATTR static int check_state(int vid)
 {
 
     if (voice[vid].adsr.adsr_state == OFF)
@@ -1701,11 +1735,68 @@ static void audio_monitor_task(void *arg)
     }
 }
 
+// the trigger inputs, polled once a block: a gate's edges start, fade or release the voices
+// (in IRAM, as the block's other per-block code: run from flash it waited on the cache)
+static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const uint8_t *trigPin,
+                                   uint16_t *ctrlData)
+{
+    // check for trigs -> polling gpios
+    for (int vid = 0; vid < 2; vid++){
+        static audio_ev_t eventPreVal[2] = {EV_TRG_NONE, EV_TRG_NONE};
+        audio_ev_t event = EV_NONE;
+        // poll trig button 
+        trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
+        if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
+        // derive event state from trig buttons
+        if(trigVal[vid] != trigPreVal[vid]){
+            trigPreVal[vid] = trigVal[vid];
+            if(trigModeLatch[vid]){
+                if(trigVal[vid] == 0){
+                    if(eventPreVal[vid] == EV_TRG_DOWN) event = EV_TRG_UP;
+                    else event = EV_TRG_DOWN;
+                    eventPreVal[vid] = event;
+                }
+            }else{
+                if(trigVal[vid] == 0){
+                    event = EV_TRG_DOWN;
+                } 
+                else{
+                    event = EV_TRG_UP;
+                }
+                eventPreVal[vid] = event;
+            }
+            //ESP_LOGI("AUDIO", "Trigger happened vid %d event %d", vid, event);
+        }
+
+        // action
+        if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)
+            slice_pending[vid] = slice_choose(vid, ctrlData);
+        if(event == EV_TRG_DOWN)
+        {
+            if (voice[vid].adsr.adsr_state == OFF)
+            {
+                voice_engine[vid]->start(vid);  // from the beginning
+                reset_filter(voice[vid].highpass_filter);
+                reset_filter(voice[vid].lowpass_filter);
+                update_eg_state(&voice[vid].adsr, event);
+            }
+            else
+            {
+                process_fade_state(&voice[vid], 1);
+            }
+        }
+        else
+        {
+            update_eg_state(&voice[vid].adsr, event);
+        }
+    }
+}
+
 static void audio_task(void *pvParams)
 {
     // audio buffers
     int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], fx_buf[BUF_SZ], dly_send[BUF_SZ];
+    float float_sum[BUF_SZ], fx_buf[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
     size_t nb;
     // control data
     uint16_t cvData[8] = {0};   // as read
@@ -1734,6 +1825,7 @@ static void audio_task(void *pvParams)
 #endif
     // effects data
     effect_data_t effectData;
+    memset(&effectData, 0, sizeof(effectData));     // all off until the menus send theirs
     effectData.delay.is_active = 0;
     // delay data
     delay_t delay;
@@ -1744,6 +1836,10 @@ static void audio_task(void *pvParams)
     delayCfg.volume = 1.0;
     delayCfg.mode = DELAY_STEREO;
     delay_create(&delay, 44100.0, DELAY_MAX_LENGTH_MS, delayCfg);
+    if (!reverb_init()) ESP_LOGE("AUDIO", "reverb: no memory for its buffer");
+    reverb_params_t revCfg = {0.5f, 0.665f, 0.86f, 0.63f, 0.2f};
+    bool reverb_was_on = false;
+    float rev_in_send = 0.0f;
     // external in data
     ext_in_cfg_t extInCfg;
     extInCfg.volume = 0.0f;
@@ -1800,68 +1896,24 @@ static void audio_task(void *pvParams)
                 float_sum[i * 2 + 1] = (float)in[i * 2 + 1] * br;
                 dly_send[i * 2] = float_sum[i * 2] * extInCfg.delay_send;
                 dly_send[i * 2 + 1] = float_sum[i * 2 + 1] * extInCfg.delay_send;
+                rev_send[i * 2] = float_sum[i * 2] * rev_in_send;
+                rev_send[i * 2 + 1] = float_sum[i * 2 + 1] * rev_in_send;
             }
         }
         else
         {
             memset(float_sum, 0, sizeof(float) * BUF_SZ);
             memset(dly_send, 0, sizeof(float) * BUF_SZ);
+            memset(rev_send, 0, sizeof(float) * BUF_SZ);
             if (listen && in_read)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
         TH_PART(TH_P_PRE, th_p0);
+        th_p0 = TH_PART_T();
 
-        // check for trigs -> polling gpios
-        for (int vid = 0; vid < 2; vid++){
-            static audio_ev_t eventPreVal[2] = {EV_TRG_NONE, EV_TRG_NONE};
-            audio_ev_t event = EV_NONE;
-            // poll trig button 
-            trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
-            if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
-            // derive event state from trig buttons
-            if(trigVal[vid] != trigPreVal[vid]){
-                trigPreVal[vid] = trigVal[vid];
-                if(trigModeLatch[vid]){
-                    if(trigVal[vid] == 0){
-                        if(eventPreVal[vid] == EV_TRG_DOWN) event = EV_TRG_UP;
-                        else event = EV_TRG_DOWN;
-                        eventPreVal[vid] = event;
-                    }
-                }else{
-                    if(trigVal[vid] == 0){
-                        event = EV_TRG_DOWN;
-                    } 
-                    else{
-                        event = EV_TRG_UP;
-                    }
-                    eventPreVal[vid] = event;
-                }
-                //ESP_LOGI("AUDIO", "Trigger happened vid %d event %d", vid, event);
-            }
-
-            // action
-            if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)
-                slice_pending[vid] = slice_choose(vid, ctrlData);
-            if(event == EV_TRG_DOWN)
-            {
-                if (voice[vid].adsr.adsr_state == OFF)
-                {
-                    voice_engine[vid]->start(vid);  // from the beginning
-                    reset_filter(voice[vid].highpass_filter);
-                    reset_filter(voice[vid].lowpass_filter);
-                    update_eg_state(&voice[vid].adsr, event);
-                }
-                else
-                {
-                    process_fade_state(&voice[vid], 1);
-                }
-            }
-            else
-            {
-                update_eg_state(&voice[vid].adsr, event);
-            }
-        }
-
+        handle_trigs(trigVal, trigPreVal, trigPin, ctrlData);
+        TH_PART(TH_P_TRIG, th_p0);
+        th_p0 = TH_PART_T();
         for (int vid = 1; vid >= 0; vid--)      // voice 1 first, as before
         {
             parse_play_state_data(&mode_handle[vid], &play_state_data, &ui_params[vid], &file_manipulation_task_handle, &voice[vid], &audio_files[vid], play_modes, vid);
@@ -1872,12 +1924,17 @@ static void audio_task(void *pvParams)
             parse_play_direction(&playbackspeed_state_queue[vid], &file_manipulation_task_handle, &voice[vid], vid);
         
 
+        TH_PART(TH_P_PARSE, th_p0);
+        th_p0 = TH_PART_T();
         //Fetch and store matrix events/data
+        uint32_t th_q0 = TH_PART_T();
         parse_matrix_params(m_event_queue, &m_ev);
+        TH_PART(TH_P_MOD_Q, th_q0);
 
         //Modulate sample start, loop start, loop end; in Slice mode the slice sets them
         for (int vid = 1; vid >= 0; vid--)
         {
+            th_q0 = TH_PART_T();
             int sl = voice[vid].playback_engine.mode == SLICE;
             if (sl != slice_mode_was[vid])
             {
@@ -1888,9 +1945,14 @@ static void audio_task(void *pvParams)
             }
             if (sl && slice_n[vid] > 0) slice_bounds(vid);
             else modulatePlaymodeParameters(vid, ctrlData);
+            TH_PART(TH_P_MOD_PM, th_q0);
+            th_q0 = TH_PART_T();
             pitch_cv_update(vid, ctrlData[vid]);
+            TH_PART(TH_P_MOD_PITCH, th_q0);
         }
 
+        TH_PART(TH_P_MOD, th_p0);
+        uint32_t th_m0 = TH_PART_T();
         // do the DSP; the recorder may want a voice on its own (silence while it is off)
         float *tap[2] = {NULL, NULL};
         bool tap_raw[2] = {false, false};
@@ -1906,8 +1968,11 @@ static void audio_task(void *pvParams)
         }
         for (int i = 0; i < 2; i++)
         {
-            if (check_state(i))
+            const int skip = check_state(i);
+            TH_PART(TH_P_MISC, th_m0);
+            if (skip)
             {
+                th_m0 = TH_PART_T();
                 continue;
             }
 
@@ -1915,8 +1980,11 @@ static void audio_task(void *pvParams)
             voice_engine[i]->block(i, ctrlData);
             TH_PART(i ? TH_P_V1_BLOCK : TH_P_V0_BLOCK, th_v0);
             th_v0 = TH_PART_T();
-            process_next_audio_block(float_sum, dly_send, BUF_SZ, i, ctrlData, tap[i], tap_raw[i]);
+            process_next_audio_block(float_sum, dly_send, rev_send,
+                                     effectData.reverb.is_active ? effectData.reverb.send[i] * 0.01f : 0.0f,
+                                     BUF_SZ, i, ctrlData, tap[i], tap_raw[i]);
             TH_PART(i ? TH_P_V1_CHAIN : TH_P_V0_CHAIN, th_v0);    // with its render: subtracted in th_blocktime
+            th_m0 = TH_PART_T();
         }
 
         // update effect parameters
@@ -1934,9 +2002,19 @@ static void audio_task(void *pvParams)
             extInCfg.volume = effectData.extInData.volume * 0.01;
             extInCfg.pan = FixedToFloat_14(effectData.extInData.pan);
             extInCfg.delay_send = effectData.extInData.delay_send * 0.01;
+            // reverb: Clouds' ranges (Time 0.35 to 0.98, low-pass 0.97 bright to 0.6 dark)
+            if (effectData.reverb.is_active && !reverb_was_on) reverb_clear();   // no old tail
+            reverb_was_on = effectData.reverb.is_active;
+            revCfg.level = effectData.reverb.level * 0.01f;
+            revCfg.time = 0.35f + 0.0063f * effectData.reverb.time;
+            revCfg.lp = 0.97f - 0.0037f * effectData.reverb.damping;
+            revCfg.diffusion = 0.35f + 0.004f * effectData.reverb.diffusion;
+            revCfg.input_gain = 0.2f;
+            rev_in_send = effectData.reverb.is_active ? effectData.reverb.in_send * 0.01f : 0.0f;
             //ESP_LOGE("EXTIN", "volume %f, pan %f, delay send %f", extInCfg.volume, extInCfg.pan, extInCfg.delay_send);
         }
 
+        TH_PART(TH_P_MISC, th_m0);
         // process delay modulation from matrix
         th_p0 = TH_PART_T();
         modulateDlyParameters(&delay, delayCfg, ctrlData);
@@ -1947,6 +2025,10 @@ static void audio_task(void *pvParams)
             delay_process(&delay, dly_send, float_sum, BUF_SZ);
         }
         TH_PART(TH_P_DELAY, th_p0);
+        th_p0 = TH_PART_T();
+        if (effectData.reverb.is_active)
+            reverb_process(rev_send, float_sum, BUF_SZ / 2, &revCfg);
+        TH_PART(TH_P_REVERB, th_p0);
         th_p0 = TH_PART_T();
 
         // the editor's slice preview
@@ -2000,7 +2082,7 @@ static void audio_task(void *pvParams)
 // ---- Slice mode (see slice_span) ----
 
 // the voice's playing range: its current slice (audio task)
-static void slice_bounds(int vid)
+IRAM_ATTR static void slice_bounds(int vid)
 {
     int k = slice_cur[vid] < 0 ? 0 : slice_cur[vid];
     taskENTER_CRITICAL(&slice_lock);
@@ -2015,7 +2097,7 @@ static void slice_bounds(int vid)
 
 // the slice a trigger plays: picked by a "Vx Slice" matrix row's CV (0 V: the first,
 // full scale times the amount: the last), else the one after the last played
-static int slice_choose(int vid, const uint16_t *ctrl)
+IRAM_ATTR static int slice_choose(int vid, const uint16_t *ctrl)
 {
     int n = slice_n[vid];
     if (n <= 0) return 0;

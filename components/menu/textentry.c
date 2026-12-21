@@ -1,4 +1,5 @@
 // Text entry with the encoder: see textentry.h
+#include "menutft.h"
 #include <string.h>
 #include <stdio.h>
 #include "tft.h"
@@ -224,6 +225,7 @@ void te_begin(const char *title, const char *allowed, char *buf, int max){
     cur = 0;
 
     window();
+    menuTFTListForget();
     TFT_fillWindow(TFT_BLACK);
     const int fh = TFT_getfontheight();
     Font f = cfont;

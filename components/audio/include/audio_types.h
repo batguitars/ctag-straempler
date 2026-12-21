@@ -193,6 +193,8 @@ typedef struct{
     uint8_t dist_type;
     bool dist_level;
     float dist_step;
+    uint8_t dist_bits;      // Crush: 0 with Drive, else 1 to DIST_BITS_MAX
+    bool dist_snap;         // Crush: the rate a whole fraction of 44.1 kHz, held hard
     bool is_pitch_cv_active;
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
@@ -257,9 +259,21 @@ typedef struct{
     float delay_send;
 } ext_in_cfg_t;
 
+// Effects > Reverb (Clouds' reverb, a send effect); all 0 to 100 but is_active
+typedef struct{
+    bool is_active;
+    uint8_t level;          // the wet signal into the mix
+    uint8_t time;
+    uint8_t damping;
+    uint8_t diffusion;
+    uint8_t send[2];        // the voices' sends (after their pan, as Delay Send)
+    uint8_t in_send;        // External In's
+} reverb_data_t;
+
 typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
+    reverb_data_t reverb;
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)
@@ -292,6 +306,8 @@ typedef struct
     uint16_t dist_drive;    // 0 to DIST_DRIVE_MAX (dist_gain)
     uint8_t dist_type;      // DIST_OFF, _SOFT, ... (distortion.h)
     bool dist_level;        // Keep Level: the drive changes the tone, not the loudness
+    uint8_t dist_bits;      // Crush's Bits: 0 with Drive, else 1 to DIST_BITS_MAX
+    bool dist_snap;         // Crush's Snap
     int16_t playback_speed;  //Range -100/100
     uint8_t delay_send;
     filter_data_t filter;

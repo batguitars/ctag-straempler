@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 #define DELAY_REDUCE_NOISE 1
-#define DELAY_NOISE_THRESHOLD 0.0001
+#define DELAY_NOISE_THRESHOLD 0.0001f
 
 enum delay_mode{
     DELAY_STEREO = 0x00,
@@ -10,7 +10,7 @@ enum delay_mode{
 };
 
 typedef struct{
-    float *bufL, *bufR;
+    float *buf;             // interleaved L/R frames, bufLen of them
     uint32_t bufLen;
     uint32_t pos;
     float sampleRate, msMaxLength, msLength;

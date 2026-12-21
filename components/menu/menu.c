@@ -347,6 +347,7 @@ static void recordChangeValue(int row, int dir){
 }
 
 const rec_cfg_t *menuRecordSettings(void){ return &rec_cfg; }
+const effect_data_t *menuEffectSettings(void){ return &effectData; }
 
 static void slot_changed(void);
 static int rec_then_done;   // the slot (1, 2) the last recording went into, 0: none
@@ -1916,8 +1917,14 @@ static int macro_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// Distortion: Off dims all but Type; Keep Level has no effect on Crush, Bits and Snap only on it
+static void distDim(int vid){
+    const int t = data[vid].dist_type;
+    menuTFTSetDimRows(distortion_menus, t == DIST_OFF ? ~1u : t == DIST_CRUSH ? 1u << 2 : (1u << 3) | (1u << 4));
+}
+
 static int distortion_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL};
+    const int menu_items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0;
     static int vid = 0;
@@ -1927,6 +1934,7 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
+            distDim(vid);
             menuTFTPrintMenu(distortion_menus, &n_distortion_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
             menuTFTPrintDistortionValues(&data[vid], PRINT_ALL);
@@ -1939,15 +1947,24 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, distortion_menus, &n_distortion_menus);
                 break;
             }
-            {   // turned fast, bigger steps (encoderSteps)
+            {   // turned fast, bigger steps (encoderSteps); Crush's Drive is its rate: clockwise
+                // a higher one (less Drive), as clockwise gives more bits
                 const int n = encoderSteps(menu_items[menu_pos]);
+                const bool up = (event == EV_FWD) !=
+                                (menu_items[menu_pos] == SID_DIST && data[vid].dist_type == DIST_CRUSH);
                 for(int i = 0; i < n; i++){
-                    if(event == EV_FWD) incParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
+                    if(up) incParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
                     else decParamValue(&data[vid], menu_items[menu_pos], vid, NULL, matrix, NULL);
                 }
             }
             menuTFTPrintDistortionValues(&data[vid], menu_items[menu_pos]);
-            if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
+            if(menu_pos == 0){          // another type: other rows matter, Drive reads otherwise
+                distDim(vid);
+                for(int r = 1; r < n_distortion_menus; r++) menuTFTPrintRowLabel(distortion_menus, r);
+                menuTFTPrintDistortionValues(&data[vid], SID_DIST);
+                menuTFTPrintVoiceTitle(vid);
+            }
+            if(menu_items[menu_pos] == SID_DIST_SNAP) menuTFTPrintDistortionValues(&data[vid], SID_DIST);
             xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             break;
         case EV_SHORT_PRESS:
@@ -2431,8 +2448,98 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// Effects > Reverb: Clouds' reverb (components/macro_osc/reverb.cc), a send effect
+static void reverbDefaults(reverb_data_t *r){
+    r->is_active = false;
+    r->level = 50;
+    r->time = 50;
+    r->damping = 30;
+    r->diffusion = 70;      // Clouds' 0.625, nearly
+    r->send[0] = r->send[1] = 0;
+    r->in_send = 0;
+}
+
+// row 0 Active, then the values (0 to 100)
+static uint8_t *reverb_value(reverb_data_t *r, int row){
+    switch(row){
+        case 1: return &r->level;
+        case 2: return &r->time;
+        case 3: return &r->damping;
+        case 4: return &r->diffusion;
+        case 5: return &r->send[0];
+        case 6: return &r->send[1];
+        default: return &r->in_send;
+    }
+}
+
+static void reverbPrint(int row){        // row, or PRINT_ALL
+    reverb_data_t *r = &effectData.reverb;
+    for(int i = 0; i < n_reverb_menus; i++){
+        if(row != PRINT_ALL && row != i) continue;
+        char tmp[16];
+        if(i == 0) snprintf(tmp, sizeof(tmp), "%s", r->is_active ? "ON" : "OFF");
+        else snprintf(tmp, sizeof(tmp), "%d %%", *reverb_value(r, i));
+        menuTFTPrintValueAt(i, tmp);
+    }
+}
+
+static void reverbDim(void){             // Off: all but Active grey
+    menuTFTSetDimRows(reverb_menus, effectData.reverb.is_active ? 0 : ~1u);
+}
+
+static int reverb_def_handler(int it_id, int event, void* event_data){
+    static int menu_pos = 0;
+    static int selected = 0;
+    reverb_data_t *r = &effectData.reverb;
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            reverbDim();
+            menuTFTPrintMenu(reverb_menus, &n_reverb_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, reverb_menus, &n_reverb_menus);
+            reverbPrint(PRINT_ALL);
+            menuTFTPrintPageTitle("Reverb");
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : n_reverb_menus - 1)) % n_reverb_menus;
+                menuTFTSelectMenuItem(&menu_pos, selected, reverb_menus, &n_reverb_menus);
+                break;
+            }
+            if(menu_pos == 0){
+                r->is_active = !r->is_active;
+                reverbDim();
+                for(int i = 1; i < n_reverb_menus; i++) menuTFTPrintRowLabel(reverb_menus, i);
+            }else{
+                uint8_t *v = reverb_value(r, menu_pos);
+                const int n = encoderSteps(SID_REVERB) * (event == EV_FWD ? 1 : -1);
+                const int w = *v + n;
+                *v = w < 0 ? 0 : w > 100 ? 100 : w;
+            }
+            reverbPrint(menu_pos);
+            if(menu_pos == 0) menuTFTPrintPageTitle("Reverb");     // row 0's redraw cleared it
+            xQueueOverwrite(eff_queue, &effectData);
+            break;
+        case EV_SHORT_PRESS:
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, reverb_menus, &n_reverb_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, reverb_menus, &n_reverb_menus);
+                break;
+            }
+            return M_EFFECTS;
+        default:
+            break;
+    }
+    return 0;
+}
+
 static int effects_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN};
+    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0; 
     
@@ -3172,6 +3279,8 @@ static void ask(const char *what, const char *name, const char *yes){
 
 // why something was not done, in place of the list until the next action
 static void ask_tell(const char *what, const char *how){
+    menuTFTScrollStop();
+    menuTFTListForget();
     snprintf(ask_text, sizeof(ask_text), "%s", what);
     snprintf(ask_do, sizeof(ask_do), "%s", how);
     ask_open = ask_note = true;
@@ -3312,6 +3421,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                             case M_PRESET_LOAD:
                                 //Load preset from bank
                                 loadParams(cJSON_GetArrayItem(bank, list_pos));
+                                savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
                                 //Display feedback
                                 fb_state = MS_SUCCESS;
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
@@ -3360,6 +3470,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                 fb_state = saveBank(root, current_bank, NO_ACTION) ? MS_SUCCESS : MS_ERROR;
                                 if(fb_state == MS_SUCCESS){     // the one in use now, as after New
                                     snprintf(current_preset_name, sizeof(current_preset_name), "%s", getPresetNameAtIndex(bank, &list_pos));
+                                    savePresetConfig(current_preset_name, current_bank);
                                     settings_saved();
                                     print_current_preset();
                                 }else ask_tell("Not saved", "The card cannot be written");
@@ -3506,6 +3617,9 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                         }
                         snprintf(current_bank, sizeof(current_bank), "%s", bname);
                         loadParams(preset);
+                        // in CONFIG now (it was only on leaving Preset with a long press: left
+                        // otherwise, a restart came back on the old bank, or one since deleted)
+                        savePresetConfig(current_preset_name, current_bank);
                         fb_state = MS_SUCCESS;
                         cJSON_Delete(root);
                         setTimerTopmenuFeedback(250, ui_ev_queue); 
@@ -3625,6 +3739,7 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                             }
                             cJSON_Delete(root);
                             snprintf(current_preset_name, sizeof(current_preset_name), "%.*s", PRESET_NAME_SZ - 1, name);
+                            savePresetConfig(current_preset_name, current_bank);
                             settings_saved();
                             free(buf);
                             root = NULL;
@@ -3774,6 +3889,12 @@ void menuProcessEvent(int ev, void * ev_data){
         web_slot_decoded();
         return;
     }
+    // a turn or press: what scrolled may be gone or redrawn (which starts it again)
+    if(ev == EV_FWD || ev == EV_BWD || ev == EV_SHORT_PRESS || ev == EV_LONG_PRESS) menuTFTScrollStop();
+    // a press may lead anywhere: the next list drawing is whole. (Not other events: a playing
+    // voice sends its position many times a second, which would make every turn redraw the
+    // whole list; whatever clears the menu area makes the list drawn whole anyway.)
+    if(ev == EV_SHORT_PRESS || ev == EV_LONG_PRESS) menuTFTListForget();
     menusys_process_ev(_ms, ev, ev_data);
 }
 
@@ -3827,6 +3948,8 @@ void initParams(){
         data[i].dist_drive = 0;            
         data[i].dist_type = DIST_OFF;
         data[i].dist_level = false;
+        data[i].dist_bits = 0;
+        data[i].dist_snap = false;
         data[i].delay_send = 0;
         data[i].filter.is_active = 0;       //0 = OFF, 1 = ON
         data[i].filter.base = 255;          //DUMMY 0 - 511
@@ -3860,6 +3983,7 @@ void initParams(){
     effectData.extInData.volume = 100;     // percent
     effectData.extInData.pan = 0;         // center
     effectData.extInData.delay_send = 0;   // don't send anything into delay
+    reverbDefaults(&effectData.reverb);
     
 
     //Init Audio-Thread params via. queue
@@ -3972,6 +4096,8 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "dist_type", cJSON_CreateString(itoa(data[i].dist_type, buf, 10)));
         cJSON_AddItemToObject(paramObject, "dist_more", cJSON_CreateString(itoa(data[i].dist_drive > 255 ? data[i].dist_drive - 255 : 0, buf, 10)));
         cJSON_AddItemToObject(paramObject, "dist_level", cJSON_CreateString(itoa(data[i].dist_level, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_bits", cJSON_CreateString(itoa(data[i].dist_bits, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "dist_snap", cJSON_CreateString(itoa(data[i].dist_snap, buf, 10)));
         val = cJSON_CreateString (itoa(data[i].filter.is_active, buf, 10));
         cJSON_AddItemToObject(paramObject, "filter_is_active", val);
         val = cJSON_CreateString (itoa(data[i].filter.base, buf, 10));
@@ -4040,6 +4166,17 @@ cJSON* buildPreset(const char* name){
     cJSON_AddItemToObject(efx, "extin_pan", val);
     val = cJSON_CreateString (itoa(effectData.extInData.delay_send, buf, 10));
     cJSON_AddItemToObject(efx, "extin_delay_send", val);
+
+    //reverb parameters
+    {
+        const reverb_data_t *rv = &effectData.reverb;
+        const struct { const char *key; int v; } rk[] = {
+            {"reverb_is_active", rv->is_active}, {"reverb_level", rv->level}, {"reverb_time", rv->time},
+            {"reverb_damping", rv->damping}, {"reverb_diffusion", rv->diffusion},
+            {"reverb_send_v1", rv->send[0]}, {"reverb_send_v2", rv->send[1]}, {"reverb_send_in", rv->in_send}};
+        for(size_t k = 0; k < sizeof(rk) / sizeof(rk[0]); k++)
+            cJSON_AddItemToObject(efx, rk[k].key, cJSON_CreateString(itoa(rk[k].v, buf, 10)));
+    }
 
     cJSON *modMatrixArray = cJSON_CreateArray();
     cJSON_AddItemToObject(paramData, "modMatrixParameters", modMatrixArray);
@@ -4121,6 +4258,8 @@ void loadParams(cJSON* preset){
         if(data[i].dist_drive > 255) data[i].dist_drive = 255;
         data[i].dist_drive += macroJsonInt(voiceParams, "dist_more", DIST_DRIVE_MAX - 255, 0);
         data[i].dist_level = macroJsonInt(voiceParams, "dist_level", 1, 0);
+        data[i].dist_bits = macroJsonInt(voiceParams, "dist_bits", DIST_BITS_MAX, 0);
+        data[i].dist_snap = macroJsonInt(voiceParams, "dist_snap", 1, 0);
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_is_active");
         data[i].filter.is_active = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_base");
@@ -4186,6 +4325,20 @@ void loadParams(cJSON* preset){
     effectData.extInData.pan = atoi(val->valuestring);
     val = cJSON_GetObjectItemCaseSensitive(paramObject, "extin_delay_send");
     effectData.extInData.delay_send = atoi(val->valuestring);
+
+    //reverb (presets from before it: off, its defaults)
+    {
+        reverb_data_t *rv = &effectData.reverb;
+        reverbDefaults(rv);
+        rv->is_active = macroJsonInt(paramObject, "reverb_is_active", 1, 0);
+        rv->level = macroJsonInt(paramObject, "reverb_level", 100, rv->level);
+        rv->time = macroJsonInt(paramObject, "reverb_time", 100, rv->time);
+        rv->damping = macroJsonInt(paramObject, "reverb_damping", 100, rv->damping);
+        rv->diffusion = macroJsonInt(paramObject, "reverb_diffusion", 100, rv->diffusion);
+        rv->send[0] = macroJsonInt(paramObject, "reverb_send_v1", 100, 0);
+        rv->send[1] = macroJsonInt(paramObject, "reverb_send_v2", 100, 0);
+        rv->in_send = macroJsonInt(paramObject, "reverb_send_in", 100, 0);
+    }
 
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData,"modMatrixParameters");
@@ -4312,6 +4465,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
                 menusys_item_set_default_cb(_ms, M_DELAY, delay_def_handler);
             menusys_new_item(_ms, M_EXTERNAL_IN);
             menusys_item_set_default_cb(_ms, M_EXTERNAL_IN, extin_def_handler);
+            menusys_new_item(_ms, M_REVERB);
+            menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
 
     menusys_new_item(_ms, M_SLOT);
     menusys_item_set_default_cb(_ms, M_SLOT, bank_def_handler);

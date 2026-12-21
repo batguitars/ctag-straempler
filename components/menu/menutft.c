@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "tft.h"
 #include "string_tools.h"
 #include "macro_osc.h"
@@ -18,6 +19,23 @@
 #include "audio_luts.h"
 #include "audio_luts.h"
 #include "list.h"
+
+// the list (print_name_list) on the screen as last drawn, for a turn to redraw only the rows
+// that change; anything else that clears the menu area, and any press, forgets it
+static struct {
+    bool valid;
+    const char *const *names;
+    int count, first, sel, foot;
+    bool title;
+} shown_list;
+
+void menuTFTListForget(void){ shown_list.valid = false; }
+
+static void menu_clear(color_t c){
+    shown_list.valid = false;
+    TFT_fillWindow(c);
+}
+
 #include "freertos/timers.h"
 #include "freertos/task.h"
 #include "strampler_version.h"
@@ -68,7 +86,7 @@ void menuTFTPrintMenu(const char** items, const int* n_items){
     
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     int i;
     _cur_row = 0;
     for(i = 0; i < *n_items; i++){
@@ -82,7 +100,7 @@ void menuTFTPrintMenu(const char** items, const int* n_items){
 void menuTFTPrintMenuH(const char** items, const int* n_items){
     int x = 4, w = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 0;
@@ -96,7 +114,7 @@ void menuTFTPrintMenuH(const char** items, const int* n_items){
 void menuTFTPrintMenuHSpaced(const char** items, const int* n_items){
     int x1 = 0, x2 = 4, w = 0, y = 4;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 0;
@@ -225,7 +243,7 @@ static void about_qr(bool full)
     if (wifiGetIP(ip, sizeof(ip))) snprintf(url, sizeof(url), "http://%s", ip);
     if (!full && strcmp(url, shown) == 0) return;       // once a second: only when it changed
     snprintf(shown, sizeof(shown), "%s", url);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     if (!url[0]) {
@@ -267,7 +285,7 @@ void menuTFTPrintAbout(int page, bool full){
     // the card's figures change rarely and take a moment: read on a new page only
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     if (full) {
-        TFT_fillWindow(TFT_BLACK);
+        menu_clear(TFT_BLACK);
         memset(about_last, 0, sizeof(about_last));
     }
     about_idx = 0;
@@ -341,7 +359,7 @@ void menuTFTPrintVoiceMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     int x = 4;
     _bg = TFT_BLACK;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     int i;
     const int row_h = TFT_getfontheight() + 3;
     _cur_row = 0;
@@ -362,7 +380,7 @@ void menuTFTPrintADSRMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
     _bg = TFT_BLACK;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     int i, x = 4;
     _cur_row = 0;
     _fg = TFT_LIGHTGREY;
@@ -379,7 +397,7 @@ void menuTFTPrintPlaymodeMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width, _height);
     
     _bg = TFT_BLACK;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     int i, x = 4;
     _cur_row = 0;
     _fg = TFT_LIGHTGREY;
@@ -397,7 +415,7 @@ void menuTFTPrintMatrixMenu(){
 
     
     _bg = TFT_BLACK;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     int x_inc = _width/3;
     int w = 0;
     int x = 0;
@@ -409,7 +427,7 @@ void menuTFTPrintMatrixMenu(){
     for(int i = 0; i < n_cv_matrix_items; i++){
         w = TFT_getStringWidth((char*)cv_matrix_items[i]);
         TFT_setclipwin(x,TFT_getfontheight()+9, x + x_inc, _height);
-        //TFT_fillWindow(TFT_RED);
+        //menu_clear(TFT_RED);
         TFT_print((char *)cv_matrix_items[i], CENTER, 4);
         x+= x_inc;
         TFT_resetclipwin();
@@ -447,7 +465,7 @@ void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
     if(_bbox_list != NULL) list_free(_bbox_list);
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _bg = TFT_BLACK;
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     char s[64];
     int i, x = 4;
     _cur_el = activeSlot - 1;
@@ -501,7 +519,7 @@ void menuTFTPrintSettings(const cJSON *data){
 void menuTFTPrintUserFileMenu(){
     int x = 0, w = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 3;
@@ -536,7 +554,7 @@ void menuTFTPrintPresetLayout(){
 
 void menuTFTPrintPresetList(cJSON* bank, print_ids_t action){
     TFT_setclipwin(0, 3* TFT_getfontheight() + 32, _width-1, _height);
-    if(action == PRINT_CLEAR) TFT_fillWindow(TFT_BLACK);
+    if(action == PRINT_CLEAR) menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 3;
@@ -574,7 +592,7 @@ void menuTFTPrintPresetList(cJSON* bank, print_ids_t action){
 
 void menuTFTPrintBankList(list_t* list, print_ids_t action){
     TFT_setclipwin(0, 3* TFT_getfontheight() + 32, _width-1, _height);
-    if(action == PRINT_CLEAR) TFT_fillWindow(TFT_BLACK);
+    if(action == PRINT_CLEAR) menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 3;
@@ -811,6 +829,91 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected){
 
 //Print parameter values
 //-------------------------------------------------------------------------------------------------------
+// one line: its place cleared up to x_end, then the text. Line by line, as a list moves, this
+// is a blink of a few ms each; clearing the whole area first and drawing every row after it
+// shows as a flash. (Drawing over the old text leaves bits of it: the font fills only each
+// character's own box.)
+static void print_over(const char *text, int x, int y, int x_end){
+    TFT_fillRect(x, y, x_end - x, TFT_getfontheight(), _bg);
+    TFT_print((char *)text, x, y);
+}
+
+// ---- long lines scroll: a line too long for its place is shown cut (fit_text) and, while it
+// stays on the screen, moves a character at a time to its end and starts again. Any turn or
+// press stops them all (menuTFTScrollStop); a page that redraws such a line starts it again.
+#define SCROLLERS 6
+#define SCROLL_STEP_US 200000       // a character
+#define SCROLL_HOLD_US 1200000      // at the start and the end
+typedef struct {
+    bool on;
+    char text[100];
+    int x1, y1, w, h;               // its box on the screen
+    color_t fg, bg;
+    int k;                          // the characters left out at the start
+    int64_t next;
+} scroller_t;
+static scroller_t scrollers[SCROLLERS];
+
+// prints text from character k on, cut to the box (no ".."), the box cleared first
+static void scroll_draw(scroller_t *s){
+    const dispWin_t keep = dispWin;
+    const color_t fg = _fg, bg = _bg;
+    TFT_setclipwin(s->x1, s->y1, s->x1 + s->w - 1, s->y1 + s->h - 1);
+    _fg = s->fg;
+    _bg = s->bg;
+    print_over(s->text + s->k, 0, 0, s->w);
+    dispWin = keep;
+    _fg = fg;
+    _bg = bg;
+}
+
+// slot's line: text at x, y (in the clip window now set), w pixels wide; nothing if it fits
+static void scroll_add(int slot, const char *text, int x, int y, int w){
+    scroller_t *s = &scrollers[slot];
+    if(s->on && strcmp(s->text, text) == 0 && s->x1 == dispWin.x1 + x && s->y1 == dispWin.y1 + y && s->w == w){
+        if(s->k) scroll_draw(s);        // drawn again (cut) by its page: where it had got to
+        return;
+    }
+    s->on = false;
+    if(TFT_getStringWidth((char *)text) <= w) return;
+    snprintf(s->text, sizeof(s->text), "%s", text);
+    s->x1 = dispWin.x1 + x;
+    s->y1 = dispWin.y1 + y;
+    s->w = w;
+    s->h = TFT_getfontheight();
+    s->fg = _fg;
+    s->bg = _bg;
+    s->k = 0;
+    s->next = esp_timer_get_time() + SCROLL_HOLD_US;
+    s->on = true;
+}
+
+void menuTFTScrollStop(void){
+    for(int i = 0; i < SCROLLERS; i++) scrollers[i].on = false;
+}
+
+bool menuTFTScrolling(void){
+    for(int i = 0; i < SCROLLERS; i++) if(scrollers[i].on) return true;
+    return false;
+}
+
+void menuTFTScrollTick(void){
+    const int64_t now = esp_timer_get_time();
+    for(int i = 0; i < SCROLLERS; i++){
+        scroller_t *s = &scrollers[i];
+        if(!s->on || now < s->next) continue;
+        if(TFT_getStringWidth(s->text + s->k) <= s->w){         // at the end: from the start again
+            s->k = 0;
+            s->next = now + SCROLL_HOLD_US;
+        }else{
+            s->k++;
+            while(((unsigned char)s->text[s->k] & 0xC0) == 0x80) s->k++;   // (a whole UTF-8 character)
+            s->next = now + (TFT_getStringWidth(s->text + s->k) <= s->w ? SCROLL_HOLD_US : SCROLL_STEP_US);
+        }
+        scroll_draw(s);
+    }
+}
+
 // text cut to w pixels, ".." at a cut end
 static void fit_text(char *s, int w){
     if(TFT_getStringWidth(s) <= w) return;
@@ -1006,18 +1109,35 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
     _fg = TFT_LIGHTGREY;
 }
 
+// a page's value at row (in the right half), its old value cleared
+void menuTFTPrintValueAt(int row, const char *text){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_LIGHTGREY;
+    menuTFTFlush(row, &_bg);
+    TFT_print((char *)text, _width / 2, 3 + (TFT_getfontheight() + 3) * row);
+}
+
 // Voice > Distortion: one value, or PRINT_ALL
 void menuTFTPrintDistortionValues(param_data_t* data, int r){
-    const int items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL};
+    const int items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
     char tmp[16];
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    for(int i = 0; i < 3; i++){
+    for(int i = 0; i < 5; i++){
         if(r != PRINT_ALL && r != items[i]) continue;
         if(i == 0) snprintf(tmp, sizeof(tmp), "%s", dist_items[data->dist_type < DIST_TYPES ? data->dist_type : 0]);
+        else if(i == 1 && data->dist_type == DIST_CRUSH){      // Crush: Drive is its sample rate
+            const float hz = dist_crush_rate(data->dist_drive, data->dist_snap);
+            if(hz >= 1000.0f) snprintf(tmp, sizeof(tmp), "%.*f kHz", hz >= 9995.0f ? 1 : 2, hz / 1000.0f);
+            else snprintf(tmp, sizeof(tmp), "%.0f Hz", hz);
+        }
         else if(i == 1) snprintf(tmp, sizeof(tmp), "%.2f", dist_gain(data->dist_drive));
-        else snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_level]);
+        else if(i == 2) snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_level]);
+        else if(i == 3 && data->dist_bits == 0) snprintf(tmp, sizeof(tmp), "with Drive");
+        else if(i == 3) snprintf(tmp, sizeof(tmp), "%d", data->dist_bits);
+        else snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_snap]);
         if(r != PRINT_ALL) menuTFTFlush(i, &_bg);
         TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * i);
     }
@@ -1629,6 +1749,7 @@ static void print_play_label(int v, const char *text){
 static void print_macro_label(int v, int model){
     char buf[64];
     snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC], macro_osc_model_name(model));
+    scrollers[4 + v].on = false;
     print_play_label(v, buf);
     playViewSetMacro(v, macro_osc_model_name(model));
 }
@@ -1641,16 +1762,20 @@ static void print_sample_label(int v, int mode){
     playViewName(v, name, PLAYVIEW_NAME_SZ);
     if(!name[0]){                       // not known (yet), or no sound
         char buf[32];
+        scrollers[4 + v].on = false;
         snprintf(buf, sizeof(buf), "Mode: %s", m);
         print_play_label(v, buf);
         return;
     }
     const int mx = _width - 9 - TFT_getStringWidth((char *)m);     // ends where the panel does
+    char whole[PLAYVIEW_NAME_SZ + 2];
+    snprintf(whole, sizeof(whole), "%s", name);
     fit_text(name, mx - 12 - x);
     print_play_label(v, name);
     _fg = TFT_LIGHTGREY;
     TFT_print((char *)m, mx, playViewLabelY(v));
     _fg = TFT_WHITE;
+    scroll_add(4 + v, whole, x, playViewLabelY(v), mx - 12 - x);     // (drawn again where it had got to)
 }
 
 // a voice's sound changed while the play screen shows
@@ -1802,7 +1927,7 @@ static char *descStr(const cJSON *desc, const char *key){
 
 void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     char buf[64];
     _cur_el = 0;
     _cur_row = 0;
@@ -1844,7 +1969,7 @@ void menuTFTPrintDecoding(){
     _cur_row = 0;
     _bbox_list = list_create();
     _bg = (color_t){ 32, 32, 32 };
-    TFT_fillWindow(_bg);
+    menu_clear(_bg);
     TFT_print("MP3 file to raw samples:", 3, 4);
 }
 
@@ -1927,7 +2052,7 @@ void menuTFTClearListItem(int* activeSlot){
 // lines after the first are grey
 void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3){
     TFT_setclipwin(0, TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 3;
@@ -1948,7 +2073,7 @@ void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3
 // use menuTFTHighlightNextEl/PrevEl to move. Returns the number of rows shown.
 int menuTFTPrintSearchResults(list_t *results){
     TFT_setclipwin(0, TFT_getfontheight()+9, _width-1, _height);
-    TFT_fillWindow(TFT_BLACK);
+    menu_clear(TFT_BLACK);
     if(_bbox_list != NULL) list_free(_bbox_list);
     _bbox_list = list_create();
     _cur_el = -1;
@@ -2032,33 +2157,75 @@ void menuTFTPrintRecordStatus(int first_row, const char *text, int error){
 
 // a list of names with the selected one framed; scrolls so the selection stays visible.
 // title: the first row (NULL: none)
+static void print_name_row(const char *const *names, int i, int y, int sel, int rh){
+    char name[98];
+    snprintf(name, sizeof(name) - 2, "%s", names[i]);
+    _fg = TFT_WHITE;
+    _bg = TFT_BLACK;
+    TFT_drawRect(2, y - 2, _width - 6, rh + 1, i == sel ? TFT_CYAN : TFT_BLACK);
+    if(i == sel) scroll_add(0, name, 6, y, _width - 16);
+    fit_text(name, _width - 16);
+    print_over(name, 6, y, _width - 5);
+}
+
 static void print_name_list(const char *title, const char *const *names, int count, int sel, int foot){
+    menuTFTScrollStop();
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
-    TFT_fillWindow(TFT_BLACK);
     const int rh = TFT_getfontheight() + 3;
     int y = 3;
     _bg = TFT_BLACK;
-    if(title){
-        _fg = TFT_LIGHTGREY;
-        TFT_print((char *)title, 4, y);
-        y += rh + 2;
-    }
+    const int ty = y;
+    if(title) y += rh + 2;
+    const int top = y;
     int rows = (_height - (TFT_getfontheight() + 9) - y - foot) / rh;
     int first = sel - rows / 2;
     if(first > count - rows) first = count - rows;
     if(first < 0) first = 0;
-    for(int i = first; i < count && i < first + rows; i++, y += rh){
-        _fg = TFT_WHITE;
-        char name[98];
-        snprintf(name, sizeof(name) - 2, "%s", names[i]);
-        fit_text(name, _width - 16);
-        TFT_print(name, 6, y);
-        if(i == sel) TFT_drawRect(2, y - 2, _width - 6, rh + 1, TFT_CYAN);
+    const bool same = shown_list.valid && shown_list.names == names && shown_list.count == count &&
+                      shown_list.foot == foot && shown_list.title == (title != NULL) && count > 0;
+    // the same list moved on: each row drawn over its old one (clearing the area first flashes)
+    if(same && shown_list.first != first){
+        if(title){
+            _fg = TFT_LIGHTGREY;
+            print_over(title, 4, ty, _width);
+        }
+        for(int i = first; i < count && i < first + rows; i++, y += rh)
+            print_name_row(names, i, y, sel, rh);
+        shown_list.first = first;
+        shown_list.sel = sel;
+        return;
     }
+    // a turn within the rows shown: the title, the row left and the row now selected
+    if(same && shown_list.first == first){
+        if(title){
+            _fg = TFT_LIGHTGREY;
+            print_over(title, 4, ty, _width);
+        }
+        const int old = shown_list.sel;
+        if(old != sel && old >= first && old < first + rows && old < count)
+            print_name_row(names, old, top + (old - first) * rh, sel, rh);
+        print_name_row(names, sel, top + (sel - first) * rh, sel, rh);
+        shown_list.sel = sel;
+        return;
+    }
+    menu_clear(TFT_BLACK);
+    if(title){
+        _fg = TFT_LIGHTGREY;
+        TFT_print((char *)title, 4, ty);
+    }
+    for(int i = first; i < count && i < first + rows; i++, y += rh)
+        print_name_row(names, i, y, sel, rh);
     if(count == 0){
         _fg = TFT_LIGHTGREY;
         TFT_print("(empty)", 6, y);
     }
+    shown_list.valid = true;
+    shown_list.names = names;
+    shown_list.count = count;
+    shown_list.first = first;
+    shown_list.sel = sel;
+    shown_list.foot = foot;
+    shown_list.title = title != NULL;
 }
 
 void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel){
@@ -2070,12 +2237,15 @@ void menuTFTPrintNameListInfo(const char *title, const char *const *names, int c
     print_name_list(title, names, count, sel, 3 * rh + 6);
     TFT_drawFastHLine(0, top - 3, _width, TFT_DARKGREY);
     _fg = TFT_LIGHTGREY;
+    _bg = TFT_BLACK;
     for(int i = 0; i < 3; i++){
         char s[98];
         snprintf(s, sizeof(s) - 2, "%s", info[i]);
         cleanString(s);
+        scroll_add(1 + i, s, 4, top + i * rh, _width - 10);
         fit_text(s, _width - 10);
-        TFT_print(s, 4, top + i * rh);
+        if(s[0]) print_over(s, 4, top + i * rh, _width);
+        else TFT_fillRect(0, top + i * rh, _width, TFT_getfontheight(), TFT_BLACK);
     }
     _fg = TFT_WHITE;
 }
@@ -2170,7 +2340,7 @@ void menuTFTWaveColumn(int col, const int16_t *mins, const int16_t *maxs, int cu
 void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs, int cursor, int full){
     if(full){
         TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
-        TFT_fillWindow(TFT_BLACK);
+        menu_clear(TFT_BLACK);
         _bg = TFT_BLACK;
         _fg = TFT_LIGHTGREY;
         TFT_print((char *)name, 4, 3);

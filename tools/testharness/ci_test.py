@@ -670,9 +670,13 @@ def main():
                 med([w[4] for w in rows]), med([w[5] for w in rows]))
 
     def near(v, want, tol=0.03):
-        # pitches are counted zero crossings: a window of exactly 50 cycles of 1000 Hz holds 49
-        # or 50 by where it starts (980 or 1000 Hz), so they are compared within 3 % too
         return abs(v - want) <= tol * want
+
+    def near_hz(v, want):
+        # pitches are counted zero crossings per 50 ms window: a window holds one fewer by
+        # where it starts (22 or 21 of 440 Hz: 440 or 420 Hz; 50 or 49 of 1000 Hz), so a
+        # pitch is near within one crossing a window (20 Hz) or 3 %
+        return abs(v - want) <= max(0.03 * want, 20.5)
 
     # Main (on Play) -> long: Play -> Effects -> External In; "EXTIN Active" selected and on
     EXTIN_ON = "press fwd:2 press fwd:1 press press fwd:1 press"
@@ -692,7 +696,7 @@ def main():
     if len(a) == 4:
         off, on, vol, pan = (level(x) for x in a)
         check(off[0] == 0 and off[1] == 0, f"External In off: silence (RMS {off[0]}, {off[1]})")
-        check(near(on[0], rms) and near(on[1], rms) and near(on[2], 440) and near(on[3], 1000),
+        check(near(on[0], rms) and near(on[1], rms) and near_hz(on[2], 440) and near_hz(on[3], 1000),
               f"on: the input at unity gain (RMS {on[0]}, {on[1]}; {rms:.0f} expected), "
               f"440 Hz left, 1000 Hz right ({on[2]}, {on[3]})")
         check(near(vol[0], rms / 2) and near(vol[1], rms / 2),
@@ -753,7 +757,7 @@ def main():
     a = r.audio()
     if a and sounds(a[0]):
         pl = level(a[0])
-        check(near(pl[2], 440) and near(pl[3], 1000), f"slot 1 plays the recording: 440 Hz left, 1000 Hz right ({pl[2]}, {pl[3]})")
+        check(near_hz(pl[2], 440) and near_hz(pl[3], 1000), f"slot 1 plays the recording: 440 Hz left, 1000 Hz right ({pl[2]}, {pl[3]})")
     else:
         check(False, "slot 1 plays the recording")
 
@@ -915,7 +919,7 @@ def main():
         a = r.audio()
         if a:
             pl = level(a[0])
-            check(near(pl[0], rms) and near(pl[1], rms) and near(pl[2], 440) and near(pl[3], 1000),
+            check(near(pl[0], rms) and near(pl[1], rms) and near_hz(pl[2], 440) and near_hz(pl[3], 1000),
                   f"the slice sounds at the output, unchanged: RMS {pl[0]}, {pl[1]} ({rms:.0f}); "
                   f"{pl[2]} Hz, {pl[3]} Hz (440, 1000)")
         else:
@@ -1235,7 +1239,7 @@ def main():
     if len(a) == 6:
         lv = [level(x) for x in a]
         silent = lambda v: v[0] == 0 and v[1] == 0
-        tone_ok = lambda v: near(v[0], rms) and near(v[1], rms) and near(v[2], 440) and near(v[3], 1000)
+        tone_ok = lambda v: near(v[0], rms) and near(v[1], rms) and near_hz(v[2], 440) and near_hz(v[3], 1000)
         check(silent(lv[0]) and mon[0] is False, f"Monitor off: silence ({lv[0][:2]})")
         check(tone_ok(lv[1]) and mon[1] is True,
               f"Monitor on: the input at unity, 440 Hz left, 1000 Hz right ({lv[1]})")
@@ -2382,11 +2386,13 @@ def main():
     load_bank("ZFULL")
     full = said("long idle long idle tab:preset idle press idle fwd:2 press idle")
     page = last("").get("menu_name")
-    load_bank("DEFAULT")
+    load_bank("default")        # (the list shows the bank's name in lower case)
+    bank_after = last("").get("bank")
     for n in files:
         r.do(f"rm:/BANKS/{n}.JSN")
     r.do("long idle long idle")
     r.finish()
+    check(bank_after == "default", f"the default bank back in use before the test banks go ({bank_after!r})")
     check(empty == "The bank has no presets" and bad == "The bank cannot be read",
           f"Banks > Load of an empty or damaged bank says why ({empty!r}, {bad!r})")
     check(still == before, f"and the preset in use stays ({before!r} -> {still!r})")
@@ -2468,6 +2474,96 @@ def main():
           f"({len(Lp)} frames, first 10 ms RMS {rms_of(Lp[:441]):.0f})")
     check(then.get("state") == "done" and len(slots_later) > 1 and slots_later[1] == then.get("name"),
           f"Then Slot 2: {then.get('name')} is in slot 2 ({slots_later})")
+
+    print("== 34: Crush: Bits, Snap (whole samples held hard), its steps smoothed without Snap; presets")
+    r = Run(sim, img, "34-crush")
+    r.do("wait:4000 idle")
+    web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_crush"})      # 440 Hz, 0.24 of full scale
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_crush")
+    r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset
+
+    def dist_row(row, turn):
+        return (f"tab:play idle press idle fwd:7 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle "
+                "long idle long idle long idle")
+    # Crush; Drive step 191: 4.00, so Snap holds every value 4 samples (11.025 kHz); Bits 4 (the
+    # tone's peak, 0.24, in steps of 1/8: five values)
+    # (for Crush clockwise is cleaner: a higher rate, more bits; so both are turned back here)
+    r.do(dist_row(0, "fwd:4") + " " + dist_row(1, "bwd:191") + " " + dist_row(3, "bwd:13") + " " + dist_row(4, "fwd:1"))
+    vs = (last("").get("voice_settings") or [{}])[0]
+    ok_set = [rec_set("source", "voice 1"), rec_set("start", "play"), rec_set("then_slot", 0), rec_set("max_s", 5)]
+    snap, _ = record("wait:5500")
+    r.do("tab:preset idle press idle fwd:2 press idle type:9 key:save idle wait:800 long idle long idle")   # New: "9"
+    r.do(dist_row(4, "fwd:1"))                                  # Snap off
+    smooth, _ = record("wait:5500")
+    r.do(dist_row(0, "bwd:9"))                                  # Off again
+    ok_set.append(rec_set("source", "input"))
+    r.do("long idle long idle")
+    r.finish()
+    d = export(sim, img, "card-34")
+
+    def runs(x):
+        out, n = [], 1
+        for a, b in zip(x, x[1:]):
+            if a == b:
+                n += 1
+            else:
+                out.append(n)
+                n = 1
+        return out
+    Ls, _ = audio_of(snap)
+    Lm, _ = audio_of(smooth)
+    mid_s, mid_m = Ls[44100:88200], Lm[44100:88200]
+    rs = runs(mid_s)[1:-1]
+    check(vs.get("dist_type") == 4 and vs.get("dist_bits") == 4 and vs.get("dist_snap") is True and vs.get("drive") == 191
+          and all(ok_set), f"Crush, Drive step 191, Bits 4, Snap on, recording voice 1 ({vs}, {ok_set})")
+    check(len(mid_s) > 0 and len(set(mid_s)) <= 5 and rms_of(mid_s) > 1000,
+          f"Bits 4: five values at most for this tone ({sorted(set(mid_s))[:8]})")
+    check(len(rs) > 100 and sum(1 for n in rs if n % 4 == 0) >= 0.98 * len(rs),
+          f"Snap: each value held a whole 4 samples ({sum(1 for n in rs if n % 4 == 0)} of {len(rs)} runs)")
+    check(len(mid_m) > 0 and len(set(mid_m)) > 20 and rms_of(mid_m) > 1000,
+          f"without Snap the steps are smoothed (values between the five: {len(set(mid_m))} different)")
+    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
+                if re.search(rb'"dist_bits":\s*"4"', open(os.path.join(dd, f), "rb").read())), None)
+    text = open(pre).read() if pre else ""
+    check(pre is not None and re.search(r'"dist_snap":\s*"1"', text) is not None,
+          "a preset keeps Bits and Snap")
+
+    print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets")
+    r = Run(sim, img, "35-reverb")
+    r.do("wait:4000 idle")
+    web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": "ci_rev"})       # a 0.3 s note
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_rev")
+    RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
+    r.do(RESET)
+    REV = "tab:play idle fwd:2 press idle fwd:2 press idle"     # Effects > Reverb, row 0 Active
+    BACK = "long idle long idle long idle"
+
+    def note():
+        """the left channel's RMS per window (50 ms) from a 300 ms gate"""
+        res = r.do("rec:1500 gate:1=300 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        return [x[1] for x in rows]
+    dry = note()
+    r.do(f"{REV} press fwd:1 press idle fwd:5 press fwd:100 press idle {BACK}")    # Active, V1 Send 100 %
+    def reverb_state():
+        res = r.do("state")
+        return ((res.states[-1] if res and res.states else {}).get("reverb") or {})
+    rv = reverb_state()
+    wet = note()
+    r.do("tab:preset idle press idle fwd:2 press idle type:7 key:save idle wait:800 long idle long idle")  # New: "7" ("8" is phase 29's)
+    r.do(RESET)
+    rv_reset = reverb_state()
+    r.finish()
+    d = export(sim, img, "card-35")
+    tail = lambda w: sorted(w[9:20])[5] if len(w) >= 20 else -1     # 150 to 700 ms after the note
+    check(rv.get("active") is True and rv.get("send_v1") == 100, f"the Reverb page: Active, V1 Send 100 % ({rv})")
+    check(max(dry[:6], default=0) > 1000 and tail(dry) == 0, f"without it the note stops ({dry[:12]})")
+    check(tail(wet) > 300, f"with it a tail follows the note (median RMS {tail(wet)}: {[round(v) for v in wet[:20]]})")
+    check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
+    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
+                if re.search(rb'"reverb_send_v1":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
+    text = open(pre).read() if pre else ""
+    check(pre is not None and re.search(r'"reverb_is_active":\s*"1"', text) is not None, "a preset keeps the reverb")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

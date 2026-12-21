@@ -1,3 +1,4 @@
+#include "esp_attr.h"
 #include <stdio.h>
 #include "cv_cal.h"
 #include "cJSON.h"
@@ -17,7 +18,7 @@ void cv_cal_defaults(cv_cal_t *c)
     }
 }
 
-float cv_volts(int ch, uint16_t reading)
+IRAM_ATTR float cv_volts(int ch, uint16_t reading)
 {
     if (ch < 0 || ch >= CV_CAL_JACKS || cv_cal.counts_per_volt[ch] <= 0.0f) return 0.0f;
     return ((float)reading - cv_cal.zero[ch]) / cv_cal.counts_per_volt[ch];

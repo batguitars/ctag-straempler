@@ -35,6 +35,10 @@ void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_right);
 void process_fade(voice_t* voice, float* buffer, int buffer_size);
 
 float fade(fade_t* fade);
+// as fade() for up to n samples, stopping after the one at which it reaches OFF: how many
+int fade_block(fade_t* fade, float* g, int n);
+// as get_next_eg_val for n samples: the envelope's values
+void adsr_block(adsr_t* adsr, float* g, int n);
 
 void process_fade_state(voice_t* voice, int ev);
 

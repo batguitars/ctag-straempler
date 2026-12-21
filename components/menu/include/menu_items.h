@@ -33,6 +33,8 @@ extern const int n_voice_menus;
 
 extern const char* externel_in_menus[];
 extern const int n_externel_in_menus;
+extern const char* reverb_menus[];
+extern const int n_reverb_menus;
 
 extern const char* macro_menus[];
 extern const int n_macro_menus;

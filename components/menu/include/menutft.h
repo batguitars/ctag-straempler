@@ -49,7 +49,8 @@ void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
 // a list with up to three lines about the selected entry below it
 void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]);
-void menuTFTPrintPageTitle(const char *title);  // the same for Delay and External In
+void menuTFTPrintPageTitle(const char *title);
+void menuTFTPrintValueAt(int row, const char *text);   // a page's value at row  // the same for Delay and External In
 void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at the right of its first row
 void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
@@ -106,4 +107,9 @@ int menuTFTPrintSearchResults(list_t *results);
 
 // rows of an item list that have no effect now: drawn dim, still selectable (bit n: row n)
 void menuTFTSetDimRows(const char **items, uint32_t rows);
+// long lines that do not fit scroll while they show; a turn or press stops them
+void menuTFTScrollStop(void);
+void menuTFTListForget(void);      // the next list drawing draws it whole
+bool menuTFTScrolling(void);
+void menuTFTScrollTick(void);       // the UI task, every 50 ms or so while menuTFTScrolling()
 void menuTFTPrintRowLabel(const char **items, int row);

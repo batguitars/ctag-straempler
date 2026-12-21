@@ -128,6 +128,9 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "pan", p->pan);
         cJSON_AddNumberToObject(o, "playback_speed", p->playback_speed);
         cJSON_AddNumberToObject(o, "drive", p->dist_drive);
+        cJSON_AddNumberToObject(o, "dist_type", p->dist_type);
+        cJSON_AddNumberToObject(o, "dist_bits", p->dist_bits);
+        cJSON_AddBoolToObject(o, "dist_snap", p->dist_snap);
         cJSON_AddNumberToObject(o, "filter_base", p->filter.base);
         cJSON_AddItemToArray(vs, o);
     }
@@ -339,6 +342,19 @@ char *th_state_json(void)
         cJSON_AddStringToObject(rec, "start", (unsigned)rc->start < REC_START_COUNT ? starts[rc->start] : "?");
         cJSON_AddNumberToObject(rec, "max_s", rc->max_s);
         cJSON_AddNumberToObject(rec, "then_slot", rc->then_slot);
+    }
+
+    {   /* Effects > Reverb */
+        const reverb_data_t *rv = &menuEffectSettings()->reverb;
+        cJSON *o = cJSON_AddObjectToObject(root, "reverb");
+        cJSON_AddBoolToObject(o, "active", rv->is_active);
+        cJSON_AddNumberToObject(o, "level", rv->level);
+        cJSON_AddNumberToObject(o, "time", rv->time);
+        cJSON_AddNumberToObject(o, "damping", rv->damping);
+        cJSON_AddNumberToObject(o, "diffusion", rv->diffusion);
+        cJSON_AddNumberToObject(o, "send_v1", rv->send[0]);
+        cJSON_AddNumberToObject(o, "send_v2", rv->send[1]);
+        cJSON_AddNumberToObject(o, "send_in", rv->in_send);
     }
 
     cJSON *info = cJSON_AddObjectToObject(root, "info");

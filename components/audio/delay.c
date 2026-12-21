@@ -8,50 +8,56 @@
 #include "esp_attr.h"
 
 
+// The delay line: one buffer of interleaved L/R frames (PSRAM). The read tap is tapOffset frames
+// ahead of the write position (so the delay is bufLen - tapOffset frames). Per frame one read and
+// one write of the buffer, no division (2026-12: it was three '%' per frame, two buffers each
+// written twice, and double-precision compares: the noise threshold was a double).
+
+static uint32_t tap_offset(const delay_t *delay, float f)
+{
+    if (!(f > 0.0f)) return 0;
+    uint32_t t = (uint32_t)f;
+    return t > delay->bufLen ? delay->bufLen : t;
+}
+
 void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg_t cfg){
     delay->msMaxLength = msMaxLength;
     delay->msLength = cfg.msLength;
     delay->sampleRate = sampleRate;
-    delay->tapOffset = (uint32_t)(sampleRate * (msMaxLength - cfg.msLength) / 1000.0);
-    delay->fTapOffset = delay->tapOffset;
     delay->feedback = cfg.feedback;
     delay->pan = cfg.pan;
     delay->volume = cfg.volume;
     delay->pos = 0;
     delay->mode = cfg.mode;
 
-    delay->bufLen = ceilf(sampleRate * msMaxLength/1000.0);
-    delay->bufL = heap_caps_calloc(delay->bufLen, sizeof(float), MALLOC_CAP_SPIRAM); // mono
-    if(delay->bufL == NULL){
-        ESP_LOGE("DELAY", "Could not allocate memory --> delay buffer!");
-    }
-    delay->bufR = heap_caps_calloc(delay->bufLen, sizeof(float), MALLOC_CAP_SPIRAM); // mono
-    if(delay->bufR == NULL){
+    delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f);
+    delay->fTapOffset = sampleRate * (msMaxLength - cfg.msLength) / 1000.0f;
+    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
+    delay->buf = heap_caps_calloc(delay->bufLen, 2 * sizeof(float), MALLOC_CAP_SPIRAM);
+    if(delay->buf == NULL){
         ESP_LOGE("DELAY", "Could not allocate memory --> delay buffer!");
     }
 }
 
 void delay_free(delay_t *delay){
-    free(delay->bufL);
-    free(delay->bufR);
+    free(delay->buf);
+    delay->buf = NULL;
 }
 
 void delay_set_params_smooth(delay_t *delay, delay_cfg_t cfg){
     delay->msLength = cfg.msLength;
-    //if(delay->msLength > delay->msMaxLength) delay->msLength = delay->msMaxLength;
-    delay->fTapOffset = 0.995 * delay->fTapOffset + 0.005 * (delay->msMaxLength - delay->msLength) * delay->sampleRate / 1000.0;
-    delay->tapOffset = (uint32_t) delay->fTapOffset;
-    delay->feedback = 0.8 * delay->feedback + 0.2 * cfg.feedback;
-    delay->pan = 0.8 * delay->pan + 0.2 * cfg.pan;
-    delay->volume = 0.8 * delay->volume + 0.2 * cfg.volume;
+    delay->fTapOffset = 0.995f * delay->fTapOffset + 0.005f * (delay->msMaxLength - delay->msLength) * delay->sampleRate * 0.001f;
+    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
+    delay->feedback = 0.8f * delay->feedback + 0.2f * cfg.feedback;
+    delay->pan = 0.8f * delay->pan + 0.2f * cfg.pan;
+    delay->volume = 0.8f * delay->volume + 0.2f * cfg.volume;
     delay->mode = cfg.mode;
 }
 
 void delay_set_params(delay_t *delay, delay_cfg_t cfg){
     delay->msLength = cfg.msLength;
-    //if(delay->msLength > delay->msMaxLength) delay->msLength = delay->msMaxLength;
-    delay->fTapOffset = (delay->msMaxLength - delay->msLength) * delay->sampleRate / 1000.0;
-    delay->tapOffset = (uint32_t) delay->fTapOffset;
+    delay->fTapOffset = (delay->msMaxLength - delay->msLength) * delay->sampleRate * 0.001f;
+    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
     delay->feedback = cfg.feedback;
     delay->pan = cfg.pan;
     delay->volume = cfg.volume;
@@ -59,49 +65,35 @@ void delay_set_params(delay_t *delay, delay_cfg_t cfg){
 }
 
 void delay_clear(delay_t *delay){
-    memset(delay->bufL, delay->bufLen, sizeof(float));
-    memset(delay->bufR, delay->bufLen, sizeof(float));
+    if (delay->buf) memset(delay->buf, 0, delay->bufLen * 2 * sizeof(float));
 }
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
-    float tempL, tempR;
-    float pan = 2.0 * delay->pan;
-    float negPan = 2.0 * (1.0 - delay->pan);
-    for(uint32_t i=0; i<bufLen/2; i++){
-        uint32_t pos;
-
-        // read
-        pos = (delay->pos + delay->tapOffset) % delay->bufLen;
-        tempL = delay->bufL[pos];
-        pos = (delay->pos + delay->tapOffset) % delay->bufLen;
-        tempR = delay->bufR[pos];
-
-        // write
-        pos = delay->pos;
-        if(delay->mode == DELAY_PINGPONG){
-            delay->bufL[pos] = tempR * delay->feedback;
-            delay->bufR[pos] = tempL * delay->feedback;
-        }else{
-            delay->bufL[pos] = tempL * delay->feedback;
-            delay->bufR[pos] = tempR * delay->feedback;
-        }
-        delay->bufL[pos] += (bufIn[i*2] + bufIn[i*2 + 1]) * negPan;
-        delay->bufR[pos] += (bufIn[i*2] + bufIn[i*2 + 1]) * pan;
-
-
+    float *const buf = delay->buf;
+    if (buf == NULL) return;
+    const uint32_t len = delay->bufLen;
+    const float fb = delay->feedback, vol = delay->volume;
+    const float pan = 2.0f * delay->pan, negPan = 2.0f * (1.0f - delay->pan);
+    const bool pingpong = delay->mode == DELAY_PINGPONG;
+    const float th = DELAY_NOISE_THRESHOLD;
+    uint32_t wr = delay->pos;
+    uint32_t rd = wr + delay->tapOffset;        // (tapOffset <= len, wr < len)
+    if (rd >= len) rd -= len;
+    for(uint32_t i = 0; i < bufLen / 2; i++){
+        const float tempL = buf[2 * rd], tempR = buf[2 * rd + 1];
+        const float in = bufIn[2 * i] + bufIn[2 * i + 1];
+        float l = (pingpong ? tempR : tempL) * fb + in * negPan;
+        float r = (pingpong ? tempL : tempR) * fb + in * pan;
 #ifdef DELAY_REDUCE_NOISE
-        if(delay->bufL[pos] > -DELAY_NOISE_THRESHOLD && delay->bufL[pos] < DELAY_NOISE_THRESHOLD) // remove noise
-            delay->bufL[pos] = 0.0;
-        if(delay->bufR[pos] > -DELAY_NOISE_THRESHOLD && delay->bufR[pos] < DELAY_NOISE_THRESHOLD) // remove noise
-            delay->bufR[pos] = 0.0;
+        if (l > -th && l < th) l = 0.0f;       // remove noise
+        if (r > -th && r < th) r = 0.0f;
 #endif
-        
-        // update position
-        delay->pos++;
-        delay->pos %= delay->bufLen;
-
-        // set volume
-        bufOut[i*2] += tempL * delay->volume;
-        bufOut[i*2 + 1] += tempR * delay->volume;
+        buf[2 * wr] = l;
+        buf[2 * wr + 1] = r;
+        if (++wr == len) wr = 0;
+        if (++rd == len) rd = 0;
+        bufOut[2 * i] += tempL * vol;
+        bufOut[2 * i + 1] += tempR * vol;
     }
+    delay->pos = wr;
 }

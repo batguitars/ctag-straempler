@@ -16,6 +16,7 @@
 #include "pin_defs.h"
 #include "tft.h"
 #include "menu.h"
+#include "menutft.h"
 #include "freesound.h"
 #include "mp3.h"
 #include "wifi.h"
@@ -55,7 +56,10 @@ static void ui_ev_loop(void* pvParams)
     menuShowMain();
 
     for(;;) {
-        if(xQueueReceive(ui_evt_queue, &ev, portMAX_DELAY)) {
+        // while a long line scrolls, this task wakes every 50 ms to move it on
+        const bool got = xQueueReceive(ui_evt_queue, &ev, menuTFTScrolling() ? pdMS_TO_TICKS(50) : portMAX_DELAY);
+        if(!screensaverActive()) menuTFTScrollTick();
+        if(got) {
             
             static ui_ev_t btn_state = EV_NONE, btn_serviced = 0; 
             // the screensaver takes the encoder action that wakes it up
@@ -63,7 +67,7 @@ static void ui_ev_loop(void* pvParams)
                 ev.event == EV_ENC1_BT_DWN || ev.event == EV_ENC1_BT_UP) && screensaverInput(ev.event))
                 continue;
             if(ev.event == EV_TIMER_REPEATING_SLOW) screensaverTick();
-            if(ev.event == EV_SCREENSAVER_START){ screensaverStart(); continue; }
+            if(ev.event == EV_SCREENSAVER_START){ menuTFTListForget(); menuTFTScrollStop(); screensaverStart(); continue; }
             if(ev.event == EV_SCREENSAVER_STOP){ screensaverStop(); continue; }
             if(ev.event == EV_SET_APIKEY){
                 // here, as this task makes all of CONFIG.JSN's changes while the module runs

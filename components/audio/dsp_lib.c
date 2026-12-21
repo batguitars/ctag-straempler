@@ -169,7 +169,7 @@ void set_cutoff(Filter_t* filter, float cutoff){
     calculate_coeffs(filter);
 }
 
-void set_filter_params(Filter_t* filter, float cutoff, float resonance){
+IRAM_ATTR void set_filter_params(Filter_t* filter, float cutoff, float resonance){
     filter->filter_left->cutoff = cutoff;
     filter->filter_right->cutoff = cutoff;
     filter->filter_left->resonance = resonance;
@@ -453,7 +453,7 @@ int32_t modulateTimeParameter(int index, uint16_t* ctrl_data, matrix_row_t* matr
 }
 
 
-float modulate_unipolar(float center, float max_min, float src, float amt){
+IRAM_ATTR float modulate_unipolar(float center, float max_min, float src, float amt){
     float limit = (max_min - center) * amt;
 
     float add = (limit) * src;

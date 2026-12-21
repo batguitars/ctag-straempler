@@ -51,6 +51,105 @@ and 4 and the text entry (UI_SUGGEST.md, local):
   the screen instead of flashing. The bank list reports its framed bank to the harness. CI
   phase 32 (bank files put on the card: 30 presets, none, not JSON) passed alone.
 
+**2026-12-21, evening: distortion's aliasing, Bits and Snap; long lines scroll; lists without flashing (not committed).**
+- Resampling pitch (the user: "pitched lower after sampling"): the recording is right (simulator: C4
+  in, C4 out). On the module both voices had Pitch +12 and different Pitch CVs (3.08 / 2.50 V); the
+  recording (voice 1) played on voice 2, so its pitch moved by the difference, and a rendered note
+  is transposed again by the playing voice. Proposed, not done: Start Play renders at C4.
+- **Crush**: the held value was taken on whole samples, so between whole-number rates the hold
+  length jittered (e.g. 3, 4, 4, 3 ...): aliases 5 to 30 dB louder than an analog crush. Now taken
+  at the crossing's own time (input interpolated) with a polyBLEP on each step (one sample late):
+  15 to 30 dB less (`tools/dsp/dist_alias.c` measures it against a 64x reference). **Bits**: with
+  Drive, or 16 to 1. **Snap**: rate 44.1 kHz / whole number, held hard (the classic sound). Drive
+  shows the rate for Crush. Presets: `dist_bits`, `dist_snap`.
+- **Soft, Warm, Fold at 2x** (halfband, 5 multiplies a side, 9 samples late): 10 to 20 dB less
+  aliasing from Drive 5 up (ADAA measured too: less gain, needs log() for Soft, float noise).
+  On the module (`blocktime`, two stereo samples, Drive 20): first per sample, both voices Warm
+  745 us at worst of 725 (over). Now a pass per block (`dist_block`; the voice chain in
+  `audio.c` in three passes: envelope/volume, distortion, the rest; a fade's restart goes on
+  from the next sample) and Soft's division replaced (the ESP32's float division is a library
+  call, `__divsf3`: a straight line and three Newton steps for 1/(27+9x^2)): both voices Warm
+  avg 417, worst 560 us. Per stereo voice: Soft +36 us, Warm +55, Fold +34, Crush +4 (before
+  the oversampling, mono x2: about 36, 74, 26, 18).
+- The module: the test build flashed three times today (MAC checked); the CP2102N hung after each
+  flash, a USB reset of the adapter brought it back. Both voices' distortion put back to Off,
+  Drive 0 after the measurements.
+- Drive CV: was there already (CV Matrix V1/V2 Drive), also moves Crush's rate.
+- Distortion page: Bits, Snap; rows without effect grey (Off: all but Type; Crush: Keep Level;
+  others: Bits, Snap).
+- **Long lines scroll** (the user): the selected row of name lists, a list's three info lines, a
+  voice's sound name on the play screen: a character every 200 ms, 1.2 s at either end; any turn or
+  press stops them, a redraw starts them again; the UI task wakes every 50 ms only while one runs.
+- **Slot > User flashed on every turn** (the user): the list was cleared and drawn whole; now a
+  turn within the rows shown redraws only the row left, the row selected, the title and the info
+  lines. Any other event, another clear of the menu area, ask_tell or the screensaver makes the
+  next drawing whole.
+- CI phase 34 (Crush Bits 2 / Snap at 4 samples / smoothed without Snap / presets).
+- Slot > User still flashed (the user, twice): position events from a playing voice made the next
+  drawing whole; now only a press or a clear does. When the list moves (the selection past its
+  last row) every row is redrawn in place (clear, then print, line by line), not the area.
+- Crush turned the wrong way (the user): clockwise lowered the rate and the bits; for Crush
+  Drive and Bits now turn the other way (clockwise: a higher rate, more bits).
+- **Reverb (test version)**: Effects > Reverb, the reverb of Mutable Instruments Clouds (MIT,
+  `components/macro_osc/reverb.cc`, on Plaits' FxEngine): its Griesinger/Dattorro loop and
+  coefficients, the lengths scaled from 32 to 44.1 kHz, 12-bit delay lines, 64 KB in PSRAM (so
+  the Macro Osc did not need limiting to slot 1). A send effect after the delay: Active, Level,
+  Time, Damping, Diffusion, V1/V2/In Send (0 to 100; Time 0.35 to 0.98, Damping 0.97 to 0.6 as in
+  Clouds). Presets: `reverb_*` (older presets: off). Harness state `reverb`. CI phase 35 (a tail
+  after a 0.3 s note only with it on, Reset off, a preset keeps it) passed alone.
+  On the module (`blocktime`, both voices Macro Osc playing, both sends 100 %): at 44.1 kHz avg
+  300 -> 432 us, worst 742 of 725 (over): the 64 KB in PSRAM miss the cache (all its code inlined,
+  no calls). Now at 22.05 kHz (lengths x 0.689 of Clouds', 32 KB, the send averaged in pairs, the
+  wet linearly interpolated): avg 285 -> 345 us, worst 708 (twice 3 s). Limiting the Macro Osc to
+  slot 1 would not help: its voices are in PSRAM already; internal RAM has about 33 KB free.
+  Test build 0x1ad420 flashed (MAC checked); the reverb left off.
+  The user played it: no clicks heard.
+- **The block's timers split** (`blocktime`): `reverb` apart from `delay`; a `chainparts` line
+  (both voices' chains: setup, env, dist, out); `slowblock` shows them too. Measured (both voices
+  Macro Osc model 11, playing; distortion, filters, delay, reverb off): chains setup 9, envelope
+  pass 44, output pass 98 us; whole block avg 312, worst 563. The worst block's "rest" (outside
+  every part: queues, CV matrix, triggers) 196 us; on average about 70.
+- **Voice chain rewritten per block**: `adsr_block` (Sustain and Off without a step per sample),
+  `fade_block` (up to the sample the fade ends), the filters over the block only when one is on,
+  the pan, sends and gains worked out once per block. Envelope pass 44 -> 5 us, output pass 98 ->
+  15; whole block avg 312 -> 182 us, worst 563 -> 423 (same settings).
+- **Delay rewritten**: one interleaved L/R buffer, one read and one write per frame, no '%'
+  (three per frame), no double-precision compares (the noise threshold was a double) and float
+  constants in `delay_set_params_smooth` (run each block while a CV moves the delay: it was
+  double-precision). `delay_clear` fixed (its memset arguments were swapped). With the delay and
+  the reverb on (both sends 100 %): delay 33 us, reverb 43, whole block avg 282, worst 593.
+- Simulator, old against new (a panned note into the delay): the same RMS per 50 ms window (the
+  second note identical, the first within rounding).
+- **The block's "rest"** (196 us in the worst block): timers for triggers, the settings queues
+  (`parse_*`), modulation (matrix queue / play modes / pitch CV) and misc (`otherparts` line). Pitch
+  CV was 30 us a block (worst 77): `exp2f` is newlib's `powf` from flash; now `fast_exp2f`
+  (`fast_exp2.h`: the exponent from the whole part, a degree-6 polynomial for the fraction;
+  within 0.00015 cents of exp2, tested over +-10 octaves): 3 us. The per-block functions
+  (modulation, queues, triggers in `handle_trigs`, recorder, preview, dist_set, ...) in IRAM
+  (+4 KB, 18 KB left) and `CONFIG_GPIO_CTRL_FUNC_IN_IRAM`: triggers 7 -> 2 us, queues 18 -> 11.
+  Whole block (both voices Macro Osc, effects off) avg 196 -> 174 us; the slowest block of 3 s
+  408-441 -> 270-282 us. (The Macro Osc's "block" part partly waits for its render on core 0:
+  faster work before it can make it longer. The test build's timers cost a few us themselves.)
+- **The Macro Osc's pitch without `log2f`** (newlib's: `logf`, from flash; twice a block a voice
+  in `macro_osc_note`): `fast_log2f` (`fast_math.h`, with `fast_exp2f`: the exponent bits, the
+  mantissa in sqrt(1/2)..sqrt(2), a degree-8 polynomial; within 0.00024 cents over 24 octaves).
+  The Macro Osc's per-block functions (note, CV helpers, update, block) and the sampler's block
+  in IRAM (+1.5 KB, 16.7 KB left). Phases 1, 6, 13-19 passed (V/oct to a cent, phase 19's
+  Macro Osc V/oct). Module: each voice's block 6-10 -> 3.4 us; whole block avg 174 -> 158 us,
+  worst 310-385, the slowest block of 3 s 243-257 (both voices Macro Osc, effects off).
+- **Full CI** (with nothing else running; earlier runs beside builds and other simulators lost
+  audio in phases 7 and 29): 417 ok, 1 failed: phase 13's pitch 420 Hz of 440. The pitch checks
+  count zero crossings per 50 ms window, which holds 22 or 21 of 440 Hz by where it starts
+  (440 or 420 Hz, 4.5 %); the 3 % allowed it only at 1000 Hz. Now `near_hz`: within one
+  crossing a window (20 Hz) or 3 %. Phase 35 saved a preset "8", which phase 29 already has:
+  now "7". Phases 1-7 and 1, 6, 13-19 passed again with the fixed checks.
+- **CI phase 32 left a broken bank behind** (phases 33-35 failed in full runs, passed alone): it
+  turned to "DEFAULT" in a list that shows "default", so the full test bank stayed in use and
+  its file was then deleted. Fixed, with a check. Behind it a firmware gap: CONFIG recorded the
+  bank and preset only on leaving Preset with a long press; left another way, a restart came
+  back on the old bank (or one since deleted). Now saved at once after Load, Store, New and
+  Banks > Load.
+
 **2026-12-21, later: internal sampling 1-3 (not committed yet, not on the module).**
 Rec > Source: Input, Output, Voice 1, Voice 2, Voice 1 raw, Voice 2 raw (a voice alone before
 the delay; raw = its engine before envelope, volume, distortion, filters, pan; `voice_tap` in
@@ -62,7 +161,10 @@ while voice 1 plays, Voice 1 heard, Play + Voice 1 raw sounds from its first 10 
 5 s, Then Slot 2) passed alone; phases 7 and 31 adapted. Firmware builds: release 0x19c390
 (19 % free), test 0x1aa990 (17 %). Full CI: 399 ok, 2 fails in the tests (phase 13 walked to
 Source with the old row count; phase 33 relied on voice 1's volume, 0 in the preset loaded by
-then: it sets it now); both phases then passed. Committed on `synth-engines` (not pushed). Known: a voice in Latch trig mode stays on
+then: it sets it now); both phases then passed. Committed on `synth-engines` (not pushed).
+Flashed the test build of 466fa30 to the module (MAC checked, hashes verified, 2026-12-21);
+it boots, joins WiFi, and the new `/api/info` answers (version bleeding-edge-8294e3e-13-g466fa30,
+RSSI -44). Not yet tried by hand on the module. Known: a voice in Latch trig mode stays on
 after a Play render. The run before (ci5, the UI work): 392 ok, 1 fail in phase 32's own check
 (the preset in use compared with the bank's first; now with the one before), fixed.
 
