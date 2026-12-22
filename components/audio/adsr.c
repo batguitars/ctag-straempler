@@ -64,7 +64,9 @@ IRAM_ATTR void update_eg_state(adsr_t* adsr, int ev)
 // shared with the Macro Osc's code and tables)
 static inline float eg_step(adsr_t* adsr)
 {
-    
+    // the phase counts table positions, whatever the stage's time: a stage ends with the table
+    // (compared with the time in samples, those under 512 samples, 11.6 ms, broke off early)
+    const bool at_end = adsr->adsr_phase >= ENV_LUT_SIZE - 1;
     float eg_value = 0.0;
     float interpolated_eg = env_lut_interp(adsr->adsr_phase);
     
@@ -73,7 +75,7 @@ static inline float eg_step(adsr_t* adsr)
         case A:
             eg_value = interpolated_eg;
             adsr->last_val = eg_value;
-            if(adsr->adsr_phase >= adsr->attack_time || eg_value >= 1.0f)
+            if(at_end || eg_value >= 1.0f)
             {
                 adsr->last_val = 1.0f;
                 eg_value = 1.0f;
@@ -86,7 +88,7 @@ static inline float eg_step(adsr_t* adsr)
         case D:
             eg_value = 1.0f - ((1.0f - adsr->sustain_level) * interpolated_eg);
             adsr->last_val = eg_value;
-            if(adsr->adsr_phase >= adsr->decay_time || eg_value <= adsr->sustain_level)
+            if(at_end || eg_value <= adsr->sustain_level)
             {
                 adsr->last_val = adsr->sustain_level;
                 eg_value = adsr->sustain_level;
@@ -101,7 +103,7 @@ static inline float eg_step(adsr_t* adsr)
             break;
         case R:
             eg_value = adsr->last_val * (1.0f - interpolated_eg);
-            if(adsr->adsr_phase >= adsr->release_time || eg_value <= 0.0f)
+            if(at_end || eg_value <= 0.0f)
             {
                 adsr->adsr_state = OFF;
                 eg_value = 0.0f;

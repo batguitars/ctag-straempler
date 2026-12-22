@@ -162,7 +162,8 @@ console), plus a few of the simulator's own:
 GitHub Actions (`.github/workflows/sim-tests.yml`) builds the simulator on every push and
 pull request and runs, with the sanitizers on:
 
-- `ctest --test-dir sim/build`: unit tests (`sim/tests/`; now the sample rate converter)
+- `ctest --test-dir sim/build`: unit tests (`sim/tests/`): the sample rate
+  converter, the sampler's loops and envelope, saving a file with the power cut at every step
 - `tools/testharness/ci_test.py`: boots the simulator on a card made from
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact

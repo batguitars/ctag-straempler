@@ -1,5 +1,16 @@
 #include "preset.h"
 
+// a bank's file from its name (its own name on the card may be longer than the menus allow)
+static void bankPath(char *path, size_t size, const char *name){
+    snprintf(path, size, "/sdcard/banks/%s.JSN", name);
+}
+
+// a preset's name, "" when it has none (a damaged bank)
+static const char *presetNameOf(const cJSON *preset){
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(preset, "presetName");
+    return cJSON_IsString(name) ? name->valuestring : "";
+}
+
 void initBank(char* fileName){
     char buf[20];
     cJSON *val;
@@ -141,11 +152,11 @@ void initBank(char* fileName){
 bool saveBank(cJSON* root, char* fileName, preset_action_t action){     // false: not written
     bool ok = false;
     //ESP_LOGI("PRESET", "Saving bank to %s...", fileName);
-    char fn[32];
+    char fn[96];
     char* buf;
     buf = cJSON_PrintUnformatted(root);
     if( buf != NULL){   
-        sprintf(fn, "/sdcard/banks/%s.JSN", fileName);
+        bankPath(fn, sizeof(fn), fileName);
         ok = writeJSONFile(fn, buf);
         free(buf);
     }else{
@@ -156,29 +167,19 @@ bool saveBank(cJSON* root, char* fileName, preset_action_t action){     // false
 }
 
 int deleteBank(const char* fileName){
-    char fn[32];
-    sprintf(fn, "/sdcard/banks/%s.JSN", fileName);
+    char fn[96];
+    bankPath(fn, sizeof(fn), fileName);
     return deleteFile(fn);
 }
 
 cJSON* getPresetByName(const char* presetName, cJSON* root){
-    char buf[12];
     if(root == NULL) return NULL;
     cJSON* element = NULL;
     cJSON* bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
-    cJSON* val;
-    int i = 0;
     //Iterate over preset objects in bank array
     cJSON_ArrayForEach(element, bank){
-        if(cJSON_IsObject(element) && element != NULL){
-            val = cJSON_GetObjectItemCaseSensitive(element, "presetName");
-            sprintf(buf, val->valuestring);
-            if(strcmp(buf, presetName) == 0){
-                return cJSON_DetachItemFromArray(bank, i);
-            }
-            memset(buf, 0, 12);
-            i++;
-        }
+        if(cJSON_IsObject(element) && strcmp(presetNameOf(element), presetName) == 0)
+            return cJSON_DetachItemViaPointer(bank, element);
     }
     // (not found: the bank stays in root, which the caller deletes; deleting it here as well
     // freed it twice)
@@ -186,7 +187,6 @@ cJSON* getPresetByName(const char* presetName, cJSON* root){
 }
 
 int getPresetIndex(const char* presetName, cJSON* root){
-    char buf[12];
     if(root == NULL) return -1;
     cJSON* element = NULL;
     cJSON* bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
@@ -195,8 +195,7 @@ int getPresetIndex(const char* presetName, cJSON* root){
     //Iterate over preset objects in bank array
     cJSON_ArrayForEach(element, bank){
         if(cJSON_IsObject(element) && element != NULL){
-            sprintf(buf, cJSON_GetObjectItemCaseSensitive(element, "presetName")->valuestring);
-            if(strcasecmp(buf, presetName) == 0){
+            if(strcasecmp(presetNameOf(element), presetName) == 0){
                 ESP_LOGI("PRESET", "Found preset, returning...");
                 return i;
             } 
@@ -215,7 +214,7 @@ char* getPresetNameAtIndex(cJSON* array, int* preset_index){
     if(bank != NULL){
         cJSON_ArrayForEach(element, bank){
             if(cJSON_IsObject(element) && element != NULL){
-                if(i == *preset_index) return cJSON_GetObjectItemCaseSensitive(element, "presetName")->valuestring;
+                if(i == *preset_index) return (char*) presetNameOf(element);
                 i++;
             }
         }  
@@ -232,9 +231,9 @@ void deletePreset(cJSON* bank, int* preset_index){
 }
 
 cJSON* getBankRoot(char* bank_name){
-    char fn[32];
+    char fn[96];
     //ESP_LOGI("PRESET", "Getting root object from file %s...", bank_name);
-    sprintf(fn, "/sdcard/banks/%s.JSN", bank_name);
+    bankPath(fn, sizeof(fn), bank_name);
     cJSON* root = readJSONFileAsCJSON(fn);
     if(root != NULL) return root;
     ESP_LOGE("PRESET", "Root is NULL");
@@ -242,17 +241,12 @@ cJSON* getBankRoot(char* bank_name){
 }
 
 int validatePresetNameInput(char* presetName, cJSON* bank){
-    cJSON* val;
     cJSON* element = NULL;
-    char buf[12];
     //Iterate over preset objects in bank array
     if(bank != NULL){
         cJSON_ArrayForEach(element, bank){
             if(cJSON_IsObject(element)){
-                val = cJSON_GetObjectItemCaseSensitive(element, "presetName");
-                sprintf(buf, val->valuestring);
-                //if(strcmp(buf, presetName) == 0) return 0;
-                if(strcasecmp(buf, presetName) == 0) return 0;
+                if(strcasecmp(presetNameOf(element), presetName) == 0) return 0;
             }
         }
     }

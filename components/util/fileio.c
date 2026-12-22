@@ -18,6 +18,9 @@ static int print_list_elements(list_item_t* it){
 }
 */
 
+static void recoverJSONFile(const char *fileName);
+static void recoverDir(const char *directory);
+
 static void createSilenceFile(){
     ESP_LOGI("SD", "Creating silence file");
     FILE * f = fopen("/sdcard/SILENCE.RAW", "wb");
@@ -90,6 +93,12 @@ void checkSDStructure(){
     if (stat("/sdcard/usr", &st) == -1) {
         mkdir("/sdcard/usr", 0777);
     }
+
+    // what a power cut during a save or an upload left behind
+    recoverJSONFile("/sdcard/CONFIG.JSN");
+    recoverDir("/sdcard/banks");
+    recoverDir("/sdcard/usr");
+    recoverDir("/sdcard/pool");
 
     // check if config file exists & has valid structure, else create/rewrite
     if (stat("/sdcard/CONFIG.JSN", &st) == -1 || validateConfig() == -1) {
@@ -195,21 +204,103 @@ void parseJSONAudioTags(cJSON* data){
     free(buf);
 }
 
-bool writeJSONFile(const char *fileName, const char* data){     // false: not (all) written
+// Replaces a file as a whole: the new text goes to <file>.NEW, which takes the old one's place
+// only when it is all on the card. A card that is full, or the power lost at any point, leaves
+// the old file or the new one, never half of one (recoverJSONFile at start-up).
+#define NEW_EXT ".NEW"
+
+bool writeJSONFile(const char *fileName, const char* data){     // false: not written, the old one is kept
+    char tmp[160];
     if(data == NULL){
         ESP_LOGE("FILEIO", "data is NULL");
         return false;
     }
-    FILE *fout = fopen(fileName, "wb");
+    if(snprintf(tmp, sizeof(tmp), "%s" NEW_EXT, fileName) >= (int)sizeof(tmp)){
+        ESP_LOGE("FILEIO", "Name too long: %s", fileName);
+        return false;
+    }
+    FILE *fout = fopen(tmp, "wb");
     if(fout == NULL){
-        ESP_LOGE("FILEIO", "Could not open file %s for writing", fileName);
+        ESP_LOGE("FILEIO", "Could not open file %s for writing", tmp);
         return false;
     }
     size_t len = strlen(data);
     bool ok = fwrite(data, 1, len, fout) == len;
     if(fclose(fout) != 0) ok = false;
-    if(!ok) ESP_LOGE("FILEIO", "Short write to %s", fileName);
-    return ok;
+    if(!ok){
+        ESP_LOGE("FILEIO", "Short write to %s", tmp);
+        remove(tmp);
+        return false;
+    }
+    // FatFS does not rename over a file
+    struct stat st;
+    if(stat(fileName, &st) == 0 && remove(fileName) != 0){
+        ESP_LOGE("FILEIO", "Could not replace %s", fileName);
+        remove(tmp);
+        return false;
+    }
+    if(rename(tmp, fileName) != 0){     // (the .NEW stays: it is the only copy now)
+        ESP_LOGE("FILEIO", "Could not rename %s", tmp);
+        return false;
+    }
+    return true;
+}
+
+// At start-up, for a <file>.NEW left behind: it becomes the file if that is missing and the
+// .NEW is complete, else it goes.
+static void recoverJSONFile(const char *fileName){
+    char tmp[160];
+    struct stat st;
+    if(snprintf(tmp, sizeof(tmp), "%s" NEW_EXT, fileName) >= (int)sizeof(tmp) || stat(tmp, &st) != 0) return;
+    if(stat(fileName, &st) != 0){
+        cJSON *j = readJSONFileAsCJSON(tmp);
+        const bool complete = j != NULL;
+        cJSON_Delete(j);
+        if(complete && rename(tmp, fileName) == 0){
+            ESP_LOGW("SD", "%s: saving was interrupted, finished now", fileName);
+            return;
+        }
+    }
+    ESP_LOGW("SD", "%s: saving was interrupted, the earlier one is kept", fileName);
+    remove(tmp);
+}
+
+static bool hasEnding(const char *name, const char *end){
+    size_t n = strlen(name), e = strlen(end);
+    return n > e && strcasecmp(name + n - e, end) == 0;
+}
+
+// Finishes or removes what an interrupted save or upload left in a directory: JSON files
+// (above) and uploads (rest-api.c: .UPL while it arrives, .UPN once it is complete).
+static void recoverDir(const char *directory){
+    list_t *list = list_create();       // first the names: the directory is not changed while it is read
+    DIR *d = opendir(directory);
+    struct dirent *e;
+    while(d != NULL && (e = readdir(d)) != NULL)
+        if(hasEnding(e->d_name, ".JSN" NEW_EXT) || hasEnding(e->d_name, UPLOAD_PART_EXT) || hasEnding(e->d_name, UPLOAD_DONE_EXT)){
+            char *s = strdup(e->d_name);
+            if(s != NULL) list_add_element(list, s);
+        }
+    if(d != NULL) closedir(d);
+    for(int i = 0; i < list->count; i++){
+        const char *name = list_get_item(list, i)->value;
+        char path[160], raw[160];
+        const int stem = (int)strlen(name) - 4;
+        if(snprintf(path, sizeof(path), "%s/%s", directory, name) >= (int)sizeof(path)) continue;
+        if(hasEnding(name, NEW_EXT)){
+            path[strlen(path) - 4] = '\0';
+            recoverJSONFile(path);
+        }else if(hasEnding(name, UPLOAD_PART_EXT)){
+            ESP_LOGW("SD", "Removing the broken-off upload %s", path);
+            remove(path);
+        }else{
+            snprintf(raw, sizeof(raw), "%s/%.*s.RAW", directory, stem, name);
+            ESP_LOGW("SD", "Finishing the upload of %s", raw);
+            remove(raw);
+            rename(path, raw);
+        }
+    }
+    list_free(list);
 }
 
 // serialises a cJSON object to a file and frees the serialised string

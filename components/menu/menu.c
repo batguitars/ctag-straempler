@@ -4089,15 +4089,22 @@ static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
     cJSON_AddItemToObject(o, "aux", cJSON_CreateString(itoa(m->aux, buf, 10)));
 }
 
-// one value of a preset's "macro_osc" (a string or a number), limited to 0..max;
-// missing or damaged: def
-static int macroJsonInt(const cJSON *o, const char *key, int max, int def){
-    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
-    int n;
-    if(cJSON_IsString(v) && v->valuestring) n = atoi(v->valuestring);
-    else if(cJSON_IsNumber(v)) n = v->valueint;
+// a preset's value as a number, whatever is in the file: held to min..max, def when it is
+// missing or not a number (a damaged or hand-edited bank must not stop the module starting)
+static int presetInt(const cJSON *v, int min, int max, int def){
+    long n;
+    if(cJSON_IsString(v) && v->valuestring){
+        char *end;
+        n = strtol(v->valuestring, &end, 10);
+        if(end == v->valuestring) return def;
+    }else if(cJSON_IsNumber(v)) n = v->valueint;
     else return def;
-    return n < 0 ? 0 : (n > max ? max : n);
+    return n < min ? min : (n > max ? max : n);
+}
+
+// the value of that name in o, held to 0..max (o may be missing too)
+static int macroJsonInt(const cJSON *o, const char *key, int max, int def){
+    return presetInt(cJSON_GetObjectItemCaseSensitive(o, key), 0, max, def);
 }
 
 static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
@@ -4285,46 +4292,31 @@ void loadParams(cJSON* preset){
         return;
     } 
 
-    cJSON *val;
     for(int i=0; i<2; i++){
         cJSON *voiceParams = cJSON_GetArrayItem(paramObject, i);
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "trig_mode_latch");
-        data[i].trig_mode_latch = (bool) atoi(val->valuestring); 
+        data[i].trig_mode_latch = macroJsonInt(voiceParams, "trig_mode_latch", 1, 0);
         // Set trig mode
         if(data[i].trig_mode_latch)
             enableTrigModeLatch(i);
         else
             disableTrigModeLatch(i);
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "volume");
-        data[i].volume = atoi(val->valuestring);            
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pan");
-        data[i].pan = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pitch");
-        data[i].pitch = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pitch_cv_active");
-        data[i].pitch_cv_active = atoi(val->valuestring);   // "1" (the old On): Semitones
+        data[i].volume = macroJsonInt(voiceParams, "volume", 200, 100);
+        data[i].pan = presetInt(cJSON_GetObjectItemCaseSensitive(voiceParams, "pan"), -16384, 16384, 0);
+        data[i].pitch = macroJsonInt(voiceParams, "pitch", 24, 12);
+        data[i].pitch_cv_active = macroJsonInt(voiceParams, "pitch_cv_active", 255, PITCH_CV_OFF);  // "1" (the old On): Semitones
         if(data[i].pitch_cv_active >= PITCH_CV_MODES) data[i].pitch_cv_active = PITCH_CV_SEMITONES;
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "playback_speed");
-        data[i].playback_speed = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "delay_send");
-        data[i].delay_send = atoi(val->valuestring);  
+        data[i].playback_speed = presetInt(cJSON_GetObjectItemCaseSensitive(voiceParams, "playback_speed"), -16384, 16384, 16384);
+        data[i].delay_send = macroJsonInt(voiceParams, "delay_send", 100, 0);
         if(i){
-            val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pbs_state");
-            pbs_state_v1 = atoi(val->valuestring);  
-            val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state");
-            play_state_v1 = atoi(val->valuestring);  
+            pbs_state_v1 = macroJsonInt(voiceParams, "pbs_state", 1, 1);
+            play_state_v1 = macroJsonInt(voiceParams, "play_state", SLICE, SINGLE);
         }else{
-            val = cJSON_GetObjectItemCaseSensitive(voiceParams, "pbs_state");
-            pbs_state_v0 = atoi(val->valuestring);  
-            val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state");
-            play_state_v0 = atoi(val->valuestring);  
+            pbs_state_v0 = macroJsonInt(voiceParams, "pbs_state", 1, 1);
+            play_state_v0 = macroJsonInt(voiceParams, "play_state", SLICE, SINGLE);
         }
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "dist_drive");    
-        data[i].dist_drive = atoi(val->valuestring);      
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "dist_active");       
+        data[i].dist_drive = macroJsonInt(voiceParams, "dist_drive", 255, 0);
         // (before 2026-12-20: on or off only, which is Soft)
-        data[i].dist_type = macroJsonInt(voiceParams, "dist_type", DIST_TYPES - 1, atoi(val->valuestring) ? DIST_SOFT : DIST_OFF);
-        if(data[i].dist_drive > 255) data[i].dist_drive = 255;
+        data[i].dist_type = macroJsonInt(voiceParams, "dist_type", DIST_TYPES - 1, macroJsonInt(voiceParams, "dist_active", 1, 0) ? DIST_SOFT : DIST_OFF);
         data[i].dist_drive += macroJsonInt(voiceParams, "dist_more", DIST_DRIVE_MAX - 255, 0);
         data[i].dist_level = macroJsonInt(voiceParams, "dist_level", 1, 0);
         data[i].dist_bits = macroJsonInt(voiceParams, "dist_bits", DIST_BITS_MAX, 0);
@@ -4340,63 +4332,39 @@ void loadParams(cJSON* preset){
         if(data[i].filter.width < 1) data[i].filter.width = 1;
         data[i].filter.morph = macroJsonInt(voiceParams, "filter_morph", 100, data[i].filter.morph);
         data[i].filter.track = macroJsonInt(voiceParams, "filter_track", 100, data[i].filter.track);
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_attack");
-        data[i].adsr.attack = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_decay");
-        data[i].adsr.decay = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_sustain");
-        data[i].adsr.sustain = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_release");
-        data[i].adsr.release = atoi(val->valuestring);  
+        data[i].adsr.attack = macroJsonInt(voiceParams, "adsr_attack", msLut[255], msLut[112]);
+        data[i].adsr.decay = macroJsonInt(voiceParams, "adsr_decay", msLut[255], msLut[138]);
+        data[i].adsr.sustain = macroJsonInt(voiceParams, "adsr_sustain", 100, 100);
+        data[i].adsr.release = macroJsonInt(voiceParams, "adsr_release", msLut[255], msLut[192]);
     
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "envelope_indices");
-        cJSON *val2 = cJSON_GetArrayItem(val, 0);
-        envelopeIndex[i][0] = atoi(val2->valuestring);  
-        val2 = cJSON_GetArrayItem(val, 1);
-        envelopeIndex[i][1] = atoi(val2->valuestring);  
-        val2 = cJSON_GetArrayItem(val, 2);
-        envelopeIndex[i][2] = atoi(val2->valuestring);  
+        static const uint8_t env_def[3] = {112, 138, 192};     // as initParams
+        const cJSON *env = cJSON_GetObjectItemCaseSensitive(voiceParams, "envelope_indices");
+        for(int k = 0; k < 3; k++) envelopeIndex[i][k] = presetInt(cJSON_GetArrayItem(env, k), 0, 255, env_def[k]);
 
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_mode");
-        data[i].play_state.mode = atoi(val->valuestring);  
+        data[i].play_state.mode = macroJsonInt(voiceParams, "play_state_mode", 255, SINGLE);
         if(data[i].play_state.mode > SLICE) data[i].play_state.mode = SINGLE;   // a damaged preset
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_start");
-        data[i].play_state.start = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_start");
-        data[i].play_state.loop_start = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_end");
-        data[i].play_state.loop_end = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_position");
-        data[i].play_state.loop_position = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "play_state_loop_length");
-        data[i].play_state.loop_length = atoi(val->valuestring);  
+        data[i].play_state.start = macroJsonInt(voiceParams, "play_state_start", 800, 0);
+        data[i].play_state.loop_start = macroJsonInt(voiceParams, "play_state_loop_start", 800, 0);
+        data[i].play_state.loop_end = macroJsonInt(voiceParams, "play_state_loop_end", 800, 800);
+        data[i].play_state.loop_position = macroJsonInt(voiceParams, "play_state_loop_position", 800, 0);
+        data[i].play_state.loop_length = macroJsonInt(voiceParams, "play_state_loop_length", 800, 800);
         macroFromJson(voiceParams, &data[i].macro);
     }
 
     //delay
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_is_active");
-    effectData.delay.is_active = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_time");
-    effectData.delay.time = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_pan");
-    effectData.delay.pan = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_mode");
-    effectData.delay.mode = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_feedback");
-    effectData.delay.feedback = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "delay_volume");
-    effectData.delay.volume = atoi(val->valuestring);  
+    effectData.delay.is_active = macroJsonInt(paramObject, "delay_is_active", 1, 0);
+    effectData.delay.time = macroJsonInt(paramObject, "delay_time", 1500, 250);
+    effectData.delay.pan = macroJsonInt(paramObject, "delay_pan", 128, 64);
+    effectData.delay.mode = macroJsonInt(paramObject, "delay_mode", 1, 0);
+    effectData.delay.feedback = macroJsonInt(paramObject, "delay_feedback", 100, 32);
+    effectData.delay.volume = macroJsonInt(paramObject, "delay_volume", 200, 50);
 
     //extin
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "extin_is_active");
-    effectData.extInData.is_active = atoi(val->valuestring);  
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "extin_volume");
-    effectData.extInData.volume = atoi(val->valuestring);
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "extin_pan");
-    effectData.extInData.pan = atoi(val->valuestring);
-    val = cJSON_GetObjectItemCaseSensitive(paramObject, "extin_delay_send");
-    effectData.extInData.delay_send = atoi(val->valuestring);
+    effectData.extInData.is_active = macroJsonInt(paramObject, "extin_is_active", 1, 0);
+    effectData.extInData.volume = macroJsonInt(paramObject, "extin_volume", 200, 100);
+    effectData.extInData.pan = presetInt(cJSON_GetObjectItemCaseSensitive(paramObject, "extin_pan"), -16384, 16384, 0);
+    effectData.extInData.delay_send = macroJsonInt(paramObject, "extin_delay_send", 100, 0);
 
     //reverb (presets from before it: off, its defaults)
     {
@@ -4417,11 +4385,9 @@ void loadParams(cJSON* preset){
     for(int i = 0; i < 8; i++)
     {
         cJSON *matrixParams = cJSON_GetArrayItem(paramObject, i);
-        val = cJSON_GetObjectItemCaseSensitive(matrixParams, "amount");
-        const int amt = atoi(val->valuestring);
-        matrix[i].amt = amt > 100 ? 100 : amt < (i < 2 ? 0 : -100) ? (i < 2 ? 0 : -100) : amt;     
-        val = cJSON_GetObjectItemCaseSensitive(matrixParams, "destination");
-        matrix[i].dst = atoi(val->valuestring);  
+        matrix[i].amt = presetInt(cJSON_GetObjectItemCaseSensitive(matrixParams, "amount"), i < 2 ? 0 : -100, 100, 0);
+        // rows 1 and 2 are the voices' pitch (as initParams)
+        matrix[i].dst = macroJsonInt(matrixParams, "destination", MTX_COUNT, i == 0 ? MTX_V0_PITCH : i == 1 ? MTX_V1_PITCH : MTX_NONE);
         if(matrix[i].dst >= MTX_COUNT) matrix[i].dst = MTX_NONE;
     }
 

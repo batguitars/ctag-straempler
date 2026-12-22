@@ -127,6 +127,10 @@ typedef struct
 {
     unsigned int rpos, len;
     void *buf;
+    // a voice's first buffer: the part of the file it holds, ready for a trigger (held bytes
+    // from held_at on or, backwards, up to it); held 0: nothing
+    uint32_t held_at, held;
+    bool held_backward;
 } audio_b_t;
 
 typedef struct{
