@@ -122,8 +122,8 @@ void storeScreensaver(cJSON *settings, int idx){
 
 // How long a long press takes, as offered in Settings, in ms; stored in CONFIG.JSN as
 // settings.long_press. Without it in the file, or another value: UI_LONG_PRESS_MS.
-static const int long_press_times[] = {300, UI_LONG_PRESS_MS, 500, 600, 800, 1000};
-#define LONG_PRESS_DEFAULT 1
+static const int long_press_times[] = {250, 300, UI_LONG_PRESS_MS, 500, 600, 800, 1000};
+#define LONG_PRESS_DEFAULT 2
 static volatile int long_press_ms = UI_LONG_PRESS_MS;
 
 int longPressMs(void){ return long_press_ms; }
@@ -133,7 +133,7 @@ int longPressOptionCount(void){
 }
 
 const char *longPressLabel(int idx){
-    static const char *const labels[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.8 s", "1 s"};
+    static const char *const labels[] = {"0.25 s", "0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.8 s", "1 s"};
     _Static_assert(sizeof(labels) / sizeof(labels[0]) == sizeof(long_press_times) / sizeof(long_press_times[0]),
                    "a label for every long press time");
     if(idx < 0 || idx >= longPressOptionCount()) idx = LONG_PRESS_DEFAULT;

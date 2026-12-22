@@ -13,25 +13,25 @@ section.
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
 | `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | up to `b6df588` (`master` was fast-forwarded to it there); all since then is local only |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
-| `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `mp3-work`, see Now | no |
 | `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), step 1 of the plan below; worktree `~/ctag-straempler-worm` | no |
+| `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `synth-engines`, see Now | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
 ## Now (2026-12-22, late evening)
 
-- **All of it merged on the local branch `mp3-work` (the user's decision; no push):** from here
-  the MP3 fixes, the slot saving fix, Settings > Long Press, the CI in groups with the four
-  missing checks; from `game-extras` (01cb76f) the saucer and best score and four sampler fixes.
-  ctest 6 of 6; firmware 0x1b4520, IRAM 5345 bytes free. The full CI of the merge (ci21) comes
-  next; if it passes: flash (not while the laptop may reboot), then `synth-engines` is
-  fast-forwarded to it.
-- **On the module:** 7696ea3 with the MP3 fixes and a lock like 6314759's (test build). Not on it
-  yet: Long Press, the four sampler fixes (01cb76f). After the next flash: set slots from the web page while it is open (the
-  lock), and try Long Press.
-- **Backup (22:40, the laptop may reboot):** the uncommitted work as `refs/backup/2026-12-22` in
-  this repository (`git show --stat refs/backup/2026-12-22`), and as a patch and bundles in
-  `~/ctag-straempler-backup-2026-12-22` (README.txt there). Both can go once it is committed.
+- **`synth-engines` has everything (local, not pushed):** the MP3 fixes, the slot saving fix,
+  Settings > Long Press (0.25 to 1 s), the CI in groups with the four missing checks, and from
+  `game-extras` (01cb76f) the saucer and best score and four sampler fixes. Merged on `mp3-work`
+  (cb6586b). **Full CI (ci21): 696 ok, no failures, all 45 phases, 25 minutes**; ctest 6 of 6;
+  after it only the 0.25 s step (9cf777c; phase 21 again: 19 ok).
+- **On the module since 23:14:** 9cf777c, test build 0x1b4530, IRAM about 5.3 KB free. Checked:
+  preset 8, both slots, WiFi and the web page; a normal, tagged and damaged MP3 decode in 1.5 s
+  each, a file without sound is reported as failed; 12 of 12 slot changes stored while two
+  others kept asking; Long Press at 0.4 and 0.25 s. No late or over-budget audio blocks.
+  Internal RAM 36.9 KB free; at the least 9.9 KB, while decoding with three web requests at once.
+  To do: the user listens to the sampler fixes.
+- A check script seemed to hang the module: it had read the IP address before WiFi was up.
 - **Pushing, when the user asks:** the display library's submodule first, then `synth-engines`.
 
 ## On the module
@@ -374,7 +374,9 @@ header and a size field equal to the file's length.
   loops steady; every note began with a small tick, whatever the attack; a ping-pong loop ticked
   at each turn (told apart blind: the tones with corners at the turns ticked, the one without
   did not). Recorded on the module as well. Four faults, the last found in the code while
-  looking for the others. **Fixed on `game-extras`, not flashed yet:**
+  looking for the others. **Fixed (01cb76f), on the module
+  in 9cf777c, and heard again by the user on 2026-12-22 about 23:24: no tick at the note starts (1 and
+  5 ms attack), none at the ping-pong turns:**
   1. **A tick at the start of each note.** The envelope ran while the card was still being read,
      so the sound came in at full level. The note is now silent, and its envelope waits, until
      its sound is there (at most 100 ms); a gate that ended meanwhile keeps its length.
@@ -1924,16 +1926,17 @@ buffer on a damaged free-format frame. (mDNS and the POST requests: branch `game
 - **CI in groups, two at a time (2026-12-22):** `tools/testharness/ci_par.py` (`--phases 29,36`
   for some; a phase may need the sounds an earlier one of its group put on the card, as 31
   does); long encoder turns as late clicks, but in the phases that test turning; starts wait
-  2.5 s, not 4. Its first full run (ci20) was stopped after about a minute at the user's request, until the other session was ready; the merged branch gets it (ci21).
+  2.5 s, not 4. Its first full run (ci20) was stopped after about a minute at the user's request, until the other session was ready; the merged branch got it: **ci21,
+  696 ok, no failures, 25 minutes** (27 before, with 53 checks fewer).
 - **Four checks the CI lacked (2026-12-22): all pass, no fault found.** Keep Level at Drive 5 for
   Fold, Warm and Soft, and with a CV on the Drive, against calculated loudness (phase 29; within
   1 %); the Delay's echoes, 500 ms apart, the first as loud as the note, the next at 32 %; the
   reverb's voice 2 send (phase 35).
-- **Settings > Long Press (2026-12-22, asked for by the user; not on the module yet):** 0.3, 0.4,
-  0.5, 0.6, 0.8 or 1 s, 0.4 s by default; `settings.long_press` in CONFIG.JSN, in ms. In use from
+- **Settings > Long Press (2026-12-22, asked for by the user; on the module):** 0.25, 0.3,
+  0.4, 0.5, 0.6, 0.8 or 1 s, 0.4 s by default; `settings.long_press` in CONFIG.JSN, in ms. In use from
   the next press on. The lists of presets and banks waited for the long press's timer; now 0.4 s
   after the press at the latest, whatever the setting. The game's own hold to leave is separate.
-  CI phase 21 (1 s, kept after a restart, 0.4 s again).
+  CI phase 21 (1 s, kept after a restart, 0.25 s, 0.4 s again).
 - **A quick second press taken for a long press (2026-12-22, fixed):** an old
   bug, found by the CI (now and then a text entry closed while typing). Each press starts a
   400 ms timer that is not stopped on release; run out just as the next press came, or while

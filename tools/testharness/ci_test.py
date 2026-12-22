@@ -2231,12 +2231,19 @@ def main():
     r = Run(sim, img, "21-long-press")
     r.do("wait:2500 idle")
     slow.append(one_second())
-    back = set_long("bwd:4")
+    # the shortest, 0.25 s
+    r.do("tab:main")
+    quarter = set_long("bwd:6")
+    brief = [menu_after(f"tab:play idle press idle fwd:8 press:{ms} idle") for ms in (150, 350)]
+    r.do("tab:main")
+    back = set_long("fwd:2")
     again = [menu_after(f"tab:play idle press idle fwd:8 press:{ms} idle") for ms in (300, 480)]
     r.finish()
     stored = json.load(open(find(export(sim, img, "card-21"), "CONFIG.JSN")))["settings"].get("long_press")
     check(first == 400 and turned == 1000 and slow == [["filter", "play", True]] * 2,
           f"Settings > Long Press 1 s: 0.7 s is a press, 1.2 s a long press, also after a restart ({first}, {turned}, {slow})")
+    check(quarter == 250 and brief == ["filter", "play"],
+          f"0.25 s: held 0.15 s it is a press, 0.35 s a long press ({quarter}, {brief})")
     check(back == 400 and again == ["filter", "play"] and stored == 400,
           f"and 0.4 s again ({back}, {again}, stored {stored})")
     check(holds == ["filter", "play"], f"held for 300 ms it is a press, for 480 ms a long press ({holds})")
