@@ -29,7 +29,8 @@ section.
   1. ~~Run the full CI~~ done (2026-12-22): 418 ok.
   2. ~~Commit~~ done (2026-12-22). Not pushed.
   3. **High priority:** the filter review (Open issues). Step 1, the quick fixes, is done
-     and committed (2026-12-22): see Open issues. Step 2, the new design, is next.
+     and committed (2026-12-22): see Open issues. Step 2, the new filter: **built and
+     committed** (2026-12-22), not yet on the module: see Open issues (the design: FILTER_DESIGN.md, local only).
   4. The worst-case CPU measurement: paused when the pops came up. So far, with both voices
      Warm at Drive 100: avg 288 us, worst 401 of 725, no late Macro Osc renders.
      `macroosc:300p`, run while the module was playing, so its times include waiting:
@@ -1601,7 +1602,36 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
       (`FILTER_GLIDE`, per block); a filter just turned on starts at once.
     - The user: no pops (Active on/off, Base turned fast). Full CI (ci12, 2026-12-22):
       419 ok, no failures. Committed.
-  - **To consider:**
+  - **Step 2 built (2026-12-22, not committed; not yet on the module):**
+    - `components/audio/vfilter.c/.h`: stmlib's trapezoidal SVF in C. Low-pass and High-pass
+      at 12 or 24 dB/oct (two in a row), Band-pass (a high-pass and a low-pass Width octaves
+      apart, the centre made up to 0 dB), Notch, and Morph (LP -> BP -> HP).
+      - Resonance 0-100 %: Q 0.7 to 100 up to 95 %, then the damping goes below 0 and a soft
+        limit on the integrators holds the singing at about half scale. At low cutoffs the
+        damping goes lower still, so it starts as soon.
+      - Cutoff and damping glide through the block; the third coefficient follows by a Newton
+        step a sample. Gliding it on its own went unstable under fast modulation.
+      - Offline: responses within 1.5 dB of the drawn curve; 20,000 random blocks per type at
+        any resonance with loud noise stay bounded; it sings on pitch from 50 Hz to 12 kHz.
+    - **Page:** Active, Type, Cutoff, Resonance, then Slope / Width / Morph by the type, and
+      Track. Rows without effect are dimmed. The response is drawn under the rows (column by
+      column, only changed columns), with a dot at the live cutoff (300 ms timer).
+    - **CV Matrix:** Flt Base and Q renamed Flt Cutoff (+-5 octaves, bipolar) and Flt Res; new
+      Flt Morph and Flt V/oct (1 V per octave, calibrated on CV 1-4), appended to the list.
+      Each voice's list is in its own order (the filter's five together, after Flt Res).
+    - **Presets:** new keys filter_type, _slope24, _cutoff, _res, _width_oct, _morph, _track. The
+      old filter_base/_width/_q are not read or written (the user: no migration). Older
+      firmware would crash loading a new preset (it reads those keys unchecked).
+    - Harness: `voice_settings[].filter` (settings and `live_hz`).
+    - **CI:** phase 18 (Width CV on a narrow band-pass) and new phase 36 pass on the dev
+      simulator. A 2 kHz tone: LP12 at 500 Hz -24.2 dB, LP24 -48.2, HP 0.0, BP 0.0, Notch
+      -53.5, Morph -24.2 / 0.0; V/oct +1 V 501 -> 1002 Hz; Track 100 % with Pitch +12 doubles
+      it; Res CV at the top sings at 1000 crossings/s at 1002 Hz.
+    - Firmware builds: 0x1b02a0, IRAM 12.8 KB free (2.5 KB used by the filter).
+    - The user tried it in the simulator: "Looks good". **Full CI (ci13, 2026-12-22): 432 ok,
+      no failures. Committed.**
+    - **To do:** flash, the user's listening test on the module, CPU per block there.
+  - **To consider (later):**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;
     - a drawn frequency response on the filter page, updated as the values change;

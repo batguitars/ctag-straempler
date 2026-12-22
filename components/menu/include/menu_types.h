@@ -73,9 +73,13 @@ typedef enum{
     SID_DELAY_FEEDBACK,
     SID_DELAY_VOLUME,
     SID_FILTER_ACTIVE,
-    SID_BASE,
+    SID_BASE,               // the filter's Cutoff
     SID_WIDTH,
-    SID_Q,
+    SID_Q,                  // the filter's Resonance
+    SID_FLT_TYPE,
+    SID_FLT_SLOPE,
+    SID_FLT_MORPH,
+    SID_FLT_TRACK,
     SID_ATTACK,
     SID_DECAY,
     SID_SUSTAIN,

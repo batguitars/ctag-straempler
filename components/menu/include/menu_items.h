@@ -44,6 +44,7 @@ extern const char* distortion_menus[];
 extern const int n_distortion_menus;
 extern const char* filter_menus[];
 extern const int n_filter_menus;
+extern const char* filter_type_items[];
 
 extern const char* adsr_menus[];
 extern const int n_adsr_menus;

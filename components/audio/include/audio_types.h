@@ -83,6 +83,10 @@ typedef enum{
     MTX_V1_MO_MORPH,
     MTX_V1_MO_DECAY,
     MTX_V1_MO_MODEL,
+    MTX_V0_FLT_MORPH,       // the filter's (2026-12): Morph's place, the cutoff at V/oct
+    MTX_V0_FLT_VOCT,
+    MTX_V1_FLT_MORPH,
+    MTX_V1_FLT_VOCT,
     MTX_COUNT
 } matrix_param_t;
 
@@ -199,8 +203,11 @@ typedef struct{
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
     float playback_speed;
-    uint32_t filter_base_index, filter_width_index;
-    float volume, pan, resonance;
+    // the filter (vfilter.h): its settings from the menu
+    uint8_t filter_type;
+    bool filter_slope24;
+    float filter_hz, filter_res, filter_width, filter_morph, filter_track;
+    float volume, pan;
     int8_t pitch;
     float attack_time, decay_time, sustain_level, release_time;
     uint32_t sample_start, loop_start, loop_end, mode;
@@ -228,12 +235,18 @@ typedef struct
     uint16_t loop_length;   //Q13.3 - 0.00 - 100.00
 } play_state_data_t;
 
+// the filter's menu settings (since 2026-12; before: base, width and q, as table indexes)
+#define FILTER_WIDTH_STEPS 80   // Width: 0.1 to 8 octaves
 typedef struct
 {
     bool is_active;
-    uint16_t base;
-    uint16_t width;
-    uint16_t q;     //Q10.6
+    uint8_t type;       // VF_LP, VF_HP, VF_BP, VF_NOTCH, VF_MORPH (vfilter.h)
+    bool slope24;       // Low-pass, High-pass: 24 dB/oct
+    uint16_t cutoff;    // 0..511: poti_vals, 20 Hz to 18 kHz
+    uint8_t res;        // 0..100 %
+    uint8_t width;      // Band-pass, Notch: tenths of an octave, 1..80
+    uint8_t morph;      // 0..100: Low-pass, Band-pass (50), High-pass
+    uint8_t track;      // 0..100 %: the cutoff follows the voice's pitch
 } filter_data_t;
 
 

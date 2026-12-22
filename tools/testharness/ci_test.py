@@ -1498,8 +1498,10 @@ def main():
     r.do("wait:4000 idle")
     code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
-    # voice 2: Filter Active on; CV 3: V2 Flt Width, 100 %
-    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle long idle long idle long idle")
+    # voice 2: Filter Active on, Band-pass, Width 0.1 octave (around 1 kHz: the 2 kHz tone is
+    # cut); CV 3: V2 Flt Width, 100 %
+    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle fwd:1 press fwd:2 press idle "
+         "fwd:3 press bwd:9 press idle long idle long idle long idle")
     matrix_set(r, 3, "Voice 2", "V2 Flt Width", 100)
     r.do("gate:2=on wait:500")
     lv = []
@@ -1507,23 +1509,11 @@ def main():
         res = r.do(f"cv:3={v} wait:300 rec:500 audio")
         rows = [a[2] for a in res.audio][0] if res and res.audio else []
         lv.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
-    # CV 4 on V2 Flt Q, 100 %, at its top: Width's CV still moves the filter (until 2026-12 a Q
-    # past 5 x the amount returned before the filters were set, and Base and Width froze)
-    r.do("gate:2=off")
-    matrix_set(r, 4, "Voice 2", "V2 Flt Q", 100)
-    r.do("cv:4=4095 gate:2=on wait:500")
-    lq = []
-    for v in (0, 2048):
-        res = r.do(f"cv:3={v} wait:300 rec:500 audio")
-        rows = [a[2] for a in res.audio][0] if res and res.audio else []
-        lq.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
-    r.do("gate:2=off cv:3=off cv:4=off")
+    r.do("gate:2=off cv:3=off")
     r.finish()
     check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
           f"CV 3 on V2 Flt Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V1 Flt Width "
           f"before, so stayed the same)")
-    check(lq[0] > 0 and lq[1] > 2 * lq[0],
-          f"with Q at its top from CV 4, Width's CV still moves the filter ({lq[0]} -> {lq[1]}; it froze before)")
 
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
     r = Run(sim, img, "19-macro-osc")
@@ -2576,6 +2566,86 @@ def main():
                 if re.search(rb'"reverb_send_v1":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
     text = open(pre).read() if pre else ""
     check(pre is not None and re.search(r'"reverb_is_active":\s*"1"', text) is not None, "a preset keeps the reverb")
+
+    print("== 36: the filter: Low-pass, High-pass (12/24 dB), Band-pass, Notch, Morph; Track, V/oct, "
+          "Resonance up to singing; presets")
+    r = Run(sim, img, "36-filter")
+    r.do("wait:4000 idle")
+    web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "ci_flt"})
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_flt")
+    RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
+    r.do(RESET)
+    FILT = "tab:play idle press idle fwd:8 press idle"         # Voice 1 > Filter, row 0
+    BACK = "long idle long idle long idle"
+
+    def level():
+        """the 2 kHz tone's level (median RMS of the louder channel) and zero crossings a second"""
+        res = r.do("gate:1=off wait:100 gate:1=on wait:250 rec:500 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        if not rows:
+            return 0, 0
+        return sorted(max(x[1], x[2]) for x in rows)[len(rows) // 2], sorted(x[4] for x in rows)[len(rows) // 2]
+
+    def flt():
+        res = r.do("state")
+        vs = (res.states[-1] if res and res.states else {}).get("voice_settings") or [{}]
+        return vs[0].get("filter") or {}
+
+    db = lambda a, b: 20 * math.log10(a / b) if a > 0 and b > 0 else -99.0
+    ref = level()[0]
+    r.do(f"{FILT} press fwd:1 press idle fwd:2 press bwd:52 press idle {BACK}")     # on; Cutoff 500 Hz
+    f_lp = flt()
+    lp12 = level()[0]
+    r.do(f"{FILT} fwd:4 press fwd:1 press idle {BACK}")                          # Slope 24 dB
+    lp24 = level()[0]
+    r.do(f"{FILT} fwd:1 press fwd:1 press idle {BACK}")                          # High-pass (24 dB)
+    hp24 = level()[0]
+    r.do(f"{FILT} fwd:1 press fwd:1 press idle fwd:1 press fwd:104 press idle {BACK}")   # Band-pass, 2 kHz
+    bp = level()[0]
+    r.do(f"{FILT} fwd:1 press fwd:1 press idle {BACK}")                          # Notch
+    notch = level()[0]
+    r.do(f"{FILT} fwd:1 press fwd:1 press idle fwd:1 press bwd:104 press idle {BACK}")   # Morph, 500 Hz
+    m0 = level()[0]
+    r.do(f"{FILT} fwd:4 press fwd:100 press idle {BACK}")                        # Morph 100 %: High-pass
+    m100 = level()[0]
+    r.do("gate:1=on wait:300")
+    live0 = flt().get("live_hz", 0)
+    matrix_set(r, 4, "Voice 1", "V1 Flt V/oct", 100)
+    r.do("cv:4=2458 wait:300")                          # +1 V on CV 4 (410 counts a volt)
+    live1 = flt().get("live_hz", 0)
+    r.do(f"cv:4=2048 {FILT} fwd:5 press fwd:100 press idle {BACK}")             # Track 100 %
+    r.do("tab:play idle press idle fwd:3 press fwd:12 press idle long idle long idle long idle")  # Pitch +12
+    r.do("gate:1=on wait:300")
+    live2 = flt().get("live_hz", 0)
+    # Low-pass (Morph round to it), Resonance from CV 5 (100 %, at its top): it sings at the cutoff
+    r.do(f"{FILT} fwd:1 press fwd:1 press idle {BACK}")
+    matrix_set(r, 5, "Voice 1", "V1 Flt Res", 100)
+    r.do("cv:5=4095 wait:1500")
+    live3 = flt().get("live_hz", 0)
+    sing, sing_zc = level()
+    r.do("tab:preset idle press idle fwd:2 press idle type:6 key:save idle wait:800 long idle long idle")  # New: "6"
+    r.do("gate:1=off cv:4=off cv:5=off")
+    r.finish()
+    d = export(sim, img, "card-36")
+    check(f_lp.get("active") is True and f_lp.get("type") == 0 and f_lp.get("cutoff") == 242,
+          f"the Filter page: on, Low-pass, Cutoff 500 Hz ({f_lp})")
+    check(-30 < db(lp12, ref) < -20, f"Low-pass 12 dB at 500 Hz: the 2 kHz tone at {db(lp12, ref):+.1f} dB (-24 expected)")
+    check(-56 < db(lp24, ref) < -40, f"24 dB: {db(lp24, ref):+.1f} dB (-48 expected)")
+    check(-2 < db(hp24, ref) < 2, f"High-pass at 500 Hz: {db(hp24, ref):+.1f} dB (0 expected)")
+    check(-2 < db(bp, ref) < 2, f"Band-pass around 2 kHz: {db(bp, ref):+.1f} dB (0 expected)")
+    check(db(notch, ref) < -30, f"Notch at 2 kHz: {db(notch, ref):+.1f} dB (deep expected)")
+    check(-30 < db(m0, ref) < -20 and -2 < db(m100, ref) < 2,
+          f"Morph at 500 Hz: Low-pass {db(m0, ref):+.1f} dB, High-pass {db(m100, ref):+.1f} dB")
+    check(480 < live0 < 520 and 950 < live1 < 1050, f"V/oct: +1 V on CV 4 doubles the cutoff ({live0} -> {live1} Hz)")
+    check(950 < live2 < 1050, f"Track 100 %: the voice an octave up (Pitch +12), the cutoff too ({live2} Hz, 0 V on CV 4)")
+    check(sing > 1000 and abs(sing_zc - live3) < 0.1 * live3,
+          f"Resonance at its top (from CV 5) sings at the cutoff ({sing_zc} crossings/s at {live3} Hz, level {sing})")
+    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
+                if re.search(rb'"filter_track":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
+    text = open(pre).read() if pre else ""
+    check(pre is not None and re.search(r'"filter_type":\s*"0"', text) is not None
+          and re.search(r'"filter_res":', text) is not None and "filter_base" not in text,
+          "a preset keeps the filter's settings (and no longer the old filter_base)")
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

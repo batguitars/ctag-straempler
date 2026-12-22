@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "menu.h"
+#include "vfilter.h"
 #include "distortion.h"
 #include "tft.h"
 #include "freesound.h"
@@ -1984,71 +1985,66 @@ static int distortion_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// The filter page: Active, Type, Cutoff, Resonance, then Slope (Low-pass, High-pass), Width
+// (Band-pass, Notch) or Morph by the type, and Track; its response drawn under the rows
+extern volatile float filter_live_hz[2];
+
+static void filterRowsShown(int vid){
+    const filter_data_t *f = &data[vid].filter;
+    const int sid = filterShapeSid(f);
+    filter_menus[4] = sid == SID_WIDTH ? "Width" : sid == SID_FLT_MORPH ? "Morph" : "Slope";
+    // off: only Active matters; Notch: no Resonance
+    menuTFTSetDimRows(filter_menus, !f->is_active ? ~1u : f->type == VF_NOTCH ? 1u << 3 : 0);
+}
+
 static int filter_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_FILTER_ACTIVE, SID_BASE, SID_WIDTH, SID_Q};
-    const int items = sizeof(menu_items)/sizeof(int);
-    static int menu_pos = 0; 
-    static int vid = 0; //pass current voice state to next handler
+    const int items = 6;
+    static int menu_pos = 0;
+    static int vid = 0;
     static int selected = 0;
+    filter_data_t *const f = &data[vid].filter;
+    const int sids[] = {SID_FILTER_ACTIVE, SID_FLT_TYPE, SID_BASE, SID_Q, filterShapeSid(f), SID_FLT_TRACK};
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
+            filterRowsShown(vid);
             menuTFTPrintMenu(filter_menus, &n_filter_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
             menuTFTPrintFilterValues(&data[vid].filter, PRINT_ALL);
             menuTFTPrintVoiceTitle(vid);
+            menuTFTFilterGraph(&data[vid].filter, filter_live_hz[vid], true);
             break;
         case EV_FWD:
-           if(!selected){
-                menu_pos++;
-                if(menu_pos >= items) menu_pos = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
-            }else{
-                //Increment value
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    incFilterValue(&data[vid].filter, menu_items[menu_pos]);
-                //Reprint values
-                menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
-            }
-            break;
         case EV_BWD:
             if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = items - 1;
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : items - 1)) % items;
                 menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
-            }else{
-                //Decrement value
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    decFilterValue(&data[vid].filter, menu_items[menu_pos]);
-                //Reprint values
-                menuTFTPrintFilterValues(&data[vid].filter,menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
+                break;
             }
+            for(int k = encoderSteps(sids[menu_pos]); k > 0; k--){
+                if(event == EV_FWD) incFilterValue(f, sids[menu_pos]);
+                else decFilterValue(f, sids[menu_pos]);
+            }
+            if(menu_pos <= 1){          // Active or Type: other rows matter, row 4 is another
+                filterRowsShown(vid);
+                for(int r = 1; r < n_filter_menus; r++) menuTFTPrintRowLabel(filter_menus, r);
+                menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
+                menuTFTPrintFilterValues(f, PRINT_ALL);
+                menuTFTPrintVoiceTitle(vid);
+            }else{
+                menuTFTPrintFilterValues(f, sids[menu_pos]);
+            }
+            menuTFTFilterGraph(f, filter_live_hz[vid], false);
+            xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
+            break;
+        case EV_TIMER_REPEATING_FAST:   // the dot: the cutoff as CVs and Track move it
+            menuTFTFilterGraph(f, filter_live_hz[vid], false);
             break;
         case EV_SHORT_PRESS:
-            if(!selected)
-            {
-                selected = 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
-            }else{
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
-            }
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, filter_menus, &n_filter_menus);
             break;
         case EV_LONG_PRESS:
             if(selected){       // one step back: release the value first
@@ -2057,7 +2053,6 @@ static int filter_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             return M_VOICE;
-            break;
         default:
             break;
     }
@@ -2274,24 +2269,47 @@ static void send_matrix_row(int row, int dst, int amt){
     xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
 }
 
+// the filter's settings for a new preset or one saved before 2026-12: Low-pass at 1 kHz, flat
+void filterDefaults(filter_data_t *f){
+    f->is_active = false;
+    f->type = VF_LP;
+    f->slope24 = false;
+    f->cutoff = 294;            // poti_vals: 1001 Hz
+    f->res = 0;
+    f->width = 10;              // 1 octave
+    f->morph = 0;
+    f->track = 0;
+}
+
 // CV Matrix: a destination is chosen in two lists, first its group
-static const struct { const char *name; uint8_t first, last, extra; } dst_groups[] = {
-    {"None", MTX_NONE, MTX_NONE, 0},
-    {"Voice 1", MTX_V0_VOLUME, MTX_V0_MODE_LEND, MTX_V0_SLICE},
-    {"Voice 1: Macro Osc", MTX_V0_MO_HARMONICS, MTX_V0_MO_MODEL, 0},
-    {"Voice 2", MTX_V1_VOLUME, MTX_V1_MODE_LEND, MTX_V1_SLICE},
-    {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, 0},
-    {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, 0},
+// (first..last, then the extras added later at the list's end: presets store the numbers;
+// a voice's list is in its own order, the filter's together)
+static const uint8_t v0_order[] = {
+    MTX_V0_VOLUME, MTX_V0_PAN, MTX_V0_PITCH, MTX_V0_PB_SPEED, MTX_V0_DIST_DRIVE, MTX_V0_DLY_SEND,
+    MTX_V0_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V0_FILTER_Q, MTX_V0_FLT_MORPH, MTX_V0_FLT_VOCT,
+    MTX_V0_ADSR_ATTACK, MTX_V0_ADSR_DECAY, MTX_V0_ADSR_SUSTAIN, MTX_V0_ADSR_RELEASE,
+    MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE};
+static const uint8_t v1_order[] = {
+    MTX_V1_VOLUME, MTX_V1_PAN, MTX_V1_PITCH, MTX_V1_PB_SPEED, MTX_V1_DIST_DRIVE, MTX_V1_DLY_SEND,
+    MTX_V1_FILTER_BASE, MTX_V1_FILTER_WIDTH, MTX_V1_FILTER_Q, MTX_V1_FLT_MORPH, MTX_V1_FLT_VOCT,
+    MTX_V1_ADSR_ATTACK, MTX_V1_ADSR_DECAY, MTX_V1_ADSR_SUSTAIN, MTX_V1_ADSR_RELEASE,
+    MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE};
+static const struct { const char *name; uint8_t first, last; const uint8_t *order; uint8_t n_order; } dst_groups[] = {
+    {"None", MTX_NONE, MTX_NONE, NULL, 0},
+    {"Voice 1", 0, 0, v0_order, sizeof(v0_order)},
+    {"Voice 1: Macro Osc", MTX_V0_MO_HARMONICS, MTX_V0_MO_MODEL, NULL, 0},
+    {"Voice 2", 0, 0, v1_order, sizeof(v1_order)},
+    {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, NULL, 0},
+    {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, NULL, 0},
 };
 #define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))
 
 static int dst_count(int group){
-    return dst_groups[group].last - dst_groups[group].first + 1 + (dst_groups[group].extra != 0);
+    return dst_groups[group].order ? dst_groups[group].n_order : dst_groups[group].last - dst_groups[group].first + 1;
 }
 
 static int dst_at(int group, int i){
-    const int d = dst_groups[group].first + i;
-    return d <= dst_groups[group].last ? d : dst_groups[group].extra;
+    return dst_groups[group].order ? dst_groups[group].order[i] : dst_groups[group].first + i;
 }
 
 // the list (group -1: of the groups) with sel framed
@@ -3951,10 +3969,7 @@ void initParams(){
         data[i].dist_bits = 0;
         data[i].dist_snap = false;
         data[i].delay_send = 0;
-        data[i].filter.is_active = 0;       //0 = OFF, 1 = ON
-        data[i].filter.base = 255;          //DUMMY 0 - 511
-        data[i].filter.width = 255;         //DUMMY 0 - 511
-        data[i].filter.q = 0;              //Q10.6; 16 = 0.25; 320 = 5.0; INCR: 0.015625
+        filterDefaults(&data[i].filter);
         data[i].adsr.attack = msLut[112];
         data[i].adsr.decay = msLut[138];
         data[i].adsr.sustain = 100;         //Q1.7; 0 = 0; 128 = 1.0; INCR: 0.0078125
@@ -4098,14 +4113,15 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "dist_level", cJSON_CreateString(itoa(data[i].dist_level, buf, 10)));
         cJSON_AddItemToObject(paramObject, "dist_bits", cJSON_CreateString(itoa(data[i].dist_bits, buf, 10)));
         cJSON_AddItemToObject(paramObject, "dist_snap", cJSON_CreateString(itoa(data[i].dist_snap, buf, 10)));
-        val = cJSON_CreateString (itoa(data[i].filter.is_active, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_is_active", val);
-        val = cJSON_CreateString (itoa(data[i].filter.base, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_base", val);
-        val = cJSON_CreateString (itoa(data[i].filter.width, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_width", val);
-        val = cJSON_CreateString (itoa(data[i].filter.q, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_q", val);
+        // the filter (2026-12; the old filter_base, filter_width and filter_q are not kept)
+        cJSON_AddItemToObject(paramObject, "filter_is_active", cJSON_CreateString(itoa(data[i].filter.is_active, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_type", cJSON_CreateString(itoa(data[i].filter.type, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_slope24", cJSON_CreateString(itoa(data[i].filter.slope24, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_cutoff", cJSON_CreateString(itoa(data[i].filter.cutoff, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_res", cJSON_CreateString(itoa(data[i].filter.res, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_width_oct", cJSON_CreateString(itoa(data[i].filter.width, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_morph", cJSON_CreateString(itoa(data[i].filter.morph, buf, 10)));
+        cJSON_AddItemToObject(paramObject, "filter_track", cJSON_CreateString(itoa(data[i].filter.track, buf, 10)));
         val = cJSON_CreateString (itoa(data[i].adsr.attack, buf, 10));
         cJSON_AddItemToObject(paramObject, "adsr_attack", val);
         val = cJSON_CreateString (itoa(data[i].adsr.decay, buf, 10));
@@ -4260,14 +4276,17 @@ void loadParams(cJSON* preset){
         data[i].dist_level = macroJsonInt(voiceParams, "dist_level", 1, 0);
         data[i].dist_bits = macroJsonInt(voiceParams, "dist_bits", DIST_BITS_MAX, 0);
         data[i].dist_snap = macroJsonInt(voiceParams, "dist_snap", 1, 0);
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_is_active");
-        data[i].filter.is_active = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_base");
-        data[i].filter.base = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_width");
-        data[i].filter.width = atoi(val->valuestring);  
-        val = cJSON_GetObjectItemCaseSensitive(voiceParams, "filter_q");
-        data[i].filter.q = atoi(val->valuestring);  
+        // the filter: a preset from before 2026-12 (filter_base, _width, _q) gets the defaults
+        filterDefaults(&data[i].filter);
+        data[i].filter.is_active = macroJsonInt(voiceParams, "filter_is_active", 1, 0);
+        data[i].filter.type = macroJsonInt(voiceParams, "filter_type", VF_TYPES - 1, data[i].filter.type);
+        data[i].filter.slope24 = macroJsonInt(voiceParams, "filter_slope24", 1, data[i].filter.slope24);
+        data[i].filter.cutoff = macroJsonInt(voiceParams, "filter_cutoff", 511, data[i].filter.cutoff);
+        data[i].filter.res = macroJsonInt(voiceParams, "filter_res", 100, data[i].filter.res);
+        data[i].filter.width = macroJsonInt(voiceParams, "filter_width_oct", FILTER_WIDTH_STEPS, data[i].filter.width);
+        if(data[i].filter.width < 1) data[i].filter.width = 1;
+        data[i].filter.morph = macroJsonInt(voiceParams, "filter_morph", 100, data[i].filter.morph);
+        data[i].filter.track = macroJsonInt(voiceParams, "filter_track", 100, data[i].filter.track);
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_attack");
         data[i].adsr.attack = atoi(val->valuestring);  
         val = cJSON_GetObjectItemCaseSensitive(voiceParams, "adsr_decay");

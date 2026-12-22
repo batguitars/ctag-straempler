@@ -1,5 +1,7 @@
 #include "esp_attr.h"
 #include "modulation.h"
+#include "vfilter.h"
+#include "audio_luts.h"
 
 void init_ui_params(ui_param_holder_t* params){
     params->delay_send = 0.0f;
@@ -7,14 +9,18 @@ void init_ui_params(ui_param_holder_t* params){
     params->dist_level = false;
     params->dist_bits = 0;
     params->dist_snap = false;
-    params->filter_base_index = 255;
-    params->filter_width_index = 255;
+    params->filter_type = VF_LP;
+    params->filter_slope24 = false;
+    params->filter_hz = 1000.0f;
+    params->filter_res = 0.0f;
+    params->filter_width = 1.0f;
+    params->filter_morph = 0.0f;
+    params->filter_track = 0.0f;
     params->pan = 0.0f;
     params->is_pitch_cv_active = false;
     params->is_pitch_cv_quantized = true;
     params->dist_type = 0;
     params->playback_speed = 1;
-    params->resonance = 1.0f;
     params->volume = 1.0f;
     params->pitch = 12;
     params->attack_time = 44100.0f;
@@ -81,9 +87,13 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
 
             voice->highpass_filter->is_active = params->filter.is_active;
             voice->lowpass_filter->is_active = voice->highpass_filter->is_active;
-            ui_params->filter_base_index = params->filter.base;
-            ui_params->filter_width_index = params->filter.width;
-            ui_params->resonance = dist_q_lut[params->filter.q];   
+            ui_params->filter_type = params->filter.type < VF_TYPES ? params->filter.type : VF_LP;
+            ui_params->filter_slope24 = params->filter.slope24;
+            ui_params->filter_hz = poti_vals[params->filter.cutoff < 512 ? params->filter.cutoff : 511];
+            ui_params->filter_res = params->filter.res * 0.01f;
+            ui_params->filter_width = params->filter.width * 0.1f;
+            ui_params->filter_morph = params->filter.morph * 0.01f;
+            ui_params->filter_track = params->filter.track * 0.01f;
      }
     return true;
 }

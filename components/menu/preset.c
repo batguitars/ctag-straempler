@@ -53,12 +53,7 @@ void initBank(char* fileName){
         cJSON_AddItemToObject(paramObject, "dist_active", val);
         val = cJSON_CreateString (itoa(0, buf, 10));
         cJSON_AddItemToObject(paramObject, "filter_is_active", val);
-        val = cJSON_CreateString (itoa(255, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_base", val);
-        val = cJSON_CreateString (itoa(255, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_width", val);
-        val = cJSON_CreateString (itoa(0, buf, 10));
-        cJSON_AddItemToObject(paramObject, "filter_q", val);
+        // (the filter's other settings: their defaults when loaded)
         val = cJSON_CreateString (itoa(msLut[112], buf, 10));
         cJSON_AddItemToObject(paramObject, "adsr_attack", val);
         val = cJSON_CreateString (itoa(msLut[138], buf, 10));

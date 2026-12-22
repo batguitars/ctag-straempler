@@ -1,3 +1,4 @@
+#include "vfilter.h"
 #include "distortion.h"
 #include "menu_utils.h"
 #include "menu_config.h"
@@ -12,9 +13,10 @@ static int encoderFastStep(int sid){
     switch(sid){
         case SID_PBSPEED: return 20;            // 2048 steps
         case SID_DELAY_TIME: return 10;         // 750
-        case SID_BASE: case SID_WIDTH: return 8;    // 511
+        case SID_BASE: return 8;                // 511
+        case SID_WIDTH: return 2;               // 80
         case SID_START: case SID_LSTART: case SID_LEND: case SID_LPOSITION: return 8;  // 800
-        case SID_ATTACK: case SID_DECAY: case SID_RELEASE: case SID_Q: return 5;   // 255
+        case SID_ATTACK: case SID_DECAY: case SID_RELEASE: return 5;   // 255
         case SID_DIST: return 5;                // 410
         case SID_VOLUME: case SID_DELAY_VOLUME: case SID_EXTIN_VOLUME: return 4;   // 200
         case SID_PAN: case SID_EXTIN_PAN: return 4;     // 256
@@ -22,7 +24,8 @@ static int encoderFastStep(int sid){
         case SID_DELAY_PAN: return 2;           // 128
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
-        case SID_MO_LPG_COLOUR: case SID_REVERB: return 3;      // 100
+        case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:
+            return 3;                           // 100
         default: return 1;                      // switches, lists, Pitch (semitones)
     }
 }
@@ -320,77 +323,26 @@ void decADSRValue(adsr_data_t* data, uint16_t* adsrIndex, int index){
     }
 }
 
-void incFilterValue(filter_data_t* data, int index){
+// one step of a filter setting (dir +1 or -1); the type and the switches go round
+static void stepFilterValue(filter_data_t* data, int index, int dir){
+#define STEP(v, lo, hi) do { int n = (int)(v) + dir; v = n < (lo) ? (lo) : n > (hi) ? (hi) : n; } while(0)
     switch (index)
     {
-        case SID_FILTER_ACTIVE:
-            data->is_active = !(data->is_active);
-            // ESP_LOGI("UI","Changed is_active %u", data->is_active);
-            break;
-        case SID_BASE:
-            if((data->base + 1) >= 511 ){       //Dummy base value 0 - 255
-                data->base = 511;
-            }else{
-                data->base += 1;
-            }
-            // ESP_LOGI("UI","Incremented base %u", data->base);
-            break;
-        case SID_WIDTH:
-            if((data->width + 1) >= 511){       //Dummy width value 0 - 255
-                data->width = 511;
-            }else{
-                data->width += 1;
-            }
-            // ESP_LOGI("UI","Incremented width %u", data->width);
-            break;
-        case SID_Q:
-            if((data->q + 1) >= 255){           
-                data->q = 255;
-            }else{
-                data->q += 1;
-            }
-            //ESP_LOGI("UI","Incremented q %u", data->q);
-            break;    
-        default:
-            break;
+        case SID_FILTER_ACTIVE: data->is_active = !data->is_active; break;
+        case SID_FLT_TYPE: data->type = (data->type + VF_TYPES + dir) % VF_TYPES; break;
+        case SID_FLT_SLOPE: data->slope24 = !data->slope24; break;
+        case SID_BASE: STEP(data->cutoff, 0, 511); break;
+        case SID_Q: STEP(data->res, 0, 100); break;
+        case SID_WIDTH: STEP(data->width, 1, FILTER_WIDTH_STEPS); break;
+        case SID_FLT_MORPH: STEP(data->morph, 0, 100); break;
+        case SID_FLT_TRACK: STEP(data->track, 0, 100); break;
+        default: break;
     }
+#undef STEP
 }
 
-void decFilterValue(filter_data_t* data, int index){
-    switch (index)
-    {
-        case SID_FILTER_ACTIVE:
-            data->is_active = !(data->is_active);
-            // ESP_LOGI("UI","Changed is_active %d", data->is_active);
-            break;
-        case SID_BASE:
-            if((data->base - 1) <= 0 ){       //Dummy base value 0 - 255
-                data->base = 0;
-            }else{
-                data->base -= 1;
-            }
-            // ESP_LOGI("UI","Decremented base %u", data->base);
-            break;
-        case SID_WIDTH:
-            if((data->width - 1) <= 0){       //Dummy width value 0 - 255
-                data->width = 0;
-            }else{
-                data->width -= 1;
-            }
-            // ESP_LOGI("UI","Decremented width %u", data->width);
-            break;
-        case SID_Q:
-            if((data->q - 1) <= 0){           
-                data->q = 0;
-            }else{
-                data->q -= 1;
-            }
-            //ESP_LOGI("UI","Decremented q %u", data->q);
-            break;    
-        default:
-            break;
-    }
-}
+void incFilterValue(filter_data_t* data, int index){ stepFilterValue(data, index, 1); }
+void decFilterValue(filter_data_t* data, int index){ stepFilterValue(data, index, -1); }
 
 void incPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_handle){
     switch (index)

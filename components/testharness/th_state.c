@@ -131,7 +131,19 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "dist_type", p->dist_type);
         cJSON_AddNumberToObject(o, "dist_bits", p->dist_bits);
         cJSON_AddBoolToObject(o, "dist_snap", p->dist_snap);
-        cJSON_AddNumberToObject(o, "filter_base", p->filter.base);
+        {   /* the filter: its settings and the cutoff the audio uses now (CVs, Track) */
+            extern volatile float filter_live_hz[2];
+            cJSON *f = cJSON_AddObjectToObject(o, "filter");
+            cJSON_AddBoolToObject(f, "active", p->filter.is_active);
+            cJSON_AddNumberToObject(f, "type", p->filter.type);
+            cJSON_AddBoolToObject(f, "slope24", p->filter.slope24);
+            cJSON_AddNumberToObject(f, "cutoff", p->filter.cutoff);
+            cJSON_AddNumberToObject(f, "res", p->filter.res);
+            cJSON_AddNumberToObject(f, "width", p->filter.width);
+            cJSON_AddNumberToObject(f, "morph", p->filter.morph);
+            cJSON_AddNumberToObject(f, "track", p->filter.track);
+            cJSON_AddNumberToObject(f, "live_hz", (int)filter_live_hz[v]);
+        }
         cJSON_AddItemToArray(vs, o);
     }
     if (te_active()) {      /* a text entry: its text and the item under the cursor */

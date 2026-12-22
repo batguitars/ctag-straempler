@@ -38,7 +38,9 @@ const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
 const char* source_items[] = {"Sample", "Macro Osc"};
 const char* distortion_menus[] = {"Type", "Drive", "Keep Level", "Bits", "Snap"};
 const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
-const char* filter_menus[] = {"Active", "Base" , "Width", "Q"};
+// row 4 is Slope, Width or Morph by the type (filter_shape_label)
+const char* filter_menus[] = {"Active", "Type", "Cutoff", "Resonance", "Slope", "Track"};
+const char* filter_type_items[] = {"Low-pass", "High-pass", "Band-pass", "Notch", "Morph"};   // VF_LP, ...
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 
 const char* adsr_menus[] = {"Attack", "Decay", "Sustain", "Release"};
@@ -61,14 +63,15 @@ const int n_cv_matrix_items = sizeof(cv_matrix_items) / sizeof(cv_matrix_items[0
 // matrix_param_t's order. Voices are 1 and 2 on the screen, 0 and 1 in the code and the files.
 const char* matrix_parameter_items[] = {
     "None",
-    "V1 Volume", "V1 Pan", "V1 Pitch", "V1 Speed", "V1 Drive", "V1 Dly Send", "V1 Flt Base", "V1 Flt Width",
-    "V1 Flt Q", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
-    "V2 Volume", "V2 Pan", "V2 Pitch", "V2 Speed", "V2 Drive", "V2 Dly Send", "V2 Flt Base", "V2 Flt Width",
-    "V2 Flt Q", "V2 Attack", "V2 Decay", "V2 Sustain", "V2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
+    "V1 Volume", "V1 Pan", "V1 Pitch", "V1 Speed", "V1 Drive", "V1 Dly Send", "V1 Flt Cutoff", "V1 Flt Width",
+    "V1 Flt Res", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
+    "V2 Volume", "V2 Pan", "V2 Pitch", "V2 Speed", "V2 Drive", "V2 Dly Send", "V2 Flt Cutoff", "V2 Flt Width",
+    "V2 Flt Res", "V2 Attack", "V2 Decay", "V2 Sustain", "V2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
     "Dly Time", "Dly Pan", "Dly Feedback", "Dly Volume",
     "V1 Slice", "V2 Slice",
     "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 MO Decay", "V1 Model",
     "V2 Harmonics", "V2 Timbre", "V2 Morph", "V2 MO Decay", "V2 Model",
+    "V1 Flt Morph", "V1 Flt V/oct", "V2 Flt Morph", "V2 Flt V/oct",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);

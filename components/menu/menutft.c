@@ -49,6 +49,7 @@ static void menu_clear(color_t c){
 #include "menu_playview.h"
 #include <math.h>
 #include "qrcodegen.h"
+#include "vfilter.h"
 
 //definitions for element highlighting and selection
 int _cur_row = 0, _cur_el = -1;
@@ -1143,58 +1144,156 @@ void menuTFTPrintDistortionValues(param_data_t* data, int r){
     }
 }
 
+// the filter page's row of a setting (row 4: Slope, Width or Morph, by the type)
+static int filter_row(int sid){
+    switch(sid){
+        case SID_FILTER_ACTIVE: return 0;
+        case SID_FLT_TYPE: return 1;
+        case SID_BASE: return 2;
+        case SID_Q: return 3;
+        case SID_FLT_SLOPE: case SID_WIDTH: case SID_FLT_MORPH: return 4;
+        case SID_FLT_TRACK: return 5;
+        default: return -1;
+    }
+}
+
+// row 4's setting for the type
+int filterShapeSid(const filter_data_t *d){
+    return d->type == VF_BP || d->type == VF_NOTCH ? SID_WIDTH : d->type == VF_MORPH ? SID_FLT_MORPH : SID_FLT_SLOPE;
+}
+
+static void filter_text(const filter_data_t *d, int sid, char *t, size_t n){
+    switch(sid){
+        case SID_FILTER_ACTIVE: snprintf(t, n, "%s", toggle_items[d->is_active]); break;
+        case SID_FLT_TYPE: snprintf(t, n, "%s", filter_type_items[d->type < VF_TYPES ? d->type : 0]); break;
+        case SID_BASE: {
+            const float hz = poti_vals[d->cutoff < 512 ? d->cutoff : 511];
+            if(hz < 1000.0f) snprintf(t, n, "%.0f Hz", hz);
+            else snprintf(t, n, "%.2f kHz", hz / 1000.0f);
+            break;
+        }
+        case SID_Q: snprintf(t, n, d->res >= 100 ? "%d %% (sings)" : "%d %%", d->res); break;
+        case SID_FLT_SLOPE: snprintf(t, n, "%s", d->slope24 ? "24 dB/oct" : "12 dB/oct"); break;
+        case SID_WIDTH: snprintf(t, n, "%.1f oct", d->width / 10.0f); break;
+        case SID_FLT_MORPH:
+            if(d->morph == 0) snprintf(t, n, "Low-pass");
+            else if(d->morph == 50) snprintf(t, n, "Band-pass");
+            else if(d->morph == 100) snprintf(t, n, "High-pass");
+            else snprintf(t, n, "%d %% %s", d->morph, d->morph < 50 ? "LP-BP" : "BP-HP");
+            break;
+        case SID_FLT_TRACK: snprintf(t, n, "%d %%", d->track); break;
+        default: t[0] = 0; break;
+    }
+}
+
 void menuTFTPrintFilterValues(filter_data_t* data, int r){
-    int y = 0;
-    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
+    char tmp[24];
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
+    if(r == PRINT_ALL){
+        const int sids[] = {SID_FILTER_ACTIVE, SID_FLT_TYPE, SID_BASE, SID_Q, filterShapeSid(data), SID_FLT_TRACK};
+        for(int i = 0; i < 6; i++){
+            filter_text(data, sids[i], tmp, sizeof(tmp));
+            menuTFTFlush(i, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * i);
+        }
+        return;
+    }
+    const int row = filter_row(r);
+    if(row < 0) return;
+    filter_text(data, r, tmp, sizeof(tmp));
+    menuTFTFlush(row, &_bg);
+    TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * row);
+}
 
-    switch (r)
-    {
-        case SID_FILTER_ACTIVE:
-        
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
-            menuTFTFlush(0, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
-            break;
-        case SID_BASE:
-            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->base]);
-            menuTFTFlushValue(data->base, 1, filter_conditions, &filter_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
-            break;
-        case SID_WIDTH:
-            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->width]);
-            menuTFTFlushValue(data->width, 2, filter_conditions, &filter_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
-            break;
-        case SID_Q:
-            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->q]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
-            break;
+// The filter's response under the rows: 20 Hz to 20 kHz across, +24 to -36 dB down, the
+// curve from the settings (vfilter_response_db), a dot at the cutoff the audio uses now (its
+// CVs and Track). Drawn column by column, only the columns that changed: no flashing.
+#define FG_W 320
+#define FG_TOP 6                    // rows below the last menu row
+#define FG_LABELS 14                // the frequency labels' strip at the bottom
+#define FG_DB_TOP 24.0f
+#define FG_DB_RANGE 60.0f
+static int16_t fg_y[FG_W];          // the curve's top per column, -1: not drawn
+static int fg_dot = -1, fg_dot_y = 0;
+static bool fg_on_shown;
 
-        case PRINT_ALL:
+static int fg_top(void){ return 3 + (TFT_getfontheight() + 3) * 6 + FG_TOP; }
+static int fg_height(void){ return _height - (TFT_getfontheight() + 9) - fg_top() - FG_LABELS; }
+static float fg_hz(int x){ return 20.0f * powf(1000.0f, (float)x / (FG_W - 1)); }
+static int fg_x(float hz){ return (int)lroundf(logf(hz / 20.0f) / logf(1000.0f) * (FG_W - 1)); }
 
-            snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y); 
-            y++;
+static int fg_gx[3], fg_gy[4];       // the grid: 100 Hz, 1 kHz, 10 kHz; +12, 0, -12, -24 dB
 
-            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->base]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
+static void fg_grid_place(int h){
+    fg_gx[0] = fg_x(100.0f); fg_gx[1] = fg_x(1000.0f); fg_gx[2] = fg_x(10000.0f);
+    for(int i = 0; i < 4; i++) fg_gy[i] = (int)((FG_DB_TOP - (12 - 12 * i)) / FG_DB_RANGE * (h - 1));
+}
 
-            snprintf(tmp, sizeof(tmp), "%.2f Hz", poti_vals[data->width]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
+static bool fg_grid(int x, int y){      // a grid line's pixel
+    return x == fg_gx[0] || x == fg_gx[1] || x == fg_gx[2] ||
+           y == fg_gy[0] || y == fg_gy[1] || y == fg_gy[2] || y == fg_gy[3];
+}
 
-            snprintf(tmp, sizeof(tmp), "%.2f", dist_q_lut[data->q]);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
-   
-        default:
-            break;
-    }    
+static void fg_column(int x, int y, int h, bool on){
+    const color_t line = on ? (color_t){0, 220, 255} : (color_t){130, 130, 130};
+    const color_t fill = on ? (color_t){0, 55, 75} : (color_t){45, 45, 45};
+    const color_t grid = {60, 60, 60}, grid_in = on ? (color_t){20, 90, 110} : (color_t){70, 70, 70};
+    const int top = fg_top();
+    if(y > 0) TFT_drawFastVLine(x, top, y, TFT_BLACK);
+    if(y < h) TFT_drawFastVLine(x, top + y, h - y, fill);
+    for(int yy = 0; yy < h; yy++)
+        if(fg_grid(x, yy)) TFT_drawPixel(x, top + yy, yy < y ? grid : grid_in, 1);
+    if(y >= 0 && y < h) TFT_drawFastVLine(x, top + y, y + 2 <= h ? 2 : 1, line);
+}
+
+void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    const int h = fg_height(), top = fg_top();
+    if(h < 20) return;
+    if(all){
+        fg_grid_place(h);
+        for(int x = 0; x < FG_W; x++) fg_y[x] = -1;
+        fg_dot = -1;
+        TFT_fillRect(0, top, FG_W, h + FG_LABELS, TFT_BLACK);
+        _fg = (color_t){110, 110, 110};
+        _bg = TFT_BLACK;
+        const char *labels[] = {"100", "1k", "10k"};
+        const float hzs[] = {100.0f, 1000.0f, 10000.0f};
+        for(int i = 0; i < 3; i++)
+            TFT_print((char *)labels[i], fg_x(hzs[i]) - TFT_getStringWidth((char *)labels[i]) / 2, top + h + 1);
+        _fg = TFT_LIGHTGREY;
+    }
+    const vfilter_params_t p = {d->type, d->slope24, poti_vals[d->cutoff < 512 ? d->cutoff : 511],
+                                d->res * 0.01f, d->width * 0.1f, d->morph * 0.01f};
+    const bool on = d->is_active;
+    const bool recolour = all || on != fg_on_shown;
+    fg_on_shown = on;
+    for(int x = 0; x < FG_W; x++){
+        const float db = vfilter_response_db(&p, fg_hz(x));
+        int y = (int)lroundf((FG_DB_TOP - db) / FG_DB_RANGE * (h - 1));
+        y = y < 0 ? 0 : y > h ? h : y;
+        if(!recolour && y == fg_y[x]) continue;
+        fg_column(x, y, h, on);
+        fg_y[x] = y;
+    }
+    // the dot: where the cutoff is now (its old place drawn again first)
+    if(!(live_hz > 0.0f)) live_hz = p.hz;   // (the voice not played since: the cutoff as set)
+    int dx = fg_x(live_hz);
+    if(dx >= FG_W) dx = FG_W - 1;
+    const int dy = dx >= 0 ? fg_y[dx] : 0;
+    if(dx != fg_dot || dy != fg_dot_y || recolour){
+        if(fg_dot >= 0)
+            for(int x = fg_dot - 3; x <= fg_dot + 3; x++)
+                if(x >= 0 && x < FG_W && fg_y[x] >= 0) fg_column(x, fg_y[x], h, on);
+        if(dx >= 0 && on){
+            int cy = dy < 3 ? 3 : dy > h - 4 ? h - 4 : dy;
+            TFT_fillCircle(dx, top + cy, 3, (color_t){255, 210, 0});
+        }
+        fg_dot = on ? dx : -1;
+        fg_dot_y = dy;
+    }
 }
 
 void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){

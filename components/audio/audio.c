@@ -19,6 +19,7 @@
 #include "delay.h"
 #include "reverb.h"
 #include "fast_math.h"
+#include "vfilter.h"
 #include "fixed.h"
 #include "menu_items.h"
 #include "adsr.h"
@@ -136,6 +137,8 @@ static inline int mtx_dst(int vid, matrix_param_t v0)
 {
     if (v0 == MTX_V0_SLICE)
         return MTX_V0_SLICE + vid;
+    if (v0 >= MTX_V0_FLT_MORPH)
+        return v0 + vid * (MTX_V1_FLT_MORPH - MTX_V0_FLT_MORPH);
     if (v0 >= MTX_V0_MO_HARMONICS)
         return v0 + vid * (MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS);
     return v0 + vid * (MTX_V1_VOLUME - MTX_V0_VOLUME);
@@ -143,7 +146,8 @@ static inline int mtx_dst(int vid, matrix_param_t v0)
 _Static_assert(MTX_V1_MODE_LEND - MTX_V0_MODE_LEND == MTX_V1_VOLUME - MTX_V0_VOLUME &&
                MTX_V1_PB_SPEED - MTX_V0_PB_SPEED == MTX_V1_VOLUME - MTX_V0_VOLUME &&
                MTX_V1_SLICE == MTX_V0_SLICE + 1 &&
-               MTX_V1_MO_MODEL - MTX_V0_MO_MODEL == MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS, "the matrix destinations: voice 1's follow voice 0's in the same order");
+               MTX_V1_MO_MODEL - MTX_V0_MO_MODEL == MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS &&
+               MTX_V1_FLT_VOCT - MTX_V0_FLT_VOCT == MTX_V1_FLT_MORPH - MTX_V0_FLT_MORPH, "the matrix destinations: voice 1's follow voice 0's in the same order");
 
 // playback position scaled to the 300 px wide position bar; safe for empty/tiny files
 static inline int position_on_bar(const audio_f_t *f)
@@ -815,162 +819,64 @@ IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
     return 1.0;
 }
 
-// The filter's share of the voice's sound (0 dry, 1 filtered): Active on or off fades it over
-// FILTER_XFADE samples (6 ms); at once it was a pop. And the cutoffs it is set to, following
-// the settings and CVs over about 3 ms (a turn or a CV's jump stepped the sound).
+// The voices' filter (vfilter.c). Its share of the voice's sound (0 dry, 1 filtered): Active
+// on or off fades it over FILTER_XFADE samples (6 ms); at once it was a pop. Its cutoff, in
+// octaves, follows the settings, CVs and Track over about 3 ms (FILTER_GLIDE a block), then
+// glides through the block sample by sample.
 #define FILTER_XFADE 256
 #define FILTER_GLIDE 0.21f          // per block (725 us): 1 - e^(-0.725 / 3)
+#define FILTER_CUTOFF_CV_OCT 5.0f   // Flt Cutoff at 100 %: +-5 octaves
+static vfilter_t vfilter[2];
 static float filter_wet[2];
-static float filter_lp_hz[2], filter_hp_hz[2];
+static float filter_oct[2];         // the cutoff as now (log2 Hz)
+volatile float filter_live_hz[2];   // for the filter page's marker
+static float voice_pitch_oct[2];    // the voice's pitch in octaves from its own (Track): the
+                                    // sampler's speed, the Macro Osc's note from C4
 
-IRAM_ATTR static void modulateFilterParameter(int vid, int base, int width, int q_index, uint16_t *ctrl_data)
+// the matrix row (CV) on destination index, its CV as 0..1 (*cv) and amount; -1 if none
+IRAM_ATTR static int filter_cv(int index, const uint16_t *ctrl_data, float *cv, float *amt)
 {
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-    float cutoff_lp = 18000.0;
-    float cutoff_hp = 20.0;
-    int index_base = 0, index_width = 0;
-    int ui_base_id = ui_params[vid].filter_base_index;
-    int ui_width_id = ui_params[vid].filter_width_index;
-    float ui_resonance = ui_params[vid].resonance;
-    float resonance = 0.0;
-
-    // Parse Base Modulation
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == base)
-        {
-            amount = matrix[i].amt;
-            src = i;
-            break;
+    for (int i = 0; i < 8; i++)
+        if (matrix[i].dst == index && matrix[i].amt != 0.0f) {
+            *cv = ctrl_data[i] * (1.0f / 4095.0f);
+            *amt = matrix[i].amt;
+            return i;
         }
-    }
+    return -1;
+}
 
-    if (src >= 0 && src < 8)
-    {
-        int index = 0;
-        int array_amt = amount * 511;
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0;
-        input_value *= 255;
-        if (input_value + ui_base_id <= -1 * (ui_base_id + array_amt))
-        {
-            index = ui_base_id + array_amt;
-        }
-        else if (input_value + ui_base_id >= (ui_base_id + array_amt))
-        {
-            index = (ui_base_id + array_amt);
-        }
-        else
-        {
-            index = input_value + ui_base_id;
-        }
+IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
+{
+    const ui_param_holder_t *u = &ui_params[vid];
+    vfilter_params_t p = {u->filter_type, u->filter_slope24, 0.0f, u->filter_res, u->filter_width,
+                          u->filter_morph};
+    float cv, amt;
+    float oct = fast_log2f(u->filter_hz);
+    // Cutoff: up or down from the setting (a CV's middle, 0 V on a bipolar jack: none)
+    if (filter_cv(mtx_dst(vid, MTX_V0_FILTER_BASE), ctrl_data, &cv, &amt) >= 0)
+        oct += (2.0f * cv - 1.0f) * amt * FILTER_CUTOFF_CV_OCT;
+    // V/oct: the CV in volts (calibrated on CV 1-4), 100 %: an octave a volt
+    const int voct = filter_cv(mtx_dst(vid, MTX_V0_FLT_VOCT), ctrl_data, &cv, &amt);
+    if (voct >= 0)
+        oct += amt * (voct < CV_CAL_JACKS ? cv_volts(voct, ctrl_data[voct])
+                                          : (ctrl_data[voct] - 2048.0f) * (1.0f / CV_CAL_OTHER_CPV));
+    oct += u->filter_track * voice_pitch_oct[vid];
+    // Width and Resonance: added to (as before 2026-12); Morph: up or down
+    if (filter_cv(mtx_dst(vid, MTX_V0_FILTER_WIDTH), ctrl_data, &cv, &amt) >= 0)
+        p.width += cv * amt * VF_WIDTH_MAX;
+    if (filter_cv(mtx_dst(vid, MTX_V0_FILTER_Q), ctrl_data, &cv, &amt) >= 0)
+        p.res += cv * amt;
+    if (filter_cv(mtx_dst(vid, MTX_V0_FLT_MORPH), ctrl_data, &cv, &amt) >= 0)
+        p.morph += (2.0f * cv - 1.0f) * amt;
+    p.res = p.res < 0.0f ? 0.0f : p.res > 1.0f ? 1.0f : p.res;
 
-        if (index <= 0)
-            index = 0;
-        if (index > 511)
-            index = 511;
-
-        index_base = index;
-    }
-    else
-    {
-        index_base = ui_base_id;
-    }
-
-    // Parse Width Modulation
-    src = -1;
-
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == width)
-        {
-            amount = matrix[i].amt;
-            src = i;
-            break;
-        }
-    }
-
-    if (src >= 0 && src < 8)
-    {
-        int index = 0;
-        int array_amt = amount * 511;
-        input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-        input_value *= 511;
-
-        if (input_value + ui_width_id >= array_amt)
-        {
-            index = array_amt;
-        }
-        else
-        {
-            index = input_value + ui_width_id;
-        }
-
-        index_width = index;
-    }
-    else
-    {
-        index_width = ui_width_id;
-    }
-
-    cutoff_lp = poti_vals[index_base] + poti_vals[index_width] / 2;
-    cutoff_hp = poti_vals[index_base] - poti_vals[index_width] / 2;
-
-    if (cutoff_hp > 18000)
-    {
-        cutoff_hp = 18000;
-    }
-    if (cutoff_lp < 20)
-    {
-        cutoff_lp = 20;
-    }
-    if (cutoff_lp > 18000)
-    {
-        cutoff_lp = 18000;
-    }
-    if (cutoff_hp < 20)
-    {
-        cutoff_hp = 20;
-    }
-
-    src = -1;
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == q_index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0)
-                resonance = ui_resonance;
-            src = i;
-            break;
-        }
-    }
-
-    if (src >= 0 && src < 8)
-    {
-        // the CV adds up to 4 x its amount, up to the menu's 5. (Until 2026-12 a Q past 5 x the
-        // amount returned before the filters were set: Base and Width froze.)
-        input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-        resonance = ui_resonance + input_value * amount * 4.0f;
-        if (resonance > 5.0f) resonance = 5.0f;
-    }
-    else
-        resonance = ui_resonance;
-
-    // the cutoffs glide to their new values (from a filter just turned on: at once)
-    if (filter_wet[vid] == 0.0f || filter_lp_hz[vid] <= 0.0f)
-    {
-        filter_lp_hz[vid] = cutoff_lp;
-        filter_hp_hz[vid] = cutoff_hp;
-    }
-    else
-    {
-        filter_lp_hz[vid] += FILTER_GLIDE * (cutoff_lp - filter_lp_hz[vid]);
-        filter_hp_hz[vid] += FILTER_GLIDE * (cutoff_hp - filter_hp_hz[vid]);
-    }
-    set_filter_params(voice[vid].highpass_filter, filter_hp_hz[vid], resonance);
-    set_filter_params(voice[vid].lowpass_filter, filter_lp_hz[vid], resonance);
+    const float lo = 4.3219281f, hi = 14.1357092f;          // log2 of 20 Hz and 18 kHz
+    oct = oct < lo ? lo : oct > hi ? hi : oct;
+    const bool jump = filter_wet[vid] == 0.0f || filter_oct[vid] == 0.0f;   // (just turned on)
+    filter_oct[vid] = jump ? oct : filter_oct[vid] + FILTER_GLIDE * (oct - filter_oct[vid]);
+    p.hz = fast_exp2f(filter_oct[vid]);
+    filter_live_hz[vid] = p.hz;
+    vfilter_set(&vfilter[vid], &p, jump);
 }
 
 IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
@@ -1194,6 +1100,7 @@ static IRAM_ATTR void sampler_block(int vid, const uint16_t *ctrl)
 static IRAM_ATTR void sampler_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     const float speed = sampler_speed(vid, ctrl);
+    voice_pitch_oct[vid] = speed > 0.0f ? fast_log2f(speed) : -10.0f;
     for (int i = 0; i < frames; i++)
         interpolate_buffer(vid, &left[i], &right[i], speed);
 }
@@ -1434,6 +1341,7 @@ static void macro_start(int vid)
 static IRAM_ATTR void macro_block(int vid, const uint16_t *ctrl)
 {
     macro_note[vid] = macro_osc_note(vid, ctrl);
+    voice_pitch_oct[vid] = (macro_note[vid] - 60.0f) * (1.0f / 12.0f);
     macro_update(vid, false);
 }
 
@@ -1493,8 +1401,7 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m)
         return;
     const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart
     voice_engine[vid] = want;
-    reset_filter(voice[vid].highpass_filter);
-    reset_filter(voice[vid].lowpass_filter);
+    vfilter_reset(&vfilter[vid]);
     if (voice[vid].adsr.adsr_state != OFF && !same_source)
         want->start(vid);
 }
@@ -1520,8 +1427,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     // the voice's own matrix destinations (voice 1's filter width used voice 0's until 2026-12)
     if (voice[vid].lowpass_filter->is_active)
-        modulateFilterParameter(vid, mtx_dst(vid, MTX_V0_FILTER_BASE), mtx_dst(vid, MTX_V0_FILTER_WIDTH),
-                                mtx_dst(vid, MTX_V0_FILTER_Q), ctrl_data);
+        modulateFilterParameter(vid, ctrl_data);
 
     modulate_adsr_parameter(vid, ctrl_data);
 
@@ -1607,51 +1513,29 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         float g0[BUF_SZ / 2], g1[BUF_SZ / 2];
         const int m = fade_block(&voice[vid].fade[0], g0, n);
         fade_block(&voice[vid].fade[1], g1, m);
-        Filter_t *const lp = voice[vid].lowpass_filter, *const hp = voice[vid].highpass_filter;
-        const bool filter_on = lp->is_active;    // (the high-pass's the same: modulation.c)
-        float wet = filter_wet[vid];
-        if (filter_on && wet >= 1.0f)        // on: as before
-            for (int i = 0; i < m; i++)
-            {
-                if (eng->mono)
-                {
-                    filter_sound_mono(lp, &L[i]);
-                    filter_sound_mono(hp, &L[i]);
-                }
-                else
-                {
-                    filter_sound(lp, &L[i], &R[i]);
-                    filter_sound(hp, &L[i], &R[i]);
-                }
-            }
-        else if (filter_on || wet > 0.0f)    // turned on or off: the filtered sound faded in or out
         {
-            if (wet == 0.0f)                 // (from off: no history of an earlier sound)
+            const bool filter_on = voice[vid].lowpass_filter->is_active;   // (Active, modulation.c)
+            float wet = filter_wet[vid];
+            float *const Rf = eng->mono ? NULL : R;
+            if (filter_on && wet >= 1.0f)        // on: as set
+                vfilter_process(&vfilter[vid], L, Rf, m);
+            else if (filter_on || wet > 0.0f)    // turned on or off: the filtered sound faded in or out
             {
-                reset_filter(lp);
-                reset_filter(hp);
-            }
-            const float step = filter_on ? 1.0f / FILTER_XFADE : -1.0f / FILTER_XFADE;
-            for (int i = 0; i < m; i++)
-            {
-                wet += step;
-                wet = wet < 0.0f ? 0.0f : wet > 1.0f ? 1.0f : wet;
-                const float dl = L[i];
-                if (eng->mono)
+                if (wet == 0.0f) vfilter_reset(&vfilter[vid]);   // (from off: no earlier sound in it)
+                float dl[BUF_SZ / 2], dr[BUF_SZ / 2];
+                memcpy(dl, L, m * sizeof(float));
+                if (Rf) memcpy(dr, R, m * sizeof(float));
+                vfilter_process(&vfilter[vid], L, Rf, m);
+                const float step = filter_on ? 1.0f / FILTER_XFADE : -1.0f / FILTER_XFADE;
+                for (int i = 0; i < m; i++)
                 {
-                    filter_sound_mono(lp, &L[i]);
-                    filter_sound_mono(hp, &L[i]);
+                    wet += step;
+                    wet = wet < 0.0f ? 0.0f : wet > 1.0f ? 1.0f : wet;
+                    L[i] = dl[i] + wet * (L[i] - dl[i]);
+                    if (Rf) R[i] = dr[i] + wet * (R[i] - dr[i]);
                 }
-                else
-                {
-                    const float dr = R[i];
-                    filter_sound(lp, &L[i], &R[i]);
-                    filter_sound(hp, &L[i], &R[i]);
-                    R[i] = dr + wet * (R[i] - dr);
-                }
-                L[i] = dl + wet * (L[i] - dl);
+                filter_wet[vid] = wet;
             }
-            filter_wet[vid] = wet;
         }
         const float *Rs = eng->mono ? L : R;
         // stereo_balance: the far side turned down
@@ -1683,8 +1567,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         if (voice[vid].fade[0].state == OFF)
         {
             eng->start(vid);    // from the beginning
-            reset_filter(voice[vid].highpass_filter);
-            reset_filter(voice[vid].lowpass_filter);
+            vfilter_reset(&vfilter[vid]);
             dist_reset(&dist[vid]);
             dist_xfade[vid] = 0;            // (a new note: nothing to fade from)
             update_eg_state(&voice[vid].adsr, 1);
@@ -1859,8 +1742,7 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             if (voice[vid].adsr.adsr_state == OFF)
             {
                 voice_engine[vid]->start(vid);  // from the beginning
-                reset_filter(voice[vid].highpass_filter);
-                reset_filter(voice[vid].lowpass_filter);
+                vfilter_reset(&vfilter[vid]);
                 update_eg_state(&voice[vid].adsr, event);
             }
             else
