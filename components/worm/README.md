@@ -1,0 +1,40 @@
+# WORM
+
+The speech cores of the **ERD/WORM** by Martin Howse (https://github.com/microresearch/WORM,
+from the fork batguitars/WORM at 1e899db) as a voice engine: 64 modes, one voice (the cores keep
+their state in statics).
+
+- `third_party/`: its `src/`, only the files the 64 modes need. The speech data that was
+  deleted upstream in 2017 comes from the history: `LPC/roms/` before 4e87afd, `sp0romstest.h`
+  before 190be95, `digitalker_roms.h` before 76e33b1.
+- `worm.c` (`include/worm.h`): what its `audio.c` and `samplerate.c` do around the cores, for
+  blocks of floats at 44.1 kHz. X, Y, Z and Speed are 0..1 and a factor; the WORM's inputs were
+  reversed, which is undone here.
+- `worm_bench.c`: the harness command `wormbench[:BLOCKS[,SPEED%[,MODE]]]` (test builds).
+- `linker.lf`: the cores' state and Compost's 64 KB in PSRAM.
+
+## Licences
+
+The WORM is GPL 2 or later, with these exceptions in it:
+
+| Files | Modes | Licence |
+|---|---|---|
+| sp0256.c, newvotrax.c, tms5200x.c, digitalker.c (from MAME) | 1-36, 47-49 | BSD 3-clause |
+| parwave.c, simpleklatt.c | 54-59 | GPL 3 or later |
+| rsynth_2005/ | 50-53 | GNU Library GPL 2 or later |
+| rsynth-2.0-port/ | 54-58 | see its files |
+| nvp.c, nvp_vocab.h | 60-62 | **GPL version 2 only**: does not go with this firmware's GPL 3 |
+| sam.c, render.c, SamTabs.h, RenderTabs.h, samvocab.h | 37-46 | **none known** ("questionable copyright" in the file) |
+| LPC/roms/, sp0romstest.h, digitalker_roms.h | 1-28, 47-49 | **none known**: speech data of commercial chips |
+
+The user decided (2026-12-22) to keep all of it in. The copyright notices are kept as they are.
+
+## Changes
+
+Marked "straempler" in the files:
+- `stm32f4xx.h`, `arm_math.h`, `arm_const_structs.h`: small stand-ins.
+- The section attributes are gone, and the element and word tables are const, so they stay in flash.
+- Reads outside tables, found with the address sanitizer (all 64 modes, random settings):
+  `logspeed[1024]` (resources.c), the phoneme before the first (sam.c), past the end of the
+  phoneme lists (both holmes.c) and of the ROM (digitalker.c), `singmode` read as an int (render.c).
+- `rsynth-2.0-port/holmes.c` takes X, Y and Z from `worm.c`.

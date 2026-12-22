@@ -33,6 +33,9 @@ uint32_t audioLateBlocks(void);
 void audioI2sPrefill(void);
 #include "esp_log.h"
 #include "macro_osc.h"
+#ifndef STRAEMPLER_SIM
+#include "worm.h"
+#endif
 #include "textentry.h"
 
 // "wifistress": restarts the radio once a second (a calibration and a connect attempt each
@@ -431,6 +434,15 @@ int th_exec(const char *cmd, const char *val)
         th_reply("err macroosc: on the module only");
 #else
         macro_osc_bench(val ? atoi(val) : 1000, val && strchr(val, 'p') != NULL);
+#endif
+    } else if (strcmp(cmd, "wormbench") == 0) {
+        // the WORM modes' time on this CPU (val: blocks per mode[,speed in percent[,mode]])
+#ifdef STRAEMPLER_SIM
+        th_reply("err wormbench: on the module only");
+#else
+        int blocks = 1000, speed = 100, only = 0;
+        if (val) sscanf(val, "%d,%d,%d", &blocks, &speed, &only);
+        worm_bench(blocks, speed * 0.01f, only - 1);
 #endif
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does

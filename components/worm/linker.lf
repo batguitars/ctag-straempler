@@ -1,0 +1,5 @@
+# The cores' state (8 KB, and Compost's 64 KB) in PSRAM: the internal RAM is short.
+[mapping:worm]
+archive: libworm.a
+entries:
+    * (extram_bss)

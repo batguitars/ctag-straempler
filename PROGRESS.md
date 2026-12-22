@@ -14,6 +14,7 @@ section.
 | `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | up to `b6df588` (`master` was fast-forwarded to it there); all since then is local only |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
 | `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `mp3-work`, see Now | no |
+| `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), step 1 of the plan below; worktree `~/ctag-straempler-worm` | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
@@ -1283,6 +1284,27 @@ Freesound and file browser are separate already and tested.
 **Decisions for the user:** which engines, in which order; one engine per voice slot
 (each voice plays a sample or a synth) or a synth as a third source; how many voices of
 an engine (FM polyphony) once the CPU is measured.
+
+## Plan: the WORM as a voice source (2026-12-22, approved by the user)
+
+All 64 modes of Martin Howse's ERD/WORM, speech data built in; Macro Osc stays. The user decided
+to keep everything in for public builds too, SAM (no licence known), the speech data and the
+NVP modes (GPL 2 only) included, after the licence problems were pointed out
+(`components/worm/README.md`); each is a commit of its own. Nothing pushed.
+
+1. **Speed test (built, not flashed):** `components/worm`, harness command `wormbench`; the app
+   partition grows from 2 to 4 MB (`partitions.csv`), so **the partition table has to be flashed
+   once** with it (0x8000), and the release notes must say so. Stop here if too few modes fit.
+   - Test firmware 0x2b4cb0 (2.8 MB). The WORM: 1016 KB of flash (934 KB data), 2.4 KB of internal
+     RAM, 79 KB of PSRAM, no IRAM.
+   - On the desktop with the address sanitizer: all 64 modes sound; reads outside tables fixed
+     (its README), none left in four runs with random settings, speeds 1 to 4.
+   - Estimate for the module: light modes 40-110 us a block, heavy ones 100-350 us, of 725; the
+     heaviest too slow at speed 4: a limit on Speed is likely.
+   - Waits for the merge's CI and flash, and for the user's word on the laptop's reboot.
+2. A voice source WORM, one voice at a time: Mode, X, Y, Z, Speed; CV, presets, tests.
+3. Typed text for the text modes; the editor for the bend and raw modes.
+4. Perhaps a second WORM voice.
 
 ## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)
 
