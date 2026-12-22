@@ -21,11 +21,18 @@ void getFilesInDir(list_t *list, const char *directory, const char *ext);
  */
 cJSON* readJSONFileAsCJSON(const char *fileName);
 
+// an upload into /usr (rest-api.c): its RAW while it arrives, and once it is complete but
+// not in the old one's place yet
+#define UPLOAD_PART_EXT ".UPL"
+#define UPLOAD_DONE_EXT ".UPN"
+
 /**
- * @brief 
+ * @brief Replaces a file as a whole: after a failure or a power cut it is the old one or the
+ *        new one, never a part (checkSDStructure finishes an interrupted one)
  * 
  * @param fileName 
  * @param data 
+ * @return false: not written, the old file is kept
  */
 bool writeJSONFile(const char *fileName, const char* data);
 void writeJSONObject(const char *fileName, const cJSON *obj);

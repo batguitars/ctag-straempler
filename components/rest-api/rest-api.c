@@ -102,6 +102,24 @@ static int parseSlices(httpd_req_t *req, uint32_t frames, uint32_t *out){
     return n;
 }
 
+// An upload is complete (in <name>.UPL): it takes the place of the sound of that name, if
+// there is one. By way of <name>.UPN, which says that it is complete: after a power cut in
+// between, start-up finishes the job (fileio.c, recoverDir).
+static bool upload_put_in_place(const char *part, const char *raw, const char *base_name){
+    char done[USR_NAME_MAX + 16], pks[USR_NAME_MAX + 16];
+    snprintf(done, sizeof(done), "/usr/%s" UPLOAD_DONE_EXT, base_name);
+    snprintf(pks, sizeof(pks), "/usr/%s.PKS", base_name);
+    f_unlink(done);
+    f_unlink(pks);      // the old sound's waveform: made again when it is needed
+    if(f_rename(part, done) != FR_OK) return false;
+    FRESULT fr = f_unlink(raw);
+    if(fr != FR_OK && fr != FR_NO_FILE){    // a voice plays it since the upload began
+        f_unlink(done);
+        return false;
+    }
+    return f_rename(done, raw) == FR_OK;
+}
+
 static esp_err_t drop_sample_receive(httpd_req_t *req){
     int ret, remaining, total = 0, timeouts = 0;
     const int content_len = req->content_len;
@@ -111,7 +129,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     FRESULT fr;
     ui_ev_ts_t ev;
     char base_name[USR_NAME_MAX + 1];
-    char file_name[USR_NAME_MAX + 16];
+    char file_name[USR_NAME_MAX + 16], part_name[USR_NAME_MAX + 16];
     char file_name_jsn[USR_NAME_MAX + 24];
     cJSON *root;
 
@@ -131,6 +149,9 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     }
     free(hdr);
     snprintf(file_name, sizeof(file_name), "/usr/%s.RAW", base_name);           // FatFS path
+    // the data goes to a file of its own first, so that a broken-off upload leaves the sound
+    // of that name alone
+    snprintf(part_name, sizeof(part_name), "/usr/%s" UPLOAD_PART_EXT, base_name);
     snprintf(file_name_jsn, sizeof(file_name_jsn), "/sdcard/usr/%s.JSN", base_name); // VFS path
 
     root = cJSON_CreateObject();
@@ -155,7 +176,10 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         return ESP_FAIL;
     }
 
-    fr = f_open(raw_file, file_name, FA_CREATE_ALWAYS | FA_WRITE);
+    // a sound that a voice has open cannot be replaced: say so before the data comes
+    fr = f_open(raw_file, file_name, FA_OPEN_EXISTING | FA_WRITE);
+    if(fr == FR_OK) fr = f_close(raw_file);
+    if(fr == FR_OK || fr == FR_NO_FILE) fr = f_open(raw_file, part_name, FA_CREATE_ALWAYS | FA_WRITE);
     if(fr != FR_OK){
         ESP_LOGE(TAG, "Could not create %s (%d)", file_name, fr);
         free(buf);
@@ -175,7 +199,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
             }
             ESP_LOGE(TAG, "Receiving data file error!");
             f_close(raw_file);
-            f_unlink(file_name);
+            f_unlink(part_name);
             free(buf);
             heap_caps_free(raw_file);
             cJSON_Delete(root);
@@ -186,9 +210,9 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         remaining -= ret;
 
         if(f_write(raw_file, buf, ret, &bw) != FR_OK || bw != (UINT)ret){
-            ESP_LOGE(TAG, "Writing %s failed (SD card full?)", file_name);
+            ESP_LOGE(TAG, "Writing %s failed (SD card full?)", part_name);
             f_close(raw_file);
-            f_unlink(file_name);
+            f_unlink(part_name);
             free(buf);
             heap_caps_free(raw_file);
             cJSON_Delete(root);
@@ -206,15 +230,24 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     }
 
     // the player reads 32 bit stereo frames: pad the end of the file to a 4 byte boundary
+    bool ok = true;
     int pad = (4 - (content_len % 4)) % 4;
     if(pad != 0){
         ESP_LOGW(TAG, "File size not on mod 4 boundary, appending %d zeros!", pad);
         const char zeros[3] = {0};
-        f_write(raw_file, zeros, pad, &bw);
+        ok = f_write(raw_file, zeros, pad, &bw) == FR_OK && bw == (UINT)pad;
     }
-    f_close(raw_file);
+    if(f_close(raw_file) != FR_OK) ok = false;      // (the last of the data is written here)
+    if(ok) ok = upload_put_in_place(part_name, file_name, base_name);
     free(buf);
     heap_caps_free(raw_file);
+    if(!ok){
+        ESP_LOGE(TAG, "Could not finish %s (SD card full?)", file_name);
+        f_unlink(part_name);
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Write failed");
+        return ESP_FAIL;
+    }
 
     {
         uint32_t frames = (uint32_t)(content_len + pad) / 4, slices[UPLOAD_MAX_SLICES];
