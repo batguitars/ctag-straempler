@@ -102,7 +102,7 @@ static int slice_mode_was[2];
 static portMUX_TYPE slice_lock = portMUX_INITIALIZER_UNLOCKED;
 static void slice_bounds(int vid);
 static int slice_choose(int vid, const uint16_t *ctrl);
-static void slice_first_buffer(int vid);
+static bool slice_first_buffer(int vid);
 static void slice_own_first_buffer(int vid);
 
 int controlData[3][8];
@@ -176,6 +176,7 @@ static void file_reader_task(void *pvParams)
     audio_b_t *bufs = &audio_buffers[vid * 3];
     uint32_t uxBits;
     ui_ev_ts_t ev;
+    bool first_old = false;     // the first buffer does not hold the sound's start (it was moved)
 
     for (;;)
     {
@@ -218,6 +219,11 @@ static void file_reader_task(void *pvParams)
                 int64_t th_t0 = TH_SD_READ_START();
                 fill_audio_buffer(&voice[vid].playback_engine, &bufs[buf_num], &audio_files[vid], &file_mutex[vid]);
                 TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
+                // a whole buffer's time now: the first one for the next trigger (Slice mode
+                // has its own)
+                if (first_old && bufs[0].buf == first_buf_orig[vid])
+                    refill_first_buf(&voice[vid].playback_engine, &bufs[0], &audio_files[vid], &file_mutex[vid]);
+                first_old = false;
             }
         }
 
@@ -233,10 +239,11 @@ static void file_reader_task(void *pvParams)
             xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
             voice[vid].voice_buffer = &bufs[0];
             voice[vid].voice_buffer->rpos = 0;
-            slice_first_buffer(vid);
+            bufs[1].len = 0;        // from before: not to be played if the first runs out early
+            const bool cached = slice_first_buffer(vid);
             xSemaphoreGive(buffer_mutex[vid]);
             reader_stage[vid] = RS_RT_JUMP;
-            jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid]);
+            first_old = jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid], cached);
         }
         reader_stage[vid] = RS_WAIT;
     }
@@ -261,7 +268,9 @@ static void file_manipulation_task(void *pvParams)
             {
                 manip_stage = vid + 1;
                 slice_own_first_buffer(vid);
-                refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid * 3], &audio_files[vid], &file_mutex[vid]);
+                // (while it plays it stays: the next trigger finds that it does not match)
+                if (voice[vid].voice_buffer != &audio_buffers[vid * 3] || voice[vid].voice_buffer->len == 0)
+                    refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid * 3], &audio_files[vid], &file_mutex[vid]);
             }
         }
         manip_stage = 0;
@@ -2110,15 +2119,18 @@ IRAM_ATTR static int slice_choose(int vid, const uint16_t *ctrl)
 }
 
 // file reader task, on a retrigger, holding buffer_mutex: in Slice mode the first buffer is
-// the slice's cached start; otherwise the voice's own buffer
-static void slice_first_buffer(int vid)
+// the slice's cached start (true); otherwise the voice's own buffer
+static bool slice_first_buffer(int vid)
 {
     audio_b_t *first = &audio_buffers[vid * 3];
     int k = slice_cur[vid];
     if (voice[vid].playback_engine.mode == SLICE && slice_cache[vid] && k >= 0 && k < slice_n[vid])
+    {
         first->buf = slice_cache[vid] + (size_t)k * SD_BUF_SZ;
-    else if (first_buf_orig[vid])
-        first->buf = first_buf_orig[vid];
+        return true;
+    }
+    if (first_buf_orig[vid]) first->buf = first_buf_orig[vid];
+    return false;
 }
 
 // before the first buffer is filled from the card: it must be the voice's own, never a cache
@@ -2280,19 +2292,6 @@ static void open_voice_file(int i, const char *filename)
         // set correct initial read positions
         audio_files[i].fsize = (uint32_t)f_size(&audio_files[i].fil);
         //ESP_LOGI("AUDIO", "Voice %d Filesize %d", i, audio_files[i].fsize);
-        voice[i].playback_engine.loop_end = audio_files[i].fsize;
-        if (voice[i].playback_engine.is_playback_direction_forward)
-        {
-            audio_files[i].fpos = 0;
-            f_lseek(&audio_files[i].fil, 0);
-        }
-        else
-        {
-            audio_files[i].fpos = voice[i].playback_engine.loop_end;
-            f_lseek(&audio_files[i].fil, audio_files[i].fsize);
-        }
-        
-        fill_audio_buffer(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i], NULL);
         //calculate new values for sample start, loop start, loop end
         uint32_t sample_start = (ui_sample_start * audio_files[i].fsize / 4);
         sample_start *= 4;
@@ -2306,6 +2305,8 @@ static void open_voice_file(int i, const char *filename)
         loop_end *= 4;
         voice[i].playback_engine.loop_end = loop_end;
 
+        slice_own_first_buffer(i);
+        open_first_buf(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i]);
         load_slices(i);
     }
     xSemaphoreGive(file_mutex[i]);

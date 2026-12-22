@@ -84,11 +84,12 @@ void fill_audio_buffer(voice_play_mode_t* playback_engine, audio_b_t* buffer, au
  * @param file audio file from where data should be read
  */
 
-void jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex);
+bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached);
 
 
 /**
- * @brief needs to be called when play mode changes to make sure right data is in first buffer
+ * @brief needs to be called when the start, the end or the direction changes, not while the
+ *        first buffer plays: loads it unless it holds the sound's start already
  * 
  * @param playback_engine holds the playback function
  * @param buffer first buffer which gets played first when sample is triggered
@@ -96,3 +97,7 @@ void jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, 
  */
 
 void refill_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex);
+
+// for a file just opened: its first buffer loaded, and the play position after it (called
+// holding the voice's file_mutex)
+void open_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file);

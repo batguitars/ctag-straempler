@@ -104,6 +104,7 @@ IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* pl
     {
         
         uint32_t length = file->fsize;
+        const uint32_t start_was = ui_params->sample_start, end_was = ui_params->loop_end;
                 
         float tmp = (FixedToFloat_3(play_state_data->start) / (float) 100) * length;
         uint32_t temp_comp = tmp / 4;
@@ -133,6 +134,9 @@ IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* pl
             ui_params->loop_end = temp_comp;
             voice->playback_engine.loop_end = temp_comp;
         }
+        // the sound's start (backwards: its end) moved: its first buffer again (BIT_VOICE_TRIG)
+        if(ui_params->sample_start != start_was || ui_params->loop_end != end_was)
+            xTaskNotify(*task_handle, 1 << vid, eSetBits);
 
         if((play_state_data->mode >= 0) && (play_state_data->mode <= SLICE)){
             voice->playback_engine.play_mode = play_modes[play_state_data->mode];

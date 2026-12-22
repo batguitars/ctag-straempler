@@ -103,61 +103,73 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
     buffer->len = n; // amount of bytes read from buffer
 }
 
-void jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex){
-    bool play_dir = playback_engine->is_playback_direction_forward;
-    uint32_t fileSize = file->fsize, pointToSeek = 0;
-    
-    if(play_dir)
-    {
-        uint32_t sample_start = playback_engine->sample_start;
-        // one-shot modes end at loop_end: the first buffer must not reach past it (a short
-        // slice would play what follows it); the loop modes go on to loop_end and wrap
-        uint32_t end = (playback_engine->mode == SINGLE || playback_engine->mode == SLICE) ? playback_engine->loop_end : fileSize;
-        if (end < sample_start) end = sample_start;
-        pointToSeek = (end - sample_start) < SD_BUF_SZ ? (end - sample_start) : SD_BUF_SZ;
-        first_buffer->len = pointToSeek;
-        first_buffer->rpos = 0;
-        xSemaphoreTake(*mutex, portMAX_DELAY);
-        f_lseek(&(file->fil), (pointToSeek + sample_start)); // seek to the position in file from which the sample needs to be loaded to buffers
-        file->fpos = sample_start + pointToSeek;
-        xSemaphoreGive(*mutex); 
-    }
-    else 
-    {
-        uint32_t loop_end = playback_engine->loop_end;
-        uint32_t pointToSeek = (loop_end < SD_BUF_SZ) ? loop_end : SD_BUF_SZ;
-        first_buffer->len = pointToSeek;
-        first_buffer->rpos = 0;
-        pointToSeek = (loop_end  - pointToSeek);
-        if(pointToSeek <= 0) pointToSeek = 0;
-        xSemaphoreTake(*mutex, portMAX_DELAY);
-        f_lseek(&(file->fil), pointToSeek); // seek to the position in file from which the sample needs to be loaded to buffers
-        file->fpos = pointToSeek;
-        xSemaphoreGive(*mutex);
-    }
+// Where the sound starts, and how much of it the first buffer plays before the file goes on
+typedef struct { bool backward, loops; uint32_t at, len; } sound_start_t;
+
+static sound_start_t sound_start(const voice_play_mode_t *pe)
+{
+    sound_start_t s = {.backward = !pe->is_playback_direction_forward, .loops = pe->mode == LOOP || pe->mode == PIPO};
+    // not past the end: a short slice would play what follows it, a short loop what is outside
+    // it. Backwards the sound starts at loop_end and ends at its start (or its loop's)
+    uint32_t from = s.backward && s.loops ? pe->loop_start : pe->sample_start, end = pe->loop_end;
+    if (end < from) end = from;
+    s.len = (end - from) < SD_BUF_SZ ? (end - from) : SD_BUF_SZ;
+    s.at = s.backward ? end : from;
+    return s;
+}
+
+static bool holds_start(const audio_b_t *b, const sound_start_t *s)
+{
+    return b->held > 0 && b->held >= s->len && b->held_at == s->at && b->held_backward == s->backward;
+}
+
+// The first buffer from the card, as it is in the file (its play position stays)
+static void load_first(audio_b_t *b, audio_f_t *file, const sound_start_t *s)
+{
+    uint32_t len = SD_BUF_SZ;
+    UINT n = 0;
+    if (s->backward && s->at < len) len = s->at;
+    b->held = 0;
+    f_lseek(&(file->fil), s->backward ? s->at - len : s->at);
+    if (fb_read(file, b->buf, len, &n) != FR_OK || (s->backward && n < len)) return;
+    if (s->backward) reverseBuffer32(n / 4, b->buf);
+    b->held_at = s->at;
+    b->held_backward = s->backward;
+    b->held = n;
+}
+
+// The sound's start again. The first buffer plays at once if it holds the start (cached: it is
+// a slice's start); otherwise (Start was moved, by a CV for instance) the second one starts the
+// sound, a card read later. True: the first buffer should be loaded again (refill_first_buf),
+// best when there is time for it.
+bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached){
     xSemaphoreTake(*mutex, portMAX_DELAY);
+    const sound_start_t s = sound_start(playback_engine);
+    const bool ready = (cached && !s.backward) || holds_start(first_buffer, &s);
+    // a very short loop: less in the first buffer than the card may need for the second, a
+    // gap just after the attack. The second buffer starts it as well
+    const uint32_t len = ready && !(s.loops && s.len < SD_BUF_SZ / 4) ? s.len : 0;
+    first_buffer->rpos = 0;
+    first_buffer->len = len;
+    file->fpos = s.backward ? s.at - len : s.at + len;
     playback_engine->play_mode(playback_engine, second_buffer, file);
     xSemaphoreGive(*mutex);
+    return !ready;
 }
 
 void refill_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex){
-    bool play_dir = playback_engine->is_playback_direction_forward;
     xSemaphoreTake(*mutex, portMAX_DELAY);
-    uint32_t file_pos = (uint32_t)f_tell(&(file->fil));
-
-    if(play_dir)
-    {
-        f_lseek(&(file->fil), playback_engine->sample_start); 
-    }
-    else
-    {
-        f_lseek(&(file->fil), playback_engine->loop_end); 
-    }
-
-    playback_engine->play_mode(playback_engine, buffer, file);
-
-    f_lseek(&(file->fil), file_pos); // make sure to reset where file was before first buffer was reloaded
+    const sound_start_t s = sound_start(playback_engine);
+    if (!holds_start(buffer, &s)) load_first(buffer, file, &s);
     xSemaphoreGive(*mutex);
+}
+
+void open_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
+    const sound_start_t s = sound_start(playback_engine);
+    load_first(buffer, file, &s);
+    buffer->rpos = 0;
+    buffer->len = buffer->held < s.len ? buffer->held : s.len;
+    file->fpos = s.backward ? s.at - buffer->len : s.at + buffer->len;
 }
 
 
@@ -175,231 +187,61 @@ void init_play_mode(voice_play_mode_t* pm){
 }
 
 
-/**
- * @brief refills in loop mode when global playback is forward
- * 
- * @param playback_engine holds the playback function
- * @param buffer audio buffer which gets filled
- * @param file audio file from where data should be read
- */
+// Fills a buffer in the loop modes: the loop is walked piece by piece, each piece read from
+// the card in its order and, when played backwards, reversed on its own. So the pieces join
+// up whatever the loop's length and wherever the buffer ends (they used to be read in one
+// go around the turn: a jump at most turns, and loops under one buffer played past their end).
+// A loop that fits in the buffer more than once is read once and copied from then on: a very
+// short one would otherwise be thousands of card reads.
+static void fill_buffer_looped(voice_play_mode_t *pe, audio_b_t *buffer, audio_f_t *file, bool pipo)
+{
+    const uint32_t start = pe->loop_start;      // the audio task may move these meanwhile
+    uint32_t end = pe->loop_end;
+    if (end < start + 4) end = start + 4;       // (the audio task keeps at least one frame)
+    const uint32_t round = (end - start) * (pipo ? 2 : 1);  // bytes until the loop repeats
+    uint8_t *buf = buffer->buf;
+    uint32_t pos = file->fpos, done = 0, from = UINT32_MAX; // from: where the loop itself begins in buf
+    bool fwd = pipo ? pe->is_pipo_playback_forward : pe->is_playback_direction_forward;
 
-void fill_buffer_fwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
-    int *loop_start = (int*)&(playback_engine->loop_start);
-    int *loop_end = (int*)&(playback_engine->loop_end);
-    UINT n = 0;
-
-    if(file->fpos + SD_BUF_SZ <= *loop_end) // we have not reached the loop end playing forward
+    while (done < SD_BUF_SZ)
     {
-        f_lseek(&(file->fil), file->fpos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        file->fpos += n;
-    }else if(file->fpos >= *loop_end){
-        f_lseek(&(file->fil), *loop_start);
-        file->fpos = *loop_start;
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        file->fpos += n;
-    }else
-    {
-        int samps_remain = *loop_end - file->fpos;
-        f_lseek(&(file->fil), file->fpos);
-        fb_read(file, buffer->buf, samps_remain, &n);
-        file->fpos = *loop_start;
-        f_lseek(&(file->fil), *loop_start);
-        UINT tempn;
-        fb_read(file, buffer->buf + samps_remain, (SD_BUF_SZ - samps_remain), &tempn);
-        n += tempn;
-        file->fpos += tempn;
+        // at an end (or outside the loop, behind it): the other end, or turn round
+        if (fwd ? pos >= end : pos <= start)
+        {
+            if (pipo) fwd = !fwd;
+            pos = fwd ? start : end;
+            if (from == UINT32_MAX) from = done;
+        }
+        uint32_t len = fwd ? end - pos : pos - start;
+        if (len > SD_BUF_SZ - done) len = SD_BUF_SZ - done;
+        if (from != UINT32_MAX && done - from >= round)
+        {
+            memcpy(buf + done, buf + done - round, len);
+        }
+        else
+        {
+            UINT n = 0;
+            f_lseek(&(file->fil), fwd ? pos : pos - len);
+            fb_read(file, buf + done, len, &n);
+            if (n < len) break;                 // the card failed: what there is so far
+            if (!fwd) reverseBuffer32(len / 4, (int32_t *)(buf + done));
+        }
+        done += len;
+        pos = fwd ? pos + len : pos - len;
     }
 
+    file->fpos = pos;
+    if (pipo) pe->is_pipo_playback_forward = fwd;
     buffer->rpos = 0;
-    buffer->len = n; // amount of bytes read from buffer
-}
-
-
-/**
- * @brief refills in loop mode when global playback is backwards
- * 
- * @param playback_engine holds the playback function
- * @param buffer audio buffer which gets filled
- * @param file audio file from where data should be read
- */
-
-void fill_buffer_bwd_loop(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
-    int loop_start = playback_engine->loop_start;
-    int loop_end = playback_engine->loop_end;
-    UINT n = 0;
-    int file_pos = file->fpos;
-
-    if(file_pos - SD_BUF_SZ >= loop_start){
-        int read_pos = file_pos - SD_BUF_SZ;
-        //ESP_LOGI("BUF", "read_pos %d, filesize %d", read_pos, (int)f_size(file->f));
-        f_lseek(&(file->fil), read_pos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        reverseBuffer32((n / 4), buffer->buf);
-        file->fpos -= n;
-        if(file->fpos <= 0){
-            file->fpos = loop_end;
-        }
-    }else if(file_pos <= loop_start){
-        int seek_pos = (loop_end - SD_BUF_SZ) < 0 ? 0 : (loop_end - SD_BUF_SZ);
-        f_lseek(&(file->fil), seek_pos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        reverseBuffer32((n / 4), buffer->buf);
-        if(seek_pos == 0){
-            f_lseek(&(file->fil), loop_end);
-            file->fpos = loop_end;
-        }else{
-            f_lseek(&(file->fil), seek_pos);
-            file->fpos = seek_pos;
-        }
-        
-    }else{
-        int samps_to_reverse = file->fpos - loop_start;
-        int samps_remain = SD_BUF_SZ - samps_to_reverse;
-        f_lseek(&(file->fil), loop_start);
-        fb_read(file, buffer->buf, samps_to_reverse, &n);
-        f_lseek(&(file->fil), (loop_end - samps_remain) > 0 ? loop_end - samps_remain : 0);
-        UINT tempn;
-        fb_read(file, buffer->buf + samps_to_reverse, samps_remain, &tempn);
-        n += tempn;
-        reverseBuffer32((n / 4), buffer->buf);
-        f_lseek(&(file->fil), loop_end);
-        file->fpos = loop_end;
-            
-    }
-
-    buffer->rpos = 0;
-    buffer->len = n; // amount of bytes read from buffer
+    buffer->len = done;
 }
 
 void fill_buffer_loop(void* _playback_engine, void* _buffer, void* _file){
-    voice_play_mode_t* playback_engine = (voice_play_mode_t*) _playback_engine;
-    audio_b_t* buffer = (audio_b_t*) _buffer;
-    audio_f_t* file = (audio_f_t*) _file;
-    bool play_dir = playback_engine->is_playback_direction_forward;
-    
-    if(play_dir){
-        fill_buffer_fwd_loop(playback_engine, buffer, file);
-    }
-    else{
-        fill_buffer_bwd_loop(playback_engine, buffer, file);
-    }
+    fill_buffer_looped(_playback_engine, _buffer, _file, false);
 }
 
-
-/**
- * @brief refills in pipo mode when global playback is forward
- * 
- * @param playback_engine holds the playback function
- * @param buffer audio buffer which gets filled
- * @param file audio file from where data should be read
- */
-
-void fill_buffer_fwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
-    int loop_start = playback_engine->loop_start;
-    int loop_end = playback_engine->loop_end;
-    UINT n = 0;
-
-    if(file->fpos + SD_BUF_SZ <= loop_end) // we have not reached the loop end playing forward
-    {
-        f_lseek(&(file->fil), file->fpos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        file->fpos += n;
-    }else if(file->fpos > loop_end){
-        int seek_pos = (loop_end - SD_BUF_SZ) < 0 ? (loop_end - loop_start) : (loop_end - SD_BUF_SZ);
-        f_lseek(&(file->fil), seek_pos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        reverseBuffer32((n / 4), buffer->buf);
-        if(seek_pos == loop_start){
-            f_lseek(&(file->fil), loop_end);
-            file->fpos = loop_end;
-        }else{
-            f_lseek(&(file->fil), seek_pos);
-            file->fpos = seek_pos;
-        }
-        playback_engine->is_pipo_playback_forward = false;
-    }else
-    {
-        int samps_remain = loop_end - file->fpos;
-        int samps_to_reverse = (SD_BUF_SZ - samps_remain);
-        int seek_pos = loop_end - samps_to_reverse;
-        if(seek_pos < 0) seek_pos = 0;
-        
-        fb_read(file, buffer->buf, samps_remain, &n);
-        f_lseek(&(file->fil), seek_pos);
-        UINT tempn;
-        fb_read(file, (buffer->buf + samps_remain), samps_to_reverse, &tempn);
-        n += tempn;
-        f_lseek(&(file->fil), seek_pos);
-        reverseBuffer32((samps_to_reverse / 4), (buffer->buf + samps_remain));
-        file->fpos = seek_pos;
-        playback_engine->is_pipo_playback_forward = false;
-    }
-
-    buffer->rpos = 0;
-    buffer->len = n; // amount of bytes read from buffer
-}
-
-/**
- * @brief refills in pipo mode when global playback is backwards
- * 
- * @param playback_engine holds the playback function
- * @param buffer audio buffer which gets filled
- * @param file audio file from where data should be read
- */
-
-void fill_buffer_bwd_pipo(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
-    int loop_start = playback_engine->loop_start;
-    int loop_end = playback_engine->loop_end;
-    UINT n = 0;
-    int file_pos = file->fpos;
-
-    if(file_pos - SD_BUF_SZ >= loop_start){
-        int read_pos = file_pos - SD_BUF_SZ;
-        f_lseek(&(file->fil), read_pos);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        reverseBuffer32((n / 4), buffer->buf);
-        file->fpos -= n;
-        if(file->fpos <= 0){
-            file->fpos = loop_end;
-            playback_engine->is_pipo_playback_forward = true;
-        }
-            
-        
-    }else if(file_pos < loop_start){
-        f_lseek(&(file->fil), loop_start);
-        fb_read(file, buffer->buf, SD_BUF_SZ, &n);
-        file->fpos = loop_start + n;
-        playback_engine->is_pipo_playback_forward = 1;
-    }else{
-        int samps_to_reverse = file->fpos - loop_start;
-        int samps_remain = SD_BUF_SZ - samps_to_reverse;
-        
-        f_lseek(&(file->fil), loop_start);
-        fb_read(file, buffer->buf, samps_to_reverse, &n);
-        reverseBuffer32((n / 4), buffer->buf);
-        UINT tempn;
-        fb_read(file, buffer->buf + samps_to_reverse, samps_remain, &tempn);
-        n += tempn;
-        playback_engine->is_pipo_playback_forward = 1;
-        file->fpos = loop_start;      
-    }
-
-    buffer->rpos = 0;
-    buffer->len = n; // amount of bytes read from buffer
-
-}
-
+// ping-pong: the direction is is_pipo_playback_forward, which a change of the voice's
+// direction turns round
 void fill_buffer_pipo(void* _playback_engine, void* _buffer, void* _file){
-    voice_play_mode_t* playback_engine = (voice_play_mode_t*) _playback_engine;
-    audio_b_t* buffer = (audio_b_t*) _buffer;
-    audio_f_t* file = (audio_f_t*) _file;
-    bool play_dir = playback_engine->is_playback_direction_forward;
-    bool play_dir_pipo = playback_engine->is_pipo_playback_forward;
-
-    if((play_dir && play_dir_pipo) || (!play_dir && play_dir_pipo)){
-        fill_buffer_fwd_pipo(playback_engine, buffer, file);
-    } else if((!play_dir && !play_dir_pipo) || (play_dir && !play_dir_pipo)){
-        fill_buffer_bwd_pipo(playback_engine, buffer, file);
-    }
+    fill_buffer_looped(_playback_engine, _buffer, _file, true);
 }
