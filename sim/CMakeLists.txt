@@ -133,7 +133,7 @@ set_source_files_properties(${FW_SRCS} ${IDF_SRCS} PROPERTIES COMPILE_OPTIONS
     "-w;-include;${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h")
 # as in components/helix/CMakeLists.txt: MIPS selects helix's plain C arithmetic
 file(GLOB HELIX_SRCS ${FW}/components/helix/*.c)
-set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS)
+set_source_files_properties(${HELIX_SRCS} PROPERTIES COMPILE_DEFINITIONS MIPS COMPILE_OPTIONS -fwrapv)
 # helix shifts negative values left on purpose (fixed point); GCC defines that as two's
 # complement arithmetic ("GCC does not use the latitude given in C99 and C11 only to treat
 # certain aspects of signed '<<' as undefined"), so only that check is off for it
@@ -212,8 +212,18 @@ target_compile_options(save-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(save-test PRIVATE Threads::Threads m)
 add_test(NAME save COMMAND save-test)
 
+# MP3 files that are tagged, damaged or cut, and a full card
+add_executable(mp3-test tests/mp3_test.c ${HELIX_SRCS} ${FW}/components/util/resample.c ${IDF_PATH}/components/json/cJSON/cJSON.c)
+add_dependencies(mp3-test sdkconfig_gen)
+target_include_directories(mp3-test PRIVATE $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET mp3-test PROPERTY C_STANDARD 11)
+set_property(TARGET mp3-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(mp3-test PRIVATE -w -O1 -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_libraries(mp3-test PRIVATE Threads::Threads m)
+add_test(NAME mp3 COMMAND mp3-test ${FW}/tools/testharness/ci-card/POOL)
+
 if(SIM_SANITIZE)
-    foreach(t sampler-test save-test)
+    foreach(t sampler-test save-test mp3-test)
         target_compile_options(${t} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
         target_link_options(${t} PRIVATE -fsanitize=address,undefined)
     endforeach()

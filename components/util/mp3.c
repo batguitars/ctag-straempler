@@ -20,6 +20,7 @@
 #define OUT_RATE 44100          /* the player's rate: RAW files are 16 bit stereo at it */
 
 #define MAX_FRAME_SIZE 4096
+#define INPUT_PAD 64            /* the decoder may look at a frame's start past the end of the data */
 
 // the decoder task's stack: it uses about 7 KB (measured, a stereo 44.1 kHz preview; its
 // 4.6 KB output buffer is on it). Was 16 KB: with the file buffers, a decode took the
@@ -43,186 +44,170 @@ void initMP3Engine(QueueHandle_t queueui){
     ui_ev_queue = queueui;
 }
 
-// returns 1 if the RAW file is at OUT_RATE (converted, or no conversion needed)
-static int decode(FIL *mp3File, FIL* rawOut, int sz){
-    ui_ev_ts_t ev;
-    uint32_t toRead = sz, progress = 0;
-    ev.event = EV_DECODING_PROGRESS;
-    HMP3Decoder decoder = MP3InitDecoder();
+static bool write_all(FIL *f, const void *data, UINT bytes){
+    UINT written = 0;
+    if(f_write(f, data, bytes, &written) == FR_OK && written == bytes) return true;
+    ESP_LOGE("MP3", "The card cannot be written, or is full");
+    return false;
+}
 
+// the length of the ID3v2 tag that starts with these 10 bytes; 0: no tag
+static uint32_t id3_length(const unsigned char *h){
+    if(memcmp(h, "ID3", 3) != 0 || ((h[6] | h[7] | h[8] | h[9]) & 0x80)) return 0;
+    return 10 + ((uint32_t)h[6] << 21 | h[7] << 14 | h[8] << 7 | h[9]) + (h[5] & 0x10 ? 10 : 0);
+}
+
+// h starts a frame of the same stream as the one ref starts: its version, layer and sample
+// rate, and a bitrate in both or in neither (free format)
+static bool same_stream(const unsigned char *h, const unsigned char *ref){
+    return h[0] == 0xff && (h[1] & 0xfe) == (ref[1] & 0xfe) && (h[2] & 0x0c) == (ref[2] & 0x0c)
+        && (h[2] & 0xf0) != 0xf0 && !(h[2] & 0xf0) == !(ref[2] & 0xf0);
+}
+
+// the length in bytes of the frame that starts at h; 0: free format (not in its header),
+// -1: no frame starts there
+static int frame_length(HMP3Decoder decoder, unsigned char *h){
+    MP3FrameInfo info;
+    if(MP3GetNextFrameInfo(decoder, &info, h) != ERR_MP3_NONE) return -1;
+    if((h[2] & 0xf0) == 0) return 0;
+    return info.outputSamps / info.nChans / 8 * info.bitrate / info.samprate + (h[2] >> 1 & 1);
+}
+
+typedef enum { DECODE_FAILED, DECODE_OTHER_RATE, DECODE_OUT_RATE } decode_result_t;
+
+// Decodes the file into rawOut. What is damaged is left out, or silent where the frames around
+// it are there (so what follows stays in time); the sound goes on after it. DECODE_FAILED: no
+// sound found, or the card failed or is full.
+static decode_result_t decode(FIL *mp3File, FIL* rawOut, uint32_t sz){
+    ui_ev_ts_t ev = { .event = EV_DECODING_PROGRESS };
+    HMP3Decoder decoder = MP3InitDecoder();
     if(decoder == NULL){
         ESP_LOGE("MP3", "No decoder allocated");
-        return 0;
+        return DECODE_FAILED;
     }
 
-    ESP_LOGI("MP3", "Decoder instantiated");
-
-    UINT nRead = 0; 
-    int offset, foundStartOfFrame = 0, oldProgress = 0;
-    do
-    {
-        // Read the input file
-        f_read(mp3File, input, MAX_FRAME_SIZE, &nRead);
-        toRead -= nRead;
-        progress = (sz - toRead) * 100;
-        progress /= sz;
-        ev.event_data = (void*)progress;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-
-        if(nRead == 0)
-        {
-        // We have reached end of file and a valid MP3 start of frame was not found.
-        // Do something.
-        break;
-        }
-        else
-        {
-        offset = MP3FindSyncWord(input,MAX_FRAME_SIZE);
-        //ESP_LOGI("MP3", "Offset: %d", offset);
-        if(offset < 0)
-        {
-        // The input buffer does not contain a start of frame. Read another frame.
-        continue;
-        }
-        else
-        {
-        // We found a start of frame. offset contains location of the start of frame
-        // within input buffer.
-        foundStartOfFrame = 1;
-        break;
-        }
-        }
-    }while(nRead!=0);
-
-    MP3FrameInfo frameInfo;
-    if(foundStartOfFrame == 1)
-    {
-        int error;
-        error = MP3GetNextFrameInfo(decoder, &frameInfo, input);
-        ESP_LOGI("MP3", "MP3 Error %d", error);
-        /*if(error == MP3_INVALID_FRAME_HEADER)
-        {
-        // This means that the MP3FindSyncWord function has found the sync word,
-        // but this was not a start of frame. This may have happened because
-        // the sync word may have found in an ID3 tag.
-        //GetAnotherFrame();
-        }
-        else if(frameInfo.sampRate != 44100)
-        {
-        // For this example, we want only data which
-        // was sampled at 44100 Hz. Ignore this frame.
-        //IgnoreThisFrame();
-        }
-        */
-    }
-
-    ESP_LOGI("MP3", "FrameInfo: %d", frameInfo.samprate);
-    
-    // Decode a MP3 frame. It is assumed that the MP3FindSyncWord() function was used
-    // to find a start of frame.
     short output[2 * 1152]; // stereo
-    int err, formatLogged = 0;
     resampler_t rs;
-    int rsRate = 0, rsCap = 0, rateWarned = 0;   // rsRate: converting from it, 0: not
-    int atOutRate = 0;                             // the output is at OUT_RATE
+    int rsRate = 0, rsCap = 0;                      // rsRate: converting from it, 0: not
     int16_t *rsOut = NULL;
-    int bytesLeft = MAX_FRAME_SIZE;
-    readPtr = input;
-    do{
-        err = MP3Decode(decoder, &readPtr, &bytesLeft, output, 0);
-        //ESP_LOGI("MP3", "Error %d", err);
-        //ESP_LOGI("MP3", "bytes remaining %d", bytesLeft);
-        // bytesLeft will have number of bytes left in the input buffer. Input buffer will
-        // point to the first unconsumed byte.
-        // This code example shows how the errors can be handled.
-        // This may differ between applications.
-        memmove(input, readPtr, bytesLeft);
-        f_read(mp3File, input + bytesLeft, MAX_FRAME_SIZE - bytesLeft, &nRead);
-        toRead -= nRead;
-        progress = (sz - toRead) * 100;
-        progress /= sz;
-        ev.event_data = (void*)progress;
-        if(progress != oldProgress){
-            xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        }
-        oldProgress = progress;;
-        //ESP_LOGI("MP3", "Read %d, size %d, to read %d, progress %d", nRead, sz, toRead, progress);
-        readPtr = input;
-        bytesLeft += nRead;
+    decode_result_t result = DECODE_FAILED;         // (until the first frame)
+    UINT n;
+    uint32_t start = 0, taken;                      // the file's first byte after its tags
+    while(f_lseek(mp3File, start) == FR_OK && f_read(mp3File, input, 10, &n) == FR_OK && n == 10
+          && (taken = id3_length(input)) != 0 && taken < sz - start) start += taken;
+    bool cardOk = f_lseek(mp3File, start) == FR_OK, eof = false;
+    uint32_t read = start, skipped = 0, silent = 0, frames = 0;
+    int pos = 0, left = 0, oldProgress = 0;         // the bytes in input not used yet
+    unsigned char ref[4];                           // the first frame's header
+    bool haveRef = false, inSync = false;           // inSync: the frame before ended here
 
-        UINT nWrite;
-        if(err == ERR_MP3_NONE ){
-            // The MP3GetLastFrameInfo() function can be used to obtain information about the
-            // frame. The following shows an example.
-            // Get information about the last decoded frame. It is assumed that the frame was
-            // decoded by calling the decode function.
-            MP3FrameInfo mp3frameInfo;
-            MP3GetLastFrameInfo(decoder, &mp3frameInfo);
-            // Get the size of the output raw audio frame.
-            //ESP_LOGI("MP3", "Decoded samples %d", mp3frameInfo.outputSamps );
-            if(!formatLogged){
-                formatLogged = 1;
-                ESP_LOGI("MP3", "%d channel(s), %d Hz", mp3frameInfo.nChans, mp3frameInfo.samprate);
-                atOutRate = mp3frameInfo.samprate == OUT_RATE;
-                if(mp3frameInfo.samprate != OUT_RATE && mp3frameInfo.samprate > 0){
-                    // other rates are converted to 44.1 kHz, or the sample plays at the wrong pitch
-                    resampler_init(&rs, mp3frameInfo.samprate, OUT_RATE);
-                    rsRate = mp3frameInfo.samprate;
-                    rsCap = resampler_max_out(&rs, 1152);
-                    rsOut = heap_caps_malloc(rsCap * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-                    if(rsOut == NULL) rsOut = malloc(rsCap * 4);
-                    if(rsOut == NULL){
-                        ESP_LOGE("MP3", "No memory to convert %d Hz: the sample will play at the wrong pitch",
-                                 mp3frameInfo.samprate);
-                        rsRate = 0;
-                    }else{
-                        ESP_LOGI("MP3", "Converting %d Hz to %d Hz", mp3frameInfo.samprate, OUT_RATE);
-                        atOutRate = 1;
-                    }
-                }
+    while(cardOk){
+        if(!eof && left < MAX_FRAME_SIZE / 2){      // (more than the longest frame)
+            memmove(input, input + pos, left);
+            pos = 0;
+            if(f_read(mp3File, input + left, MAX_FRAME_SIZE - left, &n) != FR_OK){
+                ESP_LOGE("MP3", "The card cannot be read");
+                cardOk = false;
+                break;
             }
-            if(rsRate && mp3frameInfo.samprate != rsRate && !rateWarned){
-                rateWarned = 1;
-                ESP_LOGW("MP3", "Sample rate changes to %d Hz in the stream: still converting from %d Hz",
-                         mp3frameInfo.samprate, rsRate);
+            eof = n == 0;
+            left += n;
+            read += n;
+            int progress = sz ? (int)((uint64_t)read * 100 / sz) : 100;
+            if(progress != oldProgress){
+                ev.event_data = (void*)progress;
+                xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
             }
-            int nSamps = mp3frameInfo.outputSamps;
-            if(mp3frameInfo.nChans == 1 && nSamps <= 1152)
-            {
-                // the player reads 16 bit stereo frames: duplicate mono samples into left and
-                // right (from the end, in place), or a mono sample plays an octave too high
-                for(int i = nSamps - 1; i >= 0; i--){
-                    output[2 * i + 1] = output[i];
-                    output[2 * i] = output[i];
-                }
-                nSamps *= 2;
+            oldProgress = progress;
+        }
+        if(left < 4) break;
+
+        // a frame starts at pos? After the frame before, or a lost one: the next header must
+        // follow too, as sound data and tags hold bytes that look like one
+        unsigned char *h = input + pos;
+        int skip = MP3FindSyncWord(h, left);
+        if(skip < 0) skip = left - 1;               // (the last byte may be half of one)
+        else if(skip == 0){
+            bool ok = !haveRef || same_stream(h, ref);
+            if(ok && !inSync){
+                const int len = frame_length(decoder, h);
+                ok = len == 0 || (len > 0 && (len + 4 > left || same_stream(h + len, h)));
             }
-            if(nSamps != 0 && rsRate)
-            {
-                int n = resampler_process(&rs, output, nSamps / 2, rsOut, rsCap);
-                f_write(rawOut, rsOut, n * 4, &nWrite);
-            }
-            else if(nSamps != 0)
-            {
-                f_write(rawOut, output, nSamps*2, &nWrite);
-                //ESP_LOGI("MP3", "Number of output samples decoded %d", mp3frameInfo.outputSamps)
-            }
-        }else{
-            ESP_LOGI("MP3", "Error %d", err);
+            if(!ok) skip = 1;
+        }
+        if(skip > 0){
+            pos += skip;
+            left -= skip;
+            skipped += skip;
+            inSync = false;
+            continue;
         }
 
-    }
-    while(!err && bytesLeft > 0);
+        const unsigned char head[4] = {h[0], h[1], h[2], h[3]};
+        int bytes = left;
+        readPtr = h;
+        const int err = MP3Decode(decoder, &readPtr, &bytes, output, 0);
+        if(err != ERR_MP3_NONE && err != ERR_MP3_MAINDATA_UNDERFLOW && err > ERR_MP3_INVALID_SCALEFACT){
+            // no frame, or not all of it: go on looking after its first byte
+            pos++;
+            left--;
+            skipped++;
+            inSync = false;
+            continue;
+        }
+        pos += left - bytes;
+        left = bytes;
+        inSync = true;
+        if(!haveRef){
+            memcpy(ref, head, sizeof(ref));
+            haveRef = true;
+        }
+        if(err != ERR_MP3_NONE){                    // its sound is damaged: silence (output is clear)
+            if(frames == 0) continue;               // (not at the start)
+            silent++;
+        }
 
-    if(rsRate){
-        UINT nWrite;
-        int n = resampler_finish(&rs, rsOut, rsCap);   // the last frames held back
-        f_write(rawOut, rsOut, n * 4, &nWrite);
+        MP3FrameInfo info;
+        MP3GetLastFrameInfo(decoder, &info);
+        if(frames++ == 0){
+            ESP_LOGI("MP3", "%d channel(s), %d Hz", info.nChans, info.samprate);
+            result = info.samprate == OUT_RATE ? DECODE_OUT_RATE : DECODE_OTHER_RATE;
+            if(info.samprate != OUT_RATE){
+                // other rates are converted to 44.1 kHz, or the sample plays at the wrong pitch
+                resampler_init(&rs, info.samprate, OUT_RATE);
+                rsCap = resampler_max_out(&rs, 1152);
+                rsOut = heap_caps_malloc(rsCap * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if(rsOut == NULL) rsOut = malloc(rsCap * 4);
+                if(rsOut == NULL){
+                    ESP_LOGE("MP3", "No memory to convert %d Hz: the sample will play at the wrong pitch", info.samprate);
+                }else{
+                    ESP_LOGI("MP3", "Converting %d Hz to %d Hz", info.samprate, OUT_RATE);
+                    rsRate = info.samprate;
+                    result = DECODE_OUT_RATE;
+                }
+            }
+        }
+        int nFrames = info.outputSamps / info.nChans;
+        if(info.nChans == 1){
+            // the player reads 16 bit stereo frames: duplicate mono samples into left and
+            // right (from the end, in place), or a mono sample plays an octave too high
+            for(int i = nFrames - 1; i >= 0; i--) output[2 * i + 1] = output[2 * i] = output[i];
+        }
+        const int16_t *sound = output;
+        if(rsRate){
+            nFrames = resampler_process(&rs, output, nFrames, rsOut, rsCap);
+            sound = rsOut;
+        }
+        cardOk = write_all(rawOut, sound, nFrames * 4);
     }
+
+    if(cardOk && rsRate) cardOk = write_all(rawOut, rsOut, resampler_finish(&rs, rsOut, rsCap) * 4);   // (the last frames held back)
     free(rsOut);
-
     MP3FreeDecoder(decoder);
-    return atOutRate;
+    ESP_LOGI("MP3", "%u frames, %u of them silent (damaged), %u bytes skipped, a tag of %u",
+             (unsigned)frames, (unsigned)silent, (unsigned)skipped, (unsigned)start);
+    if(frames == 0) ESP_LOGE("MP3", "No MP3 sound in the file");
+    return cardOk ? result : DECODE_FAILED;
 }
 
 // the menu waits for this (also when decoding failed, or it would wait forever)
@@ -253,9 +238,8 @@ static int mp3_file_rate(const char *path){
     FILE *f = fopen(path, "rb");
     if(f == NULL) return 0;
     unsigned char h[10];
-    long pos = 0;
-    if(fread(h, 1, 10, f) == 10 && memcmp(h, "ID3", 3) == 0)   // skip an ID3v2 tag
-        pos = 10 + ((h[6] & 0x7f) << 21 | (h[7] & 0x7f) << 14 | (h[8] & 0x7f) << 7 | (h[9] & 0x7f));
+    long pos = 0, tag;
+    while(fseek(f, pos, SEEK_SET) == 0 && fread(h, 1, 10, f) == 10 && (tag = id3_length(h)) != 0) pos += tag;
     fseek(f, pos, SEEK_SET);
     int rate = 0, prev = -1, c, n = 0;
     while((c = fgetc(f)) != EOF && n++ < 65536){     // the first frame sync
@@ -296,7 +280,8 @@ static void decoder_task(void* pvParams){
     // the two FILs (4 KB sector buffer each) on the heap, not on this task's stack
     FIL *fin = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);
     FIL *fout = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);
-    bool in_open = false, out_open = false;
+    bool in_open = false, out_open = false, created = false;
+    decode_result_t result = DECODE_FAILED;
     ESP_LOGI("MP3", "Decoder task, working with: fin %s, fout %s", params->fin, params->fout);
     if(fin == NULL || fout == NULL){
         ESP_LOGE("MP3", "Out of memory for the files");
@@ -317,12 +302,12 @@ static void decoder_task(void* pvParams){
         ESP_LOGE("MP3", "Could not open outfile %s (error %d)", params->fout, fr);
         goto done;
     }
-    out_open = true;
+    out_open = created = true;
 
     // in PSRAM (the SD driver copies through a small DMA buffer of its own); the two FILs
     // above stay internal: their sector buffers are the SD card's DMA buffers
-    input = heap_caps_malloc(MAX_FRAME_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if(input == NULL) input = malloc(MAX_FRAME_SIZE);
+    input = heap_caps_calloc(1, MAX_FRAME_SIZE + INPUT_PAD, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if(input == NULL) input = calloc(1, MAX_FRAME_SIZE + INPUT_PAD);
     if(input == NULL){
         ESP_LOGE("MP3", "Out of memory for the frame buffer");
         goto done;
@@ -331,19 +316,19 @@ static void decoder_task(void* pvParams){
     ev.event_data = (void*)progress;
     xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
 
-    int atOutRate = decode(fin, fout, mp3FileSize);
+    result = decode(fin, fout, mp3FileSize);
     free(input);
     input = NULL;
-
-    f_close(fin);
-    f_close(fout);
-    in_open = out_open = false;
-    if(atOutRate) mark_converted(params->id);
+    if(f_close(fout) != FR_OK) result = DECODE_FAILED;      // (its last part is written here)
+    out_open = false;
+    if(result == DECODE_OUT_RATE) mark_converted(params->id);
     ESP_LOGI("MP3", "Decoder task: %u bytes of its stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 
 done:
     if(in_open) f_close(fin);
     if(out_open) f_close(fout);
+    // part of a sound would pass for all of it, and never be decoded again
+    if(created && result == DECODE_FAILED) f_unlink(params->fout);
     heap_caps_free(fin);
     heap_caps_free(fout);
     decoding_done(portMAX_DELAY);

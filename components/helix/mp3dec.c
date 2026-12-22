@@ -289,8 +289,10 @@ int MP3Decode(HMP3Decoder hMP3Decoder, unsigned char **inbuf, int *bytesLeft, sh
 		return ERR_MP3_NULL_POINTER;
 
 	/* unpack frame header */
+	if (*bytesLeft < 4)
+		return ERR_MP3_INDATA_UNDERFLOW;
 	fhBytes = UnpackFrameHeader(mp3DecInfo, *inbuf);
-	if (fhBytes < 0)	
+	if (fhBytes < 0 || mp3DecInfo->layer != 3)		/* (layers 1 and 2: not decoded here) */
 		return ERR_MP3_INVALID_FRAMEHEADER;		/* don't clear outbuf since we don't know size (failed to parse header) */
 	*inbuf += fhBytes;
 	
@@ -310,6 +312,7 @@ int MP3Decode(HMP3Decoder hMP3Decoder, unsigned char **inbuf, int *bytesLeft, sh
 			mp3DecInfo->freeBitrateFlag = 1;
 			mp3DecInfo->freeBitrateSlots = MP3FindFreeSync(*inbuf, *inbuf - fhBytes - siBytes, *bytesLeft);
 			if (mp3DecInfo->freeBitrateSlots < 0) {
+				mp3DecInfo->freeBitrateFlag = 0;	/* not found: look again in the next frame, or its size would be -1 */
 				MP3ClearBadFrame(mp3DecInfo, outbuf);
 				return ERR_MP3_FREE_BITRATE_SYNC;
 			}
@@ -343,6 +346,13 @@ int MP3Decode(HMP3Decoder hMP3Decoder, unsigned char **inbuf, int *bytesLeft, sh
 		if (mp3DecInfo->nSlots > *bytesLeft) {
 			MP3ClearBadFrame(mp3DecInfo, outbuf);
 			return ERR_MP3_INDATA_UNDERFLOW;	
+		}
+		/* a damaged frame, or a false free format one, can claim more than mainBuf holds
+		 * (mainDataBytes < mainDataBegin where that is added to below) */
+		if (mp3DecInfo->nSlots < 0 || mp3DecInfo->mainDataBegin + mp3DecInfo->nSlots > MAINBUF_SIZE) {
+			mp3DecInfo->freeBitrateFlag = 0;
+			MP3ClearBadFrame(mp3DecInfo, outbuf);
+			return ERR_MP3_INVALID_FRAMEHEADER;
 		}
 		/* fill main data buffer with enough new data for this frame */
 		if (mp3DecInfo->mainDataBytes >= mp3DecInfo->mainDataBegin) {

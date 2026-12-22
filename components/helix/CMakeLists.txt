@@ -5,4 +5,5 @@ idf_component_register(SRCS ${SRC_FILES}
         REQUIRES )
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MIPS)
-target_compile_options(${COMPONENT_LIB} PRIVATE -mlongcalls -Wno-unused-variable -Wno-unused-but-set-variable -Wno-strict-aliasing)
+# -fwrapv: a damaged MP3 makes the fixed point sums overflow; they wrap round (noise)
+target_compile_options(${COMPONENT_LIB} PRIVATE -fwrapv -mlongcalls -Wno-unused-variable -Wno-unused-but-set-variable -Wno-strict-aliasing)
