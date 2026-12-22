@@ -22,9 +22,10 @@ section.
 - **All of it merged on the local branch `mp3-work` (the user's decision; no push):** from here
   the MP3 fixes, the slot saving fix, Settings > Long Press, the CI in groups with the four
   missing checks; from `game-extras` (01cb76f) the saucer and best score and four sampler fixes.
-  ctest 6 of 6; firmware 0x1b4520, IRAM 5345 bytes free. The full CI of the merge (ci21) comes
-  next; if it passes: flash (not while the laptop may reboot), then `synth-engines` is
-  fast-forwarded to it.
+  **Full CI of the merge (ci21, cb6586b): 696 ok, no failures, all 45 phases, 25 minutes**; ctest
+  6 of 6. After it one more Long Press step, 0.25 s (phase 21 run again). Firmware 0x1b4530, IRAM
+  about 5.3 KB free. Next: the other session flashes it (the user: no reboot is coming, flash when
+  the CI passes); checked there, `synth-engines` is fast-forwarded to it.
 - **On the module:** 7696ea3 with the MP3 fixes and a lock like 6314759's (test build). Not on it
   yet: Long Press, the four sampler fixes (01cb76f). After the next flash: set slots from the web page while it is open (the
   lock), and try Long Press.
@@ -1902,16 +1903,17 @@ buffer on a damaged free-format frame. (mDNS and the POST requests: branch `game
 - **CI in groups, two at a time (2026-12-22):** `tools/testharness/ci_par.py` (`--phases 29,36`
   for some; a phase may need the sounds an earlier one of its group put on the card, as 31
   does); long encoder turns as late clicks, but in the phases that test turning; starts wait
-  2.5 s, not 4. Its first full run (ci20) was stopped after about a minute at the user's request, until the other session was ready; the merged branch gets it (ci21).
+  2.5 s, not 4. Its first full run (ci20) was stopped after about a minute at the user's request, until the other session was ready; the merged branch got it: **ci21,
+  696 ok, no failures, 25 minutes** (27 before, with 53 checks fewer).
 - **Four checks the CI lacked (2026-12-22): all pass, no fault found.** Keep Level at Drive 5 for
   Fold, Warm and Soft, and with a CV on the Drive, against calculated loudness (phase 29; within
   1 %); the Delay's echoes, 500 ms apart, the first as loud as the note, the next at 32 %; the
   reverb's voice 2 send (phase 35).
-- **Settings > Long Press (2026-12-22, asked for by the user; not on the module yet):** 0.3, 0.4,
-  0.5, 0.6, 0.8 or 1 s, 0.4 s by default; `settings.long_press` in CONFIG.JSN, in ms. In use from
+- **Settings > Long Press (2026-12-22, asked for by the user; not on the module yet):** 0.25, 0.3,
+  0.4, 0.5, 0.6, 0.8 or 1 s, 0.4 s by default; `settings.long_press` in CONFIG.JSN, in ms. In use from
   the next press on. The lists of presets and banks waited for the long press's timer; now 0.4 s
   after the press at the latest, whatever the setting. The game's own hold to leave is separate.
-  CI phase 21 (1 s, kept after a restart, 0.4 s again).
+  CI phase 21 (1 s, kept after a restart, 0.25 s, 0.4 s again).
 - **A quick second press taken for a long press (2026-12-22, fixed):** an old
   bug, found by the CI (now and then a text entry closed while typing). Each press starts a
   400 ms timer that is not stopped on release; run out just as the next press came, or while
