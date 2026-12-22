@@ -1594,6 +1594,8 @@ Fixed, tested on the desktop, **not on the module yet**. Each test fails on the 
 4. **Power lost while saving could lose all settings or a bank.** `writeJSONFile` writes
    `<file>.NEW`, then puts it in place; `checkSDStructure` finishes or removes what is left. ctest
    `save` (the power cut at each of 5 steps), CI phase 40.
+   A saved file gets a new place in its directory, so the bank list is sorted by name now (the
+   other lists were already; found by the full CI, phase 23).
 5. **A broken-off upload deleted the sound of the same name.** It arrives as `.UPL` and replaces
    the sound when complete (`.UPN` in between); the old peak file goes too; a failed last write is
    reported. CI phase 40.

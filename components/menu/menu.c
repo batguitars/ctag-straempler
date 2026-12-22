@@ -3313,10 +3313,23 @@ static void load_preset_list(cJSON **root, cJSON **bank){
     else menuTFTPrintPresetList(*bank, PRINT_FAST);
 }
 
+// The banks on the card, by name: saving one gives its file a new place in the directory
+static list_t *read_banks(void){
+    list_t *l = list_create();
+    getFilesInDir(l, "/sdcard/banks", ".JSN");
+    for(list_item_t *a = l->head; a != NULL; a = a->next)       // (a handful)
+        for(list_item_t *b = a->next; b != NULL; b = b->next)
+            if(strcasecmp(b->value, a->value) < 0){
+                void *v = a->value;
+                a->value = b->value;
+                b->value = v;
+            }
+    return l;
+}
+
 static void load_bank_list(list_t **file_list){
     if(*file_list != NULL) return;
-    *file_list = list_create();
-    getFilesInDir(*file_list, "/sdcard/banks", ".JSN");
+    *file_list = read_banks();
     menuTFTPrintBankList(*file_list, PRINT_FAST);
 }
 
@@ -3716,8 +3729,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                             //free old list
                             list_free(file_list);
                             //create updated list
-                            file_list = list_create();
-                            getFilesInDir(file_list, "/sdcard/banks", ".JSN");
+                            file_list = read_banks();
                             //clear deleted bank from list
                             if(list_pos != file_list->count){
                                 //deleted item not last in list, refresh
@@ -4417,8 +4429,7 @@ static void initParamsFromPreset(char* presetName, char* bankName){
     cJSON *root = NULL, *bank = NULL, *preset = NULL;
     if(strcasecmp(bankName, "") == 0){    
         //bankName is empty, get first available bank and load preset at index 0        
-        list_t* file_list = list_create();
-        getFilesInDir(file_list, "/sdcard/banks", ".JSN");
+        list_t* file_list = read_banks();
         list_item_t *first = list_get_item(file_list, 0);
         if(first != NULL) snprintf(bankName, BANK_NAME_SZ, "%s", (char*)first->value);
         list_free(file_list);

@@ -2074,7 +2074,7 @@ def main():
     banks = []
     r.do(f"{BNK} fwd:1 press idle type:1 key:save idle")
     for answer in ("press", "fwd:1 press"):
-        banks.append(asked(f"{BNK} bwd:1 press idle bwd:1 press idle"))
+        banks.append(asked(f"{BNK} bwd:1 press idle press idle"))     # (by name: "1" is before DEFAULT)
         r.do(f"{answer} idle wait:1200")
         res = r.do("tab:main" + (" get:/BANKS/1.JSN" if answer == "press" else ""))
         banks.append(len(res.files) if res else None)
