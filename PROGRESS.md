@@ -1652,6 +1652,15 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
+- **Crackles on the module (2026-12-22, 23:45): the Attack setting, no fault (the user).** Voice 1:
+  String Machine, Warm at Drive 288, Attack very short; gone with a longer Attack. The envelope
+  comes before the distortion, so a 1 ms attack at a high Drive is a much sharper edge. The load
+  was fine: 33 s of playing, no late or over-budget block, no underrun; output at half level.
+  Seen in the code meanwhile, not heard and not tested, nothing changed:
+  - The delay and reverb sends do not get a retrigger's fade (`process_next_audio_block`: `ds`,
+    `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
+  - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
+
 ### Code review of 2026-12-22: problems 1 to 8 (branch `review-fixes`)
 
 Fixed, tested on the desktop, **on the module since 2026-12-22, about 21:40** (`e36788b`; these fixes were not tried one by one there). Each test fails on the old code.
