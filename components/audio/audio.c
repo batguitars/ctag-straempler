@@ -1894,6 +1894,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     delayCfg.volume = 1.0;
     delayCfg.mode = DELAY_STEREO;
     delay_create(&delay, 44100.0, DELAY_MAX_LENGTH_MS, delayCfg);
+    dist_init();
     if (!reverb_init()) ESP_LOGE("AUDIO", "reverb: no memory for its buffer");
     reverb_params_t revCfg = {0.5f, 0.665f, 0.86f, 0.63f, 0.2f};
     bool reverb_was_on = false;

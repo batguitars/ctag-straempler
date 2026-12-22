@@ -7,4 +7,6 @@
 archive: libmacro_osc.a
 entries:
     voice (noflash_text)
+    # (but its Init: once, at start-up)
+    voice:_ZN6plaits5Voice4InitEPN6stmlib15BufferAllocatorE (default)
     grain_engine (noflash_text)

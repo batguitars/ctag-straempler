@@ -36,6 +36,7 @@ At start the harness says `TH> ready`.
 | `type:TEXT` | types TEXT in the text entry on the screen, turning to each character the shorter way round (through the group buttons) and pressing; `%XX` is the character of hex code XX (`%20` a space, `%25` a percent sign); `err` if a character cannot be typed there |
 | `key:NAME` | presses a button of the text entry: `save`, `delete`, `cancel`, `abc`, `ABC`, `123`, `sym` |
 | `press`, `long` | short press; long press (held 0.8 s) |
+| `press2` | two short presses, the first one's long-press timer running out just as the second comes |
 | `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |
 | `state` | `TH> state {...}`: the firmware's state as JSON |
@@ -45,7 +46,7 @@ At start the harness says `TH> ready`.
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
 | `gate:N=MS` | trigger input N high for MS ms |
 | `gate:N=on`, `gate:N=off` | trigger input N high (low) until changed, without waiting: a long sound held while `rec:` records it in pieces |
-| `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
+| `cv:N=V`, `cv:N=off`, `cv:N=sweep` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again; `sweep`: up and down over the range, about 1 s each way, a new value every block (for CPU measurements of modulation) |
 | `get:PATH[=LOCAL]` | copy a file from the card to this computer (`th.py` saves it as LOCAL, or under its own name), checked by CRC; e.g. `get:/bootlogo.bmp` |
 | `put:PATH[=LOCAL]` | copy a file from this computer to the card (LOCAL, or the file named like PATH); written as `PATH.part` and renamed over PATH only when its length and CRC are right. `th.py` sends it as `put:PATH=<bytes>:<crc32>`, `putdata:<base64>` lines and `putend`. About 8 KB/s over the serial link |
 | `rm:PATH` | delete a file on the card (path from its root, e.g. `rm:/USR/REC_0001.RAW`); a voice playing it switches to silence first |

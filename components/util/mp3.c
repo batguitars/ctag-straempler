@@ -21,6 +21,11 @@
 
 #define MAX_FRAME_SIZE 4096
 
+// the decoder task's stack: it uses about 7 KB (measured, a stereo 44.1 kHz preview; its
+// 4.6 KB output buffer is on it). Was 16 KB: with the file buffers, a decode took the
+// internal RAM down to 3.4 KB.
+#define DECODER_STACK (11 * 1024)
+
 static QueueHandle_t ui_ev_queue = NULL;
 
 typedef struct{
@@ -221,9 +226,10 @@ static int decode(FIL *mp3File, FIL* rawOut, int sz){
 }
 
 // the menu waits for this (also when decoding failed, or it would wait forever)
-static void decoding_done(void){
+// wait: from the decoder task; not from the menu's own task (it empties this queue)
+static void decoding_done(TickType_t wait){
     ui_ev_ts_t ev = { .event = EV_DECODING_DONE, .event_data = (void*)1 };     // (1: not an upload's)
-    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
+    xQueueSend(ui_ev_queue, &ev, wait);
 }
 
 // the RAW file of a pool sound is at OUT_RATE: recorded in its JSN as "raw_rate", so that a
@@ -313,7 +319,10 @@ static void decoder_task(void* pvParams){
     }
     out_open = true;
 
-    input = (unsigned char*) malloc(MAX_FRAME_SIZE);
+    // in PSRAM (the SD driver copies through a small DMA buffer of its own); the two FILs
+    // above stay internal: their sector buffers are the SD card's DMA buffers
+    input = heap_caps_malloc(MAX_FRAME_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if(input == NULL) input = malloc(MAX_FRAME_SIZE);
     if(input == NULL){
         ESP_LOGE("MP3", "Out of memory for the frame buffer");
         goto done;
@@ -337,7 +346,7 @@ done:
     if(out_open) f_close(fout);
     heap_caps_free(fin);
     heap_caps_free(fout);
-    decoding_done();
+    decoding_done(portMAX_DELAY);
     free(pvParams);
     vTaskDelete(NULL);
 }
@@ -346,6 +355,11 @@ done:
 void decodeMP3File(const char *id){
     ESP_LOGI("MP3","Decode MP3");
     task_param_t *taskParams = (task_param_t*)calloc(1, sizeof(task_param_t));
+    if(taskParams == NULL){
+        ESP_LOGE("MP3", "Out of memory for the decoder");
+        decoding_done(0);       // the menu waits for it
+        return;
+    }
     char s[64]; cJSON *fPars;
     snprintf(taskParams->id, sizeof(taskParams->id), "%s", id);
     snprintf(s, 64, "/pool/%s.MP3", id);
@@ -362,7 +376,11 @@ void decodeMP3File(const char *id){
     cJSON_Delete(fPars);
     ESP_LOGI("MP3", "Infile %s, outfile %s", taskParams->fin, taskParams->fout);
     ESP_LOGI("MP3", "nChannels %d%s", taskParams->nChannels, known ? "" : " (not in the description)");
-    xTaskCreatePinnedToCore(decoder_task, "decoder_task", 8192*2, (void*)taskParams, 10, NULL, 0);
+    if(xTaskCreatePinnedToCore(decoder_task, "decoder_task", DECODER_STACK, (void*)taskParams, 10, NULL, 0) != pdPASS){
+        ESP_LOGE("MP3", "Out of memory for the decoder task");
+        free(taskParams);
+        decoding_done(0);
+    }
 }
 
 

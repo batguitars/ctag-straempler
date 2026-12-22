@@ -2440,6 +2440,10 @@ def main():
         return last(cmd).get("text_entry") or {}
     start = te("tab:preset idle press idle fwd:2 press idle")
     wrapped = [te("bwd:1").get("at"), te("bwd:1").get("at"), te("fwd:2").get("at")]
+    # two presses whose first long-press timer runs out as the second comes: two letters (it
+    # was taken for the second one's long press, and closed the entry)
+    twice = te("press2")
+    r.do("key:delete key:delete")
     typed = te("type:ab12x key:delete").get("text")
     saved = last("key:save idle wait:500")
     # Settings > Password: capitals, digits and symbols are groups of their own; Save, then
@@ -2457,6 +2461,7 @@ def main():
     cfg = json.load(open(find(export(sim, img, "card-30"), "CONFIG.JSN")))["settings"]
     check(start.get("text") == "" and start.get("at") == "q" and wrapped == ["save", "delete", "q"],
           f"the keyboard starts on q, Save is one click back ({start}, {wrapped})")
+    check(twice.get("text") == "qq", f"a quick second press is not a long press ({twice})")
     check(typed == "ab12" and saved.get("menu_name") == "preset_p" and saved.get("preset_now") == "ab12",
           f"typed ab12x, x deleted, saved: a preset named ab12 ({typed!r}, {saved.get('menu_name')}, {saved.get('preset_now')})")
     check(pw == "Pa$s w0rd!" and cfg.get("passwd") == "Pa$s w0rd!",

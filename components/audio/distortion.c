@@ -4,17 +4,29 @@
 #include <string.h>
 #include "esp_attr.h"
 #include "distortion.h"
+#include "fast_math.h"
+#ifndef EXT_RAM_BSS_ATTR
+#define EXT_RAM_BSS_ATTR        // (the simulator and the tools)
+#endif
 #if defined(__XTENSA__)
 #include "xtensa/config/core-isa.h"
 #endif
 
-float dist_gain(float step)
+// in IRAM, and no powf (from flash): a CV on the Drive calls it from dist_set each block
+IRAM_ATTR float dist_gain(float step)
 {
     if (step <= 0.0f) return 1.0f;
     if (step <= 255.0f) return 1.0f + step * (4.0f / 255.0f);
-    if (step <= 330.0f) return 5.0f * powf(4.0f, (step - 255.0f) / 75.0f);
-    if (step > DIST_DRIVE_MAX) step = DIST_DRIVE_MAX;
-    return 20.0f * powf(5.0f, (step - 330.0f) / (DIST_DRIVE_MAX - 330.0f));
+    float base, e;                              // (one copy of fast_exp2f: IRAM is short)
+    if (step <= 330.0f) {
+        base = 5.0f;
+        e = (step - 255.0f) * (2.0f / 75.0f);                                   // 4^t
+    } else {
+        base = 20.0f;
+        e = ((step < DIST_DRIVE_MAX ? step : DIST_DRIVE_MAX) - 330.0f)
+            * (2.3219280949f / (DIST_DRIVE_MAX - 330.0f));                      // 5^t
+    }
+    return base * fast_exp2f(e);
 }
 
 // 1 / d for d from 27 to 108, without a division (the ESP32's is a library call). On the
@@ -85,7 +97,7 @@ static inline __attribute__((always_inline)) float fold(float x)
 }
 
 // the curve's loudness for a sine at half of full scale, to take it out again
-static float level_for(int type, float gain)
+static __attribute__((noinline)) float level_for(int type, float gain)
 {
     static const float quarter[8] = {0.098017f, 0.290285f, 0.471397f, 0.634393f,
                                      0.773010f, 0.881921f, 0.956940f, 0.995185f};
@@ -99,6 +111,31 @@ static float level_for(int type, float gain)
     const float rms = sqrtf(sq / 16.0f - sum * sum / 256.0f);
     const float l = 0.35355f / (rms > 0.05f ? rms : 0.05f);
     return l > 2.0f ? 2.0f : l;
+}
+
+// level_for at every Drive step, worked out once (dist_init): a CV on the Drive needs another
+// one each block, 10 us each to work out. The menu's whole steps are exact, a CV's go
+// between. In PSRAM: one or two reads a block at the most.
+#define LEVEL_TYPES (DIST_FOLD - DIST_SOFT + 1)     // (Soft, Warm, Fold; Crush has no level)
+EXT_RAM_BSS_ATTR static float level_tab[LEVEL_TYPES][DIST_DRIVE_MAX + 1];
+static bool level_tab_ok;
+
+void dist_init(void)
+{
+    for (int t = 0; t < LEVEL_TYPES; t++)
+        for (int i = 0; i <= DIST_DRIVE_MAX; i++) level_tab[t][i] = level_for(DIST_SOFT + t, dist_gain(i));
+    level_tab_ok = true;
+}
+
+static inline __attribute__((always_inline)) float level_at(int type, float step, float gain)
+{
+    if (type < DIST_SOFT || type > DIST_FOLD) return 1.0f;
+    if (!level_tab_ok) return level_for(type, gain);
+    const float *t = level_tab[type - DIST_SOFT];
+    if (step <= 0.0f) return t[0];
+    if (step >= DIST_DRIVE_MAX) return t[DIST_DRIVE_MAX];
+    const int i = (int)step;
+    return t[i] + (step - i) * (t[i + 1] - t[i]);
 }
 
 float dist_crush_rate(float step, bool snap)
@@ -119,13 +156,13 @@ IRAM_ATTR void dist_set(dist_t *d, int type, float step, bool keep_level, int bi
     d->bits = bits;
     d->snap = snap;
     d->gain = dist_gain(step);
-    d->level = keep_level && type != DIST_CRUSH ? level_for(type, d->gain) : 1.0f;
+    d->level = keep_level ? level_at(type, step, d->gain) : 1.0f;
     if (type == DIST_CRUSH) {                   // no gain: fewer samples (44.1 to 2.2, then 0.44 kHz) and bits
         d->phase_inc = 1.0f / d->gain;
         d->hold_n = (int)(d->gain + 0.5f);
         if (d->count >= d->hold_n) d->count = 0;
         d->steps = bits > 0 ? (float)(1 << (bits - 1))      // Bits: 2^(bits-1) steps from 0 to 1
-                            : powf(2.0f, 11.0f - 9.0f * (step < 330.0f ? step / 330.0f : 1.0f));
+                            : fast_exp2f(11.0f - 9.0f * (step < 330.0f ? step / 330.0f : 1.0f));
         d->step_size = 1.0f / d->steps;
     }
 }

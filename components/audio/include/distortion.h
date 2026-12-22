@@ -40,7 +40,8 @@ typedef struct {
     int hold_n, count;
 } dist_t;
 
-// the settings for the next block (cheap when nothing changed)
+void dist_init(void);         // once, at start-up: Keep Level's table
+// the settings for the next block (cheap when nothing changed, or only the Drive: a CV)
 void dist_set(dist_t *d, int type, float step, bool keep_level, int bits, bool snap);
 void dist_reset(dist_t *d);   // a new note: the last one's history forgotten
 // n samples of both channels, or of a mono voice, in place

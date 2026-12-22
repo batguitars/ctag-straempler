@@ -21,7 +21,8 @@
 // The library's drawing code goes to flash, not IRAM: it runs in the UI's tasks (no
 // interrupt handlers: the SPI is polled), and the IRAM is better spent on the audio task,
 // whose per-block code otherwise waits on the flash cache while the Macro Osc keeps it busy
-// except the drawing path (TFT_IRAM below: the pixel loops, DMA sends, window and select),
+// except the drawing path (TFT_IRAM below: the pixel loops, DMA sends, window, select; but
+// not the select's register setup, only needed when another device had the bus),
 // which slowed by 40 % from flash: the UI shares core 0 and its cache with the Macro Osc
 #include "esp_attr.h"
 #undef IRAM_ATTR
