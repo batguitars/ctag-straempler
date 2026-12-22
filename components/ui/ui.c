@@ -27,6 +27,7 @@
 #include "display.h"
 #include "testharness.h"
 #include "game.h"
+#include "esp_timer.h"
 #include "menu_utils.h"
 
 #define SPI_BUS TFT_HSPI_HOST
@@ -42,15 +43,20 @@ static QueueHandle_t mode_queue_v0 = NULL;
 static QueueHandle_t mode_queue_v1 = NULL;
 static QueueHandle_t matrix_event_queue = NULL;
 
+// when an encoder event happened (esp_timer's time): the queue may have waited for a busy
+// screen, so its handling says nothing about how fast or how long the button was pressed
+static int64_t happened_us(const ui_ev_ts_t *ev)
+{
+    const int64_t now = esp_timer_get_time();
+    return now - (uint32_t)((uint32_t)now - (uint32_t)(uintptr_t)ev->event_data);
+}
+
 static void ui_ev_loop(void* pvParams)
 {
     ui_handler_param_t *params = pvParams;
     QueueHandle_t ui_evt_queue = params->ui_evt_queue;
     ui_ev_ts_t ev;
-    struct timeval lastBtnEv;
-    uint32_t last = 0;  
-
-    gettimeofday(&lastBtnEv, NULL);
+    int64_t btn_us = esp_timer_get_time();      // the button's last edge that counted
 
     // the boot logo stays until the audio is ready (start-up done, the radio's first
     // connection over: main.c), then the main screen; events meanwhile wait in the queue
@@ -102,35 +108,37 @@ static void ui_ev_loop(void* pvParams)
                     if(gameActive()) gameTurn(-1, (uint32_t)(uintptr_t)ev.event_data);
                     else menuProcessEvent(EV_BWD, NULL);
                     break;
-                case EV_ENC1_BT_DWN:
-                    last = timeval_durationBeforeNow(&lastBtnEv);
-                    //ESP_LOGI("UI", "DOWN %u", last);
-                    if(last < 120 || btn_state == EV_ENC1_BT_DWN) break;
-                    gettimeofday(&lastBtnEv, NULL);
+                case EV_ENC1_BT_DWN: {
+                    const int64_t at = happened_us(&ev);
+                    if(at - btn_us < 120000 || btn_state == EV_ENC1_BT_DWN) break;     // bounce
+                    btn_us = at;
                     btn_state = EV_ENC1_BT_DWN;
                     btn_serviced = 0;
                     if(gameActive()){       // at once, and nothing for the menus on release
                         btn_serviced = 1;
-                        gameButton(true);
+                        gameButton(true, at);
                         break;
                     }
                     setTimerSingleShot(UI_LONG_PRESS_MS, ui_ev_queue);       
                     break;
-                case EV_ENC1_BT_UP:
-                    if(gameActive()) gameButton(false);
-                    last = timeval_durationBeforeNow(&lastBtnEv);
-                    //ESP_LOGI("UI", "UP %u", last);
-                    if(last < 20 || btn_state == EV_ENC1_BT_UP) break;
-                    gettimeofday(&lastBtnEv, NULL);
+                }
+                case EV_ENC1_BT_UP: {
+                    const int64_t at = happened_us(&ev), held = at - btn_us;
+                    if(gameActive()) gameButton(false, at);
+                    if(held < 20000 || btn_state == EV_ENC1_BT_UP) break;       // bounce
+                    btn_us = at;
                     btn_state = EV_ENC1_BT_UP;
                     if(!btn_serviced){
                         btn_serviced = 1;
-                        menuProcessEvent(EV_SHORT_PRESS, NULL);
+                        // (long, when the press was handled so late that its timer still runs)
+                        menuProcessEvent(held >= UI_LONG_PRESS_MS * 1000 ? EV_LONG_PRESS : EV_SHORT_PRESS, NULL);
                     }
                     break;
+                }
                 case EV_TIMER_ONE_SHOT:
-                    // ESP_LOGI("UI", "TIMER ONE SHOT, serviced: %d", btn_serviced);
-                    if(!btn_serviced){
+                    // (not when it is the press before's timer, which ended just as this press
+                    // came: 20 ms, as the timer counts in ticks of 10 ms)
+                    if(!btn_serviced && esp_timer_get_time() - btn_us >= (UI_LONG_PRESS_MS - 20) * 1000){
                         btn_serviced = 1;
                         menuProcessEvent(EV_LONG_PRESS, NULL);
                     }

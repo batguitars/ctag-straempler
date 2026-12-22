@@ -298,10 +298,10 @@ void gameTurn(int direction, uint32_t at_us)
     click_us = at_us;
 }
 
-void gameButton(bool down)
+void gameButton(bool down, int64_t at_us)
 {
     if (down) jump = true;
-    button_us = down ? esp_timer_get_time() : 0;
+    button_us = down ? at_us : 0;
 }
 
 int gameWaitMs(void)

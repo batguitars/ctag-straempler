@@ -343,6 +343,10 @@ header and a size field equal to the file's length.
   took big steps (20 late clicks: Volume 100 to 0, now 80). The encoder's interrupt stamps each
   click. Found by a CI run on a busy computer (a CV amount at -53 % for -50 %). Harness
   `lfwd:N`, `lbwd:N`; CI phase 39. Not on the module yet.
+- **Button presses timed the same way** (2026-12-22, `asteroids`): the debounce and the length of
+  a press used the time the UI got to it, so quick presses that waited for a busy screen were
+  dropped as bounce, and a long one could count as short. Now by the interrupt's time. Harness
+  `lpress:N`, `llong`; CI phase 39 (the old code loses late presses there).
 
 ## Desktop simulator (`sim/`)
 

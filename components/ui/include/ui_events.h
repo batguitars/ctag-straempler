@@ -42,7 +42,7 @@ typedef enum{
 
 typedef struct{
     ui_ev_t event;
-    void * event_data;      // EV_ENC1_FWD, _BWD: when (esp_timer's low 32 bits, us)
+    void * event_data;      // EV_ENC1_...: when (esp_timer's low 32 bits, us)
     //struct timeval timestamp;
 } ui_ev_ts_t;
 

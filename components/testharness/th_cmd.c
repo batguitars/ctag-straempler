@@ -150,6 +150,18 @@ int th_exec(const char *cmd, const char *val)
             if (ui_queue) xQueueSend(ui_queue, &ev, pdMS_TO_TICKS(1000));
         }
         sleep_ms(150);
+    } else if (strcmp(cmd, "lpress") == 0 || strcmp(cmd, "llong") == 0) {
+        /* late presses: 100 ms each (llong: 500 ms), 200 ms apart, handed over all at once */
+        const uint32_t hold = cmd[1] == 'l' ? 500000 : 100000, each = hold + 200000;
+        wake_screen();
+        const uint32_t start = (uint32_t)esp_timer_get_time() - (uint32_t)n * each;
+        for (int i = 0; i < 2 * n; i++) {
+            const uint32_t at = start + (uint32_t)(i / 2) * each + (i & 1 ? hold : 0);
+            ui_ev_ts_t ev = { .event = i & 1 ? EV_ENC1_BT_UP : EV_ENC1_BT_DWN, .event_data = (void *)(uintptr_t)at };
+            if (ui_queue) xQueueSend(ui_queue, &ev, pdMS_TO_TICKS(1000));
+        }
+        last_press_us = esp_timer_get_time();
+        sleep_ms(200);
     } else if (strcmp(cmd, "type") == 0 && val) {
         /* type:TEXT: types TEXT in the text entry on the screen (%XX: the character of hex
          * code XX, e.g. %20 a space, %25 a percent sign) */

@@ -57,6 +57,7 @@ static void IRAM_ATTR gpio_isr_handler_encoder1_btn1(void* arg)
     // real event
     if(pv == 1 && state == EV_ENC1_BT_DWN) ev.event = EV_ENC1_BT_UP;
     if(pv == 0 && state == EV_ENC1_BT_UP) ev.event = EV_ENC1_BT_DWN;
+    ev.event_data = (void *)(uint32_t)esp_timer_get_time();     // when, as the encoder's clicks
     state = ev.event;
     xQueueSendFromISR(ui_event_queue, &ev, NULL);
 }

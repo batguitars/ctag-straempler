@@ -13,7 +13,8 @@ bool gameActive(void);
 
 /* an encoder click: 1 clockwise, -1 anticlockwise; at_us: when (esp_timer's low 32 bits) */
 void gameTurn(int direction, uint32_t at_us);
-void gameButton(bool down);     /* down: hyperspace; held for GAME_LEAVE_MS: leaves */
+/* at_us: when (esp_timer) */
+void gameButton(bool down, int64_t at_us);     /* down: hyperspace; held for GAME_LEAVE_MS: leaves */
 #define GAME_LEAVE_MS 1500
 
 int gameWaitMs(void);           /* until the next frame is due (0: now) */

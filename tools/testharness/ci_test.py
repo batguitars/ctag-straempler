@@ -471,15 +471,20 @@ def game_mute_phase(sim):
 
 def late_click_phase(sim):
     """Fast turning is judged by when the encoder clicked, not by when the menus got to it."""
-    print("== 39: clicks that waited for a busy screen: one step each; fast ones bigger steps")
+    print("== 39: clicks and presses that waited for a busy screen: one step each, each press counts")
     img = os.path.join(OUT, "card-clicks.img")
     compare.make_card(sim, os.path.join(HERE, "ci-card"), img)
     r = Run(sim, img, "39-late-clicks")
     r.do("wait:2500 idle tab:play idle press idle fwd:1 press state")       # Voice 1 > Volume
     for cmd in ("lbwd:20", "lfwd:5", "fbwd:5"):
         r.do(cmd + " wait:300 state")
+    r.do("press long idle long idle long idle tab:play wait:500 state")
+    r.do("wait:500 lpress:2 wait:600 state wait:900 llong wait:900 llong wait:600 state")   # Voice 1, its first row; let go of it, back
+    r.do("tab:more idle fwd:2 idle press idle wait:1500 lpress:4 wait:500 state lpress:1 wait:500 state")     # the egg: 5 presses
     r.finish()
-    v = [x["voice_settings"][0]["volume"] for x in r.states()]
+    m = [x["menu_name"] for x in r.states()[4:]]
+    check(m == ["play", "voice", "play", "about", "game"], f"late presses: each counts, a long one is long ({m})")
+    v = [x["voice_settings"][0]["volume"] for x in r.states()[:4]]
     check(len(v) == 4 and v[1] == v[0] - 20 and v[2] == v[1] + 5, f"20 late clicks down, 5 up: one step each ({v[:3]})")
     check(len(v) == 4 and v[3] < v[2] - 5, f"5 fast clicks: more than 5 ({v[2:]})")
 
