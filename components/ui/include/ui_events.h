@@ -36,12 +36,13 @@ typedef enum{
     EV_SCOPE_READY,             // a Macro Osc voice's live waveform has new sound (event_data: the voice)
     EV_SET_APIKEY,              // the web page sent a Freesound API key (event_data: the key, on the heap)
     EV_EDIT_SOUND,              // the web page renames or deletes a sound (event_data: an edit_sound_t, on the heap)
+    EV_GAME_LEAVE,              // the game: the button was held to leave it (ui.c)
     EV_SET_SLOT                 // the web page puts a sound in a slot (event_data: a set_slot_t, on the heap)
 } ui_ev_t;
 
 typedef struct{
     ui_ev_t event;
-    void * event_data;
+    void * event_data;      // EV_ENC1_FWD, _BWD: when (esp_timer's low 32 bits, us)
     //struct timeval timestamp;
 } ui_ev_ts_t;
 

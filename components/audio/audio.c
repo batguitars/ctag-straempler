@@ -1732,6 +1732,14 @@ static void audio_monitor_task(void *arg)
 
 // the trigger inputs, polled once a block: a gate's edges start, fade or release the voices
 // (in IRAM, as the block's other per-block code: run from flash it waited on the cache)
+static volatile bool trig_held[2];      // the trigger inputs as polled, for the game
+static volatile uint32_t trig_presses[2];
+bool audioTrigger(int vid, uint32_t *presses)
+{
+    *presses = trig_presses[vid];
+    return trig_held[vid];
+}
+
 static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const uint8_t *trigPin,
                                    uint16_t *ctrlData)
 {
@@ -1741,6 +1749,9 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         audio_ev_t event = EV_NONE;
         // poll trig button 
         trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
+        const bool held = trigVal[vid] == 0;
+        if (held && !trig_held[vid]) trig_presses[vid]++;
+        trig_held[vid] = held;
         if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
         // derive event state from trig buttons
         if(trigVal[vid] != trigPreVal[vid]){

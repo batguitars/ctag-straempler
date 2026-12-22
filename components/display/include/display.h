@@ -50,6 +50,8 @@ int screensaverTimeout(void);
 /* call for every encoder event; returns true when the event woke the screensaver up and
  * must not reach the menus */
 bool screensaverInput(int ui_event);
+/* something else than the encoder is in use (the game's trigger buttons): the timeout starts again */
+void screensaverActivity(void);
 /* call once a second */
 void screensaverTick(void);
 bool screensaverActive(void);

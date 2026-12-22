@@ -379,6 +379,44 @@ def raw_rate(d, sid):
     return json.load(open(p)).get("raw_rate") if p else None
 
 
+def game_phase(sim, img):
+    """The easter egg (components/game): in and out, its controls, the screen given back.
+    Its rules have a unit test (sim/tests/asteroids_test.c)."""
+    print("== 37: the easter egg: 5 presses on About; turn, thrust, fire, hyperspace; hold to leave")
+    r = Run(sim, img, "37-game")
+    enter = "press press press press press wait:300 state"
+    r.do("wait:2500 tab:more idle fwd:2 idle press idle press press press press state")     # four presses
+    r.do("wait:3100 press state")                               # the fifth too late
+    r.do("wait:3100 " + enter)                                  # five: the title
+    r.do("trig:1 fwd:2 wait:200 state trig:2 wait:200 state")   # only fire starts it
+    r.do("fwd:18 wait:500 state gate:1=150 wait:50 state trig:2 trig:2 wait:100 state")
+    r.do("press wait:50 state long wait:300 state")             # hyperspace; 0.8 s does not leave
+    r.do("saver wait:200 state trig:1 wait:100 state")          # a trigger wakes the screen
+    r.do("press:1700 wait:300 state fwd:1 press idle state")    # out; the encoder works at once
+    r.do("tab:rec wait:500 press wait:500 tab:more idle press idle " + enter)      # not while recording
+    r.finish()
+    s = r.states()
+    names = [x["menu_name"] for x in s]
+    g = [x.get("game") or {} for x in s]
+    check(len(s) == 15, f"all states answered ({len(s)} of 15)")
+    if len(s) != 15:
+        return
+    check(names[0] == "about" and names[1] == "about", f"four presses, or a late fifth, do nothing ({names[:2]})")
+    check(names[2] == "game" and g[2].get("state") == "title", f"five presses within 3 s: the game ({names[2]}, {g[2].get('state')})")
+    check(g[3].get("state") == "title" and g[4].get("state") == "level" and g[4].get("ships") == 3,
+          "trigger 2 starts it, trigger 1 and the encoder do not")
+    check(g[4].get("shots") == 0, "the press that starts it is no shot")
+    check(g[5].get("state") == "play" and g[5].get("angle") == 90, f"18 clicks: a quarter turn ({g[5].get('angle')} degrees)")
+    check(g[6].get("x", 0) > g[5].get("x", 999), f"trigger 1: thrust, to the right ({g[5].get('x')} -> {g[6].get('x')})")
+    check(g[7].get("shots") == 2, f"trigger 2, two 10 ms pulses: two shots ({g[7].get('shots')})")
+    check(g[8].get("jumps") == 1, "the encoder's button: hyperspace")
+    check(names[9] == "game", "held 0.8 s: still in the game")
+    check(s[10]["screensaver"] and not s[11]["screensaver"] and names[11] == "game", "a trigger wakes the screen in the game")
+    check(names[12] == "main" and not g[12] and not s[12]["unsaved"], f"held 1.7 s: the main menu ({names[12]}), the preset unchanged")
+    check(names[13] == "play", f"after it the encoder's first click and press work ({names[13]})")
+    check(names[14] == "about" and not g[14], f"not while recording ({names[14]})")
+
+
 def main():
     global OUT, HTTP_PORT, FAKE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2646,6 +2684,8 @@ def main():
     check(pre is not None and re.search(r'"filter_type":\s*"0"', text) is not None
           and re.search(r'"filter_res":', text) is not None and "filter_base" not in text,
           "a preset keeps the filter's settings (and no longer the old filter_base)")
+
+    game_phase(sim, img)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

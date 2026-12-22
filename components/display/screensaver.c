@@ -108,6 +108,8 @@ void screensaverStop(void)
     if (active) wake();   /* no grace time and nothing swallowed: the next input counts */
 }
 
+void screensaverActivity(void) { last_activity_us = esp_timer_get_time(); }
+
 void screensaverTick(void)
 {
     int64_t now = esp_timer_get_time();

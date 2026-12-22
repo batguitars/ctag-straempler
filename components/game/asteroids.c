@@ -28,7 +28,7 @@
 
 #define TWO_PI 6.2831853f
 
-#define TURN_STEP (TWO_PI / 24)     /* 15 degrees */
+#define TURN_STEP (TWO_PI / 72)     /* 5 degrees */
 #define TURN_SPEED (2 * TWO_PI)     /* radians/s: two turns a second */
 #define THRUST 120.0f               /* pixels/s^2 */
 #define DRAG 0.5f
@@ -74,6 +74,9 @@ static float randf(asteroids_t *g, float lo, float hi)
 {
     return lo + (hi - lo) * (float)(next_random(g) >> 8) * (1.0f / 16777216.0f);
 }
+
+/* one turn at most outside +-half a turn, as angles are after a step */
+static float wrap_angle(float a) { return a > TWO_PI / 2 ? a - TWO_PI : a < -TWO_PI / 2 ? a + TWO_PI : a; }
 
 static ast_vec_t direction(float angle) { return (ast_vec_t){sinf(angle), -cosf(angle)}; }
 
@@ -162,14 +165,15 @@ static ast_rock_t *free_rock(asteroids_t *g)
     return NULL;
 }
 
-/* a rock at the edge of the screen, away from the ship */
+/* a rock just outside the screen, away from the ship */
 static void spawn_large(asteroids_t *g)
 {
     ast_rock_t *r = free_rock(g);
     if (!r) return;
-    ast_vec_t p = {0, 0};
+    const float out = rock_radius[AST_LARGE];
+    ast_vec_t p = {-out, -out};
     for (int tries = 0; tries < 20; tries++) {
-        p = next_random(g) & 1 ? (ast_vec_t){randf(g, 0, AST_W), 0} : (ast_vec_t){0, randf(g, 0, AST_H)};
+        p = next_random(g) & 1 ? (ast_vec_t){randf(g, 0, AST_W), -out} : (ast_vec_t){-out, randf(g, 0, AST_H)};
         const float dx = p.x - g->pos.x, dy = p.y - g->pos.y;
         if (dx * dx + dy * dy > 80.0f * 80.0f) break;
     }
@@ -287,10 +291,11 @@ static void update_ship(asteroids_t *g, float dt, const asteroids_input_t *in)
 {
     g->target += in->turn * TURN_STEP;
     const float left = g->target - g->angle, most = TURN_SPEED * dt;
-    if (fabsf(left) <= most) {
-        g->angle = g->target = remainderf(g->target, TWO_PI);
-    } else {
-        g->angle += left > 0 ? most : -most;
+    g->angle = fabsf(left) <= most ? g->target : g->angle + (left > 0 ? most : -most);
+    if (fabsf(g->angle) > TWO_PI / 2) {         /* both, so the way left stays the same */
+        const float turned = wrap_angle(g->angle) - g->angle;
+        g->angle += turned;
+        g->target += turned;
     }
 
     if (g->hyper_wait > 0.0f) g->hyper_wait -= dt;
@@ -336,7 +341,7 @@ static void move_all(asteroids_t *g, float dt)
         ast_rock_t *r = &g->rocks[i];
         if (!r->used) continue;
         r->pos = add(r->pos, r->vel, dt);
-        r->angle = remainderf(r->angle + r->spin * dt, TWO_PI);
+        r->angle = wrap_angle(r->angle + r->spin * dt);
         wrap(&r->pos, rock_radius[r->size]);
     }
     for (int i = 0; i < AST_MAX_PARTICLES; i++) {

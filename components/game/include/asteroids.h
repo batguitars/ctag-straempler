@@ -23,7 +23,7 @@
 typedef struct { float x, y; } ast_vec_t;
 
 typedef struct {
-    int turn;           /* steps of 15 degrees since the last update, clockwise positive */
+    int turn;           /* steps of 5 degrees since the last update, clockwise positive */
     bool thrust;        /* held */
     bool fire;          /* held */
     int fire_presses;   /* presses since the last update */

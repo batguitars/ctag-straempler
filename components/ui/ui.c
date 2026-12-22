@@ -26,6 +26,7 @@
 #include "rest-api.h"
 #include "display.h"
 #include "testharness.h"
+#include "game.h"
 
 #define SPI_BUS TFT_HSPI_HOST
 
@@ -56,8 +57,13 @@ static void ui_ev_loop(void* pvParams)
     menuShowMain();
 
     for(;;) {
+        // the game's frame, if due: after the event before it, so that it counts in this frame
+        if(gameActive() && !gameFrame()) menuProcessEvent(EV_GAME_LEAVE, NULL);
         // while a long line scrolls, this task wakes every 50 ms to move it on
-        const bool got = xQueueReceive(ui_evt_queue, &ev, menuTFTScrolling() ? pdMS_TO_TICKS(50) : portMAX_DELAY);
+        // (the game: when its next frame is due, at least a tick, so the other tasks run too)
+        const TickType_t wait = gameActive() ? pdMS_TO_TICKS(gameWaitMs()) + 1
+                              : menuTFTScrolling() ? pdMS_TO_TICKS(50) : portMAX_DELAY;
+        const bool got = xQueueReceive(ui_evt_queue, &ev, wait);
         if(!screensaverActive()) menuTFTScrollTick();
         if(got) {
             
@@ -87,10 +93,12 @@ static void ui_ev_loop(void* pvParams)
             }
             switch(ev.event){
                 case EV_ENC1_FWD:
-                    menuProcessEvent(EV_FWD, NULL);
+                    if(gameActive()) gameTurn(1, (uint32_t)(uintptr_t)ev.event_data);
+                    else menuProcessEvent(EV_FWD, NULL);
                     break;
                 case EV_ENC1_BWD:
-                    menuProcessEvent(EV_BWD, NULL);
+                    if(gameActive()) gameTurn(-1, (uint32_t)(uintptr_t)ev.event_data);
+                    else menuProcessEvent(EV_BWD, NULL);
                     break;
                 case EV_ENC1_BT_DWN:
                     last = timeval_durationBeforeNow(&lastBtnEv);
@@ -99,9 +107,15 @@ static void ui_ev_loop(void* pvParams)
                     gettimeofday(&lastBtnEv, NULL);
                     btn_state = EV_ENC1_BT_DWN;
                     btn_serviced = 0;
+                    if(gameActive()){       // at once, and nothing for the menus on release
+                        btn_serviced = 1;
+                        gameButton(true);
+                        break;
+                    }
                     setTimerSingleShot(UI_LONG_PRESS_MS, ui_ev_queue);       
                     break;
                 case EV_ENC1_BT_UP:
+                    if(gameActive()) gameButton(false);
                     last = timeval_durationBeforeNow(&lastBtnEv);
                     //ESP_LOGI("UI", "UP %u", last);
                     if(last < 20 || btn_state == EV_ENC1_BT_UP) break;

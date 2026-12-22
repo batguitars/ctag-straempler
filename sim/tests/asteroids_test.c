@@ -53,16 +53,16 @@ static void test_start(void)
 static void test_turn(void)
 {
     playing(1);
-    run(0.5f, (asteroids_input_t){.turn = 6});          /* 90 degrees clockwise: right */
+    run(0.5f, (asteroids_input_t){.turn = 18});          /* 90 degrees clockwise: right */
     CHECK(fabsf(g.angle - 1.5708f) < 1e-3f);
     run(1, (asteroids_input_t){.thrust = true});
     CHECK(g.vel.x > 50 && fabsf(g.vel.y) < 1);
     CHECK(g.thrusting);
     run(DT, NONE);
     CHECK(!g.thrusting);
-    run(3, (asteroids_input_t){.turn = -6});
+    run(3, (asteroids_input_t){.turn = -18});
     CHECK(fabsf(g.angle) < 1e-3f);
-    run(3, (asteroids_input_t){.turn = 24});            /* once round */
+    run(3, (asteroids_input_t){.turn = 72});            /* once round */
     CHECK(fabsf(g.angle) < 1e-3f);
 }
 

@@ -45,6 +45,8 @@ uint32_t audioOverBlocks(void);
 uint32_t audioLateBlocks(void);
 // start-up finished (app_main): the output, silent until now, fades in
 void audioStartupDone(void);
+// trigger input vid as the audio task reads it: held now, and its presses since start-up
+bool audioTrigger(int vid, uint32_t *presses);
 bool audioReady(void);           // start-up finished: the menus draw (the boot logo till then)
 uint32_t audioLongGaps(void);       // more than 1.5 ms between two blocks' writes
 uint32_t audioI2sUnderruns(void);   // the output ran dry: the DMA sent an old buffer again

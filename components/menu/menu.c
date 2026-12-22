@@ -45,6 +45,7 @@
 #include "preview.h"
 #include "mp3.h"
 #include "esp_timer.h"
+#include "game.h"
 #include <stdlib.h>
 
 #define N_MAIN_MENUS 6
@@ -187,7 +188,7 @@ static int64_t browse_nowifi_until;
 static void recordThen(void);
 
 static int timer_handler(int it_id, int event, void* event_data){
-    menuTFTPrintTime();
+    if (it_id != M_GAME) menuTFTPrintTime();
     recordThen();
     if (it_id == M_BROWSE && browse_nowifi_until && esp_timer_get_time() >= browse_nowifi_until) {
         browse_nowifi_until = 0;        // the No WiFi message has been read: back to the main menu
@@ -1307,9 +1308,51 @@ static int rec_rename_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-static int about_def_handler(int it_id, int event, void* event_data){
+// The easter egg: 5 presses within 3 s on About's first page. Not while a recording is
+// waiting, running or being saved (the game takes the triggers and the sound).
+#define GAME_PRESSES 5
+#define GAME_PRESSES_US 3000000
+static bool game_wanted(bool forget){
+    static int64_t at[GAME_PRESSES];
+    if(forget){
+        memset(at, 0, sizeof(at));
+        return false;
+    }
+    const int64_t now = esp_timer_get_time();
+    memmove(at, at + 1, sizeof(at) - sizeof(at[0]));
+    at[GAME_PRESSES - 1] = now;
+    if(at[0] == 0 || now - at[0] > GAME_PRESSES_US) return false;
+    rec_status_t rec;
+    recorder_get_status(&rec);
+    return rec.state != REC_ARMED && rec.state != REC_RECORDING && rec.state != REC_SAVING;
+}
+
+static int game_def_handler(int it_id, int event, void* event_data){
     switch(event){
         case EV_ENTERED_MENU:
+            if(gameStart()) break;
+            ESP_LOGE("MENU", "No memory for the game");
+            menuTFTFlushMenuDataRect();
+            return M_ABOUT;
+        case EV_GAME_LEAVE:
+            gameStop();
+            TFT_fillScreen(TFT_BLACK);
+            menuTFTPrintMainMenus();
+            menuTFTPrintTime();
+            return M_MAIN;
+        default:
+            break;
+    }
+    return 0;
+}
+
+static int about_def_handler(int it_id, int event, void* event_data){
+    switch(event){
+        case EV_SHORT_PRESS:
+            if(about_page == 0 && game_wanted(false)) return M_GAME;
+            break;
+        case EV_ENTERED_MENU:
+            game_wanted(true);
             about_page = 0;
             menuTFTPrintAbout(about_page, true);
             break;
@@ -4552,6 +4595,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     menusys_item_set_default_cb(_ms, M_MORE, more_def_handler);
         menusys_new_item(_ms, M_ABOUT);
         menusys_item_set_default_cb(_ms, M_ABOUT, about_def_handler);
+        menusys_new_item(_ms, M_GAME);
+        menusys_item_set_default_cb(_ms, M_GAME, game_def_handler);
         menusys_new_item(_ms, M_CV_CAL);
         menusys_item_set_default_cb(_ms, M_CV_CAL, cvcal_def_handler);
         menusys_new_item(_ms, M_SETTINGS);

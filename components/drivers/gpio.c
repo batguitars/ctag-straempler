@@ -8,6 +8,7 @@
 #include "pin_defs.h"
 #include "ui_events.h"
 #include "audio_events.h"
+#include "esp_timer.h"
 
 #define ESP_INTR_FLAG_DEFAULT 0
 
@@ -32,6 +33,7 @@ static void IRAM_ATTR gpio_isr_handler_encoder1(void* arg)
         return;
     }
     // real event
+    ev.event_data = (void *)(uint32_t)esp_timer_get_time();     // when: the queue may wait (the game)
     if(check == ENC_A_PIN && !a && !b){
         ev.event = EV_ENC1_BWD;
         xQueueSendFromISR(ui_event_queue, &ev, NULL);

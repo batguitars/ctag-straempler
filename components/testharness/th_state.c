@@ -24,6 +24,7 @@
 #include "cv_cal.h"
 #include "menu_cvcal.h"
 #include "preview.h"
+#include "game.h"
 
 extern menusys_t *_ms;   /* menu.c */
 
@@ -36,9 +37,9 @@ static const char *const menu_names[] = {
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
-    "settings_wifi",
+    "settings_wifi", "game",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_SETTINGS_WIFI - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_GAME - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -117,7 +118,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_SETTINGS_WIFI ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_GAME ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON *vs = cJSON_AddArrayToObject(root, "voice_settings");    /* as the menus hold them */
     for (int v = 0; v < 2; v++) {
@@ -158,6 +159,17 @@ char *th_state_json(void)
     cJSON_AddBoolToObject(root, "unsaved", menuPresetUnsaved() != 0);
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
+    game_info_t gi;
+    if (gameInfo(&gi)) {            /* the easter egg, while it runs */
+        cJSON *ga = cJSON_AddObjectToObject(root, "game");
+        cJSON_AddStringToObject(ga, "state", gi.state);
+        const struct { const char *name; int v; } f[] = {
+            {"level", gi.level}, {"score", gi.score}, {"best", gi.best}, {"ships", gi.ships}, {"rocks", gi.rocks},
+            {"angle", gi.angle_deg}, {"x", gi.x}, {"y", gi.y}, {"shots", (int)gi.shots}, {"jumps", (int)gi.jumps},
+            {"fps", gi.fps}, {"frame_us", gi.frame_us}, {"pixels", gi.pixels}};
+        for (unsigned i = 0; i < sizeof(f) / sizeof(f[0]); i++) cJSON_AddNumberToObject(ga, f[i].name, f[i].v);
+        cJSON_AddBoolToObject(ga, "alive", gi.alive);
+    }
     cJSON *pv = cJSON_AddObjectToObject(root, "preview");  /* the Rec editor's or Slot's list's */
     cJSON_AddBoolToObject(pv, "playing", preview_status(NULL));
     cJSON_AddStringToObject(pv, "file", preview_file());

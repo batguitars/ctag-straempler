@@ -79,7 +79,7 @@ static void sleep_ms(int ms)
 
 static void post(ui_ev_t event)
 {
-    ui_ev_ts_t ev = { .event = event, .event_data = NULL };
+    ui_ev_ts_t ev = { .event = event, .event_data = (void *)(uintptr_t)(uint32_t)esp_timer_get_time() };
     if (ui_queue) xQueueSend(ui_queue, &ev, pdMS_TO_TICKS(1000));
 }
 

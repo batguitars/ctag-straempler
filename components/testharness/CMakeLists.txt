@@ -7,4 +7,4 @@ if(CONFIG_STRAEMPLER_TEST_HARNESS)
 endif()
 idf_component_register(SRCS ${srcs}
         INCLUDE_DIRS "./include"
-        REQUIRES ui menu util wifi json display esp_driver_uart vfs esp_timer fatfs macro_osc)
+        REQUIRES ui menu util wifi json display esp_driver_uart vfs esp_timer fatfs macro_osc game)

@@ -54,7 +54,7 @@ void initGPIO(QueueHandle_t q)
 void sim_input_post(ui_ev_t event)
 {
     if (!input_queue) return;
-    ui_ev_ts_t ev = { .event = event, .event_data = NULL };
+    ui_ev_ts_t ev = { .event = event, .event_data = (void *)(uintptr_t)(uint32_t)esp_timer_get_time() };
     xQueueSend(input_queue, &ev, 0);
 }
 
