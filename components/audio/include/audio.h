@@ -47,6 +47,9 @@ uint32_t audioLateBlocks(void);
 void audioStartupDone(void);
 // trigger input vid as the audio task reads it: held now, and its presses since start-up
 bool audioTrigger(int vid, uint32_t *presses);
+// the game (components/game): on, everything the module plays fades out (23 ms) and the
+// triggers start no voice; off, it fades in again, the voices silent until their next trigger
+void audioGame(bool on);
 bool audioReady(void);           // start-up finished: the menus draw (the boot logo till then)
 uint32_t audioLongGaps(void);       // more than 1.5 ms between two blocks' writes
 uint32_t audioI2sUnderruns(void);   // the output ran dry: the DMA sent an old buffer again

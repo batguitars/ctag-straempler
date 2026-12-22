@@ -417,6 +417,53 @@ def game_phase(sim, img):
     check(names[14] == "about" and not g[14], f"not while recording ({names[14]})")
 
 
+def game_mute_phase(sim):
+    """During the game nothing else sounds, and its buttons play no voice (audioGame)."""
+    print("== 38: the easter egg's sound: the voices, External In and reverb silent during it, back after it")
+    img = os.path.join(OUT, "card-game.img")
+    compare.make_card(sim, os.path.join(HERE, "ci-card"), img)      # its own card: the settings start as new
+    tone = os.path.join(OUT, "game-tone.wav")
+    with open(tone, "wb") as f:
+        n = 44100
+        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
+        f.write(b"".join(struct.pack("<hh", v, v) for v in
+                         (int(4096 * math.sin(2 * math.pi * 440 * i / 44100)) for i in range(n))))
+    r = Run(sim, img, "38-game-mute", audio_in=tone)
+    r.do("wait:2500 idle")
+    # both voices on the Macro Osc (voice 1 in Latch), Reverb on; the voices alone, then External In too
+    r.do("tab:play idle press idle press fwd:1 press fwd:11 press idle press fwd:1 press idle")
+    r.do("tab:play idle fwd:1 press idle fwd:11 press idle press fwd:1 press idle")
+    r.do("tab:play idle fwd:2 press idle fwd:2 press idle press fwd:1 press idle")
+    r.do("tab:main gate:1=on wait:100 gate:1=off gate:2=on wait:300 rec:300 audio state")
+    r.do("gate:2=off tab:play idle fwd:2 press idle fwd:1 press idle press fwd:1 press idle")
+    r.do("tab:main gate:2=on wait:300 rec:300 audio state")
+    r.do("tab:more idle fwd:2 idle press idle press press press press press wait:300 rec:300 audio state")
+    r.do("gate:2=off trig:2 wait:100 rec:1500 gate:1=on fwd:3 trig:2 wait:100 trig:2 gate:2=on wait:600 audio state")
+    r.do("press:1700 wait:300 rec:300 audio state")         # out, both buttons still held
+    r.do("gate:1=off gate:2=off rec:300 audio state")       # let go
+    r.do("gate:1=on wait:100 gate:1=off wait:300 state gate:2=on wait:300 rec:300 audio state gate:2=off")
+    r.finish()
+    s, a = r.states(), r.audio()
+    check(len(s) == 8 and len(a) == 7, f"all states and recordings ({len(s)} of 8, {len(a)} of 7)")
+    if len(s) != 8 or len(a) != 7:
+        return
+    on = [[v["reader"]["adsr"] != 0 for v in x["voices"]] for x in s]
+    peak = [max(row[3] for row in x) for x in a]
+    check(on[0] == [True, True] and peak[0] > 500 and on[1] == [True, True] and peak[1] > 500,
+          f"before it: both voices and the input sound ({on[:2]}, peaks {peak[:2]})")
+    check(s[2]["menu_name"] == "game" and peak[2] == 0 and on[2] == [False, False],
+          f"in it: digital silence, the voices ended (peak {peak[2]}, {on[2]})")
+    g = s[3].get("game") or {}
+    check(g.get("state") in ("level", "play") and g.get("shots", 0) >= 2 and peak[3] == 0 and on[3] == [False, False],
+          f"thrust and fire play no voice ({g.get('shots')} shots, peak {peak[3]}, {on[3]})")
+    check(s[4]["menu_name"] == "main" and peak[4] > 500 and on[4] == [False, False],
+          f"after it: the input again, buttons still held start nothing (peak {peak[4]}, {on[4]})")
+    check(on[5] == [False, False], f"letting them go starts nothing ({on[5]})")
+    check(on[6] == [True, False], f"the first press starts the voice in Latch ({on[6]})")
+    check(on[7] == [True, True] and peak[6] > 500, f"and the one in Gate ({on[7]})")
+
+
 def main():
     global OUT, HTTP_PORT, FAKE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2686,6 +2733,7 @@ def main():
           "a preset keeps the filter's settings (and no longer the old filter_base)")
 
     game_phase(sim, img)
+    game_mute_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

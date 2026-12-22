@@ -257,6 +257,7 @@ bool gameStart(void)
     second_us = last_us = next_us = esp_timer_get_time();
     TFT_resetclipwin();
     TFT_fillScreen(TFT_BLACK);
+    audioGame(true);
     game = g;
     return true;
 }
@@ -267,6 +268,7 @@ void gameStop(void)
     game_t *g = game;
     best = g->ast.best;
     game = NULL;
+    audioGame(false);
     heap_caps_free(g);
     heap_caps_free(strip);
     strip = NULL;

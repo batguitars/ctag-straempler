@@ -1232,6 +1232,38 @@ IRAM_ATTR static void startup_gate(float *buf, int n_words)
         if (out_gain > 1.0f) out_gain = 1.0f;
     }
 }
+
+// The game (audioGame): the finished mix (voices, External In, Monitor, the editor's preview,
+// delay and reverb) fades out; then the voices are ended, so they take no time, and nothing
+// goes into the effects, whose tails die away unheard. At its end the mix fades in again.
+static volatile bool game_wanted;       // the UI task's
+static bool game_on;                    // faded out: the voices are off
+static float game_gain = 1.0f;          // the mix's
+void audioGame(bool on) { game_wanted = on; }
+
+// (in flash: the audio task calls it only during the game and its fades)
+static __attribute__((noinline)) void game_mix(float *buf, int n_words)
+{
+    if (!game_wanted) game_on = false;
+    if (!game_on) {
+        const float step = game_wanted ? -1.0f / OUT_FADE_FRAMES : 1.0f / OUT_FADE_FRAMES;
+        for (int i = 0; i + 1 < n_words; i += 2) {
+            game_gain += step;
+            game_gain = game_gain < 0.0f ? 0.0f : game_gain > 1.0f ? 1.0f : game_gain;
+            buf[i] *= game_gain;
+            buf[i + 1] *= game_gain;
+        }
+        if (!game_wanted || game_gain > 0.0f) return;
+        for (int v = 0; v < 2; v++) {
+            voice[v].adsr.adsr_state = OFF;
+            voice[v].adsr.last_val = 0.0f;      // a button let go after the game: a release from 0
+            init_fade(&voice[v]);               // (a retrigger's fade may have been under way)
+        }
+        game_on = true;
+    }
+    memset(buf, 0, sizeof(float) * n_words);
+}
+
 // where a hold-up is: the longest waits in i2s_read and i2s_write, and the longest time between
 // two blocks' writes, since the last log line; gaps over 1.5 ms counted (normal: 725 us)
 #define LONG_GAP_US 1500
@@ -1753,6 +1785,11 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         if (held && !trig_held[vid]) trig_presses[vid]++;
         trig_held[vid] = held;
         if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
+        if (game_wanted) {      // the game's buttons: no events, and none from one still held at its end
+            trigPreVal[vid] = trigVal[vid];
+            eventPreVal[vid] = EV_TRG_NONE;     // (Latch: the next press starts)
+            continue;
+        }
         // derive event state from trig buttons
         if(trigVal[vid] != trigPreVal[vid]){
             trigPreVal[vid] = trigVal[vid];
@@ -1891,7 +1928,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         int64_t th_bt0 = TH_BLOCK_START();  // test builds: "blocktime" times the block's work
         const int64_t load_t0 = esp_timer_get_time();     // the load monitor
         uint32_t th_p0 = TH_PART_T();
-        if (effectData.extInData.is_active)
+        if (effectData.extInData.is_active && !game_on)
         {
             float bl = extInCfg.pan < 0.0f ? 1.0f : 1.0f - extInCfg.pan;
             float br = extInCfg.pan < 0.0f ? 1.0f + extInCfg.pan : 1.0f;
@@ -1913,7 +1950,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             memset(float_sum, 0, sizeof(float) * BUF_SZ);
             memset(dly_send, 0, sizeof(float) * BUF_SZ);
             memset(rev_send, 0, sizeof(float) * BUF_SZ);
-            if (listen && in_read)
+            if (listen && in_read && !game_on)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
         TH_PART(TH_P_PRE, th_p0);
@@ -2041,6 +2078,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 
         // the editor's slice preview
         preview_mix(float_sum, BUF_SZ);
+        if (game_wanted || game_gain < 1.0f) game_mix(float_sum, BUF_SZ);
 
         // send of to dac
         startup_gate(float_sum, BUF_SZ);
