@@ -172,6 +172,17 @@ int th_exec(const char *cmd, const char *val)
         press(val ? n : 100);       // press:MS: held for MS
     } else if (strcmp(cmd, "long") == 0) {
         press(800);
+    } else if (strcmp(cmd, "press2") == 0) {
+        /* two short presses, the first one's long-press timer running out just as the second
+         * comes (400 ms apart, or the second waiting while a page is drawn) */
+        press(50);
+        sleep_ms(50);
+        last_press_us = esp_timer_get_time();
+        post(EV_ENC1_BT_DWN);
+        post(EV_TIMER_ONE_SHOT);
+        sleep_ms(50);
+        post(EV_ENC1_BT_UP);
+        sleep_ms(200);
     } else if (strcmp(cmd, "tab") == 0 && val) {
         /* tab:NAME: back to the main menu (long presses), then to the tab and a press, as a
          * person would; the main menu keeps its tab between visits, so a plain fwd:N depends

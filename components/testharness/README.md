@@ -34,6 +34,7 @@ At start the harness says `TH> ready`.
 | `type:TEXT` | types TEXT in the text entry on the screen, turning to each character the shorter way round (through the group buttons) and pressing; `%XX` is the character of hex code XX (`%20` a space, `%25` a percent sign); `err` if a character cannot be typed there |
 | `key:NAME` | presses a button of the text entry: `save`, `delete`, `cancel`, `abc`, `ABC`, `123`, `sym` |
 | `press`, `long` | short press; long press (held 0.8 s) |
+| `press2` | two short presses, the first one's long-press timer running out just as the second comes |
 | `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |
 | `state` | `TH> state {...}`: the firmware's state as JSON |

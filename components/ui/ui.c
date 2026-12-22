@@ -114,6 +114,11 @@ static void ui_ev_loop(void* pvParams)
                     break;
                 case EV_TIMER_ONE_SHOT:
                     // ESP_LOGI("UI", "TIMER ONE SHOT, serviced: %d", btn_serviced);
+                    // the timer of the press before this one: it ran out while this press waited
+                    // in the queue (a page being drawn), or just as it came. Not this press's
+                    // long press; its own timer, started with it, follows
+                    if(btn_state == EV_ENC1_BT_DWN && !btn_serviced &&
+                       timeval_durationBeforeNow(&lastBtnEv) < UI_LONG_PRESS_MS - 50) break;
                     if(!btn_serviced){
                         btn_serviced = 1;
                         menuProcessEvent(EV_LONG_PRESS, NULL);
