@@ -62,6 +62,7 @@ void th_platform_reboot(void);
 /* ---- the audio engine's inputs and output (th_io.c) ---- */
 #define TH_CV_CHANNELS 8
 void th_trig_set(int n, int high);     /* n 0/1; high -1: the input again */
+#define TH_CV_SWEEP (-2)                /* th_cv_set: a new value every block (CPU tests) */
 void th_cv_set(int ch, int value);     /* ch 0-7; value -1: the input again */
 int th_rec_start(int ms);
 void th_inlevel(int ms);

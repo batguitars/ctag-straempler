@@ -22,6 +22,12 @@
 
 static const char *TAG = "FREESOUND";
 
+// the tasks' stacks (internal RAM, while they run), measured with their logged high-water
+// marks (2026-12-22): a download used 8.2 KB (its FIL, 4.6 KB, is on it), a search 4.2 KB
+// (a web search, in the server's task, 4.9 KB with the TLS handshake). Were 16 KB each.
+#define DOWNLOAD_STACK (12 * 1024)
+#define SEARCH_STACK (10 * 1024)
+
 // how long a request waits for WiFi before reporting failure
 #define FREESOUND_WIFI_WAIT_MS   15000
 // IDF v5 counts the whole TLS handshake against the HTTP client timeout (v4.1 only the TCP
@@ -379,6 +385,7 @@ done:
     }
     if (req->notify_ui) send_ui(ok ? EV_FREESND_MP3_COMPLETE : EV_FREESND_NOT_FOUND, 0);
     free(req);
+    ESP_LOGI(TAG, "Download task: %u bytes of its stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     vTaskDelete(NULL);
 }
 
@@ -389,7 +396,7 @@ static esp_err_t start_download(const char *id, bool notify_ui)
     if (req == NULL) return ESP_ERR_NO_MEM;
     snprintf(req->id, sizeof(req->id), "%s", id);
     req->notify_ui = notify_ui;
-    if (xTaskCreatePinnedToCore(&download_task, "fs_download", 8192 * 2, req, 5, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(&download_task, "fs_download", DOWNLOAD_STACK, req, 5, NULL, 0) != pdPASS) {
         free(req);
         return ESP_ERR_NO_MEM;
     }
@@ -561,6 +568,7 @@ static void search_task(void *pvParameters)
 
     send_ui(EV_FREESND_SEARCH_DONE, n);
     free(req);
+    ESP_LOGI(TAG, "Search task: %u bytes of its stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     vTaskDelete(NULL);
 }
 
@@ -570,7 +578,7 @@ void freesoundStartSearch(const char *query, bool by_tag)
     if (req != NULL) {
         snprintf(req->query, sizeof(req->query), "%s", query ? query : "");
         req->by_tag = by_tag;
-        if (xTaskCreatePinnedToCore(&search_task, "fs_search", 8192 * 2, req, 5, NULL, 0) == pdPASS)
+        if (xTaskCreatePinnedToCore(&search_task, "fs_search", SEARCH_STACK, req, 5, NULL, 0) == pdPASS)
             return;
         free(req);
     }

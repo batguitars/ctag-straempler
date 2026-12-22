@@ -1744,6 +1744,56 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   - The display change is in the submodule `components/tft/ESP32_TFT_library` (the
     user's fork, branch `straempler-16bit`): committed there too. **When pushing: push the
     submodule's commit first**, or the main repository points at a commit GitHub lacks.
+- **Freesound and the MP3 decoder, the Drive on a CV, more IRAM (2026-12-22):**
+  - **Freesound and MP3 (checked on the module):** search (web page and menu), download and
+    decoding all work. But a decode took the internal RAM down to 3.4 KB, a download to
+    12.7 KB. Each ran in a task with a 16 KB stack. Sized from their high-water marks (each
+    task logs its own at the end):
+
+    | Task | Stack used | Stack before | Now | Internal RAM, lowest |
+    |---|---|---|---|---|
+    | decoder | 7.0 KB | 16 KB | 11 KB | 3.4 to 10.7 KB |
+    | download | 8.2 KB | 16 KB | 12 KB | 12.7 to 16.6 KB |
+    | search (menu) | 4.2 KB | 16 KB | 10 KB | |
+
+    The decoder's 4 KB input buffer is in PSRAM too. A decoder task that cannot start now
+    tells the menu (it stayed on "Decoding" for good). Not tested: that failure path.
+  - **The Drive on a CV:** the cost was not `powf`/`sqrtf` from flash, as thought, but Keep
+    Level: the level worked out again (16 points of the curve) for every new Drive, each
+    block. Now a table over the Drive steps, filled at start-up (`dist_init`, 4.9 KB in
+    PSRAM); whole steps exact, a CV's between two. Warm, Keep Level, a CV sweeping the
+    Drive: setup 18.7 to 7.7 us a block (7.1 with the CV still). Between steps Soft and Warm
+    are within 0.0005 dB; Fold up to 0.86 dB near the top of the Drive. `dist_gain` is in
+    IRAM, without powf.
+  - Test harness: `cv:N=sweep`, a new CV value every block.
+- **To do: MP3 bugs found by the other session (2026-12-22; simulator and desktop only, not
+  tried on the module, not started).** To reproduce: M = `ci-card/POOL/578526.MP3`, saved as
+  `POOL/777.MP3` with a copy of its JSN, then
+  `POST /api/slots?slot=1&kind=freesound&name=777`:
+  1. An MP3 with an ID3v2 tag is refused (put `ID3` 3 0 0, a size and that many zero bytes
+     before M; 100 and 5000 bytes both fail).
+  2. A damaged MP3 is cut short at the damage but marked as decoded, so never decoded again
+     (200 bytes of 0x55 at a quarter of M).
+  3. In helix, a damaged free-format frame makes `MP3Decode` copy 3420 bytes into the
+     1940-byte `mainBuf` (`mp3dec.c:351`): memory overwritten. Found by fuzzing.
+- **A quick second press taken for a long press (2026-12-22, fixed):** an old
+  bug, found by the CI (now and then a text entry closed while typing). Each press starts a
+  400 ms timer that is not stopped on release; run out just as the next press came, or while
+  that press waited for a page to be drawn, it counted as that press's long press (back,
+  cancel). `ui.c` now drops a timer that runs out too early for the press it meets. Test:
+  `press2` in the harness (two presses, the timer between them): the old code closed the
+  entry 5 times of 5, the new one never; a check in CI phase 30.
+  - **IRAM:** 3.1 to 5.4 KB free (release build: 8.1 KB). Plaits' `Voice::Init` in flash; the
+    display's device select split, its register setup (1.4 KB) in flash. Drawing 1.24-1.28
+    us a pixel (1.18-1.20 before). The spare IRAM did not show up as free internal RAM.
+  - The worst case is as before: average 400 us, worst block 514 of 725 us.
+  - The user tried the sound, the screen and the button: all good. **Full CI (ci19,
+    2026-12-22, two groups of phases at a time, 24 min): 548 ok, no failures. Committed**,
+    the display change in the submodule first (push that one first too). Five or more
+    simulators at once gave false failures on this 2-core computer; two are fine.
+  - Next, agreed with the user: the other session merges this into `asteroids`, tests it and
+    flashes it once; `synth-engines` then moves on to the merge. Then the MP3 bugs below,
+    then the CI: two groups at a time and faster encoder turns.
   - **To consider (later):**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;

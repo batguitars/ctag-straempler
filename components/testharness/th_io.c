@@ -51,7 +51,7 @@ void th_trig_set(int n, int high) { if (n >= 0 && n < 2) trig_override[n] = high
 void th_cv_set(int ch, int value)
 {
     if (ch < 0 || ch >= TH_CV_CHANNELS) return;
-    cv_override[ch] = value < 0 ? -1 : value > 4095 ? 4095 : value;
+    cv_override[ch] = value == TH_CV_SWEEP ? TH_CV_SWEEP : value < 0 ? -1 : value > 4095 ? 4095 : value;
 }
 
 /* the physical inputs' edges, as the audio task polls them (once a block, 0.73 ms): how
@@ -88,8 +88,11 @@ static volatile uint16_t cv_seen[TH_CV_CHANNELS];     /* what the audio task use
 
 IRAM_ATTR void th_cv_hook(uint16_t *ctrl)
 {
+    static int sweep;               /* TH_CV_SWEEP: up and down over the range, about 1 s each way */
+    sweep = (sweep + 3) % 8190;
     for (int ch = 0; ch < TH_CV_CHANNELS; ch++) {
         int v = cv_override[ch];
+        if (v == TH_CV_SWEEP) v = sweep < 4095 ? sweep : 8189 - sweep;
         if (v >= 0) ctrl[ch] = (uint16_t)v;
         cv_seen[ch] = ctrl[ch];
     }

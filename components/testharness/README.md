@@ -44,7 +44,7 @@ At start the harness says `TH> ready`.
 | `trig:N` | 10 ms pulse on trigger input N (1, 2) |
 | `gate:N=MS` | trigger input N high for MS ms |
 | `gate:N=on`, `gate:N=off` | trigger input N high (low) until changed, without waiting: a long sound held while `rec:` records it in pieces |
-| `cv:N=V`, `cv:N=off` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again |
+| `cv:N=V`, `cv:N=off`, `cv:N=sweep` | CV N (1-4: CV inputs, 5-8: pots) reads V (0-4095, 2048 = centre); `off`: the input again; `sweep`: up and down over the range, about 1 s each way, a new value every block (for CPU measurements of modulation) |
 | `get:PATH[=LOCAL]` | copy a file from the card to this computer (`th.py` saves it as LOCAL, or under its own name), checked by CRC; e.g. `get:/bootlogo.bmp` |
 | `put:PATH[=LOCAL]` | copy a file from this computer to the card (LOCAL, or the file named like PATH); written as `PATH.part` and renamed over PATH only when its length and CRC are right. `th.py` sends it as `put:PATH=<bytes>:<crc32>`, `putdata:<base64>` lines and `putend`. About 8 KB/s over the serial link |
 | `rm:PATH` | delete a file on the card (path from its root, e.g. `rm:/USR/REC_0001.RAW`); a voice playing it switches to silence first |

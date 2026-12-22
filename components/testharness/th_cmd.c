@@ -260,7 +260,8 @@ int th_exec(const char *cmd, const char *val)
         sleep_ms(10);
     } else if (strcmp(cmd, "cv") == 0 && val && strchr(val, '=') && n >= 1 && n <= TH_CV_CHANNELS) {
         const char *v = strchr(val, '=') + 1;
-        th_cv_set(n - 1, strcmp(v, "off") == 0 ? -1 : atoi(v));
+        // cv:N=off: the input again; cv:N=sweep: up and down, a new value each block
+        th_cv_set(n - 1, strcmp(v, "off") == 0 ? -1 : strcmp(v, "sweep") == 0 ? TH_CV_SWEEP : atoi(v));
         sleep_ms(5);
     } else if (strcmp(cmd, "rec") == 0 && val) {
         th_rec_start(n);
