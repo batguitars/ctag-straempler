@@ -3,7 +3,6 @@
 #include "menu_utils.h"
 #include "menu_config.h"
 #include "macro_osc.h"
-#include "esp_timer.h"
 
 #define ENC_FAST_US 45000       // clicks closer than this are turning fast (as Drive had it)
 #define ENC_FASTER_CLICKS 10    // this many fast clicks in a row: the step doubles
@@ -30,10 +29,13 @@ static int encoderFastStep(int sid){
     }
 }
 
+static uint32_t click_us;
+void encoderClick(uint32_t at_us){ click_us = at_us; }
+
 int encoderSteps(int sid){
-    static int64_t last_us = 0;
+    static uint32_t last_us = 0;
     static int last_sid = -1, run = 0;
-    const int64_t now = esp_timer_get_time();
+    const uint32_t now = click_us;
     const int fast = sid == last_sid && now - last_us < ENC_FAST_US;
     last_us = now;
     last_sid = sid;

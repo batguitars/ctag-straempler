@@ -469,6 +469,21 @@ def game_mute_phase(sim):
     check(on[7] == [True, True] and peak[6] > 500, f"and the one in Gate ({on[7]})")
 
 
+def late_click_phase(sim):
+    """Fast turning is judged by when the encoder clicked, not by when the menus got to it."""
+    print("== 39: clicks that waited for a busy screen: one step each; fast ones bigger steps")
+    img = os.path.join(OUT, "card-clicks.img")
+    compare.make_card(sim, os.path.join(HERE, "ci-card"), img)
+    r = Run(sim, img, "39-late-clicks")
+    r.do("wait:2500 idle tab:play idle press idle fwd:1 press state")       # Voice 1 > Volume
+    for cmd in ("lbwd:20", "lfwd:5", "fbwd:5"):
+        r.do(cmd + " wait:300 state")
+    r.finish()
+    v = [x["voice_settings"][0]["volume"] for x in r.states()]
+    check(len(v) == 4 and v[1] == v[0] - 20 and v[2] == v[1] + 5, f"20 late clicks down, 5 up: one step each ({v[:3]})")
+    check(len(v) == 4 and v[3] < v[2] - 5, f"5 fast clicks: more than 5 ({v[2:]})")
+
+
 def main():
     global OUT, HTTP_PORT, FAKE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2739,6 +2754,7 @@ def main():
 
     game_phase(sim, img)
     game_mute_phase(sim)
+    late_click_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

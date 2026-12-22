@@ -27,6 +27,7 @@
 #include "display.h"
 #include "testharness.h"
 #include "game.h"
+#include "menu_utils.h"
 
 #define SPI_BUS TFT_HSPI_HOST
 
@@ -91,6 +92,7 @@ static void ui_ev_loop(void* pvParams)
                 free(ev.event_data);
                 continue;
             }
+            if(ev.event == EV_ENC1_FWD || ev.event == EV_ENC1_BWD) encoderClick((uint32_t)(uintptr_t)ev.event_data);
             switch(ev.event){
                 case EV_ENC1_FWD:
                     if(gameActive()) gameTurn(1, (uint32_t)(uintptr_t)ev.event_data);

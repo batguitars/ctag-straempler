@@ -139,6 +139,17 @@ int th_exec(const char *cmd, const char *val)
             sleep_ms(fast ? 20 : 60);
         }
         sleep_ms(150);
+    } else if (strcmp(cmd, "lfwd") == 0 || strcmp(cmd, "lbwd") == 0) {
+        /* late clicks: turned slowly, 60 ms apart, but handed over all at once, as when the
+         * screen's task was busy meanwhile: still one step each */
+        wake_screen();
+        const uint32_t now = (uint32_t)esp_timer_get_time();
+        for (int i = 0; i < n; i++) {
+            ui_ev_ts_t ev = { .event = cmd[1] == 'f' ? EV_ENC1_FWD : EV_ENC1_BWD,
+                              .event_data = (void *)(uintptr_t)(now - (uint32_t)(n - 1 - i) * 60000u) };
+            if (ui_queue) xQueueSend(ui_queue, &ev, pdMS_TO_TICKS(1000));
+        }
+        sleep_ms(150);
     } else if (strcmp(cmd, "type") == 0 && val) {
         /* type:TEXT: types TEXT in the text entry on the screen (%XX: the character of hex
          * code XX, e.g. %20 a space, %25 a percent sign) */

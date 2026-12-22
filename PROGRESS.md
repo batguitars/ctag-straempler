@@ -338,6 +338,12 @@ header and a size field equal to the file's length.
   `--no-wifi`, now also in `th.py` and `ci_test.Run`). The user found it on the module,
   out of WiFi range.
 
+- **Fast turning judged by when the encoder clicked** (2026-12-22, `asteroids`): the menus used
+  the time they got to each click, so slow clicks that waited for a busy screen looked fast and
+  took big steps (20 late clicks: Volume 100 to 0, now 80). The encoder's interrupt stamps each
+  click. Found by a CI run on a busy computer (a CV amount at -53 % for -50 %). Harness
+  `lfwd:N`, `lbwd:N`; CI phase 39. Not on the module yet.
+
 ## Desktop simulator (`sim/`)
 
 | Step | | Status |
