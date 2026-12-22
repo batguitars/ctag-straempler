@@ -37,6 +37,9 @@ and checks:
     CV (0 V, C1, C3), then each volt an octave to a cent and +2 V the sample's own pitch
   - above the sample's pitch: 1.5 times to a cent, held at two octaves up past +4 V, no
     jump at twice the speed; the anti-aliasing (PB_ANTIALIAS) takes a folding tone down
+  - what a power cut or a broken-off upload leaves behind (the settings, a bank, a sound of the
+    same name), banks with long names, missing or impossible values, a 23 ms
+    loop, and Start moved (also by a CV): nothing of the file's beginning is heard
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -377,6 +380,138 @@ def raw_frames(d, sid):
 def raw_rate(d, sid):
     p = find(d, f"POOL/{sid}.JSN")
     return json.load(open(p)).get("raw_rate") if p else None
+
+
+def tone_raw(hz, secs, amp=8000):
+    return b"".join(struct.pack("<hh", v, v) for v in
+                    (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
+
+
+def broken_card_phase(sim):
+    """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
+    print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
+    base = os.path.join(HERE, "ci-card")
+
+    def card(name, files=(), settings=None, config=True, voice1=None):
+        d, img = os.path.join(OUT, "card-" + name), os.path.join(OUT, name + ".img")
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(base, d, ignore=shutil.ignore_patterns("README.md"))
+        path = os.path.join(d, "CONFIG.JSN")
+        cfg = json.load(open(path))
+        cfg["settings"].update(settings or {})
+        if voice1:
+            cfg["slots"][0].update(name=voice1, file=f"/USR/{voice1}.RAW")
+        text = json.dumps(cfg)
+        with open(path, "w") as f:
+            f.write(text)
+        for rel, data in dict(files).items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            with open(os.path.join(d, rel), "wb") as f:
+                f.write(data if isinstance(data, bytes) else data.encode())
+        if not config:              # cut between removing the old file and renaming the new one
+            os.rename(path, path + ".NEW")
+        compare.make_card(sim, d, img)
+        return img
+
+    def config_of(img):
+        return json.load(open(find(export(sim, img, "card-out"), "CONFIG.JSN")))["settings"]
+
+    mine = {"ssid": "HomeNet", "passwd": "secret", "apikey": "KEY123"}
+    kept = lambda c: all(c.get(k) == v for k, v in mine.items())
+    bank = lambda *presets: json.dumps({"bank": list(presets)})
+    good_bank = bank({"presetName": "Init", "paramData": {"voiceParameters": []}})
+
+    # power cuts
+    img = card("40-cut1", {"BANKS/MYBANK.JSN.NEW": good_bank, "USR/PART.UPL": b"\1" * 4000,
+                           "USR/DONE.UPN": b"\2" * 4000, "USR/DONE.RAW": b"\1" * 400}, mine, config=False)
+    Run(sim, img, "40-cut1", ["wait:1500 idle state"], no_wifi=True)
+    check(kept(config_of(img)), "power cut just before a save's last step: the settings are all there")
+    d = os.path.join(OUT, "card-out")
+    done = find(d, "USR/DONE.RAW")
+    check(find(d, "BANKS/MYBANK.JSN") is not None, "the same with a bank")
+    check(done is not None and open(done, "rb").read() == b"\2" * 4000, "and with an upload that was complete: it is in place")
+    left = [f for _, _, fs in os.walk(d) for f in fs if f.upper().endswith((".NEW", ".UPL", ".UPN"))]
+    check(not left and find(d, "USR/PART.RAW") is None, f"nothing is left over, a part of an upload is no sound {left or ''}")
+    img = card("40-cut2", {"CONFIG.JSN.NEW": '{"slots": [{"na'}, mine)
+    Run(sim, img, "40-cut2", ["wait:1500 idle state"], no_wifi=True)
+    check(kept(config_of(img)) and find(os.path.join(OUT, "card-out"), "CONFIG.JSN.NEW") is None,
+          "power cut while a save is written: the settings from before are kept")
+
+    # uploads over a sound
+    old, new = tone_raw(440, 0.5), tone_raw(880, 0.3)
+    img = card("40-up", {"USR/KICK.RAW": old, "USR/KICK.PKS": b"old peaks", "USR/HELD.RAW": old}, voice1="HELD")
+    r = Run(sim, img, "40-up")
+    r.do("wait:2000 idle")
+    names = lambda: {s.get("name"): s for s in (web_json("GET", "/api/sounds")[1] or {}).get("sounds", [])}
+    before = names()
+    with socket.create_connection(("127.0.0.1", HTTP_PORT)) as c:
+        c.sendall(b"PUT /drop_sample HTTP/1.1\r\nHost: x\r\nName: KICK\r\nContent-Length: 200000\r\n\r\n" + b"\2" * 5000)
+        time.sleep(0.5)
+    time.sleep(1)
+    after = names()
+    broken = export(sim, img, "card-40-broken")     # (the card as it is now; the run goes on)
+    code_held = web("PUT", "/drop_sample", new, {"Name": "HELD"})[0]
+    code_new = web("PUT", "/drop_sample", new[:-2], {"Name": "KICK"})[0]     # (padded to whole frames)
+    r.do("state")
+    r.finish()
+    check("KICK" in before and "KICK" in after, f"an upload over KICK that breaks off: KICK is still listed ({sorted(after)})")
+    p = find(broken, "USR/KICK.RAW")
+    check(p is not None and open(p, "rb").read() == old, "and it is the sound from before")
+    d = export(sim, img, "card-40-up")
+    p = find(d, "USR/KICK.RAW")
+    check(code_new == 200 and p is not None and open(p, "rb").read() == new[:-2] + b"\0\0", f"a whole upload replaces it ({code_new})")
+    check(find(d, "USR/KICK.PKS") is None, "the old sound's waveform is gone")
+    check(code_held == 500 and open(find(d, "USR/HELD.RAW"), "rb").read() == old, f"a sound in a slot is refused, and kept ({code_held})")
+    check(find(d, "USR/KICK.UPL") is None and find(d, "USR/HELD.UPL") is None, "no parts are left")
+
+    # banks: as long as the menus allow, and damaged
+    wild = {"volume": 7e8, "pitch": "99", "pan": "-99999", "envelope_indices": ["999", None], "adsr_attack": None,
+            "play_state_mode": "77", "play_state_loop_end": "65535", "playback_speed": "x"}
+    for name, bname, pname, text in (
+            ("40-long", "ABCDEFGHIJKLMNO", "TWELVE_CHARS", bank({"presetName": "TWELVE_CHARS", "paramData": {"voiceParameters": []}})),
+            ("40-format", "DEFAULT", "%s%n%s%n%s", bank({"presetName": "%s%n%s%n%s", "paramData": {"voiceParameters": []}})),
+            ("40-missing", "DEFAULT", "Init", bank({}, {"presetName": 5}, {"presetName": "Init", "paramData": {
+                "voiceParameters": [{"volume": "100"}, {}]}})),
+            ("40-wild", "DEFAULT", "Init", bank({"presetName": "Init", "paramData": {
+                "voiceParameters": [wild, wild], "effectsParameters": {"delay_time": "999999"},
+                "modMatrixParameters": [{"amount": "9999", "destination": "-5"}, {"destination": "5000"}]}}))):
+        img = card(name, {f"BANKS/{bname}.JSN": text, "USR/TONE.RAW": tone_raw(440, 1)}, {"preset": pname, "bank": bname}, voice1="TONE")
+        r = Run(sim, img, name, ["wait:1500 idle state", "rec:600 gate:1=400 audio",
+                                 "tab:preset idle press idle press idle fwd:1 idle bwd:1 idle state"], no_wifi=True)
+        st = r.states()
+        check(bool(st) and st[0].get("preset_now") == pname, f"{name}: starts, on that preset ({st[0].get('preset_now') if st else 'no state'})")
+        check(bool(r.audio()) and sounds(r.audio()[0]), f"{name}: a trigger plays the sound")
+
+    # Start at 37.5 %, in a quiet part (33 to 67 %) between loud ones. A voice's first 46 ms
+    # used to be the file's own beginning.
+    third = lambda amp: tone_raw(440, 0.7, amp)
+    img = card("40-start", {"BANKS/DEFAULT.JSN": bank({"presetName": "Init", "paramData": {"voiceParameters": [
+                   {"play_state_start": "300"}, {}]}}),
+                   "USR/PARTS.RAW": third(20000) + third(4000) + third(20000)}, {"preset": "Init", "bank": "DEFAULT"}, voice1="PARTS")
+    r = Run(sim, img, "40-start", no_wifi=True)
+    r.do("wait:1500 idle state")
+    for _ in range(3):
+        r.do("wait:500 rec:200 gate:1=100 audio")
+    matrix_set(r, 3, "Voice 1", "V1 Start", 100)
+    for cv in (400, 800, 1000):             # Start at 43, 50 and 53 %
+        r.do(f"cv:3={cv} wait:500 rec:200 gate:1=100 audio")
+    r.finish()
+    peaks = [max((row[1] for row in rows), default=0) for rows in r.audio()]
+    check(len(peaks) == 6 and all(1000 < p < 4500 for p in peaks), f"Start moved, by the preset and by a CV: only the sound from there on is heard (levels {peaks})")
+
+    # Loop mode, the loop the first 1000 frames (10 periods of 441 Hz, a cosine: turning
+    # round at a peak keeps the pitch) of a sound that is silent after them: silence in the recording is what lies outside the loop
+    tone = [int(16000 * math.cos(2 * math.pi * i / 100)) for i in range(1000)] + [0] * 79000
+    raw = b"".join(struct.pack("<hh", v, v) for v in tone)
+    for mode, label in (("1", "Loop"), ("2", "Ping-pong")):
+        v = {"play_state_mode": mode, "play_state": mode, "play_state_start": "0", "play_state_loop_start": "0", "play_state_loop_end": "10"}
+        img = card("40-loop" + mode, {"BANKS/DEFAULT.JSN": bank({"presetName": "Init", "paramData": {"voiceParameters": [v, v]}}),
+                                      "USR/SHORT.RAW": raw}, {"preset": "Init", "bank": "DEFAULT"}, voice1="SHORT")
+        r = Run(sim, img, "40-loop" + mode, ["wait:1500 idle state", "gate:1=on wait:300 rec:1000 audio gate:1=off"], no_wifi=True)
+        rows = r.audio()[0] if r.audio() else []
+        levels = [row[1] for row in rows]
+        check(bool(levels) and min(levels) > 0.8 * max(levels) > 100, f"{label}, 23 ms: sounds without gaps (window levels {min(levels, default=0)} to {max(levels, default=0)})")
+        check(abs(pitch(rows) - 441) < 12, f"{label}, 23 ms: at its pitch ({pitch(rows)} Hz, 441 expected)")
 
 
 def main():
@@ -1297,9 +1432,6 @@ def main():
           "a sound without markers downloads without a cue chunk")
 
     print("== 14: kits: sounds joined into one file, a slice each (one with start and end markers)")
-    def tone_raw(hz, secs, amp=8000):
-        return b"".join(struct.pack("<hh", v, v) for v in
-                        (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
     parts = {"kit_a": tone_raw(330, 0.3), "kit_b": tone_raw(550, 0.5), "kit_c": tone_raw(770, 0.3)}
     # kit_b's start and end markers: 0.1-0.4 s (the kit takes that part)
     jsn_b = os.path.join(OUT, "kit_b.JSN")
@@ -2646,6 +2778,8 @@ def main():
     check(pre is not None and re.search(r'"filter_type":\s*"0"', text) is not None
           and re.search(r'"filter_res":', text) is not None and "filter_base" not in text,
           "a preset keeps the filter's settings (and no longer the old filter_base)")
+
+    broken_card_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
