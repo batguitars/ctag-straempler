@@ -367,8 +367,9 @@ header and a size field equal to the file's length.
 - **A save no longer fails while another task reads the file** (2026-12-22, `game-extras`; not
   flashed yet): FatFS refuses to remove or rename an open file, so storing a slot could fail when
   the web page asked for the slots just then. One lock around reading and writing JSON files
-  (`fileio.c`). ctest `save`: 1044 of 2000 saves refused without it, none with it. Probably the
-  "failed" the MP3 work saw on the module; not confirmed by its log yet.
+  (`fileio.c`). ctest `save`: 1044 of 2000 saves refused without it, none with it. This was the
+  "failed" the MP3 work saw on the module: its log had "Could not replace /sdcard/CONFIG.JSN"
+  after three correct decodes; with a lock (its own, like this one) none.
 - **No double precision left in the audio task** (2026-12-22, `game-extras`; not flashed yet): 52
   calls into the software routines, in the modulation of Pan, Speed, volume, sends and Delay and
   when a menu changes a value.
