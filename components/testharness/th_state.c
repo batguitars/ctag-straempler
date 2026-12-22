@@ -166,7 +166,7 @@ char *th_state_json(void)
         const struct { const char *name; int v; } f[] = {
             {"level", gi.level}, {"score", gi.score}, {"best", gi.best}, {"ships", gi.ships}, {"rocks", gi.rocks},
             {"angle", gi.angle_deg}, {"x", gi.x}, {"y", gi.y}, {"shots", (int)gi.shots}, {"jumps", (int)gi.jumps},
-            {"fps", gi.fps}, {"frame_us", gi.frame_us}, {"pixels", gi.pixels}};
+            {"saucer", gi.saucer}, {"fps", gi.fps}, {"frame_us", gi.frame_us}, {"pixels", gi.pixels}};
         for (unsigned i = 0; i < sizeof(f) / sizeof(f[0]); i++) cJSON_AddNumberToObject(ga, f[i].name, f[i].v);
         cJSON_AddBoolToObject(ga, "alive", gi.alive);
     }

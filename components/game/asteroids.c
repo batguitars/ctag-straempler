@@ -51,6 +51,20 @@
 #define SAFE_TIME 2.0f
 #define OVER_TIME 1.0f              /* before a press leaves "game over" */
 
+#define SAUCER_WAIT_MIN 15.0f       /* seconds of play without one */
+#define SAUCER_WAIT_MAX 25.0f
+#define SAUCER_RADIUS 11.0f
+#define SAUCER_SMALL_RADIUS 6.0f
+#define SAUCER_SPEED 45.0f
+#define SAUCER_SMALL_SPEED 65.0f
+#define SAUCER_SCORE 200
+#define SAUCER_SMALL_SCORE 1000
+#define SAUCER_SMALL_FROM 3000      /* the score from which half of them are small */
+#define SAUCER_SMALL_ONLY 10000     /* from here all are */
+#define SAUCER_FIRE_EVERY 1.2f
+#define SAUCER_SHOT_SPEED 150.0f
+#define SAUCER_SHOT_LIFE 1.3f
+
 static const float rock_radius[] = {6.0f, 11.0f, 20.0f};
 static const int rock_score[] = {100, 50, 20};
 static const float rock_speed_min[] = {35.0f, 25.0f, 15.0f};
@@ -58,6 +72,11 @@ static const float rock_speed_max[] = {80.0f, 55.0f, 35.0f};
 
 static const ast_vec_t ship_shape[] = {{0, -5}, {5, 5}, {0, 3}, {-5, 5}};
 #define SHIP_POINTS 4
+
+/* radius 1: the hull, then the dome */
+static const ast_vec_t saucer_hull[] = {{-1, 0.1f}, {-0.4f, -0.25f}, {0.4f, -0.25f}, {1, 0.1f},
+                                        {0.4f, 0.5f}, {-0.4f, 0.5f}};
+static const ast_vec_t saucer_dome[] = {{-0.4f, -0.25f}, {-0.2f, -0.7f}, {0.2f, -0.7f}, {0.4f, -0.25f}};
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -205,8 +224,16 @@ static void set_state(asteroids_t *g, ast_state_t s)
     g->time = 0.0f;
 }
 
+static void no_saucer(asteroids_t *g)
+{
+    g->saucer.used = false;
+    memset(g->saucer_shots, 0, sizeof(g->saucer_shots));
+    g->saucer_wait = randf(g, SAUCER_WAIT_MIN, SAUCER_WAIT_MAX);
+}
+
 static void title(asteroids_t *g)
 {
+    no_saucer(g);
     memset(g->rocks, 0, sizeof(g->rocks));
     memset(g->shots, 0, sizeof(g->shots));
     memset(g->particles, 0, sizeof(g->particles));
@@ -225,6 +252,7 @@ static void start_game(asteroids_t *g)
     g->score = 0;
     g->ships = SHIPS;
     g->next_extra = EXTRA_SHIP_EVERY;
+    no_saucer(g);
     place_ship(g);
     g->fire_wait = FIRE_REPEAT;         /* the press that starts the game is no shot */
     set_state(g, AST_LEVEL);
@@ -258,7 +286,7 @@ static void add_score(asteroids_t *g, int n)
     }
 }
 
-static void hit_rock(asteroids_t *g, ast_rock_t *r)
+static void hit_rock(asteroids_t *g, ast_rock_t *r, bool scores)
 {
     const ast_size_t size = r->size;
     const ast_vec_t pos = r->pos, drift = {r->vel.x * 0.5f, r->vel.y * 0.5f};
@@ -270,7 +298,19 @@ static void hit_rock(asteroids_t *g, ast_rock_t *r)
             ast_rock_t *piece = free_rock(g);
             if (piece) set_rock(g, piece, size - 1, pos, drift);
         }
-    add_score(g, rock_score[size]);
+    if (scores) add_score(g, rock_score[size]);
+}
+
+static float saucer_radius(const ast_saucer_t *s) { return s->small ? SAUCER_SMALL_RADIUS : SAUCER_RADIUS; }
+
+static void hit_saucer(asteroids_t *g)
+{
+    ast_saucer_t *s = &g->saucer;
+    s->used = false;
+    g->saucer_wait = randf(g, SAUCER_WAIT_MIN, SAUCER_WAIT_MAX);
+    explode(g, s->pos, s->vel, 12);
+    g->sounds[AST_SND_SAUCER]++;
+    add_score(g, s->small ? SAUCER_SMALL_SCORE : SAUCER_SCORE);
 }
 
 static bool shoot(asteroids_t *g)
@@ -357,12 +397,18 @@ static void move_all(asteroids_t *g, float dt)
         s->pos = add(s->pos, s->vel, dt);
         s->left -= dt;
         /* its whole path in this step: a fast shot moves further than a small rock is wide */
+        const float across = saucer_radius(&g->saucer);
+        if (g->saucer.used && dist2_to_path(g->saucer.pos, from, s->pos) <= across * across) {
+            s->left = 0.0f;
+            hit_saucer(g);
+            continue;
+        }
         for (int k = 0; k < AST_MAX_ROCKS; k++) {
             ast_rock_t *r = &g->rocks[k];
             const float radius = rock_radius[r->size];
             if (!r->used || dist2_to_path(r->pos, from, s->pos) > radius * radius) continue;
             s->left = 0.0f;
-            hit_rock(g, r);
+            hit_rock(g, r, true);
             break;
         }
         wrap(&s->pos, 0.0f);
@@ -377,10 +423,110 @@ static void ship_against_rocks(asteroids_t *g)
         if (!r->used) continue;
         const float d = SHIP_RADIUS * 0.8f + rock_radius[r->size] * 0.9f;
         if (dist2_to_path(g->pos, r->pos, r->pos) > d * d) continue;
-        hit_rock(g, r);
+        hit_rock(g, r, true);
         lose_ship(g);
         return;
     }
+}
+
+/* ------------------------------------------------------------------ the saucer */
+
+static void spawn_saucer(asteroids_t *g)
+{
+    ast_saucer_t *s = &g->saucer;
+    s->small = g->score >= SAUCER_SMALL_ONLY || (g->score >= SAUCER_SMALL_FROM && (next_random(g) & 1));
+    const bool from_left = next_random(g) & 1;
+    const float out = saucer_radius(s), speed = s->small ? SAUCER_SMALL_SPEED : SAUCER_SPEED;
+    s->pos = (ast_vec_t){from_left ? -out : AST_W + out, randf(g, 40, AST_H - 40)};
+    s->vel = (ast_vec_t){from_left ? speed : -speed, 0};
+    s->turn_wait = randf(g, 0.8f, 1.6f);
+    s->fire_wait = SAUCER_FIRE_EVERY;
+    s->used = true;
+}
+
+static void saucer_shoot(asteroids_t *g)
+{
+    const ast_saucer_t *s = &g->saucer;
+    for (int i = 0; i < AST_MAX_SAUCER_SHOTS; i++) {
+        ast_shot_t *shot = &g->saucer_shots[i];
+        if (shot->left > 0.0f) continue;
+        float angle = randf(g, 0, TWO_PI);
+        if (s->small) {             /* at the ship, closer as the score rises */
+            const float off = g->score >= SAUCER_SMALL_ONLY ? 0.1f : 0.3f;
+            angle = atan2f(g->pos.x - s->pos.x, s->pos.y - g->pos.y) + randf(g, -off, off);
+        }
+        const ast_vec_t d = direction(angle);
+        *shot = (ast_shot_t){.pos = add(s->pos, d, saucer_radius(s)), .vel = {d.x * SAUCER_SHOT_SPEED, d.y * SAUCER_SHOT_SPEED},
+                             .dir = d, .left = SAUCER_SHOT_LIFE};
+        g->sounds[AST_SND_SAUCER_FIRE]++;
+        return;
+    }
+}
+
+/* It flies over the rocks (it would not get far among them); its shots break them. */
+static void update_saucer(asteroids_t *g, float dt)
+{
+    ast_saucer_t *s = &g->saucer;
+    if (!s->used) {
+        if (g->state != AST_PLAY || !g->alive) return;
+        g->saucer_wait -= dt;
+        if (g->saucer_wait <= 0.0f) spawn_saucer(g);
+        return;
+    }
+    s->turn_wait -= dt;
+    if (s->turn_wait <= 0.0f) {     /* level, or up or down at an angle */
+        s->turn_wait = randf(g, 0.8f, 1.6f);
+        s->vel.y = ((int)(next_random(g) % 3) - 1) * 0.6f * fabsf(s->vel.x);
+    }
+    s->pos = add(s->pos, s->vel, dt);
+    const float out = saucer_radius(s);
+    if (s->pos.x < -out || s->pos.x > AST_W + out) {        /* across: gone, no score */
+        s->used = false;
+        g->saucer_wait = randf(g, SAUCER_WAIT_MIN, SAUCER_WAIT_MAX);
+        return;
+    }
+    if (s->pos.y < -out) s->pos.y += AST_H + 2 * out;
+    else if (s->pos.y > AST_H + out) s->pos.y -= AST_H + 2 * out;
+    s->fire_wait -= dt;
+    if (s->fire_wait <= 0.0f && g->alive) {
+        s->fire_wait = SAUCER_FIRE_EVERY;
+        saucer_shoot(g);
+    }
+}
+
+static void move_saucer_shots(asteroids_t *g, float dt)
+{
+    for (int i = 0; i < AST_MAX_SAUCER_SHOTS; i++) {
+        ast_shot_t *s = &g->saucer_shots[i];
+        if (s->left <= 0.0f) continue;
+        const ast_vec_t from = s->pos;
+        s->pos = add(s->pos, s->vel, dt);
+        s->left -= dt;
+        const float r = SHIP_RADIUS * 0.8f;
+        if (g->alive && g->safe <= 0.0f && dist2_to_path(g->pos, from, s->pos) <= r * r) {
+            s->left = 0.0f;
+            lose_ship(g);
+            continue;
+        }
+        for (int k = 0; k < AST_MAX_ROCKS; k++) {
+            ast_rock_t *rock = &g->rocks[k];
+            const float radius = rock_radius[rock->size];
+            if (!rock->used || dist2_to_path(rock->pos, from, s->pos) > radius * radius) continue;
+            s->left = 0.0f;
+            hit_rock(g, rock, false);
+            break;
+        }
+        wrap(&s->pos, 0.0f);
+    }
+}
+
+static void ship_against_saucer(asteroids_t *g)
+{
+    if (!g->saucer.used || !g->alive || g->safe > 0.0f) return;
+    const float d = SHIP_RADIUS * 0.8f + saucer_radius(&g->saucer) * 0.8f;
+    if (dist2_to_path(g->pos, g->saucer.pos, g->saucer.pos) > d * d) return;
+    hit_saucer(g);
+    lose_ship(g);
 }
 
 /* the two notes, faster as the rocks go */
@@ -425,10 +571,14 @@ void asteroids_update(asteroids_t *g, float dt, const asteroids_input_t *in)
     }
     move_all(g, dt);
     if (!playing) return;
+    update_saucer(g, dt);
+    move_saucer_shots(g, dt);
     ship_against_rocks(g);
+    ship_against_saucer(g);
 
     if (g->ships <= 0) {
         g->thrusting = false;
+        no_saucer(g);
         set_state(g, AST_OVER);
     } else if (g->state == AST_LEVEL && g->time > LEVEL_TIME) {
         const int n = g->level + 3 > AST_MAX_ROCKS / 4 ? AST_MAX_ROCKS / 4 : g->level + 3;
@@ -436,7 +586,7 @@ void asteroids_update(asteroids_t *g, float dt, const asteroids_input_t *in)
         g->beat_wait = 0.0f;
         set_state(g, AST_PLAY);
     } else if (g->state == AST_PLAY) {
-        if (asteroids_rock_count(g) == 0) {
+        if (asteroids_rock_count(g) == 0 && !g->saucer.used) {
             g->level++;
             set_state(g, AST_LEVEL);
         } else {
@@ -459,6 +609,24 @@ static void draw_shape(ast_line_fn line, void *ctx, const ast_vec_t *v, int n, a
     }
 }
 
+static void draw_shots(ast_line_fn line, void *ctx, const ast_shot_t *shots, int n)
+{
+    for (int i = 0; i < n; i++) {
+        const ast_shot_t *s = &shots[i];
+        if (s->left <= 0.0f) continue;
+        const ast_vec_t b = add(s->pos, s->dir, 3);
+        line(ctx, s->pos.x, s->pos.y, b.x, b.y, 15);
+    }
+}
+
+static void draw_saucer(ast_line_fn line, void *ctx, const ast_saucer_t *s)
+{
+    const float r = saucer_radius(s) * 1.1f;
+    draw_shape(line, ctx, saucer_hull, 6, s->pos, 0, r, 13);
+    draw_shape(line, ctx, saucer_dome, 4, s->pos, 0, r, 13);
+    line(ctx, s->pos.x - r, s->pos.y + 0.1f * r, s->pos.x + r, s->pos.y + 0.1f * r, 13);
+}
+
 void asteroids_draw(const asteroids_t *g, ast_line_fn line, void *ctx)
 {
     for (int i = 0; i < AST_MAX_ROCKS; i++) {
@@ -473,12 +641,9 @@ void asteroids_draw(const asteroids_t *g, ast_line_fn line, void *ctx)
         const ast_vec_t b = add(p->pos, p->dir, 3);
         line(ctx, p->pos.x, p->pos.y, b.x, b.y, 1 + (int)(14.0f * p->left / p->life));
     }
-    for (int i = 0; i < AST_MAX_SHOTS; i++) {
-        const ast_shot_t *s = &g->shots[i];
-        if (s->left <= 0.0f) continue;
-        const ast_vec_t b = add(s->pos, s->dir, 3);
-        line(ctx, s->pos.x, s->pos.y, b.x, b.y, 15);
-    }
+    draw_shots(line, ctx, g->shots, AST_MAX_SHOTS);
+    draw_shots(line, ctx, g->saucer_shots, AST_MAX_SAUCER_SHOTS);
+    if (g->saucer.used) draw_saucer(line, ctx, &g->saucer);
     if (g->state == AST_TITLE) return;
     /* a new ship blinks while nothing can hit it */
     if (g->alive && (g->safe <= 0.0f || (int)(g->safe * 8) % 2 == 0))

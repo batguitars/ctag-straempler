@@ -318,23 +318,22 @@ void wifiTestOff(bool off)
 }
 #endif
 
+// Without memory for it the module goes on without the name: its address still works.
 static void start_mdns_service()
 {
-    // initialize mDNS
-    ESP_ERROR_CHECK(mdns_init());
-    // set mDNS hostname (required if you want to advertise services)
-    ESP_ERROR_CHECK(mdns_hostname_set("ctag-modular"));
-    // set default mDNS instance name
-    ESP_ERROR_CHECK(mdns_instance_name_set("CTAG Strämpler"));
+    esp_err_t err = mdns_init();
+    // the hostname is required to advertise services
+    if(err == ESP_OK) err = mdns_hostname_set("ctag-modular");
+    if(err == ESP_OK) err = mdns_instance_name_set("CTAG Strämpler");
 
     // structure with TXT records
     mdns_txt_item_t serviceTxtData[3] = {
         {"board", "esp32"}, {"u", "user"}, {"p", "password"}};
 
     // initialize service
-    ESP_LOGI("MDNS", "Initialize service...");
-    ESP_ERROR_CHECK(mdns_service_add("CTAG-Webserver", "_http", "_tcp", 80,
-                                    serviceTxtData, 3));
+    if(err == ESP_OK) err = mdns_service_add("CTAG-Webserver", "_http", "_tcp", 80, serviceTxtData, 3);
+    if(err == ESP_OK) ESP_LOGI("MDNS", "ctag-modular.local is announced");
+    else ESP_LOGE("MDNS", "Not announced: %s", esp_err_to_name(err));
 }
 
 // copies a string into a fixed-size WiFi config field; returns false (and leaves the

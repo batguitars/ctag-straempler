@@ -24,13 +24,19 @@ static const struct { kind_t kind; float from, to, seconds, level; } sounds[GS_C
     [GS_EXTRA_SHIP] = {BEEPS, 1320, 1320, 0.60f, 0.14f},
     [GS_BEAT_LOW] = {SINE, 72, 58, 0.13f, 0.35f},
     [GS_BEAT_HIGH] = {SINE, 84, 68, 0.13f, 0.35f},
+    [GS_SAUCER] = {NOISE, 2400, 120, 0.90f, 0.32f},
+    [GS_SAUCER_FIRE] = {SQUARE, 700, 1500, 0.15f, 0.09f},
 };
 #define THRUST_HZ 300
 #define THRUST_LEVEL 0.16f
+#define SIREN_LEVEL 0.13f
+static const struct { float low, high, per_second; } siren[] = {    // up and down between the two
+    [GS_LARGE_SAUCER] = {240, 380, 3.5f}, [GS_SMALL_SAUCER] = {520, 800, 6.0f}};
 
 // the UI task's: how often each was started; the audio task plays one when it has gone up
 static atomic_uint started[GS_COUNT];
 static atomic_bool thrust;
+static atomic_int saucer;       // a game_saucer_t
 
 // the audio task's
 static struct {
@@ -39,16 +45,20 @@ static struct {
     float level, phase, lp;
 } st[GS_COUNT];
 static float thrust_level, thrust_lp, master;
+static float siren_level, siren_phase, siren_sweep;
+static int siren_kind;           // the last one: it fades out as what it was
 static uint32_t rng = 22222;
 
 void gameSoundPlay(game_sound_t s) { atomic_fetch_add(&started[s], 1); }
 void gameSoundThrust(bool on) { atomic_store(&thrust, on); }
+void gameSoundSaucer(game_saucer_t s) { atomic_store(&saucer, s); }
 
 void game_sound_reset(void)
 {
     memset(st, 0, sizeof(st));
     for (int s = 0; s < GS_COUNT; s++) st[s].seen = atomic_load(&started[s]);
     thrust_level = thrust_lp = master = 0.0f;
+    siren_level = siren_phase = siren_sweep = 0.0f;
 }
 
 static inline float noise(void)     // -1..1
@@ -63,6 +73,31 @@ static float lowpass(float hz, float *gain)
     const float w = 6.2831853f * hz / RATE, c = w / (1.0f + w);
     *gain = sqrtf((2.0f - c) / c);
     return c;
+}
+
+static inline float sine(float phase)       // a parabola each half: near enough
+{
+    const float p = phase < 0.5f ? phase : phase - 0.5f, x = 16.0f * p * (0.5f - p);
+    return phase < 0.5f ? x : -x;
+}
+
+// the saucer's siren added to out (mono)
+static void render_siren(float *out, int frames)
+{
+    const int kind = atomic_load(&saucer);
+    if (kind != GS_NO_SAUCER) siren_kind = kind;
+    else if (siren_level < 1e-5f) return;
+    const float want = kind != GS_NO_SAUCER ? SIREN_LEVEL : 0.0f;
+    siren_sweep += siren[siren_kind].per_second * frames / RATE;
+    if (siren_sweep >= 1.0f) siren_sweep -= 1.0f;
+    const float up = siren_sweep < 0.5f ? 2.0f * siren_sweep : 2.0f - 2.0f * siren_sweep;
+    const float step = (siren[siren_kind].low + (siren[siren_kind].high - siren[siren_kind].low) * up) / RATE;
+    for (int i = 0; i < frames; i++) {
+        siren_level += (want - siren_level) * 0.002f;       // 11 ms
+        siren_phase += step;
+        if (siren_phase >= 1.0f) siren_phase -= 1.0f;
+        out[i] += sine(siren_phase) * siren_level;
+    }
 }
 
 // one sound's next frames added to out (mono)
@@ -93,14 +128,7 @@ static void render_one(int s, float *out, int frames)
             level += (want - level) * SMOOTH;
             phase += step;
             if (phase >= 1.0f) phase -= 1.0f;
-            float x;
-            if (sounds[s].kind == SINE) {       // a parabola each half: near enough
-                const float p = phase < 0.5f ? phase : phase - 0.5f;
-                x = 16.0f * p * (0.5f - p);
-                if (phase >= 0.5f) x = -x;
-            } else {
-                x = phase < 0.5f ? 1.0f : -1.0f;
-            }
+            const float x = sounds[s].kind == SINE ? sine(phase) : phase < 0.5f ? 1.0f : -1.0f;
             out[i] += x * level;
         }
     }
@@ -126,6 +154,7 @@ void game_sound_render(float *buf, int n_words, bool on)
         memset(mono, 0, sizeof(mono));
         for (int s = 0; s < GS_COUNT; s++) render_one(s, mono, frames);
 
+        render_siren(mono, frames);
         const float want = atomic_load(&thrust) ? THRUST_LEVEL : 0.0f;
         if (want > 0.0f || thrust_level > 1e-5f) {
             float gain;

@@ -352,6 +352,21 @@ header and a size field equal to the file's length.
   took big steps (20 late clicks: Volume 100 to 0, now 80). The encoder's interrupt stamps each
   click. Found by a CI run on a busy computer (a CV amount at -53 % for -50 %). Harness
   `lfwd:N`, `lbwd:N`; CI phase 39. On the module since 2026-12-22 (`e36788b`).
+- **More for the easter egg** (2026-12-22, branch `game-extras`; not flashed yet). **A flying
+  saucer** 15 to 25 s of play after the last one: large (200 points, shoots anywhere), from
+  3000 points half of them small and from 10000 all (1000 points, aim at the ship). It flies
+  over the rocks, its shots break them for no score; a level ends only without it. A siren and
+  two more sounds. **The best score on the card**: `/sdcard/GAME.JSN`, written 1.2 s into "game
+  over" (the last shots still score) and on leaving, only when it is better; read once, at the
+  first visit. ctest `asteroids` and `game-sound`; CI phase 42.
+- **POST requests from other web pages are refused** (2026-12-22, `game-extras`; not flashed
+  yet): `/api/slots` and `/api/freesound/download` answer 403 when `Origin` is not the address in
+  `Host`. Without Origin (curl, scripts) as before. CI phase 42.
+- **No abort when mDNS gets no memory** (2026-12-22, `game-extras`; not flashed yet): an error in
+  the log, no `ctag-modular.local` until the next start. No test: the simulator has no mDNS.
+- **No double precision left in the audio task** (2026-12-22, `game-extras`; not flashed yet): 52
+  calls into the software routines, in the modulation of Pan, Speed, volume, sends and Delay and
+  when a menu changes a value.
 - **Button presses timed the same way** (2026-12-22, `asteroids`): the debounce and the length of
   a press used the time the UI got to it, so quick presses that waited for a busy screen were
   dropped as bounce, and a long one could count as short. Now by the interrupt's time. Harness
@@ -1621,7 +1636,7 @@ Fixed, tested on the desktop, **on the module since 2026-12-22, about 21:40** (`
    which began with the slice's start. ctest `sampler`, CI phase 40.
 
 **Left from the review:** damaged MP3s and MP3s with an ID3 tag (`mp3.c`), Helix writing past its
-buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests from other web pages.
+buffer on a damaged free-format frame. (mDNS and the POST requests: branch `game-extras`.)
 
 - **HIGH PRIORITY to do (the user, 2026-12-21): review the voice filter; consider separate
   high-pass, low-pass and band-pass filters, with graphics.** Not started.

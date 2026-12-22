@@ -495,6 +495,61 @@ def tone_raw(hz, secs, amp=8000):
                     (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
 
 
+def game_best_phase(sim):
+    """The game's best score on the card, and who may send the module a POST (its own cards)."""
+    print("== 42: the easter egg's best score is kept on the card; POST requests from other web pages")
+    base = os.path.join(HERE, "ci-card")
+
+    def card(name, files):
+        d, img = os.path.join(OUT, "card-" + name), os.path.join(OUT, name + ".img")
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(base, d, ignore=shutil.ignore_patterns("README.md"))
+        for rel, text in files.items():
+            with open(os.path.join(d, rel), "w") as f:
+                f.write(text)
+        compare.make_card(sim, d, img)
+        return img
+
+    def best_on(img):
+        path = find(export(sim, img, "card-best"), "GAME.JSN")
+        return open(path).read() if path else None
+
+    to_game = f"wait:2000 tab:more idle fwd:2 idle press idle {GAME_ENTER} wait:300 state"
+    best = lambda r: [(x.get("game") or {}).get("best") for x in r.states()]
+
+    img = card("42-best", {"GAME.JSN": '{"best":10}'})
+    r = Run(sim, img, "42-best")
+    r.do(to_game)
+    check(best(r)[-1:] == [10], f"the card's best score is shown ({best(r)[-1:]})")
+    r.do("press:1700 wait:500 state")
+    check(best_on(img) == '{"best":10}', "a visit without a better score writes nothing")
+    r.do("tab:more idle press idle " + GAME_ENTER + " wait:300 trig:2 wait:1700 gate:2=on")
+    for _ in range(12):             # turning and firing until a rock is hit
+        r.do("fwd:9 wait:900 fwd:9 wait:900 state")
+        if (best(r)[-1] or 0) > 10:
+            break
+    r.do("gate:2=off state press:1700 wait:700 state")
+    now = best(r)[-2]
+    check((now or 0) > 10, f"a rock hit beats it ({now})")
+    # POST from a page: its own (Origin is the address it was loaded from), another one, none
+    host = f"127.0.0.1:{HTTP_PORT}"
+    slot, fs = "/api/slots?slot=9", "/api/freesound/download?id=x"      # (wrong on purpose: 400 when let through)
+    code = lambda path, origin: web("POST", path, b"", {"Origin": origin} if origin else None)[0]
+    for path in (slot, fs):
+        got = [code(path, o) for o in (None, "http://" + host, "http://example.com", "null", "http://" + host + ".example.com")]
+        check(got == [400, 400, 403, 403, 403], f"POST {path.split('?')[0]}: none, own page, three others: {got}")
+    r.finish()
+    text = best_on(img)
+    saved = json.loads(text or "{}").get("best", 0)     # (a last shot or a crash may score while the button is held)
+    check(saved >= (now or 0) > 10, f"left: the new one is on the card ({text}, {now} just before)")
+    r = Run(sim, img, "42-again", [to_game], no_wifi=True)
+    check(best(r)[-1:] == [saved], f"after a restart it is still there ({best(r)[-1:]})")
+    for name, files, want in (("42-bad", {"GAME.JSN": '{"best":"x'}, 0), ("42-huge", {"GAME.JSN": '{"best":1e30}'}, 0),
+                              ("42-cut", {"GAME.JSN.NEW": '{"best":77}'}, 77)):
+        r = Run(sim, card(name, files), name, [to_game], no_wifi=True)
+        check(best(r)[-1:] == [want], f"{name[3:]}: {want} ({best(r)[-1:]})")
+
+
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -2896,6 +2951,7 @@ def main():
     game_mute_phase(sim)
     late_click_phase(sim)
     broken_card_phase(sim)
+    game_best_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

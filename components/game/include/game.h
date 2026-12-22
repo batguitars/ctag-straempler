@@ -24,6 +24,7 @@ bool gameFrame(void);           /* runs it if due; false: the player wants to le
 typedef struct {
     const char *state;
     int level, score, best, ships, rocks, angle_deg, x, y;
+    int saucer;                 /* 0: none, 1: large, 2: small */
     bool alive;
     uint32_t shots, jumps;      /* fired, hyperspace, since gameStart */
     int fps, frame_us, pixels;  /* the last second: frames, average work and pixels sent per frame */

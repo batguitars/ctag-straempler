@@ -69,7 +69,7 @@
 #define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
 // fill_FiFo moves to the next SD buffer at most once a block
 _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
-#define DELAY_MAX_LENGTH_MS 1500.0
+#define DELAY_MAX_LENGTH_MS 1500.0f
 // Using Q16 Unsigned Fixed Point Notation for ENV_LUT
 #define LUT_SCALE 16
 #define MUL_ENV(x, y) (((int)(x) * (y)) >> LUT_SCALE)
@@ -477,7 +477,7 @@ IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
+            if (amount == 0.0f)
                 return ui_pan;
             src = i;
             break;
@@ -486,15 +486,15 @@ IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
 
     if (src >= 0 && src < 8)
     {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0;
+        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
         input_value += ui_pan;
         if (input_value >= amount)
         {
             return amount;
         }
-        if (input_value <= (-1.0 * amount))
+        if (input_value <= (-1.0f * amount))
         {
-            return (-1.0 * amount);
+            return (-1.0f * amount);
         }
         return input_value;
     }
@@ -514,7 +514,7 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0){
+            if (amount == 0.0f){
                 
                 if(ui_speed >= 0){
                     voice[vid].playback_engine.is_playback_direction_forward = 1;
@@ -533,8 +533,8 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
 
     if (src >= 0 && src < 8)
     {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0;
-        if (input_value < 0.0 && voice[vid].playback_engine.is_playback_direction_forward)
+        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
+        if (input_value < 0.0f && voice[vid].playback_engine.is_playback_direction_forward)
         {
             voice[vid].playback_engine.is_playback_direction_forward = 0;
             if (voice[vid].playback_engine.mode == PIPO)
@@ -543,7 +543,7 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
             }
             trigger_buffer_reload(vid, &file_manipulation_task_handle);
         }
-        else if (input_value >= 0.0 && !voice[vid].playback_engine.is_playback_direction_forward)
+        else if (input_value >= 0.0f && !voice[vid].playback_engine.is_playback_direction_forward)
         {
             voice[vid].playback_engine.is_playback_direction_forward = 1;
             voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
@@ -807,8 +807,8 @@ IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
-                return 1.0;
+            if (amount == 0.0f)
+                return 1.0f;
             src = i;
             break;
         }
@@ -910,7 +910,7 @@ IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ct
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
+            if (amount == 0.0f)
                 return ui_send;
             src = i;
             break;
@@ -1048,10 +1048,10 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
         {
         case MTX_DELAY_TIME:
             isModulated = true;
-            cfg.msLength += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt * DELAY_MAX_LENGTH_MS;
-            if (cfg.msLength < 2.0)
+            cfg.msLength += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt * DELAY_MAX_LENGTH_MS;
+            if (cfg.msLength < 2.0f)
             {
-                cfg.msLength = 2.0;
+                cfg.msLength = 2.0f;
                 break;
             }
             if (cfg.msLength > DELAY_MAX_LENGTH_MS)
@@ -1059,36 +1059,36 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
             break;
         case MTX_DELAY_PAN:
             isModulated = true;
-            cfg.pan += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.pan < 0.0)
+            cfg.pan += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.pan < 0.0f)
             {
-                cfg.pan = 0.0;
+                cfg.pan = 0.0f;
                 break;
             }
-            if (cfg.pan > 1.0)
-                cfg.pan = 1.0;
+            if (cfg.pan > 1.0f)
+                cfg.pan = 1.0f;
             break;
         case MTX_DELAY_FB:
             isModulated = true;
-            cfg.feedback += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.feedback < 0.0)
+            cfg.feedback += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.feedback < 0.0f)
             {
-                cfg.feedback = 0.0;
+                cfg.feedback = 0.0f;
                 break;
             }
-            if (cfg.feedback > 1.1)
-                cfg.feedback = 1.1;
+            if (cfg.feedback > 1.1f)
+                cfg.feedback = 1.1f;
             break;
         case MTX_DELAY_VOL:
             isModulated = true;
-            cfg.volume += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.volume < 0.0)
+            cfg.volume += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.volume < 0.0f)
             {
-                cfg.volume = 0.0;
+                cfg.volume = 0.0f;
                 break;
             }
-            if (cfg.volume > 1.1)
-                cfg.volume = 1.1;
+            if (cfg.volume > 1.1f)
+                cfg.volume = 1.1f;
             break;
         default:
             break;
@@ -2052,15 +2052,15 @@ static IRAM_ATTR void audio_task(void *pvParams)
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
             delayCfg.msLength = (float)effectData.delay.time;
-            delayCfg.feedback = effectData.delay.feedback * 0.01;
+            delayCfg.feedback = effectData.delay.feedback * 0.01f;
             delayCfg.pan = FixedToFloat_7(effectData.delay.pan);
-            delayCfg.volume = effectData.delay.volume * 0.01;
+            delayCfg.volume = effectData.delay.volume * 0.01f;
             delayCfg.mode = effectData.delay.mode;
             delay_set_params(&delay, delayCfg);
             // external in
-            extInCfg.volume = effectData.extInData.volume * 0.01;
+            extInCfg.volume = effectData.extInData.volume * 0.01f;
             extInCfg.pan = FixedToFloat_14(effectData.extInData.pan);
-            extInCfg.delay_send = effectData.extInData.delay_send * 0.01;
+            extInCfg.delay_send = effectData.extInData.delay_send * 0.01f;
             // reverb: Clouds' ranges (Time 0.35 to 0.98, low-pass 0.97 bright to 0.6 dark)
             if (effectData.reverb.is_active && !reverb_was_on) reverb_clear();   // no old tail
             reverb_was_on = effectData.reverb.is_active;

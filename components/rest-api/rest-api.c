@@ -407,9 +407,21 @@ static esp_err_t fs_search_handler(httpd_req_t *req){
     return e;
 }
 
+// Browsers let any web page send a POST to the module, but name the page's site in Origin:
+// only the module's own page may. Without Origin it is no web page (curl, a script).
+static bool from_other_site(httpd_req_t *req){
+    char origin[96], host[80];
+    const esp_err_t err = httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin));
+    if(err == ESP_ERR_NOT_FOUND) return false;
+    if(err != ESP_OK || httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return true;
+    const char *site = strstr(origin, "://");
+    return site == NULL || strcasecmp(site + 3, host) != 0;
+}
+
 // POST /api/freesound/download?id=<sound id> -> 202, then poll /api/freesound/status
 static esp_err_t fs_download_handler(httpd_req_t *req){
     char id[16];
+    if(from_other_site(req)) return send_error_json(req, "403 Forbidden", "only from the module's own page");
     if(!get_query_param(req, "id", id, sizeof(id)))
         return send_error_json(req, "400 Bad Request", "missing sound id");
     esp_err_t err = freesoundDownloadFromWeb(id);
@@ -779,6 +791,7 @@ static esp_err_t slots_handler(httpd_req_t *req){
 // Freesound sound has to be decoded first; GET /api/slots says when that is done
 static esp_err_t slot_set_handler(httpd_req_t *req){
     char n[4], kind[12];
+    if(from_other_site(req)) return send_error_json(req, "403 Forbidden", "only from the module's own page");
     set_slot_t *s = calloc(1, sizeof(*s));
     if(s == NULL) return send_error_json(req, "500 Internal Server Error", "out of memory");
     bool ok = get_query_param(req, "slot", n, sizeof(n)) && (strcmp(n, "1") == 0 || strcmp(n, "2") == 0) &&
