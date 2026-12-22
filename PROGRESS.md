@@ -28,7 +28,8 @@ section.
 - **To do, next session:**
   1. ~~Run the full CI~~ done (2026-12-22): 418 ok.
   2. ~~Commit~~ done (2026-12-22). Not pushed.
-  3. **High priority:** the filter review (Open issues).
+  3. **High priority:** the filter review (Open issues). Step 1, the quick fixes, is done
+     and committed (2026-12-22): see Open issues. Step 2, the new design, is next.
   4. The worst-case CPU measurement: paused when the pops came up. So far, with both voices
      Warm at Drive 100: avg 288 us, worst 401 of 725, no late Macro Osc renders.
      `macroosc:300p`, run while the module was playing, so its times include waiting:
@@ -1589,6 +1590,17 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     3. **Active switches at once:** on or off mid-note can pop, as the distortion did before
        its crossfade (2026-12-21).
     4. No graphic: the menu shows the numbers only.
+  - **Step 1 done (2026-12-22, `audio.c`, committed; flashed as 0x1ae670):**
+    - **Finding 2 fixed:** the Q CV adds up to 4 x its amount, capped at the menu's 5, and
+      Base and Width always update. CI phase 18 has a new check: with Q at its top on CV 4,
+      the Width CV still moves the level (old simulator 5747 -> 5747, frozen; new
+      1415 -> 5841). Phases 1, 6 and 13-19 pass.
+    - **Finding 3 fixed:** turning Active on or off fades the filtered sound in or out over
+      256 samples (`filter_wet`). From off, the filters start clean (`reset_filter`).
+    - **Cutoff glide:** the cutoffs follow the settings and CVs over about 3 ms
+      (`FILTER_GLIDE`, per block); a filter just turned on starts at once.
+    - The user: no pops (Active on/off, Base turned fast). Full CI (ci12, 2026-12-22):
+      419 ok, no failures. Committed.
   - **To consider:**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;

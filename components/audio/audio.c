@@ -815,6 +815,14 @@ IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
     return 1.0;
 }
 
+// The filter's share of the voice's sound (0 dry, 1 filtered): Active on or off fades it over
+// FILTER_XFADE samples (6 ms); at once it was a pop. And the cutoffs it is set to, following
+// the settings and CVs over about 3 ms (a turn or a CV's jump stepped the sound).
+#define FILTER_XFADE 256
+#define FILTER_GLIDE 0.21f          // per block (725 us): 1 - e^(-0.725 / 3)
+static float filter_wet[2];
+static float filter_lp_hz[2], filter_hp_hz[2];
+
 IRAM_ATTR static void modulateFilterParameter(int vid, int base, int width, int q_index, uint16_t *ctrl_data)
 {
     float amount = 0.0;
@@ -941,22 +949,28 @@ IRAM_ATTR static void modulateFilterParameter(int vid, int base, int width, int 
 
     if (src >= 0 && src < 8)
     {
-
+        // the CV adds up to 4 x its amount, up to the menu's 5. (Until 2026-12 a Q past 5 x the
+        // amount returned before the filters were set: Base and Width froze.)
         input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-        input_value *= 5.0f;
-        resonance = ui_resonance + input_value;
-        amount *= 5.0f;
-
-        if (resonance >= amount)
-        {
-            return;
-        }
+        resonance = ui_resonance + input_value * amount * 4.0f;
+        if (resonance > 5.0f) resonance = 5.0f;
     }
     else
         resonance = ui_resonance;
 
-    set_filter_params(voice[vid].highpass_filter, cutoff_hp, resonance);
-    set_filter_params(voice[vid].lowpass_filter, cutoff_lp, resonance);
+    // the cutoffs glide to their new values (from a filter just turned on: at once)
+    if (filter_wet[vid] == 0.0f || filter_lp_hz[vid] <= 0.0f)
+    {
+        filter_lp_hz[vid] = cutoff_lp;
+        filter_hp_hz[vid] = cutoff_hp;
+    }
+    else
+    {
+        filter_lp_hz[vid] += FILTER_GLIDE * (cutoff_lp - filter_lp_hz[vid]);
+        filter_hp_hz[vid] += FILTER_GLIDE * (cutoff_hp - filter_hp_hz[vid]);
+    }
+    set_filter_params(voice[vid].highpass_filter, filter_hp_hz[vid], resonance);
+    set_filter_params(voice[vid].lowpass_filter, filter_lp_hz[vid], resonance);
 }
 
 IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
@@ -1594,20 +1608,51 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         const int m = fade_block(&voice[vid].fade[0], g0, n);
         fade_block(&voice[vid].fade[1], g1, m);
         Filter_t *const lp = voice[vid].lowpass_filter, *const hp = voice[vid].highpass_filter;
-        if (lp->is_active || hp->is_active)
+        const bool filter_on = lp->is_active;    // (the high-pass's the same: modulation.c)
+        float wet = filter_wet[vid];
+        if (filter_on && wet >= 1.0f)        // on: as before
             for (int i = 0; i < m; i++)
             {
                 if (eng->mono)
                 {
-                    if (lp->is_active) filter_sound_mono(lp, &L[i]);
-                    if (hp->is_active) filter_sound_mono(hp, &L[i]);
+                    filter_sound_mono(lp, &L[i]);
+                    filter_sound_mono(hp, &L[i]);
                 }
                 else
                 {
-                    if (lp->is_active) filter_sound(lp, &L[i], &R[i]);
-                    if (hp->is_active) filter_sound(hp, &L[i], &R[i]);
+                    filter_sound(lp, &L[i], &R[i]);
+                    filter_sound(hp, &L[i], &R[i]);
                 }
             }
+        else if (filter_on || wet > 0.0f)    // turned on or off: the filtered sound faded in or out
+        {
+            if (wet == 0.0f)                 // (from off: no history of an earlier sound)
+            {
+                reset_filter(lp);
+                reset_filter(hp);
+            }
+            const float step = filter_on ? 1.0f / FILTER_XFADE : -1.0f / FILTER_XFADE;
+            for (int i = 0; i < m; i++)
+            {
+                wet += step;
+                wet = wet < 0.0f ? 0.0f : wet > 1.0f ? 1.0f : wet;
+                const float dl = L[i];
+                if (eng->mono)
+                {
+                    filter_sound_mono(lp, &L[i]);
+                    filter_sound_mono(hp, &L[i]);
+                }
+                else
+                {
+                    const float dr = R[i];
+                    filter_sound(lp, &L[i], &R[i]);
+                    filter_sound(hp, &L[i], &R[i]);
+                    R[i] = dr + wet * (R[i] - dr);
+                }
+                L[i] = dl + wet * (L[i] - dl);
+            }
+            filter_wet[vid] = wet;
+        }
         const float *Rs = eng->mono ? L : R;
         // stereo_balance: the far side turned down
         const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;

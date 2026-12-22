@@ -1507,11 +1507,23 @@ def main():
         res = r.do(f"cv:3={v} wait:300 rec:500 audio")
         rows = [a[2] for a in res.audio][0] if res and res.audio else []
         lv.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
-    r.do("gate:2=off cv:3=off")
+    # CV 4 on V2 Flt Q, 100 %, at its top: Width's CV still moves the filter (until 2026-12 a Q
+    # past 5 x the amount returned before the filters were set, and Base and Width froze)
+    r.do("gate:2=off")
+    matrix_set(r, 4, "Voice 2", "V2 Flt Q", 100)
+    r.do("cv:4=4095 gate:2=on wait:500")
+    lq = []
+    for v in (0, 2048):
+        res = r.do(f"cv:3={v} wait:300 rec:500 audio")
+        rows = [a[2] for a in res.audio][0] if res and res.audio else []
+        lq.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
+    r.do("gate:2=off cv:3=off cv:4=off")
     r.finish()
     check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
           f"CV 3 on V2 Flt Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V1 Flt Width "
           f"before, so stayed the same)")
+    check(lq[0] > 0 and lq[1] > 2 * lq[0],
+          f"with Q at its top from CV 4, Width's CV still moves the filter ({lq[0]} -> {lq[1]}; it froze before)")
 
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
     r = Run(sim, img, "19-macro-osc")
