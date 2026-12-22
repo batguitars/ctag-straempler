@@ -1294,7 +1294,8 @@ to keep everything in for public builds too, SAM (no licence known), the speech 
 NVP modes (GPL 2 only) included, after the licence problems were pointed out
 (`components/worm/README.md`); each is a commit of its own. Nothing pushed.
 
-1. **Speed test (built, not flashed):** `components/worm`, harness command `wormbench`; the app
+1. **Speed test (done on the module, 2026-12-22, 23:30; the checked build 9cf777c put back after
+   it, partition table included):** `components/worm`, harness command `wormbench`; the app
    partition grows from 2 to 4 MB (`partitions.csv`), so **the partition table has to be flashed
    once** with it (0x8000), and the release notes must say so. Stop here if too few modes fit.
    - Test firmware 0x2b4cb0 (2.8 MB). The WORM: 1016 KB of flash (934 KB data), 2.4 KB of internal
@@ -1303,7 +1304,26 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
      (its README), none left in four runs with random settings, speeds 1 to 4.
    - Estimate for the module: light modes 40-110 us a block, heavy ones 100-350 us, of 725; the
      heaviest too slow at speed 4: a limit on Speed is likely.
-   - Waits for the merge's CI and flash, and for the user's word on the laptop's reboot.
+   - **Measured** (`wormbench`, core 0, 500 blocks a mode, a trigger every 100; average us a block
+     of 725; the slowest 1 % in brackets, core 0's other work included):
+
+     | modes | speed 1 | speed 2 | speed 4 |
+     |---|---|---|---|
+     | 1-21 Speak & Spell | 56-83 | 90-146 | 158-272 |
+     | 22-28 Intellivision | 34-65 | 46-111 | 72-202 |
+     | 29-36 Votrax | 136-202 | 248-373 | 465-720 |
+     | 37-46 SAM | 48-63 (to 1548) | 68-88 | 103-133 |
+     | 47-49 Digitalker | 168-283 | 303-538 | 551-1022 |
+     | 50-53 Rsynth | 233-275 | 443-528 | 853-958 |
+     | 54-59 Klatt | 102-122 | 183-228 | 338-425 |
+     | 60-62 NVP | 324-453 (to 1354) | 616-840 | 1042-1421 |
+     | 63-64 Compost | 51-122 | 82-225 | 149-430 |
+
+   - **All 64 fit at speed 1.** Limits of Speed to build in: NVP about 1.2, Digitalker and Rsynth
+     about 2, Votrax about 3, the others 4 (less when the other voice's Macro Osc shares core 0).
+   - SAM works a phrase out at its trigger: about 1.5 ms once, so blocks must be rendered ahead, as
+     the Macro Osc's (5 blocks, 3.6 ms).
+   - No late audio blocks during it (nothing was playing).
 2. A voice source WORM, one voice at a time: Mode, X, Y, Z, Speed; CV, presets, tests.
 3. Typed text for the text modes; the editor for the bend and raw modes.
 4. Perhaps a second WORM voice.
