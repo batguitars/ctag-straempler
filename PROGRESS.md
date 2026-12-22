@@ -31,9 +31,6 @@ section.
   Internal RAM 36.9 KB free; at the least 9.9 KB, while decoding with three web requests at once.
   To do: the user listens to the sampler fixes.
 - A check script seemed to hang the module: it had read the IP address before WiFi was up.
-- **Backup (22:40, the laptop may reboot):** the uncommitted work as `refs/backup/2026-12-22` in
-  this repository (`git show --stat refs/backup/2026-12-22`), and as a patch and bundles in
-  `~/ctag-straempler-backup-2026-12-22` (README.txt there). All of it is committed now, so both can go (ask the user).
 - **Pushing, when the user asks:** the display library's submodule first, then `synth-engines`.
 
 ## On the module
