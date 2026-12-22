@@ -90,6 +90,6 @@ void decExtInValue(ext_in_data_t* extin, int index);
  * @param tz        pointer to time_shift variable
  * @param index     index of submenu parameter
  */
-// change a setting edited in place (SID_TIMEZONE, SID_SCREENSAVER): *value is its index
+// change a setting edited in place (SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS): *value is its index
 void incSettingsItem(int *value, int index);
 void decSettingsItem(int *value, int index);

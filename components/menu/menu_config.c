@@ -1,5 +1,6 @@
 #include "menu_config.h"
 #include "display.h"
+#include "ui_events.h"
 #include "string.h"
 #include "fileio.h"
 #include "esp_log.h"
@@ -117,6 +118,50 @@ void storeScreensaver(cJSON *settings, int idx){
     cJSON *minutes = cJSON_CreateNumber(screensaver_minutes[idx]);
     if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "screensaver", minutes))
         cJSON_AddItemToObject(settings, "screensaver", minutes);
+}
+
+// How long a long press takes, as offered in Settings, in ms; stored in CONFIG.JSN as
+// settings.long_press. Without it in the file, or another value: UI_LONG_PRESS_MS.
+static const int long_press_times[] = {300, UI_LONG_PRESS_MS, 500, 600, 800, 1000};
+#define LONG_PRESS_DEFAULT 1
+static volatile int long_press_ms = UI_LONG_PRESS_MS;
+
+int longPressMs(void){ return long_press_ms; }
+
+int longPressOptionCount(void){
+    return sizeof(long_press_times) / sizeof(long_press_times[0]);
+}
+
+const char *longPressLabel(int idx){
+    static const char *const labels[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.8 s", "1 s"};
+    _Static_assert(sizeof(labels) / sizeof(labels[0]) == sizeof(long_press_times) / sizeof(long_press_times[0]),
+                   "a label for every long press time");
+    if(idx < 0 || idx >= longPressOptionCount()) idx = LONG_PRESS_DEFAULT;
+    return labels[idx];
+}
+
+void applyLongPress(int idx){
+    if(idx < 0 || idx >= longPressOptionCount()) idx = LONG_PRESS_DEFAULT;
+    long_press_ms = long_press_times[idx];
+}
+
+int initLongPress(void){
+    int idx = LONG_PRESS_DEFAULT;
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "long_press");
+    for(int i = 0; cJSON_IsNumber(v) && i < longPressOptionCount(); i++)
+        if(long_press_times[i] == v->valueint) idx = i;
+    cJSON_Delete(root);
+    applyLongPress(idx);
+    return idx;
+}
+
+void storeLongPress(cJSON *settings, int idx){
+    if(settings == NULL) return;
+    if(idx < 0 || idx >= longPressOptionCount()) idx = LONG_PRESS_DEFAULT;
+    cJSON *ms = cJSON_CreateNumber(long_press_times[idx]);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "long_press", ms))
+        cJSON_AddItemToObject(settings, "long_press", ms);
 }
 
 // Settings > Preview (settings.preview in CONFIG.JSN, off when missing)

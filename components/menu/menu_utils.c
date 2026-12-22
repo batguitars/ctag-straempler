@@ -695,6 +695,10 @@ void incSettingsItem(int *value, int index){
             *value = (*value + 1) % screensaverOptionCount();
             applyScreensaver(*value);
             break;
+        case SID_LONG_PRESS:
+            *value = (*value + 1) % longPressOptionCount();
+            applyLongPress(*value);
+            break;
         default:
             break;
     }
@@ -710,6 +714,10 @@ void decSettingsItem(int *value, int index){
         case SID_SCREENSAVER:
             *value = (*value + screensaverOptionCount() - 1) % screensaverOptionCount();
             applyScreensaver(*value);
+            break;
+        case SID_LONG_PRESS:
+            *value = (*value + longPressOptionCount() - 1) % longPressOptionCount();
+            applyLongPress(*value);
             break;
         default:
             break;

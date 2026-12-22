@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
 #include "freertos/queue.h"
+#include "menu_config.h"
 #include "ui_events.h"
 #include "esp_timer.h"
 #include "testharness.h"
@@ -84,7 +85,7 @@ static void post(ui_ev_t event)
 }
 
 /* the UI loop (ui.c) ignores button edges less than 120 ms apart and reports a long press
- * when the button is held for UI_LONG_PRESS_MS */
+ * when the button is held for longPressMs() (Settings > Long Press) */
 static int64_t last_press_us;
 
 /* Encoder commands first end the screensaver: woken by the encoder, it would take the
@@ -151,8 +152,8 @@ int th_exec(const char *cmd, const char *val)
         }
         sleep_ms(150);
     } else if (strcmp(cmd, "lpress") == 0 || strcmp(cmd, "llong") == 0) {
-        /* late presses: 100 ms each (llong: 500 ms), 200 ms apart, handed over all at once */
-        const uint32_t hold = cmd[1] == 'l' ? 500000 : 100000, each = hold + 200000;
+        /* late presses: 100 ms each (llong: 0.1 s longer than a long press takes), 200 ms apart, handed over all at once */
+        const uint32_t hold = cmd[1] == 'l' ? (longPressMs() + 100) * 1000 : 100000, each = hold + 200000;
         wake_screen();
         const uint32_t start = (uint32_t)esp_timer_get_time() - (uint32_t)n * each;
         for (int i = 0; i < 2 * n; i++) {
@@ -194,7 +195,7 @@ int th_exec(const char *cmd, const char *val)
     } else if (strcmp(cmd, "press") == 0) {
         press(val ? n : 100);       // press:MS: held for MS
     } else if (strcmp(cmd, "long") == 0) {
-        press(800);
+        press(longPressMs() + 400);
     } else if (strcmp(cmd, "press2") == 0) {
         /* two short presses, the first one's long-press timer running out just as the second
          * comes (400 ms apart, or the second waiting while a page is drawn) */
@@ -219,7 +220,7 @@ int th_exec(const char *cmd, const char *val)
             return 1;
         }
         for (int i = 0; i < 10 && !th_at_main(); i++) {
-            press(800);
+            press(longPressMs() + 400);
             sleep_ms(300);
         }
         if (!th_at_main()) {
@@ -250,7 +251,7 @@ int th_exec(const char *cmd, const char *val)
         int quiet_ms = val ? n : 300;
         /* a button press starts the UI's long-press timer, and some menus draw only
          * when it fires (the preset list, for one): wait for it first */
-        int64_t timer_done = last_press_us + (UI_LONG_PRESS_MS + 50) * 1000LL;
+        int64_t timer_done = last_press_us + (longPressMs() + 50) * 1000LL;
         while (esp_timer_get_time() < timer_done) sleep_ms(20);
         int64_t end = esp_timer_get_time() + 10 * 1000000LL;
         while (esp_timer_get_time() - display_fb_last_write_us() < quiet_ms * 1000LL) {

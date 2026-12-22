@@ -79,7 +79,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of this project.
 
 ## Using the encoder
-Turn to move, press to open or select, hold (0.4 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
+Turn to move, press to open or select, hold (0.4 s; More > Settings > Long Press: 0.3 to 1 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
 
 A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc, the Macro Osc rows but Source while it plays a sample, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
 

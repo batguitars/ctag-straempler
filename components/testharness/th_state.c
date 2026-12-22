@@ -4,6 +4,7 @@
  * "info"; everything else should match after the same commands on the same SD card.
  * Never includes the WiFi SSID, password or freesound API key.
  */
+#include "menu_config.h"
 #include "textentry.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +160,7 @@ char *th_state_json(void)
     cJSON_AddBoolToObject(root, "unsaved", menuPresetUnsaved() != 0);
     cJSON_AddBoolToObject(root, "wifi", isWiFiConnected() != 0);
     cJSON_AddBoolToObject(root, "screensaver", screensaverActive());
+    cJSON_AddNumberToObject(root, "long_press_ms", longPressMs());
     game_info_t gi;
     if (gameInfo(&gi)) {            /* the easter egg, while it runs */
         cJSON *ga = cJSON_AddObjectToObject(root, "game");

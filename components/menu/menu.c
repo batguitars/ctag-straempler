@@ -152,6 +152,7 @@ static void print_current_preset(void){
 static int current_fb_pos = 0;
 static int tz_index = 0;   // see timezoneLabel()
 static int ss_index = 0;   // see screensaverLabel()
+static int lp_index = 0;   // see longPressLabel()
 static bool preview_on;    // Settings > Preview
 static menu_fb_state_t fb_state;
 
@@ -1409,7 +1410,7 @@ static int more_def_handler(int it_id, int event, void* event_data){
 }
 
 static int settings_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_PREVIEW};
+    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS, SID_PREVIEW};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
@@ -1427,6 +1428,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 if(settings != NULL)menuTFTPrintSettings(settings);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
             }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
             break;
@@ -1438,6 +1440,9 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_SCREENSAVER){
                 incSettingsItem(&ss_index, SID_SCREENSAVER);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            }else if(menu_items[menu_pos] == SID_LONG_PRESS){
+                incSettingsItem(&lp_index, SID_LONG_PRESS);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
             }else if(menu_items[menu_pos] == SID_PREVIEW){
                 preview_on = !preview_on;
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
@@ -1454,6 +1459,9 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_SCREENSAVER){
                 decSettingsItem(&ss_index, SID_SCREENSAVER);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            }else if(menu_items[menu_pos] == SID_LONG_PRESS){
+                decSettingsItem(&lp_index, SID_LONG_PRESS);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
             }else if(menu_items[menu_pos] == SID_PREVIEW){
                 preview_on = !preview_on;
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
@@ -1464,7 +1472,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER
-               && menu_items[menu_pos] != SID_PREVIEW){
+               && menu_items[menu_pos] != SID_LONG_PRESS && menu_items[menu_pos] != SID_PREVIEW){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
@@ -1484,6 +1492,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             ESP_LOGI("SETTINGS", "Leaving settings: saving CONFIG.JSN, WiFi settings %s", wifiChanged ? "changed" : "unchanged");
             storeTimezone(settings, tz_index);
             storeScreensaver(settings, ss_index);
+            storeLongPress(settings, lp_index);
             storePreview(settings, preview_on);
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
@@ -3303,8 +3312,8 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
-// The lists of presets and banks are read when the long-press timer of the press that opened
-// the page ends (UI_LONG_PRESS_MS), or by a press that comes before it.
+// The lists of presets and banks are read when the timer of the press that opened the page
+// ends (UI_LIST_MS after it at the latest), or by a press that comes before it.
 static void load_preset_list(cJSON **root, cJSON **bank){
     if(*root != NULL) return;
     *root = getBankRoot(current_bank);
@@ -4484,6 +4493,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();
+    lp_index = initLongPress();
     preview_on = initPreview();
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 

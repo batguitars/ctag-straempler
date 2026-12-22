@@ -17,6 +17,13 @@ const char *screensaverLabel(int idx);
 void applyScreensaver(int idx);        // sets the screensaver's timeout
 int initScreensaver(void);             // loads the timeout from CONFIG.JSN and applies it
 void storeScreensaver(cJSON *settings, int idx);
+// Long press setting: an index into the times offered in Settings (0.3 s, 0.4 s, ...)
+int longPressOptionCount(void);
+const char *longPressLabel(int idx);
+void applyLongPress(int idx);          // used from the next press on
+int initLongPress(void);               // loads it from CONFIG.JSN and applies it
+void storeLongPress(cJSON *settings, int idx);
+int longPressMs(void);                 // held this long, the encoder's press is a long one
 bool initPreview(void);
 void storePreview(cJSON *settings, bool on);
 

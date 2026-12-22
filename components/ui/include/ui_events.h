@@ -1,7 +1,8 @@
 #pragma once
 
 // the button held this long is a long press (ui.c); some menus also draw when it has passed
-#define UI_LONG_PRESS_MS 400
+#define UI_LONG_PRESS_MS 400        // unless set otherwise: longPressMs() (menu_config.h)
+#define UI_LIST_MS 400              // from a press to EV_TIMER_COMPLETE, when lists are read
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"

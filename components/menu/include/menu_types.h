@@ -99,6 +99,7 @@ typedef enum{
     SID_APIKEY,
     SID_TIMEZONE,
     SID_SCREENSAVER,
+    SID_LONG_PRESS,
     SID_SOURCE,             // Voice > Macro Osc: its rows in order
     SID_MO_MODEL,
     SID_MO_HARMONICS,

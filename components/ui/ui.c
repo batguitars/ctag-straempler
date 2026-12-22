@@ -29,6 +29,7 @@
 #include "game.h"
 #include "esp_timer.h"
 #include "menu_utils.h"
+#include "menu_config.h"
 
 #define SPI_BUS TFT_HSPI_HOST
 
@@ -119,7 +120,7 @@ static void ui_ev_loop(void* pvParams)
                         gameButton(true, at);
                         break;
                     }
-                    setTimerSingleShot(UI_LONG_PRESS_MS, ui_ev_queue);       
+                    setTimerSingleShot(longPressMs(), ui_ev_queue);
                     break;
                 }
                 case EV_ENC1_BT_UP: {
@@ -131,14 +132,18 @@ static void ui_ev_loop(void* pvParams)
                     if(!btn_serviced){
                         btn_serviced = 1;
                         // (long, when the press was handled so late that its timer still runs)
-                        menuProcessEvent(held >= UI_LONG_PRESS_MS * 1000 ? EV_LONG_PRESS : EV_SHORT_PRESS, NULL);
+                        const bool is_long = held >= longPressMs() * 1000;
+                        // the page it opens need not wait for its list as long as a long press takes
+                        if(!is_long && longPressMs() > UI_LIST_MS)
+                            setTimerSingleShot(held < (UI_LIST_MS - 20) * 1000 ? UI_LIST_MS - (int)(held / 1000) : 20, ui_ev_queue);
+                        menuProcessEvent(is_long ? EV_LONG_PRESS : EV_SHORT_PRESS, NULL);
                     }
                     break;
                 }
                 case EV_TIMER_ONE_SHOT:
                     // (not when it is the press before's timer, which ended just as this press
                     // came: 20 ms, as the timer counts in ticks of 10 ms)
-                    if(!btn_serviced && esp_timer_get_time() - btn_us >= (UI_LONG_PRESS_MS - 20) * 1000){
+                    if(!btn_serviced && esp_timer_get_time() - btn_us >= (longPressMs() - 20) * 1000){
                         btn_serviced = 1;
                         menuProcessEvent(EV_LONG_PRESS, NULL);
                     }

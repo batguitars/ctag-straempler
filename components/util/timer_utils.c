@@ -49,7 +49,8 @@ void setTimerSingleShot(int delay, QueueHandle_t queueui){
     }
     else
     {
-        if( xTimerStart( xSingleShotTimerHandle, 0 ) != pdPASS )
+        // (starts it too; xTimerStart would keep the length it was created with)
+        if( xTimerChangePeriod( xSingleShotTimerHandle, delay / portTICK_PERIOD_MS, 0 ) != pdPASS )
         {
             ESP_LOGE("TIMER", "COULD NOT START SINGLE SHOT TIMER");
         }
