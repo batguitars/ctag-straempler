@@ -18,6 +18,14 @@ section.
 
 ## On the module
 
+**2026-12-22, about 21:40: the merged test build `e36788b`** (0x1b2570, IRAM about 5 KB free):
+`synth-engines` (1495acc), the game, the click and button timing and the review's fixes. Full CI
+before it, in 7 groups, two at a time (27 minutes): 643 ok, no failures; ctest 5 of 5. On the
+module: starts with preset 8, WiFi and both sounds; Presets, Banks, About; the game at 30 frames
+a second (3.7 ms each), in and out, the preset unchanged; the voices sound after it. 34 late and
+19 over-budget audio blocks, none more in 20 s of a sequencer playing; no card read errors;
+internal RAM 37.9 KB free (21.3 KB at the least).
+
 **State at the end of the session (2026-12-21, late):**
 - **On the module:** the test build with the distortion fixes (0x1ae480): Warm's even-part
   high-pass, the reset on a retrigger and the crossfade on switching. The user confirmed
@@ -343,7 +351,7 @@ header and a size field equal to the file's length.
   the time they got to each click, so slow clicks that waited for a busy screen looked fast and
   took big steps (20 late clicks: Volume 100 to 0, now 80). The encoder's interrupt stamps each
   click. Found by a CI run on a busy computer (a CV amount at -53 % for -50 %). Harness
-  `lfwd:N`, `lbwd:N`; CI phase 39. Not on the module yet.
+  `lfwd:N`, `lbwd:N`; CI phase 39. On the module since 2026-12-22 (`e36788b`).
 - **Button presses timed the same way** (2026-12-22, `asteroids`): the debounce and the length of
   a press used the time the UI got to it, so quick presses that waited for a busy screen were
   dropped as bounce, and a long one could count as short. Now by the interrupt's time. Harness
@@ -1582,7 +1590,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ### Code review of 2026-12-22: problems 1 to 8 (branch `review-fixes`)
 
-Fixed, tested on the desktop, **not on the module yet**. Each test fails on the old code.
+Fixed, tested on the desktop, **on the module since 2026-12-22, about 21:40** (`e36788b`; these fixes were not tried one by one there). Each test fails on the old code.
 
 1. **Backward loops and ping-pong jumped at the turns.** `fill_buffer.c` now walks the loop
    piece by piece (`fill_buffer_looped`, one routine for all four cases). ctest `sampler`.
