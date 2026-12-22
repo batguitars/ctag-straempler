@@ -19,7 +19,7 @@ section.
 
 ## Now (2026-12-22, late evening)
 
-- **`synth-engines` has everything (local, not pushed):** the MP3 fixes, the slot saving fix,
+- **`synth-engines` has everything:** the MP3 fixes, the slot saving fix,
   Settings > Long Press (0.25 to 1 s), the CI in groups with the four missing checks, and from
   `game-extras` (01cb76f) the saucer and best score and four sampler fixes. Merged on `mp3-work`
   (cb6586b). **Full CI (ci21): 696 ok, no failures, all 45 phases, 25 minutes**; ctest 6 of 6;
@@ -31,7 +31,11 @@ section.
   Internal RAM 36.9 KB free; at the least 9.9 KB, while decoding with three web requests at once.
   To do: the user listens to the sampler fixes.
 - A check script seemed to hang the module: it had read the IP address before WiFi was up.
-- **Pushing, when the user asks:** the display library's submodule first, then `synth-engines`.
+- **Pushed (2026-12-22, 23:27, the user's request):** the display library (3ee85a7), then
+  `synth-engines` (2c4b9b4). GitHub: the simulator's tests passed (697 ok), the QEMU boot test
+  failed: QEMU does not know `recip0.s` (distortion.c). The QEMU build divides now, nothing changes
+  on the module; the boot test passes here. `master` follows once GitHub's tests pass.
+  Before a push: also run `qemu_boot_test.py` here (a minute; the full CI does not include it).
 
 ## On the module
 
