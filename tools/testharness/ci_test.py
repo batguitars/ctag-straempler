@@ -194,6 +194,12 @@ def free_port():
         return s.getsockname()[1]
 
 
+# Phases that test turning itself: the encoder turns in real time there. In the others a long turn
+# comes as late clicks (lfwd, lbwd: all at once, one step each), which takes no time.
+REAL_TURNS = ("30", "37", "38", "39")
+LONG_TURN = 8
+
+
 class Run:
     """one simulator session on the card image: command lines (do), HTTP requests in between,
     then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
@@ -216,6 +222,9 @@ class Run:
     def do(self, cmd):
         if not self.ok:
             return None
+        if self.name.split("-")[0] not in REAL_TURNS:
+            cmd = re.sub(r"(?<!\S)([fb]wd):(\d+)(?!\S)",
+                         lambda m: ("l" if int(m[2]) >= LONG_TURN else "") + m[0], cmd)
         r = th.run_line(self.t, cmd, self.counter, timeout=60, save=False, on_line=self._log_line)
         self.results.append(r)
         self.ok = r.ok
@@ -622,6 +631,74 @@ def broken_card_phase(sim):
         check(abs(pitch(rows) - 441) < 12, f"{label}, 23 ms: at its pitch ({pitch(rows)} Hz, 441 expected)")
 
 
+def mp3_phase(sim):
+    """MP3s with a tag, damaged, empty or with nothing in them, set in a slot from the web page"""
+    print("== 41: MP3s with a tag or damage play to their end; one without sound fails and leaves no RAW")
+    base = os.path.join(HERE, "ci-card")
+    src = os.path.join(base, "POOL")
+    m = open(os.path.join(src, "578526.MP3"), "rb").read()
+    q = m.index(m[:2], len(m) // 4)         # a frame's start
+    sounds_41 = {
+        "701": b"ID3\3\0\0" + bytes([0, 0, 5000 >> 7, 5000 & 127]) + bytes(5000) + m,
+        "702": m[:q] + b"\x55" * 200 + m[q + 200:],
+        "703": m[:q] + bytes(b & 0x0f if i % 3 == 2 else b for i, b in enumerate(m[q:q + 3000])) + m[q + 3000:],
+        "704": b"\x55" * 6000,
+        "705": b""}
+    d = os.path.join(OUT, "card-41-in")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(base, d)
+    for sid, data in sounds_41.items():
+        with open(os.path.join(d, "POOL", sid + ".MP3"), "wb") as f:
+            f.write(data)
+        shutil.copy(os.path.join(src, "578526.JSN"), os.path.join(d, "POOL", sid + ".JSN"))
+    img = os.path.join(OUT, "card-41.img")
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "41-mp3")
+    r.do("wait:2500 idle")
+    got = {}
+    for sid in sounds_41:
+        code, _ = web("POST", f"/api/slots?slot=1&kind=freesound&name={sid}")
+        j = {}
+        for _ in range(100):
+            time.sleep(0.1)
+            j = web_json("GET", "/api/slots")[1] or {}
+            if not j.get("decoding"):
+                break
+        got[sid] = (code, j.get("failed"), (j.get("slots") or [None])[0])
+        if sid == "702":
+            r.do("rec:800 gate:1=600 audio")
+    # the page asks for the slots all the time while they are set: each change is stored
+    asking = [True]
+
+    def ask():
+        while asking[0]:
+            web("GET", "/api/slots")
+    askers = [threading.Thread(target=ask) for _ in range(3)]
+    for t in askers:
+        t.start()
+    stored = []
+    for k in range(20):
+        sid = ("701", "702")[k % 2]
+        code, _ = web("POST", f"/api/slots?slot=1&kind=freesound&name={sid}")
+        stored.append(code == 200 and ((web_json("GET", "/api/slots")[1] or {}).get("slots") or [None])[0] == sid)
+    asking[0] = False
+    for t in askers:
+        t.join()
+    r.finish()
+    want = expected_raw_frames(os.path.join(src, "578526.MP3"))
+    out = export(sim, img, "card-41")
+    n = {sid: raw_frames(out, sid) for sid in sounds_41}
+    check(got["701"] == (200, False, "701") and n["701"] == want and raw_rate(out, "701") == OUT_RATE,
+          f"an ID3 tag of 5000 bytes: decoded, all of it ({got['701']}, {n['701']} of {want} frames)")
+    check(got["702"] == (200, False, "702") and want - 2600 < n["702"] <= want and bool(r.audio()) and sounds(r.audio()[0]),
+          f"200 damaged bytes from a frame's start on: the sound goes on after them, and plays ({got['702']}, {n['702']} of {want} frames)")
+    check(got["703"][:2] == (200, False) and want // 2 < n["703"] <= want,
+          f"3000 damaged bytes with false frame starts: the rest plays ({got['703']}, {n['703']} of {want} frames)")
+    check(got["704"][:2] == (200, True) and got["705"][0] == 404 and "704" != got["704"][2] and n["704"] == n["705"] == -1,
+          f"no MP3 sound in it: says it failed; an empty file: refused; no RAW file ({got['704']}, {got['705']}, {n['704']}, {n['705']})")
+    check(all(stored), f"slots set while the page keeps asking for them: each one stored ({sum(stored)} of {len(stored)})")
+
+
 def main():
     global OUT, HTTP_PORT, FAKE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -812,7 +889,7 @@ def main():
     want = json.loads(json.dumps(before))
     want["settings"]["apikey"] = FAKE.key
     for c in (want, after):                     # leaving Settings also stores these
-        for k in ("timezone", "screensaver", "preview"):
+        for k in ("timezone", "screensaver", "long_press", "preview"):
             c["settings"].pop(k, None)
     check(after == want, "and is in CONFIG.JSN, the rest unchanged")
     # a slot's file browser holds it too, and writes it when a sound is chosen
@@ -1318,7 +1395,7 @@ def main():
 
     print("== 11: managing recordings: delete (asks first), rename (a slot follows), WAV download")
     r = Run(sim, img, "11-manage")
-    r.do("wait:4000 idle state")
+    r.do("wait:2500 idle state")
     code, lst = web_json("GET", "/api/sounds")
     names = [x["name"] for x in lst.get("sounds", [])] if code == 200 else []
     code_w, wav = web("GET", "/api/sounds/wav?name=REC_0002")
@@ -1548,7 +1625,7 @@ def main():
                    "url": "local", "license": "own license",
                    "edit": {"start": 4410, "end": 17640, "slices": []}}, f)
     r = Run(sim, img, "14-kit")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     codes = [web("PUT", "/drop_sample", d, {"Name": n})[0] for n, d in parts.items()]
     r.do(f"put:/USR/kit_b.JSN={jsn_b}")
     ok_nav = browse_to(r, "tab:rec bwd:1 press idle", "+ Make a kit")
@@ -1596,7 +1673,7 @@ def main():
     print("== 15: V/oct: Pitch CV and More > Calibrate CV on a module whose CV 1 reads 2 % high with 0 V shifted")
     Z1, K1 = 850, 600           # this module's CV 1: 0 V reads 850, 600 counts/V (the default: 836, 588)
     r = Run(sim, img, "15-voct")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     code = web("PUT", "/drop_sample", tone_raw(220, 20, 10000), {"Name": "voct_tone"})[0]
     found, where = choose_for_slot(r, 1, "user", "voct_tone")
     res = r.do("tab:play idle press idle fwd:4 press fwd:2 press idle long idle long idle long idle "   # Pitch CV: V/oct
@@ -1717,7 +1794,7 @@ def main():
 
     print("== 17: a card read error: the voice reopens its file and plays on")
     r = Run(sim, img, "17-readfail")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     code_rf = web("PUT", "/drop_sample", tone_raw(110, 12), {"Name": "rf_tone"})[0]
     found_rf, _ = choose_for_slot(r, 1, "user", "rf_tone")
     r.do("gate:1=on wait:1000")
@@ -1735,7 +1812,7 @@ def main():
 
     print("== 18: voice 2's filter width follows its own matrix destination (V2 Flt Width)")
     r = Run(sim, img, "18-v1-width")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
     # voice 2: Filter Active on, Band-pass, Width 0.1 octave (around 1 kHz: the 2 kHz tone is
@@ -1757,7 +1834,7 @@ def main():
 
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
     r = Run(sim, img, "19-macro-osc")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     code_mo = web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "mo_tone"})[0]
     found_mo, _ = choose_for_slot(r, 1, "user", "mo_tone")
     # each menu visit releases the gate first: a sounding Macro Osc voice redraws its live
@@ -1878,7 +1955,7 @@ def main():
 
     print("== 20: the CV matrix on the Macro Osc: Harmonics, Timbre, Morph, Decay, and the model per trigger")
     r = Run(sim, img, "20-macro-cv")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     ON = "gate:{0}=off wait:100 gate:{0}=on wait:300"
 
     def macro(v, cmd):
@@ -1946,7 +2023,7 @@ def main():
 
     print("== 21: the menus: a quick second press in Presets and Banks; Trig Type left by a long press")
     r = Run(sim, img, "21-menus")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def menu_after(cmd):
         res = r.do(cmd + " state")
@@ -1975,7 +2052,45 @@ def main():
         r.do(f"{page} press bwd:1 long idle")                           # back to Gate (the next trigger ends it)
         r.do(f"gate:{v + 1}=on wait:200 gate:{v + 1}=off wait:3500")
         latch.append(held(v))
+
+    # Settings > Long Press: 1 s, at once and after a restart; then 0.4 s again
+    def set_long(turn):
+        """turns the row's value and stores it; the time in use while Settings is still open"""
+        st = last("tab:more idle")
+        for _ in range(6):
+            if (st := last("press idle")).get("menu_name") == "settings":
+                break
+            st = last("long idle fwd:1")
+        ms = last(f"fwd:5 press {turn} press idle").get("long_press_ms")
+        r.do("long idle long idle")
+        return ms
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def one_second():
+        """held 0.7 s and 1.2 s on the Filter row; and a page's list, which need not wait a second"""
+        names = [menu_after(f"tab:play idle press idle fwd:8 press:{ms} idle") for ms in (700, 1200)]
+        res = r.do("tab:preset idle press:100 wait:350 shot wait:900 shot")
+        lists = [sh[1].rgb[320 * 45 * 3:] for sh in res.shots] if res else []
+        return names + [len(lists) == 2 and lists[0] == lists[1] and any(lists[0])]
+    first = last("tab:main").get("long_press_ms")
+    turned = set_long("fwd:4")
+    slow = [one_second()]
+    r.do("tab:main")
     r.finish()
+    r = Run(sim, img, "21-long-press")
+    r.do("wait:2500 idle")
+    slow.append(one_second())
+    back = set_long("bwd:4")
+    again = [menu_after(f"tab:play idle press idle fwd:8 press:{ms} idle") for ms in (300, 480)]
+    r.finish()
+    stored = json.load(open(find(export(sim, img, "card-21"), "CONFIG.JSN")))["settings"].get("long_press")
+    check(first == 400 and turned == 1000 and slow == [["filter", "play", True]] * 2,
+          f"Settings > Long Press 1 s: 0.7 s is a press, 1.2 s a long press, also after a restart ({first}, {turned}, {slow})")
+    check(back == 400 and again == ["filter", "play"] and stored == 400,
+          f"and 0.4 s again ({back}, {again}, stored {stored})")
     check(holds == ["filter", "play"], f"held for 300 ms it is a press, for 480 ms a long press ({holds})")
     check(quick == ["preset_b", "preset_bank_new", "preset_p", "preset_new"],
           f"a press before the list is read: no crash, the page goes on ({quick})")
@@ -1983,7 +2098,7 @@ def main():
 
     print("== 22: which voice a page sets; the sounds' names on the play screen")
     r = Run(sim, img, "22-titles")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def area(cmd, x0, y0, x1, y1):
         """the screen's pixels there after cmd"""
@@ -2030,7 +2145,7 @@ def main():
 
     print("== 23: Preset and Banks ask before Delete, Save over a preset, and Reset")
     r = Run(sim, img, "23-confirm")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     PRE, BNK = "tab:preset idle press idle", "tab:preset idle fwd:1 press idle"
 
     def card():
@@ -2092,7 +2207,7 @@ def main():
 
     print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
     r = Run(sim, img, "24-matrix-press")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
     r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
     MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press idle"           # CV 3's destination: the groups
@@ -2133,7 +2248,7 @@ def main():
 
     print("== 25: the * at the preset's name: settings changed since it was loaded or saved")
     r = Run(sim, img, "25-unsaved")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def preset_now(cmd):
         res = r.do(cmd + " state")
@@ -2190,7 +2305,7 @@ def main():
 
     print("== 26: messages when something is refused, the sound list of Slot, slots set from the web page")
     r = Run(sim, img, "26-slots")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def last(cmd):
         res = r.do(cmd + " state")
@@ -2257,7 +2372,7 @@ def main():
     # no sounds at all: said, not silently back
     d = export(sim, img, "card-26")
     r = Run(sim, img, "26-empty")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     usr = find(d, "USR")
     for f in sorted(os.listdir(usr)) if usr else []:
         if f.upper().endswith(".RAW"):
@@ -2270,7 +2385,7 @@ def main():
 
     print("== 27: a negative amount in a preset; Settings > SSID: the networks found")
     r = Run(sim, img, "27-wifi")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
     r.do("tab:play idle press idle bwd:1 press idle press fwd:1 press idle")        # voice 1: Macro Osc
     matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Timbre", -50)
@@ -2307,7 +2422,7 @@ def main():
 
     print("== 28: sounds renamed and deleted from the web page")
     r = Run(sim, img, "28-sound-edit")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     for n in ("ci_one", "ci_two"):
         web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": n})
     web("POST", "/api/slots?slot=1&kind=user&name=ci_one")
@@ -2340,7 +2455,7 @@ def main():
 
     print("== 29: the distortion: types, drive, keep level, its CV, presets")
     r = Run(sim, img, "29-distortion")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_dist"})
     web("POST", "/api/slots?slot=1&kind=user&name=ci_dist")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset: as if run alone
@@ -2361,6 +2476,32 @@ def main():
             x = max(-3.0, min(3.0, gain * off * math.sqrt(2) * math.sin(2 * math.pi * k / 1000)))
             ys.append((x * (27 + x * x) / (27 + 9 * x * x)) ** 2)
         return math.sqrt(sum(ys) / len(ys))
+
+    def drive_gain(step):                                       # the Drive's steps, 0 to 410, as a gain
+        return 1 + step * 4 / 255 if step <= 255 else 5 * 4 ** ((step - 255) / 75) if step <= 330 \
+            else 20 * 5 ** ((step - 330) / 80)
+
+    def kept_at(kind, gain):
+        """the loudness with Keep Level: the one that brings a sine of half the full level back
+        to where it was (at most twice as loud), without the shape's offset"""
+        def soft_curve(x):
+            x = max(-3.0, min(3.0, x))
+            return x * (27 + x * x) / (27 + 9 * x * x)
+
+        def loud(peak):
+            ys = []
+            for k in range(1000):
+                x = gain * peak * math.sin(2 * math.pi * k / 1000)
+                if kind == "fold":
+                    t = (x / 4 + 0.25) % 1 * 4
+                    p = t - 1 if t < 2 else 3 - t
+                    ys.append(p * (1.5 - 0.5 * p * p))
+                else:
+                    b = 0.6 + 0.25 * gain * peak if kind == "warm" else 0
+                    ys.append(soft_curve(x + b) - soft_curve(b))
+            m = sum(ys) / len(ys)
+            return math.sqrt(sum((y - m) ** 2 for y in ys) / len(ys))
+        return min(2.0, 0.5 / math.sqrt(2) / loud(0.5)) * loud(off * math.sqrt(2))
     off = rms_at(set_row(0, "bwd:9"))
     soft = [rms_at(set_row(0, "fwd:1")), rms_at(set_row(1, "fwd:255")), rms_at(set_row(1, "fwd:75")), rms_at(set_row(1, "fwd:90"))]
     want = [curve(1), curve(5), curve(20), curve(100)]
@@ -2370,9 +2511,25 @@ def main():
     check(off < kept < 0.45 < soft[3], f"Keep Level takes the loudness back ({kept:.3f}, off {off:.3f}, without {soft[3]:.3f})")
     rest = [rms_at(set_row(0, "fwd:1")) for _ in range(3)]
     check(all(0.1 < x < 0.5 for x in rest), f"Warm, Fold and Crush sound ({[round(x, 3) for x in rest]})")
+    # Keep Level: at Drive 5 each type at its own calculated loudness (the firmware's table)
+    r.do(set_row(0, "bwd:1") + " " + set_row(1, "bwd:155"))        # (Fold first: Crush's Drive turns the other way)
+    at5 = [rms_at(""), rms_at(set_row(0, "bwd:1")), rms_at(set_row(0, "bwd:1"))]
+    want5 = [kept_at(k, 5) for k in ("fold", "warm", "soft")]
+    check(all(abs(a / b - 1) < 0.05 for a, b in zip(at5, want5)),
+          f"Keep Level at Drive 5: Fold, Warm and Soft as calculated ({[round(x, 3) for x in at5]}, {[round(x, 3) for x in want5]})")
     r.do(set_row(0, "bwd:9") + " " + set_row(0, "fwd:1") + " " + set_row(2, "fwd:1") + " " + set_row(1, "bwd:410"))
     matrix_set(r, 3, "Voice 1", "V1 Drive", 100)
     up = [rms_at(f"cv:3={v}") for v in (0, 4095)]
+    # with Keep Level too: its level follows the CV, also between the Drive's steps
+    r.do(set_row(2, "fwd:1"))
+    moved = [rms_at(f"cv:3={v}") for v in (0, 1024, 2560)]
+    r.do(set_row(0, "fwd:2"))
+    moved += [rms_at(f"cv:3={v}") for v in (0, 1024)]
+    want_moved = [kept_at(k, drive_gain(v / 4095 * 410)) for k, v in
+                  (("soft", 0), ("soft", 1024), ("soft", 2560), ("fold", 0), ("fold", 1024))]
+    check(all(abs(a / b - 1) < 0.05 for a, b in zip(moved, want_moved)),
+          f"Keep Level with a CV on the Drive: as calculated ({[round(x, 3) for x in moved]}, {[round(x, 3) for x in want_moved]})")
+    r.do(set_row(0, "bwd:2") + " " + set_row(2, "fwd:1"))
     r.do(set_row(1, "fwd:410"))
     matrix_set(r, 3, amount=-100)
     down = [rms_at(f"cv:3={v}") for v in (0, 4095)]
@@ -2408,14 +2565,14 @@ def main():
     r.do(f"wait:4000 idle put:{where}={old_file}")
     r.finish()
     r = Run(sim, img, "29-old-preset-2")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     loaded = rms_at("")
     r.finish()
     check(abs(loaded / want[1] - 1) < 0.03, f"an older preset plays as before: Soft at Drive 5 ({loaded:.3f}, {want[1]:.3f})")
 
     print("== 30: turned fast, values take bigger steps; the text entry (groups, Save/Delete/Cancel, wrapping)")
     r = Run(sim, img, "30-input")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def last(cmd):
         res = r.do(cmd + " state")
@@ -2473,7 +2630,7 @@ def main():
     print("== 31: the About page's QR code, rows without effect dimmed, the place kept, the WiFi mark, "
           "Settings > Preview")
     r = Run(sim, img, "31-ui")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def last(cmd):
         res = r.do(cmd + " state")
@@ -2580,7 +2737,7 @@ def main():
             if (st := last("press idle")).get("menu_name") == "settings":
                 break
             st = last("long idle fwd:1")
-        r.do("fwd:5 press fwd:1 long idle long idle")
+        r.do("fwd:6 press fwd:1 long idle long idle")
     st = fs_list()
     n = (st.get("browser") or {}).get("count", 0)
     off = [(last("fwd:1 wait:800").get("preview") or {}).get("file") for _ in range(2)]
@@ -2606,7 +2763,7 @@ def main():
 
     print("== 32: Preset and Banks say why: a full bank before typing, an empty or damaged bank")
     r = Run(sim, img, "32-why")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def last(cmd):
         res = r.do(cmd + " state")
@@ -2649,7 +2806,7 @@ def main():
     print("== 33: resampling: a voice alone, raw, a note played into a sample (Start: Play), "
           "the recording put into a slot (Then)")
     r = Run(sim, img, "33-resample")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
 
     def last(cmd):
         res = r.do(cmd + " state")
@@ -2724,7 +2881,7 @@ def main():
 
     print("== 34: Crush: Bits, Snap (whole samples held hard), its steps smoothed without Snap; presets")
     r = Run(sim, img, "34-crush")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_crush"})      # 440 Hz, 0.24 of full scale
     web("POST", "/api/slots?slot=1&kind=user&name=ci_crush")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset
@@ -2775,9 +2932,9 @@ def main():
     check(pre is not None and re.search(r'"dist_snap":\s*"1"', text) is not None,
           "a preset keeps Bits and Snap")
 
-    print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets")
+    print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets; the Delay's echoes")
     r = Run(sim, img, "35-reverb")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": "ci_rev"})       # a 0.3 s note
     web("POST", "/api/slots?slot=1&kind=user&name=ci_rev")
     RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
@@ -2785,9 +2942,9 @@ def main():
     REV = "tab:play idle fwd:2 press idle fwd:2 press idle"     # Effects > Reverb, row 0 Active
     BACK = "long idle long idle long idle"
 
-    def note():
+    def note(gate=1, ms=1500):
         """the left channel's RMS per window (50 ms) from a 300 ms gate"""
-        res = r.do("rec:1500 gate:1=300 audio")
+        res = r.do(f"rec:{ms} gate:{gate}=300 audio")
         rows = [a[2] for a in res.audio][0] if res and res.audio else []
         return [x[1] for x in rows]
     dry = note()
@@ -2800,12 +2957,34 @@ def main():
     r.do("tab:preset idle press idle fwd:2 press idle type:7 key:save idle wait:800 long idle long idle")  # New: "7" ("8" is phase 29's)
     r.do(RESET)
     rv_reset = reverb_state()
+    # voice 2's own send: its note has a tail, voice 1's has none
+    web("POST", "/api/slots?slot=2&kind=user&name=ci_rev")
+    r.do(f"{REV} press fwd:1 press idle fwd:6 press fwd:100 press idle {BACK}")    # Active, V2 Send 100 %
+    rv2 = reverb_state()
+    wet2 = note(2)
+    r.do("wait:4000")                                           # (its tail dies away)
+    dry1 = note(1)
+    # the Delay: 500 ms, Volume 50 %, Feedback 32 %, voice 1's Delay Send 100 %: echoes as loud
+    # as the note (left and right, 100 %, times the Volume), then 32 % of it
+    r.do(RESET)
+    r.do(f"tab:play idle press idle fwd:6 press fwd:100 press idle {BACK}")
+    no_echo = note(1, 2000)
+    r.do(f"tab:play idle fwd:2 press idle press idle press fwd:1 press idle fwd:2 press fwd:125 press idle {BACK}")
+    echo = note(1, 2000)
     r.finish()
     d = export(sim, img, "card-35")
     tail = lambda w: sorted(w[9:20])[5] if len(w) >= 20 else -1     # 150 to 700 ms after the note
     check(rv.get("active") is True and rv.get("send_v1") == 100, f"the Reverb page: Active, V1 Send 100 % ({rv})")
     check(max(dry[:6], default=0) > 1000 and tail(dry) == 0, f"without it the note stops ({dry[:12]})")
     check(tail(wet) > 300, f"with it a tail follows the note (median RMS {tail(wet)}: {[round(v) for v in wet[:20]]})")
+    check(rv2.get("send_v2") == 100 and rv2.get("send_v1") == 0 and tail(wet2) > 300 and tail(dry1) == 0,
+          f"V2 Send 100 %: voice 2's note has a tail (median RMS {tail(wet2)}), voice 1's not ({tail(dry1)})")
+    at = lambda w, ms: sorted(w[ms // 50:ms // 50 + 5])[2] if len(w) >= 40 else -1      # a median over 250 ms
+    e0, e1, e2 = at(echo, 50), at(echo, 550), at(echo, 1050)
+    check(e0 > 1000 and at(no_echo, 550) == 0 and 0.9 < e1 / e0 < 1.1 and 0.27 < e2 / e0 < 0.37
+          and min(echo[7:10]) < 0.02 * e0,
+          f"the Delay: the note again after 500 ms, then at 32 % ({e0}, {e1}, {e2}; silent between: {min(echo[7:10], default=-1)}), "
+          f"nothing when it is off ({at(no_echo, 550)})")
     check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
     pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
                 if re.search(rb'"reverb_send_v1":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
@@ -2815,7 +2994,7 @@ def main():
     print("== 36: the filter: Low-pass, High-pass (12/24 dB), Band-pass, Notch, Morph; Track, V/oct, "
           "Resonance up to singing; presets")
     r = Run(sim, img, "36-filter")
-    r.do("wait:4000 idle")
+    r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "ci_flt"})
     web("POST", "/api/slots?slot=1&kind=user&name=ci_flt")
     RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
@@ -2896,6 +3075,7 @@ def main():
     game_mute_phase(sim)
     late_click_phase(sim)
     broken_card_phase(sim)
+    mp3_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

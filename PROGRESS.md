@@ -11,10 +11,26 @@ section.
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
-| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM | yes (no PR); `master` fast-forwarded to it at `b6df588` |
+| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | up to `b6df588` (`master` was fast-forwarded to it there); all since then is local only |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
+
+## Now (2026-12-22, late evening)
+
+- **On the local branch `mp3-work`, from 7696ea3 (the user's decision):** the MP3 fixes, the slot
+  saving fix, Settings > Long Press, the CI in groups with the four missing checks (all under Open
+  issues). Its phases 21, 29, 31, 35 and 41 were run; the full CI not. `game-extras` merges it, then
+  one full CI for both; if it passes, `synth-engines` is fast-forwarded to it. No push.
+- **`game-extras`** (the other session's branch, from 7696ea3): the slot saving fix, a saucer and a
+  best score in the game; four more sampler fixes (01cb76f).
+- **On the module:** 7696ea3 with the MP3 fixes and a lock like 6314759's (test build). Not on it
+  yet: Long Press. After the next flash: set slots from the web page while it is open (the
+  lock), and try Long Press.
+- **Backup (22:40, the laptop may reboot):** the uncommitted work as `refs/backup/2026-12-22` in
+  this repository (`git show --stat refs/backup/2026-12-22`), and as a patch and bundles in
+  `~/ctag-straempler-backup-2026-12-22` (README.txt there). Both can go once it is committed.
+- **Pushing, when the user asks:** the display library's submodule first, then `synth-engines`.
 
 ## On the module
 
@@ -40,7 +56,7 @@ internal RAM 37.9 KB free (21.3 KB at the least).
   2. ~~Commit~~ done (2026-12-22). Not pushed.
   3. **High priority:** the filter review (Open issues). Step 1, the quick fixes, is done
      and committed (2026-12-22): see Open issues. Step 2, the new filter: **built and
-     committed** (2026-12-22), not yet on the module: see Open issues (the design: FILTER_DESIGN.md, local only).
+     committed** (2026-12-22), on the module since: see Open issues (the design: FILTER_DESIGN.md, local only).
   4. The worst-case CPU measurement: paused when the pops came up. So far, with both voices
      Warm at Drive 100: avg 288 us, worst 401 of 725, no late Macro Osc renders.
      `macroosc:300p`, run while the module was playing, so its times include waiting:
@@ -55,7 +71,7 @@ playing (about 91,000 and 164,000 trigger edges): no codec repair, no output sta
 late blocks 45, over-budget blocks 30, underruns 9 and long gaps 8, all from before the first
 reading (11:23). The faults came about every 2 h before the AES fix.
 
-**2026-12-21, on `synth-engines`, not committed yet, not on the module:** the UI list's items 3
+**2026-12-21, on `synth-engines` (committed: 466fa30; on the module since):** the UI list's items 3
 and 4 and the text entry (UI_SUGGEST.md, local):
 - **Encoder acceleration** for every value (`encoderSteps`, `menu_utils.c`): clicks under 45 ms
   apart take bigger steps, doubled after 10 fast clicks; switches, lists and Pitch stay at one.
@@ -85,7 +101,7 @@ and 4 and the text entry (UI_SUGGEST.md, local):
   the screen instead of flashing. The bank list reports its framed bank to the harness. CI
   phase 32 (bank files put on the card: 30 presets, none, not JSON) passed alone.
 
-**2026-12-21, evening: distortion's aliasing, Bits and Snap; long lines scroll; lists without flashing (not committed).**
+**2026-12-21, evening: distortion's aliasing, Bits and Snap; long lines scroll; lists without flashing (committed: 76a4ac1).**
 - Resampling pitch (the user: "pitched lower after sampling"): the recording is right (simulator: C4
   in, C4 out). On the module both voices had Pitch +12 and different Pitch CVs (3.08 / 2.50 V); the
   recording (voice 1) played on voice 2, so its pitch moved by the difference, and a rendered note
@@ -187,7 +203,7 @@ and 4 and the text entry (UI_SUGGEST.md, local):
   back on the old bank (or one since deleted). Now saved at once after Load, Store, New and
   Banks > Load.
 
-**2026-12-21, later: internal sampling 1-3 (not committed yet, not on the module).**
+**2026-12-21, later: internal sampling 1-3 (committed: 466fa30; on the module since).**
 Rec > Source: Input, Output, Voice 1, Voice 2, Voice 1 raw, Voice 2 raw (a voice alone before
 the delay; raw = its engine before envelope, volume, distortion, filters, pan; `voice_tap` in
 `audio.c`). Rec > Start: Play (holds the source voice's gate while recording: renders a note;
@@ -1657,7 +1673,7 @@ buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests 
       (`FILTER_GLIDE`, per block); a filter just turned on starts at once.
     - The user: no pops (Active on/off, Base turned fast). Full CI (ci12, 2026-12-22):
       419 ok, no failures. Committed.
-  - **Step 2 built (2026-12-22, not committed; not yet on the module):**
+  - **Step 2 built (2026-12-22, committed: cc8016a; on the module since):**
     - `components/audio/vfilter.c/.h`: stmlib's trapezoidal SVF in C. Low-pass and High-pass
       at 12 or 24 dB/oct (two in a row), Band-pass (a high-pass and a low-pass Width octaves
       apart, the centre made up to 0 dB), Notch, and Morph (LP -> BP -> HP).
@@ -1687,7 +1703,7 @@ buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests 
       no failures. Committed.**
     - Flashed (test build 0x1b0280, 2026-12-22); preset 8 loaded with the filter's defaults.
     - **On the module (the user):** pops when changing Type, and the encoder slow on Morph and
-      Cutoff (the graph redrawn on every click). Fixed (2026-12-22, not committed):
+      Cutoff (the graph redrawn on every click). Fixed (2026-12-22, dafc002):
       - A Type or Slope change crossfades from the old shape's output over 256 samples
         (`vfilter_prev`), and the second stage starts clean. Offline: the step at a switch
         went from 0.46-0.60 to 0.02 (the sound's own).
@@ -1709,7 +1725,7 @@ buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests 
         for the user to try.
     - The user: no pops, encoder fine. **Full CI (ci14, 2026-12-22): 432 ok, no failures.
       Committed.**
-- **The distortion, faster (2026-12-22, not committed):**
+- **The distortion, faster (2026-12-22, 88d8987):**
   - What it costs, found on the module with a temporary benchmark (`distbench`, not
     kept): a dependent FPU multiply-add takes 4.8 cycles, four side by side no less each.
     On the ESP32 only fewer float instructions help, not arranging them. Warm used about
@@ -1821,16 +1837,35 @@ buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests 
     are within 0.0005 dB; Fold up to 0.86 dB near the top of the Drive. `dist_gain` is in
     IRAM, without powf.
   - Test harness: `cv:N=sweep`, a new CV value every block.
-- **To do: MP3 bugs found by the other session (2026-12-22; simulator and desktop only, not
-  tried on the module, not started).** To reproduce: M = `ci-card/POOL/578526.MP3`, saved as
-  `POOL/777.MP3` with a copy of its JSN, then
-  `POST /api/slots?slot=1&kind=freesound&name=777`:
-  1. An MP3 with an ID3v2 tag is refused (put `ID3` 3 0 0, a size and that many zero bytes
-     before M; 100 and 5000 bytes both fail).
-  2. A damaged MP3 is cut short at the damage but marked as decoded, so never decoded again
-     (200 bytes of 0x55 at a quarter of M).
-  3. In helix, a damaged free-format frame makes `MP3Decode` copy 3420 bytes into the
-     1940-byte `mainBuf` (`mp3dec.c:351`): memory overwritten. Found by fuzzing.
+- **MP3s with a tag, damaged, cut or empty; a full card (2026-12-22).**
+  - An ID3v2 tag is skipped (such MP3s were refused). After damage the decoder finds the next
+    frame of the same stream and goes on (it stopped there, and the short RAW counted as
+    decoded); a frame whose sound is damaged is silent, so what follows stays in time.
+  - helix: a damaged free format frame wrote 3420 bytes into the 1940 of `mainBuf`; a table was
+    read past its end (`huffman.c`). An empty MP3 divided by zero. The last frame of a cut MP3
+    was made of what the memory held before.
+  - The card full or not readable during a decode, or no sound in the file: the RAW is removed
+    and the web page says it failed (part of a sound counted as all of it).
+  - Tests: `sim/tests/mp3_test.c` (also 800 times random damage; 40000 times by hand), CI phase
+    41. All fail on the old code. On the module: normal, tagged, damaged and no MP3, all right.
+- **A slot set from the web page sometimes failed after a correct decode (2026-12-22, fixed by
+  the other session's 6314759).** The page asks for the slots while a sound
+  decodes; FatFS does not replace a file that is open, so CONFIG.JSN was not saved ("Could not
+  replace" in the log, 3 of 3 on the module). One task at a time reads or writes JSON now. On the
+  module with a lock like it: 3 of 3 decodes and 12 of 12 changes stored.
+- **CI in groups, two at a time (2026-12-22):** `tools/testharness/ci_par.py` (`--phases 29,36`
+  for some; a phase may need the sounds an earlier one of its group put on the card, as 31
+  does); long encoder turns as late clicks, but in the phases that test turning; starts wait
+  2.5 s, not 4. Its first full run (ci20) was stopped after about a minute at the user's request, until the other session was ready; the merged branch gets it.
+- **Four checks the CI lacked (2026-12-22): all pass, no fault found.** Keep Level at Drive 5 for
+  Fold, Warm and Soft, and with a CV on the Drive, against calculated loudness (phase 29; within
+  1 %); the Delay's echoes, 500 ms apart, the first as loud as the note, the next at 32 %; the
+  reverb's voice 2 send (phase 35).
+- **Settings > Long Press (2026-12-22, asked for by the user; not on the module yet):** 0.3, 0.4,
+  0.5, 0.6, 0.8 or 1 s, 0.4 s by default; `settings.long_press` in CONFIG.JSN, in ms. In use from
+  the next press on. The lists of presets and banks waited for the long press's timer; now 0.4 s
+  after the press at the latest, whatever the setting. The game's own hold to leave is separate.
+  CI phase 21 (1 s, kept after a restart, 0.4 s again).
 - **A quick second press taken for a long press (2026-12-22, fixed):** an old
   bug, found by the CI (now and then a text entry closed while typing). Each press starts a
   400 ms timer that is not stopped on release; run out just as the next press came, or while
@@ -2519,4 +2554,4 @@ buffer on a damaged free-format frame, `ESP_ERROR_CHECK` on mdns, POST requests 
   - Offline, the largest step between neighbouring samples at a switch: Soft -> Warm 0.587 ->
     0.040, Keep Level on 0.295 -> 0.039, Soft -> Off 0.474 -> 0.039 (the note's own: 0.040).
   - Sim phase 29 passes; flashed (0x1ae480, IRAM 15.3 KB free). **The user: the pops are gone**
-    (switching types and Keep Level, and while playing). Not committed; full CI not run yet.
+    (switching types and Keep Level, and while playing). Committed: db0d5fe.

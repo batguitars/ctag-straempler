@@ -35,7 +35,7 @@ jobs:
       - name: End-to-end test
         env:
           SDL_AUDIODRIVER: dummy
-        run: python3 tools/testharness/ci_test.py --sim-binary sim/build/straempler-sim --out ci-out
+        run: python3 tools/testharness/ci_par.py --sim-binary sim/build/straempler-sim --out ci-out
       - name: Make the card image for the QEMU boot test
         run: |
           python3 -c "import sys; sys.path.insert(0, 'tools/testharness'); import compare; compare.make_card('sim/build/straempler-sim', 'tools/testharness/ci-card', 'qemu-card.img')"

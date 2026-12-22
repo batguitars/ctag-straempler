@@ -164,17 +164,19 @@ pull request and runs, with the sanitizers on:
 
 - `ctest --test-dir sim/build`: unit tests (`sim/tests/`): the sample rate
   converter, the sampler's loops and envelope, saving a file with the power cut at every step
-- `tools/testharness/ci_test.py`: boots the simulator on a card made from
+- `tools/testharness/ci_par.py`, which runs `ci_test.py`: boots the simulator on a card made from
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact
   RAW lengths, recorded pitch, the web server and freesound, and the audio input (a test
   tone through External In: level, volume, pan; recording it in the Rec menu: start and
-  stop modes, exact length, mono, file content, playback from a slot). Any sanitizer report fails it (except the known ones in the
-  helix decoder). On failure its logs and card images are kept as the run's `ci-out`
+  stop modes, exact length, mono, file content, playback from a slot). Any sanitizer report fails it (helix, the MP3
+  decoder, is built without the check for shifts of negative values, which it makes on
+  purpose). On failure its logs and card images are kept as the run's `ci-out`
   artifact.
 
-Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_test.py`
-(about a minute; output in `ci-out/`).
+Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_par.py`
+(`ci_test.py` in groups of phases, two at a time; `--phases 29,36` runs only those)
+(all of it takes 20 to 30 minutes; output in `ci-out/`).
 
 A second job boots the real firmware binary in Espressif's QEMU
 (`tools/testharness/qemu_boot_test.py`): built with `sdkconfig.test` and `sdkconfig.qemu`
