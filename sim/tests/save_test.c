@@ -1,7 +1,8 @@
 // Saving a JSON file (fileio.c) with the power cut at every point of it: afterwards, as after
 // a restart, the file is the old one or the new one, never missing or half of one. The
 // firmware's source, its file functions replaced by ones that stop working after `power`
-// steps; as on the card, rename refuses to replace a file.
+// steps; as on the card, rename refuses to replace a file, and remove and rename refuse one
+// that is open.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,10 +12,13 @@
 #include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 static int power = -1;      // steps left; -1: no cut
 static int full;            // the card is full: writes come up short
 static jmp_buf cut;
+static atomic_int readers;   // files open for reading
 static FILE *open_file;     // (closed after a cut: what was written so far is on the card)
 
 static void step(void)
@@ -29,7 +33,11 @@ static void step(void)
 }
 static FILE *t_fopen(const char *n, const char *m)
 {
-    if (m[0] != 'w') return fopen(n, m);
+    if (m[0] != 'w') {
+        FILE *f = fopen(n, m);
+        if (f) readers++;
+        return f;
+    }
     step();
     return open_file = fopen(n, m);
 }
@@ -43,13 +51,20 @@ static size_t t_fwrite(const void *b, size_t s, size_t n, FILE *f)
 static int t_fclose(FILE *f)
 {
     if (f == open_file) { step(); open_file = NULL; }
+    else { usleep(20); readers--; }
     return fclose(f);
 }
-static int t_remove(const char *n) { step(); return remove(n); }
+static int t_remove(const char *n)
+{
+    step();
+    if (readers > 0) { errno = EACCES; return -1; }
+    return remove(n);
+}
 static int t_rename(const char *a, const char *b)
 {
     struct stat st;
     step();
+    if (readers > 0) { errno = EACCES; return -1; }
     if (stat(b, &st) == 0) { errno = EEXIST; return -1; }
     return rename(a, b);
 }
@@ -94,6 +109,36 @@ static int what_is(const char *path)
     return r;
 }
 
+static atomic_int stop, reads, unread;
+static void *reader(void *path)
+{
+    while (!stop) {
+        if (what_is(path) == 0) unread++;
+        reads++;
+        usleep(50);
+    }
+    return NULL;
+}
+
+// one task saves while another reads the same file (the web page asks for the slots)
+static void test_reader(char *path)
+{
+    char msg[120];
+    pthread_t t;
+    int refused = 0;
+    put(path, "{\"v\": \"old\"}");
+    pthread_create(&t, NULL, reader, path);
+    for (int i = 0; i < 2000; i++) {
+        refused += !writeJSONFile(path, i & 1 ? "{\"v\": \"old\"}" : "{\"v\": \"new\"}");
+        usleep(50);
+    }
+    stop = 1;
+    pthread_join(t, NULL);
+    snprintf(msg, sizeof(msg), "2000 saves while another task read the file %d times: %d refused, %d not read", reads, refused, unread);
+    check(reads > 100 && refused == 0 && unread == 0, msg);
+    remove(path);
+}
+
 int main(void)
 {
     char dir[] = "save-test-XXXXXX", path[64], left[80], msg[160];
@@ -113,6 +158,7 @@ int main(void)
             break;
         }
         cuts++;
+        pthread_mutex_init(&json_lock, NULL);       // (as after a restart)
         recoverDir(dir);        // the restart
         const int w = what_is(path);
         if (w == 1) kept++;
@@ -137,6 +183,7 @@ int main(void)
     put(left, "{\"v\": \"ne");
     recoverDir(dir);
     check(stat(path, &st) != 0 && stat(left, &st) != 0, "a cut in a first save: no half file");
+    test_reader(path);
     rmdir(dir);
     printf("%d failed\n", failed);
     return failed != 0;

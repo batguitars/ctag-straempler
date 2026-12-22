@@ -1,5 +1,6 @@
 #include "fileio.h"
 #include <dirent.h>
+#include <pthread.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,7 +135,11 @@ int fileExists(const char *file){
 }
 
 // reads json file and returns cJSON structure, adds tags_s item containing tags as string
-cJSON* readJSONFileAsCJSON(const char *fileName){
+// One task at a time reads or writes a JSON file: FatFS neither removes nor renames a file that
+// another task has open, so a save would fail, and while it is replaced there is none to read.
+static pthread_mutex_t json_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static cJSON* read_json(const char *fileName){
     struct stat st;
     int sz, cnt;
     char *buf;
@@ -176,6 +181,13 @@ cJSON* readJSONFileAsCJSON(const char *fileName){
     return data;
 }
 
+cJSON* readJSONFileAsCJSON(const char *fileName){
+    pthread_mutex_lock(&json_lock);
+    cJSON *data = read_json(fileName);
+    pthread_mutex_unlock(&json_lock);
+    return data;
+}
+
 void parseJSONAudioTags(cJSON* data){
     // adding string with tags
     cJSON *tags = cJSON_GetObjectItem(data, "tags");
@@ -210,7 +222,7 @@ void parseJSONAudioTags(cJSON* data){
 // the old file or the new one, never half of one (recoverJSONFile at start-up).
 #define NEW_EXT ".NEW"
 
-bool writeJSONFile(const char *fileName, const char* data){     // false: not written, the old one is kept
+static bool write_json(const char *fileName, const char* data){
     char tmp[160];
     if(data == NULL){
         ESP_LOGE("FILEIO", "data is NULL");
@@ -245,6 +257,13 @@ bool writeJSONFile(const char *fileName, const char* data){     // false: not wr
         return false;
     }
     return true;
+}
+
+bool writeJSONFile(const char *fileName, const char* data){     // false: not written, the old one is kept
+    pthread_mutex_lock(&json_lock);
+    const bool ok = write_json(fileName, data);
+    pthread_mutex_unlock(&json_lock);
+    return ok;
 }
 
 // At start-up, for a <file>.NEW left behind: it becomes the file if that is missing and the
