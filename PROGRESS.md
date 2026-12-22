@@ -13,6 +13,7 @@ section.
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
 | `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM | yes (no PR); `master` fast-forwarded to it at `b6df588` |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
+| `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Next: merge the MP3 work of `synth-engines`, full CI, flash, listen again, then fast-forward `synth-engines` to it | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
@@ -352,6 +353,30 @@ header and a size field equal to the file's length.
   took big steps (20 late clicks: Volume 100 to 0, now 80). The encoder's interrupt stamps each
   click. Found by a CI run on a busy computer (a CV amount at -53 % for -50 %). Harness
   `lfwd:N`, `lbwd:N`; CI phase 39. On the module since 2026-12-22 (`e36788b`).
+- **The user listened to the sampler on the module** (2026-12-22, build 7696ea3 with the MP3 fixes):
+  loops steady; every note began with a small tick, whatever the attack; a ping-pong loop ticked
+  at each turn (told apart blind: the tones with corners at the turns ticked, the one without
+  did not). Recorded on the module as well. Four faults, the last found in the code while
+  looking for the others. **Fixed on `game-extras`, not flashed yet:**
+  1. **A tick at the start of each note.** The envelope ran while the card was still being read,
+     so the sound came in at full level. The note is now silent, and its envelope waits, until
+     its sound is there (at most 100 ms); a gate that ended meanwhile keeps its length.
+  2. **Start stayed where a CV had moved it** after the route was gone (the next preset, or
+     taken out of the CV Matrix). Start and the loop points go back to the settings.
+  3. **A tick when a ping-pong loop turns.** What the slope lacks at the turn is added as a sine
+     at the sound's own pitch, faded out over 128 frames (3 ms), at most half the loop; nothing
+     from outside the loop, nothing at a peak. (The first version mirrored the wave in level as
+     well: right on a slope, but turning at a peak it went far past the peak. CI phase 40 found
+     it, before it was committed.)
+  4. **A note that never ended:** a trigger under about 12 ms on a voice still sounding ended
+     before the new note had begun (confirmed on the module: 4 ms). It now ends the new note.
+  - Tests: ctest `sampler` (turns anywhere in a wave, low to high: sharpest bend 565 before,
+    40 to 43 now, the tone's own 36; level at most 6 % up). CI phase 43 for 1, 2 and 4: passes,
+    and fails on the old code for all three; phase 40 passes, 42 did before 3 was changed. Full
+    CI: after the merge.
+  - Firmware 0x1b3ec0, IRAM 5.2 KB free.
+- **Full CI for `game-extras` at bdd3b27** (2026-12-22, 7 groups, 28 minutes): 668 ok, no failures;
+  ctest 5 of 5. Before the JSON lock and the four faults above: to be run again after the merge.
 - **More for the easter egg** (2026-12-22, branch `game-extras`; not flashed yet). **A flying
   saucer** 15 to 25 s of play after the last one: large (200 points, shoots anywhere), from
   3000 points half of them small and from 10000 all (1000 points, aim at the ship). It flies
