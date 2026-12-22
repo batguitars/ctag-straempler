@@ -28,7 +28,7 @@ typedef struct {
     bool snap;
     float gain, level;          // before and after the curve
     float env[2];               // Warm: the signal's peaks, its curve shifts with them
-    float dc_in[2], dc_out[2];  // Warm: its curve is not symmetrical, the offset is taken out
+    float hp1[2], hp2[2];       // Warm: the 40 Hz high-pass of its asymmetric part (state)
     // the oversampling: per channel, the last inputs and the curve's last doubled even samples
     float xh[2][DIST_HIST], eh[2][DIST_HIST];
     // Crush: the value held until phase reaches 1 (Snap: count reaches hold_n), taken at the
@@ -41,6 +41,7 @@ typedef struct {
 
 // the settings for the next block (cheap when nothing changed)
 void dist_set(dist_t *d, int type, float step, bool keep_level, int bits, bool snap);
+void dist_reset(dist_t *d);   // a new note: the last one's history forgotten
 // n samples of both channels, or of a mono voice, in place
 void dist_block(dist_t *d, float *l, float *r, int n);
 void dist_block_mono(dist_t *d, float *x, int n);

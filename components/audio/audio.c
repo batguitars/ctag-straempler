@@ -762,6 +762,12 @@ IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_even
 // The voices' distortion. A CV moves the drive from its setting: up to the whole range up
 // (amount +100 %) or down (-100 %, matrix_cvs turned the CV round: turned back here).
 static dist_t dist[2];
+// A change of type (on and off too), Keep Level or Snap: the old setting's output faded into
+// the new one's over DIST_XFADE samples (6 ms). Taken at once the curve, the level and the 2x
+// filters' 9 samples of memory jumped: a pop.
+#define DIST_XFADE 256
+static dist_t dist_prev[2];
+static int dist_xfade[2];       // samples of the fade left
 
 IRAM_ATTR static float modulated_drive(int vid, const uint16_t *ctrl_data)
 {
@@ -1509,6 +1515,12 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
     const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
+    if (ui_params[vid].dist_type != dist[vid].type || ui_params[vid].dist_level != dist[vid].keep_level ||
+        ui_params[vid].dist_snap != dist[vid].snap)
+    {
+        dist_prev[vid] = dist[vid];     // (a change in a fade: from where it is now, nearly)
+        dist_xfade[vid] = DIST_XFADE;
+    }
     dist_set(&dist[vid], ui_params[vid].dist_type, distorted ? modulated_drive(vid, ctrl_data) : 0.0f,
              ui_params[vid].dist_level, ui_params[vid].dist_bits, ui_params[vid].dist_snap);
 
@@ -1545,7 +1557,31 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         }
         TH_PART(TH_P_CH_ENV, th_c0);
         th_c0 = TH_PART_T();
-        if (distorted)
+        if (dist_xfade[vid] > 0)
+        {                                   // the old setting's output, faded into the new one's
+            float pl[BUF_SZ / 2], pr[BUF_SZ / 2];
+            memcpy(pl, L, n * sizeof(float));
+            if (!eng->mono) memcpy(pr, R, n * sizeof(float));
+            if (dist_prev[vid].type != DIST_OFF)
+            {
+                if (eng->mono) dist_block_mono(&dist_prev[vid], pl, n);
+                else dist_block(&dist_prev[vid], pl, pr, n);
+            }
+            if (distorted)
+            {
+                if (eng->mono) dist_block_mono(&dist[vid], L, n);
+                else dist_block(&dist[vid], L, R, n);
+            }
+            const int left = dist_xfade[vid];
+            for (int i = 0; i < n; i++)
+            {
+                const float w = i < left ? (float)(left - i) * (1.0f / DIST_XFADE) : 0.0f;  // the old one's share
+                L[i] += w * (pl[i] - L[i]);
+                if (!eng->mono) R[i] += w * (pr[i] - R[i]);
+            }
+            dist_xfade[vid] = left > n ? left - n : 0;
+        }
+        else if (distorted)
         {
             if (eng->mono) dist_block_mono(&dist[vid], L, n);
             else dist_block(&dist[vid], L, R, n);
@@ -1604,6 +1640,8 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             eng->start(vid);    // from the beginning
             reset_filter(voice[vid].highpass_filter);
             reset_filter(voice[vid].lowpass_filter);
+            dist_reset(&dist[vid]);
+            dist_xfade[vid] = 0;            // (a new note: nothing to fade from)
             update_eg_state(&voice[vid].adsr, 1);
             voice[vid].fade[0].state = LISTEN;
             voice[vid].fade[1].state = LISTEN;

@@ -16,6 +16,28 @@ section.
 
 ## On the module
 
+**State at the end of the session (2026-12-21, late):**
+- **On the module:** the test build with the distortion fixes (0x1ae480): Warm's even-part
+  high-pass, the reset on a retrigger and the crossfade on switching. The user confirmed
+  the pops are gone (while playing, and when switching type or Keep Level). Preset 8;
+  distortion off on both voices; reverb and delay off.
+- **On `synth-engines`, committed:** those fixes (`distortion.c/.h`, `audio.c`),
+  readme.md and this file. **Full CI (ci11, 2026-12-22): 418 ok, no failures**; committed
+  (see the git log). The last commit is `76a4ac1` (reverb, optimisations);
+  nothing pushed since `b6df588`.
+- **To do, next session:**
+  1. ~~Run the full CI~~ done (2026-12-22): 418 ok.
+  2. ~~Commit~~ done (2026-12-22). Not pushed.
+  3. **High priority:** the filter review (Open issues).
+  4. The worst-case CPU measurement: paused when the pops came up. So far, with both voices
+     Warm at Drive 100: avg 288 us, worst 401 of 725, no late Macro Osc renders.
+     `macroosc:300p`, run while the module was playing, so its times include waiting:
+     phase_dist 391 us average, va_vcf 360, bass_drum 359, snare_drum 353, modal 343,
+     wave_terrain 317, grain 310; speech 69 and chiptune 89 are the lightest. The quiet
+     benchmark (2026-12-20, below) is the reference.
+  5. Other optimisations (one voice's Plaits on core 1, block filters).
+  6. The unanswered proposal: Start Play renders at C4.
+
 **Codec test finished (2026-12-20, 16:24): passed.** 5 hours, 61 readings, the user's sequencer
 playing (about 91,000 and 164,000 trigger edges): no codec repair, no output stall, no restart;
 late blocks 45, over-budget blocks 30, underruns 9 and long gaps 8, all from before the first
@@ -143,6 +165,9 @@ and 4 and the text entry (UI_SUGGEST.md, local):
   (440 or 420 Hz, 4.5 %); the 3 % allowed it only at 1000 Hz. Now `near_hz`: within one
   crossing a window (20 Hz) or 3 %. Phase 35 saved a preset "8", which phase 29 already has:
   now "7". Phases 1-7 and 1, 6, 13-19 passed again with the fixed checks.
+- Committed as `76a4ac1` on `synth-engines` (not pushed). Next for optimisation (proposed): the
+  worst case on the module (both voices' heavy models, distortion, filters, delay, reverb), then
+  perhaps one voice's Plaits render on core 1, then the filters per block.
 - **CI phase 32 left a broken bank behind** (phases 33-35 failed in full runs, passed alone): it
   turned to "DEFAULT" in a list that shows "default", so the full test bank stayed in use and
   its file was then deleted. Fixed, with a check. Behind it a firmware gap: CONFIG recorded the
@@ -1541,6 +1566,38 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
+- **HIGH PRIORITY to do (the user, 2026-12-21): review the voice filter; consider separate
+  high-pass, low-pass and band-pass filters, with graphics.** Not started.
+  - **How it works now:** one fixed band-pass per voice, a 12 dB/oct high-pass followed by a
+    12 dB/oct low-pass (biquads, `dsp_lib.c`). The filter sits after the distortion and before
+    the pan and sends. The menu (Filter on the voice page) has Active, Base, Width and Q.
+    - **Base:** the centre, 20 Hz to 18 kHz, logarithmic (`poti_vals`, 512 steps).
+    - **Width:** in Hz on the same table. The low-pass is at Base + Width/2 and the
+      high-pass at Base - Width/2, both clamped to 20 Hz-18 kHz.
+    - **Q:** 1.0 to 5.0 (`dist_q_lut`), the same for both filters. Even 1.0 peaks a little,
+      since 0.707 would be flat.
+    - **CV Matrix:** Base moves the centre within the amount, Width only widens, Q adds up
+      to +5. The coefficients are recalculated every 32-sample block
+      (`modulateFilterParameter`, `audio.c`).
+  - **Findings:**
+    1. **Width in Hz, not octaves:** the same Width is narrow at a high Base and wide at a
+       low one. When Width/2 > Base, the high-pass sticks at 20 Hz and the filter is a plain
+       low-pass. There is no way to choose a high-pass or low-pass alone.
+    2. **Probable bug:** with Q on the CV Matrix, once the CV takes Q to 5 x the amount or
+       more, `modulateFilterParameter` returns before `set_filter_params`. Base and Width
+       (and their CVs) then freeze until Q falls back.
+    3. **Active switches at once:** on or off mid-note can pop, as the distortion did before
+       its crossfade (2026-12-21).
+    4. No graphic: the menu shows the numbers only.
+  - **To consider:**
+    - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
+      and the band's width in octaves;
+    - a drawn frequency response on the filter page, updated as the values change;
+    - a crossfade or ramp on Active and Type;
+    - smoothing of the cutoff between blocks;
+    - a cheaper per-block filter loop (also on the optimisation list).
+    - Existing presets must load into the new form, mapping Base/Width to the band-pass.
+
 - **Late Macro Osc blocks during a freesound download: fixed (2026-12-20, on the
   module).** New test-build command `moslow`: the last late starts (> 1.5 ms) and silent
   blocks, with the time, core 0's task and what the download was doing (`TH_STAGE`). Both
@@ -2167,3 +2224,39 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   before the bootloader, so no firmware setting is involved; seen once, on 2026-12-13.
 - Menus remember their last position between scripts; comparison runs should start after
   `reboot` (step 2).
+
+### Warm distortion: pops on retriggers (2026-12-21)
+
+- **Reported:** pops on the right output (voice 2 retriggering, Warm at Drive 100).
+- **Cause:** Warm's curve is asymmetric, so its offset follows the loudness. At a note's end
+  (a retrigger's 12 ms fade) the offset steps through the 10 Hz DC blocker: a thump at 14 %
+  of the note's level (Drive 100), 27 % at maximum drive.
+- **Fix:** the curve's even part, (f(v) + f(-v)) / 2, has its lows under 40 Hz removed
+  (2nd-order Butterworth, base rate, lined up with the 2x path). The odd part, which
+  carries the fundamental, is untouched. The 10 Hz blocker is gone.
+  - Thump after a retrigger: 4 % at Drive 100 (was 14 %), 13 % at maximum (was 27 %).
+  - After a 50 ms release: 0 % up to Drive 255, 9 % at maximum (was 20 %).
+  - Aliasing unchanged (tools/dsp/dist_alias.c).
+- Sim phase 29 passes; the test build (0x1ae1d0) is flashed. Waiting for the user's listening
+  test. The full CI has not run on it yet.
+- The worst-case CPU measurement is paused. With both voices Warm at Drive 100 (before the
+  fix): avg 288 us, worst 401, no late Macro Osc renders.
+- **Still popped on Soft and Warm, slot 2 only (user, after the flash).** The real cause:
+  the 2x oversampling (76a4ac1) keeps 9 samples of memory, and the distortion runs before
+  the retrigger fade. At the restart, the new note's first 9 output samples were the old
+  note's last 9 at full level: a step from about 0 to 0.86 (Soft, Drive 100) on every
+  retrigger, in Soft, Warm and Fold. Voice 2 retriggers most (its trigger count is about
+  twice voice 1's).
+  - Fix: `dist_reset()` clears the distortion's memory (2x history, Warm's peaks and
+    high-pass, Crush's held values) when the voice restarts. Crush's settings are kept.
+    Offline: the new note's first samples are 0, as a clean start.
+  - Sim phase 29 passes; flashed (0x1ae240). Waiting for the user's listening test.
+- **Retrigger pops gone (user).** Then: a pop when switching the type (and on/off) or Keep Level.
+  Each took effect within one sample: the curve, the level and the 2x memory jumped.
+  - Fix (audio.c): a change of type, Keep Level or Snap crossfades from the old setting's
+    output to the new one's over 256 samples (6 ms). Both run for those blocks
+    (`dist_prev`); a restart cancels the fade.
+  - Offline, the largest step between neighbouring samples at a switch: Soft -> Warm 0.587 ->
+    0.040, Keep Level on 0.295 -> 0.039, Soft -> Off 0.474 -> 0.039 (the note's own: 0.040).
+  - Sim phase 29 passes; flashed (0x1ae480, IRAM 15.3 KB free). **The user: the pops are gone**
+    (switching types and Keep Level, and while playing). Not committed; full CI not run yet.

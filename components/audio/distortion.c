@@ -35,6 +35,11 @@ static inline __attribute__((always_inline)) float soft(float x)
 #define WARM_BIAS 0.6f
 #define WARM_FOLLOW 0.25f
 #define WARM_DECAY 0.9997f        // the peaks' fall: 75 ms
+// the even part's high-pass: 40 Hz, Butterworth (b2 = b0)
+#define WARM_HP_B0 9.9597828302e-01f
+#define WARM_HP_B1 -1.9919565660e+00f
+#define WARM_HP_A1 -1.9919403918e+00f
+#define WARM_HP_A2 9.9197274031e-01f
 static inline __attribute__((always_inline)) float warm(float x, float peak)
 {
     const float bias = WARM_BIAS + WARM_FOLLOW * peak;
@@ -98,6 +103,23 @@ IRAM_ATTR void dist_set(dist_t *d, int type, float step, bool keep_level, int bi
     }
 }
 
+// A new note (a restart after the fade): no history of the last one. The 2x filters hold the
+// last 9 samples before the fade (the fade comes after the distortion), at full level: they
+// came out first, a pop on every retrigger.
+IRAM_ATTR void dist_reset(dist_t *d)
+{
+    memset(d->env, 0, sizeof(d->env));
+    memset(d->hp1, 0, sizeof(d->hp1));
+    memset(d->hp2, 0, sizeof(d->hp2));
+    memset(d->xh, 0, sizeof(d->xh));
+    memset(d->eh, 0, sizeof(d->eh));
+    memset(d->held, 0, sizeof(d->held));
+    memset(d->xp, 0, sizeof(d->xp));
+    memset(d->next, 0, sizeof(d->next));
+    d->phase = 0.0f;                            // (Crush's settings kept: phase_inc, steps, hold_n)
+    d->count = 0;
+}
+
 // the halfband filter's taps on one side (the other side the same, the centre 0.5); a sixth,
 // 1.7e-6, left out
 static const float hb[DIST_HB_TAPS] = {2.944855513e-04f, -3.392053693e-03f, 1.832393499e-02f,
@@ -153,17 +175,29 @@ static inline __attribute__((always_inline)) void oversampled(dist_t *d, int ch,
             base[m] = soft(bias[m]);
         }
         d->env[ch] = env;
+        // The curve's even part, (f(v) + f(-v)) / 2, carries its even harmonics and an offset
+        // that follows the loudness: a note's end was a step through a 10 Hz DC blocker, a thump
+        // (a retrigger's 12 ms fade at Drive 100: 14 % of the note). Now only the even part's
+        // lows (its part under 40 Hz: e - HP(e), 2nd order) come out; the odd part, the
+        // fundamental, is kept whole: 4 %. Taken at the base rate from the input the
+        // oversampled path shapes (9 samples late, xh), so they line up.
+        float low[DIST_CHUNK];
+        {
+            float z1 = d->hp1[ch], z2 = d->hp2[ch];
+            for (int m = 0; m < n; m++) {
+                const float v = g * (m < DIST_HIST ? d->xh[ch][m] : x[m - DIST_HIST]);
+                const float e = 0.5f * (soft(v + bias[m]) + soft(bias[m] - v)) - base[m];
+                const float h = WARM_HP_B0 * e + z1;                       // HP, transposed form
+                z1 = WARM_HP_B1 * e - WARM_HP_A1 * h + z2;
+                z2 = WARM_HP_B0 * e - WARM_HP_A2 * h;
+                low[m] = e - h;
+            }
+            d->hp1[ch] = fabsf(z1) < 1e-15f ? 0.0f : z1;
+            d->hp2[ch] = fabsf(z2) < 1e-15f ? 0.0f : z2;
+        }
 #define WARM_SHAPE(v, m) (soft(g * (v) + bias[m]) - base[m])
         OVERSAMPLED(WARM_SHAPE);
-        float in = d->dc_in[ch], out = d->dc_out[ch];
-        for (int m = 0; m < n; m++) {       // its offset taken out: 10 Hz
-            const float y = x[m];
-            out = y - in + 0.9985f * out;
-            in = y;
-            x[m] = out;
-        }
-        d->dc_in[ch] = in;
-        d->dc_out[ch] = fabsf(out) < 1e-12f ? 0.0f : out;
+        for (int m = 0; m < n; m++) x[m] -= low[m];
         break;
     }
     }
