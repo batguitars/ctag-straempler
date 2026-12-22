@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_attr.h"
 #include "tft.h"
 #include "string_tools.h"
 #include "macro_osc.h"
@@ -1216,11 +1217,12 @@ void menuTFTPrintFilterValues(filter_data_t* data, int r){
 #define FG_LABELS 14                // the frequency labels' strip at the bottom
 #define FG_DB_TOP 24.0f
 #define FG_DB_RANGE 60.0f
-static int16_t fg_y[FG_W];          // the curve's top per column, -1: not drawn
+// the graph's arrays in PSRAM (EXT_RAM_BSS_ATTR): the internal RAM is short
+EXT_RAM_BSS_ATTR static int16_t fg_y[FG_W];   // the curve's top per column, -1: not drawn
 static int fg_dot = -1, fg_dot_y = 0;
 static bool fg_on_shown;
 
-static float fg_t[FG_W];            // each column's tan (vfilter_tan), worked out once
+EXT_RAM_BSS_ATTR static float fg_t[FG_W];     // each column's tan (vfilter_tan), worked out once
 static bool fg_t_done;
 
 static int fg_top(void){ return 3 + (TFT_getfontheight() + 3) * 6 + FG_TOP; }
@@ -1277,7 +1279,7 @@ void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all){
         for(int x = 0; x < FG_W; x++) fg_t[x] = vfilter_tan(fg_hz(x));
         fg_t_done = true;
     }
-    static float mag2[FG_W];
+    EXT_RAM_BSS_ATTR static float mag2[FG_W];
     vfilter_response_mag2(&p, fg_t, mag2, FG_W);
     const float y_per_db = (h - 1) / FG_DB_RANGE;
     for(int x = 0; x < FG_W; x++){

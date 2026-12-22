@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "tft.h"
@@ -48,7 +49,8 @@ typedef struct {
     unsigned scope_frames;      // frames drawn (the test harness)
 } pv_t;
 
-static pv_t pv[2] = {{.pos = -1}, {.pos = -1}};
+// in PSRAM: the internal RAM is short (the screen's code only; pos set to -1 in playViewInit)
+EXT_RAM_BSS_ATTR static pv_t pv[2];
 static SemaphoreHandle_t pv_lock;
 static TaskHandle_t pv_task_h;
 static QueueHandle_t pv_ui_queue;
@@ -158,6 +160,7 @@ static void pv_task(void *arg)
 void playViewInit(QueueHandle_t ui_queue)
 {
     pv_ui_queue = ui_queue;
+    pv[0].pos = pv[1].pos = -1;
     pv_lock = xSemaphoreCreateMutex();
     // below the UI (11) and the voices' readers (22): it reads a whole RAW once per sound
     xTaskCreatePinnedToCore(pv_task, "playview", 5120, NULL, 3, &pv_task_h, 0);

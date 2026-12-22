@@ -66,6 +66,9 @@ typedef struct { void *p[16]; } StaticEventGroup_t;
 #ifndef DRAM_ATTR
 #define DRAM_ATTR
 #endif
+#ifndef EXT_RAM_BSS_ATTR
+#define EXT_RAM_BSS_ATTR
+#endif
 #ifndef RTC_DATA_ATTR
 #define RTC_DATA_ATTR
 #endif
