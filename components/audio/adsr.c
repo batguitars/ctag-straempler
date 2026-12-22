@@ -46,6 +46,7 @@ IRAM_ATTR void update_eg_state(adsr_t* adsr, int ev)
     switch (ev)
     {
     case 1:
+        adsr->last_val = 0.0f;      // (a release before the attack's first sample: from 0)
         adsr->adsr_phase = 0;
         adsr->adsr_state = A;
         adsr->adsr_increment = ENV_LUT_SIZE / adsr->attack_time;

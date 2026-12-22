@@ -504,6 +504,154 @@ def tone_raw(hz, secs, amp=8000):
                     (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
 
 
+def game_best_phase(sim):
+    """The game's best score on the card, and who may send the module a POST (its own cards)."""
+    print("== 42: the easter egg's best score is kept on the card; POST requests from other web pages")
+    base = os.path.join(HERE, "ci-card")
+
+    def card(name, files):
+        d, img = os.path.join(OUT, "card-" + name), os.path.join(OUT, name + ".img")
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(base, d, ignore=shutil.ignore_patterns("README.md"))
+        for rel, text in files.items():
+            with open(os.path.join(d, rel), "w") as f:
+                f.write(text)
+        compare.make_card(sim, d, img)
+        return img
+
+    def best_on(img):
+        path = find(export(sim, img, "card-best"), "GAME.JSN")
+        return open(path).read() if path else None
+
+    to_game = f"wait:2000 tab:more idle fwd:2 idle press idle {GAME_ENTER} wait:300 state"
+    best = lambda r: [(x.get("game") or {}).get("best") for x in r.states()]
+
+    img = card("42-best", {"GAME.JSN": '{"best":10}'})
+    r = Run(sim, img, "42-best")
+    r.do(to_game)
+    check(best(r)[-1:] == [10], f"the card's best score is shown ({best(r)[-1:]})")
+    r.do("press:1700 wait:500 state")
+    check(best_on(img) == '{"best":10}', "a visit without a better score writes nothing")
+    r.do("tab:more idle press idle " + GAME_ENTER + " wait:300 trig:2 wait:1700 gate:2=on")
+    for _ in range(12):             # turning and firing until a rock is hit
+        r.do("fwd:9 wait:900 fwd:9 wait:900 state")
+        if (best(r)[-1] or 0) > 10:
+            break
+    r.do("gate:2=off state press:1700 wait:700 state")
+    now = best(r)[-2]
+    check((now or 0) > 10, f"a rock hit beats it ({now})")
+    # POST from a page: its own (Origin is the address it was loaded from), another one, none
+    host = f"127.0.0.1:{HTTP_PORT}"
+    slot, fs = "/api/slots?slot=9", "/api/freesound/download?id=x"      # (wrong on purpose: 400 when let through)
+    code = lambda path, origin: web("POST", path, b"", {"Origin": origin} if origin else None)[0]
+    for path in (slot, fs):
+        got = [code(path, o) for o in (None, "http://" + host, "http://example.com", "null", "http://" + host + ".example.com")]
+        check(got == [400, 400, 403, 403, 403], f"POST {path.split('?')[0]}: none, own page, three others: {got}")
+    r.finish()
+    text = best_on(img)
+    saved = json.loads(text or "{}").get("best", 0)     # (a last shot or a crash may score while the button is held)
+    check(saved >= (now or 0) > 10, f"left: the new one is on the card ({text}, {now} just before)")
+    r = Run(sim, img, "42-again", [to_game], no_wifi=True)
+    check(best(r)[-1:] == [saved], f"after a restart it is still there ({best(r)[-1:]})")
+    for name, files, want in (("42-bad", {"GAME.JSN": '{"best":"x'}, 0), ("42-huge", {"GAME.JSN": '{"best":1e30}'}, 0),
+                              ("42-cut", {"GAME.JSN.NEW": '{"best":77}'}, 77)):
+        r = Run(sim, card(name, files), name, [to_game], no_wifi=True)
+        check(best(r)[-1:] == [want], f"{name[3:]}: {want} ({best(r)[-1:]})")
+
+
+def note_phase(sim):
+    """How a sampler note begins and ends, sample by sample from the module's own recorder (its own card)."""
+    print("== 43: notes begin with their attack, a short trigger ends its note, a CV's Start goes with its route")
+    d, img = os.path.join(OUT, "card-43"), os.path.join(OUT, "43.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="PLAIN", bank="DEFAULT")
+    cfg["slots"][0].update(name="LEVEL", file="/USR/LEVEL.RAW")
+    with open(path, "w") as f:
+        json.dump(cfg, f)
+    for sub in ("USR", "BANKS"):
+        os.makedirs(os.path.join(d, sub), exist_ok=True)
+    with open(os.path.join(d, "USR", "LEVEL.RAW"), "wb") as f:      # a constant: what comes out is the envelope
+        f.write(struct.pack("<hh", 8000, 8000) * 88200)
+    voice = {"volume": "100", "adsr_attack": "10", "adsr_decay": "10", "adsr_sustain": "100", "adsr_release": "20"}
+    matrix = [{"amount": "0", "destination": "0"} for _ in range(8)]
+    routed = [dict(m) for m in matrix]
+    routed[2] = {"amount": "100", "destination": "14"}               # CV 3 to V1 Start
+    with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
+        json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [v, {}], "modMatrixParameters": m}} for n, v, m in
+                            (("PLAIN", voice, matrix), ("ROUTED", voice, routed), ("LONG", dict(voice, adsr_release="500"), matrix))]}, f)
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "43-notes", no_wifi=True)
+    last = lambda cmd: ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    voice1 = lambda st: (st.get("voices") or [{}])[0]
+    load = lambda n: last(f"tab:preset idle press idle press idle fwd:{n} idle press wait:1200 tab:main wait:300")
+    adsr = lambda st: (voice1(st).get("reader") or {}).get("adsr")
+
+    def recorded(cmd):
+        """the left channel of what the module plays during cmd"""
+        r.do("tab:rec idle press wait:400 " + cmd)
+        name = (last("press wait:1500").get("recorder") or {}).get("name")
+        r.do("tab:main idle")
+        p = find(export(sim, img, "card-43-out"), f"USR/{name}.RAW")
+        return struct.unpack(f"<{os.path.getsize(p) // 2}h", open(p, "rb").read())[::2] if p else ()
+
+    last("wait:1500 tab:rec idle fwd:1 press idle")
+    for _ in range(8):
+        if last("wait:50").get("recorder", {}).get("source") == "output":
+            break
+        r.do("fwd:1 wait:100")
+    r.do("press idle bwd:1 idle fwd:2 press idle")                   # Start: at once
+    for _ in range(4):
+        if last("wait:50").get("recorder", {}).get("start") == "press":
+            break
+        r.do("fwd:1 wait:100")
+    st = last("press idle bwd:2 idle tab:main idle").get("recorder", {})
+    check(st.get("source") == "output" and st.get("start") == "press", f"the recorder takes the output, at once ({st.get('source')}, {st.get('start')})")
+
+    def note_starts(x):
+        """per note: the first sample's step, the largest one, and the ms until it is at 95 %"""
+        out, i = [], 0
+        while i < len(x):
+            if x[i] > 8 and max(x[max(0, i - 40):i], default=0) <= 8:
+                part = x[i - 1 if i else 0:i + 1500]
+                top = next((k for k, v in enumerate(part) if v > 7600), None)
+                if top is not None:
+                    steps = [b - a for a, b in zip(part[:top], part[1:top + 1])]
+                    out.append((part[1], max(steps), round(top / 44.1, 1)))
+                i += 1500
+            i += 1
+        return out
+    starts = note_starts(recorded("gate:1=100 wait:150 gate:1=100 wait:150 gate:1=100 wait:200"))
+    check(len(starts) == 3 and all(a < 300 and b < 300 and 5 < ms < 12 for a, b, ms in starts),
+          f"attack 10 ms: each note rises from 0 (first step, largest step, ms: {starts})")
+    st = load(1)
+    moved = [voice1(last(f"cv:3={cv} wait:300")).get("start") for cv in (0, 2000)]
+    check(st.get("preset_now") == "ROUTED" and moved[0] == 0 and (moved[1] or 0) > 100000, f"a preset's route moves Start ({moved})")
+    starts = note_starts(recorded("cv:3=600 wait:200 gate:1=100 wait:150 cv:3=1200 wait:200 gate:1=100 wait:200"))
+    check(len(starts) == 2 and all(a < 300 and b < 300 and 5 < ms < 12 for a, b, ms in starts),
+          f"the same right after Start was moved, the sound a card read late ({starts})")
+    r.do("cv:3=2000 wait:300")
+    st = load(0)
+    check(st.get("preset_now") == "PLAIN" and voice1(st).get("start") == 0, f"the next preset has its own Start ({voice1(st).get('start')})")
+    matrix_set(r, 3, "Voice 1", "V1 Start", 100)
+    a = voice1(last("wait:300")).get("start")
+    matrix_set(r, 3, "None")
+    b = voice1(last("wait:300")).get("start")
+    check((a or 0) > 100000 and b == 0, f"and in the CV Matrix: with the route {a}, without it {b}")
+    r.do("cv:3=off")
+    # a pulse shorter than the fade of a retrigger, on a voice that sounds
+    load(2)
+    long = adsr(last("gate:1=200 wait:50"))
+    after = adsr(last("wait:800 gate:1=200 wait:50 gate:1=4 wait:1000"))
+    short = adsr(last("gate:1=3 wait:1000"))
+    check(long not in (0, None) and after == 0 and short == 0, f"a 4 ms trigger on a sounding voice: its note ends ({long}, {after}); from silence too ({short})")
+    x = recorded("gate:1=3 wait:300")
+    check(max(x, default=0) > 200, f"a 3 ms trigger is heard ({max(x, default=0)})")
+    r.finish()
+
+
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -3076,6 +3224,8 @@ def main():
     late_click_phase(sim)
     broken_card_phase(sim)
     mp3_phase(sim)
+    game_best_phase(sim)
+    note_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

@@ -97,6 +97,7 @@ void checkSDStructure(){
 
     // what a power cut during a save or an upload left behind
     recoverJSONFile("/sdcard/CONFIG.JSN");
+    recoverJSONFile("/sdcard/GAME.JSN");        // the easter egg's best score
     recoverDir("/sdcard/banks");
     recoverDir("/sdcard/usr");
     recoverDir("/sdcard/pool");

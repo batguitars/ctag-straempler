@@ -42,7 +42,8 @@ static void header(void)
 int main(int argc, char **argv)
 {
     static const char *const names[GS_COUNT] = {"fire", "small rock", "medium rock", "large rock", "ship",
-                                                "hyperspace", "extra ship", "low beat", "high beat"};
+                                                "hyperspace", "extra ship", "low beat", "high beat", "saucer hit",
+                                                "saucer shot"};
     if (argc > 1 && (wav = fopen(argv[1], "wb"))) header();
     const char *name = "start";
     gameSoundPlay(GS_SHIP);
@@ -59,7 +60,7 @@ int main(int argc, char **argv)
         run(0.1f, true);
         CHECK(peak < 1e-4f);            /* over */
         printf("%-12s peak %5.1f dBFS, largest step %.3f\n", name, 20 * log10f(p), j);
-        if (s == GS_HYPERSPACE || s >= GS_BEAT_LOW) CHECK(j < 0.06f);
+        if (s == GS_HYPERSPACE || s == GS_BEAT_LOW || s == GS_BEAT_HIGH) CHECK(j < 0.06f);
     }
     name = "low beat again";            /* started again while it sounds: no jump */
     gameSoundPlay(GS_BEAT_LOW);
@@ -72,6 +73,22 @@ int main(int argc, char **argv)
     run(1, true);
     printf("%-12s peak %5.1f dBFS\n", name, 20 * log10f(peak));
     CHECK(peak > 0.1f && peak < 0.9f);
+    gameSoundThrust(false);
+    run(0.5f, true);
+    for (int k = GS_LARGE_SAUCER; k <= GS_SMALL_SAUCER; k++) {      /* the siren: no clicks, ends */
+        name = k == GS_LARGE_SAUCER ? "large saucer" : "small saucer";
+        gameSoundSaucer(k);
+        run(1, true);
+        const float p = peak, j = jump;
+        gameSoundSaucer(GS_NO_SAUCER);
+        run(0.2f, true);
+        CHECK(p > 0.05f && p < 0.2f && j < 0.03f && jump < 0.03f);
+        run(0.1f, true);
+        CHECK(peak < 1e-4f);
+        printf("%-12s peak %5.1f dBFS, largest step %.3f\n", name, 20 * log10f(p), j);
+    }
+    gameSoundThrust(true);
+    gameSoundSaucer(GS_SMALL_SAUCER);
     name = "all at once";
     for (int s = 0; s < GS_COUNT; s++) gameSoundPlay(s);
     run(0.3f, true);

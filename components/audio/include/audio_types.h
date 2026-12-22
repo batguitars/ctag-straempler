@@ -133,6 +133,8 @@ typedef struct
     bool held_backward;
 } audio_b_t;
 
+#define TURN_TAIL 64            // frames a ping-pong turn is judged by
+
 typedef struct{
     void (*play_mode) (void*, void*, void*);
     bool is_playback_direction_forward;
@@ -141,6 +143,12 @@ typedef struct{
     float pitch_increment, phase;
     int32_t last_cummulated_sample;
     voice_play_state_t mode;
+    // ping-pong's turns (fill_buffer.c)
+    int turn_fade;              // frames a turn is rounded over at most; 0: not
+    int turn_at, turn_len;      // frames since the last turn, and its rounding's (at >= len: done)
+    float turn_w[2], turn_amp[2];   // left and right: the wave that rounds it, radians a frame and level
+    int16_t tail[TURN_TAIL][2]; // the last frames played before this buffer
+    int tail_n;                 // how many of them there are
 } voice_play_mode_t;
 
 typedef struct{

@@ -54,17 +54,17 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
     {
             
             //Scale fixed params appropriately
-            ui_params->volume = params->volume * 0.01;
+            ui_params->volume = params->volume * 0.01f;
             ui_params->is_pitch_cv_active = params->pitch_cv_active != PITCH_CV_OFF;
             ui_params->is_pitch_cv_quantized = params->pitch_cv_active != PITCH_CV_VOCT;
             ui_params->pitch = (int8_t)params->pitch;      // with Pitch CV: a transposition (12: none)
             if(!ui_params->is_pitch_cv_active){
                 ui_params->playback_speed = params->pitch;
                 voice->playback_engine.pitch_increment = pitch_lut_24[params->pitch];
-                ui_params->playback_speed = fabs(FixedToFloat_14(params->playback_speed));
+                ui_params->playback_speed = fabsf(FixedToFloat_14(params->playback_speed));
                 voice->playback_engine.pitch_increment *= ui_params->playback_speed;
             }
-            ui_params->delay_send = params->delay_send*0.01;
+            ui_params->delay_send = params->delay_send*0.01f;
 
             ui_params->attack_time = params->adsr.attack;
             ui_params->decay_time = params->adsr.decay;
@@ -73,8 +73,8 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
 
             voice->adsr.attack_time = params->adsr.attack * 44.1f;
             voice->adsr.decay_time = params->adsr.decay * 44.1f ;
-            voice->adsr.sustain_level = params->adsr.sustain * 0.01;
-            voice->adsr.release_time = params->adsr.release * 44.1;
+            voice->adsr.sustain_level = params->adsr.sustain * 0.01f;
+            voice->adsr.release_time = params->adsr.release * 44.1f;
             
             ui_params->dist_type = params->dist_type;
             ui_params->dist_step = params->dist_drive;

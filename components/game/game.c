@@ -13,6 +13,9 @@
 #include "esp_timer.h"
 #include "tft.h"
 #include "audio.h"
+#include "cJSON.h"
+#include "esp_log.h"
+#include "fileio.h"
 #include "display.h"
 #include "game_sound.h"
 #include "asteroids.h"
@@ -21,6 +24,10 @@
 #define FRAME_US 33333
 #define FAST_US 45000           /* encoder clicks closer than this turn FAST_STEPS as far */
 #define FAST_STEPS 3
+
+#define BEST_FILE "/sdcard/GAME.JSN"
+#define BEST_MAX 99999999
+#define SAVE_AFTER_S 1.2f       /* of "game over": the last shots, which still score, have ended */
 
 #define TILE 8
 #define TX (AST_W / TILE)
@@ -41,7 +48,9 @@ typedef struct {
 static game_t *game;            /* PSRAM; NULL: no game */
 static color_t *strip;          /* internal RAM: sent by DMA */
 static int now_frame;           /* the frame drawn next; the other one is on the screen */
-static int best;                /* kept until power-off */
+static int best;                /* the best score: on the card, and here if it cannot be written */
+static int best_on_card = -1;   /* -1: not read yet */
+static bool save_due;
 
 static int turn;                /* clicks since the last frame */
 static bool jump;
@@ -222,12 +231,14 @@ static void play_sounds(const asteroids_t *a)
     static const game_sound_t sound[AST_SND_COUNT] = {
         [AST_SND_FIRE] = GS_FIRE, [AST_SND_ROCK_SMALL] = GS_ROCK_SMALL, [AST_SND_ROCK_MEDIUM] = GS_ROCK_MEDIUM,
         [AST_SND_ROCK_LARGE] = GS_ROCK_LARGE, [AST_SND_SHIP] = GS_SHIP, [AST_SND_HYPERSPACE] = GS_HYPERSPACE,
-        [AST_SND_EXTRA_SHIP] = GS_EXTRA_SHIP, [AST_SND_BEAT_LOW] = GS_BEAT_LOW, [AST_SND_BEAT_HIGH] = GS_BEAT_HIGH};
+        [AST_SND_EXTRA_SHIP] = GS_EXTRA_SHIP, [AST_SND_BEAT_LOW] = GS_BEAT_LOW, [AST_SND_BEAT_HIGH] = GS_BEAT_HIGH,
+        [AST_SND_SAUCER] = GS_SAUCER, [AST_SND_SAUCER_FIRE] = GS_SAUCER_FIRE};
     for (int i = 0; i < AST_SND_COUNT; i++) {
         if (a->sounds[i] != sounds_seen[i]) gameSoundPlay(sound[i]);
         sounds_seen[i] = a->sounds[i];
     }
     gameSoundThrust(a->thrusting);
+    gameSoundSaucer(!a->saucer.used ? GS_NO_SAUCER : a->saucer.small ? GS_SMALL_SAUCER : GS_LARGE_SAUCER);
 }
 
 static void update_info(const asteroids_t *a)
@@ -239,6 +250,7 @@ static void update_info(const asteroids_t *a)
     info.best = a->best;
     info.ships = a->ships;
     info.rocks = asteroids_rock_count(a);
+    info.saucer = !a->saucer.used ? 0 : a->saucer.small ? 2 : 1;
     info.angle_deg = ((int)lroundf(a->angle * 57.29578f) + 360) % 360;
     info.x = (int)a->pos.x;
     info.y = (int)a->pos.y;
@@ -248,6 +260,27 @@ static void update_info(const asteroids_t *a)
 }
 
 /* ------------------------------------------------------------------ the game's run */
+
+static void load_best(void)
+{
+    if (best_on_card >= 0) return;
+    best_on_card = 0;
+    cJSON *j = fileExists(BEST_FILE) ? readJSONFileAsCJSON(BEST_FILE) : NULL;
+    const cJSON *b = cJSON_GetObjectItemCaseSensitive(j, "best");
+    if (cJSON_IsNumber(b) && b->valuedouble >= 0 && b->valuedouble <= BEST_MAX) best_on_card = b->valueint;
+    cJSON_Delete(j);
+    if (best_on_card > best) best = best_on_card;
+}
+
+/* when a game is over or left: not while playing, a write can take longer than a frame */
+static void save_best(void)
+{
+    char s[32];
+    if (best <= best_on_card) return;
+    snprintf(s, sizeof(s), "{\"best\":%d}", best);
+    if (writeJSONFile(BEST_FILE, s)) best_on_card = best;
+    else ESP_LOGE("GAME", "The best score was not saved");
+}
 
 bool gameActive(void) { return game != NULL; }
 
@@ -261,9 +294,10 @@ bool gameStart(void)
         strip = NULL;
         return false;
     }
+    load_best();
     asteroids_init(&g->ast, (uint32_t)esp_timer_get_time(), best);
     turn = 0;
-    jump = false;
+    jump = save_due = false;
     button_us = click_us = 0;
     now_frame = 0;
     n_frames = n_pixels = work_us = 0;
@@ -286,10 +320,12 @@ void gameStop(void)
     best = g->ast.best;
     game = NULL;
     gameSoundThrust(false);
+    gameSoundSaucer(GS_NO_SAUCER);
     audioGame(false);
     heap_caps_free(g);
     heap_caps_free(strip);
     strip = NULL;
+    save_best();
 }
 
 void gameTurn(int direction, uint32_t at_us)
@@ -335,6 +371,7 @@ bool gameFrame(void)
     /* the screensaver knows only the encoder: the triggers count here too */
     if (screensaverActive()) {              /* the game stands still; a trigger wakes the screen */
         gameSoundThrust(false);
+        gameSoundSaucer(GS_NO_SAUCER);
         if (pressed[0] || pressed[1]) screensaverStop();
         return true;
     }
@@ -343,6 +380,7 @@ bool gameFrame(void)
     in.thrust = held[0] || pressed[0];      /* (a press shorter than a frame, too) */
     in.fire = held[1];
     in.fire_presses = pressed[1];
+    const ast_state_t before = game->ast.state;
     asteroids_update(&game->ast, dt, &in);
     play_sounds(&game->ast);
 
@@ -351,6 +389,12 @@ bool gameFrame(void)
     draw_all(f, &game->ast);
     send_changes(f, old);
     now_frame = !now_frame;
+    if (game->ast.state == AST_OVER && before != AST_OVER) save_due = true;
+    if (save_due && (game->ast.state != AST_OVER || game->ast.time > SAVE_AFTER_S)) {
+        save_due = false;
+        best = game->ast.best;
+        save_best();
+    }
     update_info(&game->ast);
 
     const int64_t end = esp_timer_get_time();

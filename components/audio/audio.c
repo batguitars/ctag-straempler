@@ -69,7 +69,7 @@
 #define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
 // fill_FiFo moves to the next SD buffer at most once a block
 _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
-#define DELAY_MAX_LENGTH_MS 1500.0
+#define DELAY_MAX_LENGTH_MS 1500.0f
 // Using Q16 Unsigned Fixed Point Notation for ENV_LUT
 #define LUT_SCALE 16
 #define MUL_ENV(x, y) (((int)(x) * (y)) >> LUT_SCALE)
@@ -167,6 +167,9 @@ static volatile uint32_t reader_wakes[2], reader_switches[2], reader_stale[2], r
 static volatile uint8_t manip_stage;            // the file manipulation task: 0 waiting, 1 voice 0's first buffer, 2 voice 1's
 static QueueHandle_t ui_ev_queue = NULL;
 
+// a restart the reader has not taken up yet: its buffers hold the old sound
+static volatile bool restart_pending[2];
+
 // A voice's file reader (one task per voice, its index as the argument): reads the next
 // buffer when the one in use is empty, and the sound's start again on a restart. The
 // voice's buffers: audio_buffers[vid * 3] its first (the sound's start, ready for a
@@ -240,8 +243,10 @@ static void file_reader_task(void *pvParams)
             xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
             voice[vid].voice_buffer = &bufs[0];
             voice[vid].voice_buffer->rpos = 0;
-            bufs[1].len = 0;        // from before: not to be played if the first runs out early
+            // from before: not to be played, neither now nor if the first runs out early
+            bufs[0].len = bufs[1].len = 0;
             const bool cached = slice_first_buffer(vid);
+            restart_pending[vid] = false;
             xSemaphoreGive(buffer_mutex[vid]);
             reader_stage[vid] = RS_RT_JUMP;
             first_old = jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid], cached);
@@ -298,6 +303,7 @@ static inline void resetBufferToStart(int vid)
     }
 
     fifo_drop_samples(&voice_fifos[vid], voice_fifos[vid].size - voice_fifos[vid].free_slots);
+    restart_pending[vid] = true;
     xTaskNotify(file_reader_task_handle[vid], BIT_VOICE_RETRIG(vid), eSetBits);
 }
 
@@ -317,8 +323,18 @@ static void pitch_init(int vid)
 #endif
 }
 
+// A sampler note begins when its sound arrives: usually a block after the trigger, a card read
+// later after Start was moved. Until then the voice is silent and its envelope stands still
+// (it used to run on: the sound came in with a step, a tick at each note's start).
+static int note_wait[2] = {-1, -1};         // frames waited so far; -1: not waiting
+static int note_release[2] = {-1, -1};      // the gate went low before the note began: frames of the note until its release
+static int fade_release[2] = {-1, -1};      // the same, while the fade of a retrigger ran: for the note after it
+static int gate_frames[2];                  // since the gate went high
+#define NOTE_WAIT_MAX 4410                  // the card does not answer: the envelope runs on
+
 static inline void fill_FiFo(int vid)
 {
+    if (restart_pending[vid]) return;
 
     fifo_t *fifo = &voice_fifos[vid];
     int samples_to_write = fifo->free_slots; // evaluate how many samples need to be written to FiFo
@@ -477,7 +493,7 @@ IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
+            if (amount == 0.0f)
                 return ui_pan;
             src = i;
             break;
@@ -486,15 +502,15 @@ IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
 
     if (src >= 0 && src < 8)
     {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0;
+        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
         input_value += ui_pan;
         if (input_value >= amount)
         {
             return amount;
         }
-        if (input_value <= (-1.0 * amount))
+        if (input_value <= (-1.0f * amount))
         {
-            return (-1.0 * amount);
+            return (-1.0f * amount);
         }
         return input_value;
     }
@@ -514,7 +530,7 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0){
+            if (amount == 0.0f){
                 
                 if(ui_speed >= 0){
                     voice[vid].playback_engine.is_playback_direction_forward = 1;
@@ -533,8 +549,8 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
 
     if (src >= 0 && src < 8)
     {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0;
-        if (input_value < 0.0 && voice[vid].playback_engine.is_playback_direction_forward)
+        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
+        if (input_value < 0.0f && voice[vid].playback_engine.is_playback_direction_forward)
         {
             voice[vid].playback_engine.is_playback_direction_forward = 0;
             if (voice[vid].playback_engine.mode == PIPO)
@@ -543,7 +559,7 @@ static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
             }
             trigger_buffer_reload(vid, &file_manipulation_task_handle);
         }
-        else if (input_value >= 0.0 && !voice[vid].playback_engine.is_playback_direction_forward)
+        else if (input_value >= 0.0f && !voice[vid].playback_engine.is_playback_direction_forward)
         {
             voice[vid].playback_engine.is_playback_direction_forward = 1;
             voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
@@ -761,13 +777,30 @@ IRAM_ATTR static void matrix_cvs(uint16_t *ctrl, const uint16_t *cv)
         ctrl[i] = !matrix_inverted[i] ? cv[i] : cv[i] == 0 ? 4095 : cv[i] >= 4095 ? 0 : 4096 - cv[i];
 }
 
+// a CV no longer moves this: the voice's start and loop points are the settings again (each
+// block the CV moves them, the last position stayed)
+static void unroute_playmode(int dst)
+{
+    for (int vid = 0; vid < 2; vid++)
+    {
+        if (dst != mtx_dst(vid, MTX_V0_MODE_START) && dst != mtx_dst(vid, MTX_V0_MODE_LSTART) &&
+            dst != mtx_dst(vid, MTX_V0_MODE_LEND)) continue;
+        voice[vid].playback_engine.sample_start = ui_params[vid].sample_start;
+        voice[vid].playback_engine.loop_start = ui_params[vid].loop_start;
+        voice[vid].playback_engine.loop_end = ui_params[vid].loop_end;
+        trigger_buffer_reload(vid, &file_manipulation_task_handle);
+    }
+}
+
 IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
     //Fetch matrix events
     if (xQueueReceive(m_event_queue, m_ev, 0))
     {
         // ESP_LOGI("AUDIO", "Received matrix_event with Source: %d, Dst: %d, Amt: %d", m_ev->source, m_ev->changed_param, m_ev->amount);
+        const int dst_was = matrix[m_ev->source].dst;
         matrix[m_ev->source].dst = m_ev->changed_param;
+        if (dst_was != (int)m_ev->changed_param) unroute_playmode(dst_was);
         matrix[m_ev->source].amt = fabsf(m_ev->amount / 100.0f);
         matrix_inverted[m_ev->source] = m_ev->amount < 0;
     }
@@ -807,8 +840,8 @@ IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
-                return 1.0;
+            if (amount == 0.0f)
+                return 1.0f;
             src = i;
             break;
         }
@@ -910,7 +943,7 @@ IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ct
         if (matrix[i].dst == index)
         {
             amount = matrix[i].amt;
-            if (amount == 0.0)
+            if (amount == 0.0f)
                 return ui_send;
             src = i;
             break;
@@ -1048,10 +1081,10 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
         {
         case MTX_DELAY_TIME:
             isModulated = true;
-            cfg.msLength += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt * DELAY_MAX_LENGTH_MS;
-            if (cfg.msLength < 2.0)
+            cfg.msLength += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt * DELAY_MAX_LENGTH_MS;
+            if (cfg.msLength < 2.0f)
             {
-                cfg.msLength = 2.0;
+                cfg.msLength = 2.0f;
                 break;
             }
             if (cfg.msLength > DELAY_MAX_LENGTH_MS)
@@ -1059,36 +1092,36 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
             break;
         case MTX_DELAY_PAN:
             isModulated = true;
-            cfg.pan += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.pan < 0.0)
+            cfg.pan += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.pan < 0.0f)
             {
-                cfg.pan = 0.0;
+                cfg.pan = 0.0f;
                 break;
             }
-            if (cfg.pan > 1.0)
-                cfg.pan = 1.0;
+            if (cfg.pan > 1.0f)
+                cfg.pan = 1.0f;
             break;
         case MTX_DELAY_FB:
             isModulated = true;
-            cfg.feedback += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.feedback < 0.0)
+            cfg.feedback += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.feedback < 0.0f)
             {
-                cfg.feedback = 0.0;
+                cfg.feedback = 0.0f;
                 break;
             }
-            if (cfg.feedback > 1.1)
-                cfg.feedback = 1.1;
+            if (cfg.feedback > 1.1f)
+                cfg.feedback = 1.1f;
             break;
         case MTX_DELAY_VOL:
             isModulated = true;
-            cfg.volume += ((float)ctrlData[i] - 2048.0) * 0.00048828125f * matrix[i].amt;
-            if (cfg.volume < 0.0)
+            cfg.volume += ((float)ctrlData[i] - 2048.0f) * 0.00048828125f * matrix[i].amt;
+            if (cfg.volume < 0.0f)
             {
-                cfg.volume = 0.0;
+                cfg.volume = 0.0f;
                 break;
             }
-            if (cfg.volume > 1.1)
-                cfg.volume = 1.1;
+            if (cfg.volume > 1.1f)
+                cfg.volume = 1.1f;
             break;
         default:
             break;
@@ -1106,6 +1139,8 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
 // ---- the sampler: the voice's sound from its file on the card (the only engine so far)
 static void sampler_start(int vid)
 {
+    note_wait[vid] = 0;
+    note_release[vid] = -1;
     resetBufferToStart(vid);    // the reader reads the sound's start again
     pitch_init(vid);
 }
@@ -1120,6 +1155,17 @@ static IRAM_ATTR void sampler_render(int vid, float *left, float *right, int fra
 {
     const float speed = sampler_speed(vid, ctrl);
     voice_pitch_oct[vid] = speed > 0.0f ? fast_log2f(speed) : -10.0f;
+    if (note_wait[vid] >= 0)
+    {
+        if (voice_fifos[vid].free_slots == voice_fifos[vid].size && note_wait[vid] < NOTE_WAIT_MAX)
+        {
+            note_wait[vid] += frames;
+            memset(left, 0, frames * sizeof(float));
+            memset(right, 0, frames * sizeof(float));
+            return;
+        }
+        note_wait[vid] = -1;
+    }
     for (int i = 0; i < frames; i++)
         interpolate_buffer(vid, &left[i], &right[i], speed);
 }
@@ -1434,6 +1480,7 @@ static const voice_engine_t macro_engine_aux = {
 };
 
 static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
+static inline bool note_waits(int vid) { return voice_engine[vid] == &sampler_engine && note_wait[vid] >= 0; }
 static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == macro_start; }
 
 // Voice > Macro Osc: the voice's source and the Macro Osc's settings, from the menu's
@@ -1519,7 +1566,10 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             }
         {                                   // envelope and volume (mono: one channel up to the pan)
             float eg[BUF_SZ / 2];
-            adsr_block(&voice[vid].adsr, eg, n);
+            if (note_waits(vid)) memset(eg, 0, n * sizeof(float));
+            else adsr_block(&voice[vid].adsr, eg, n);
+            if (note_release[vid] >= 0 && !note_waits(vid) && (note_release[vid] -= n) < 0)
+                update_eg_state(&voice[vid].adsr, EV_TRG_UP);
             if (eng->mono)
                 for (int i = 0; i < n; i++) L[i] = L[i] * eg[i] * vol;
             else
@@ -1645,6 +1695,8 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             dist_reset(&dist[vid]);
             dist_xfade[vid] = 0;            // (a new note: nothing to fade from)
             update_eg_state(&voice[vid].adsr, 1);
+            note_release[vid] = fade_release[vid];
+            fade_release[vid] = -1;
             voice[vid].fade[0].state = LISTEN;
             voice[vid].fade[1].state = LISTEN;
             if (next < frames)    // the rest of the block from the new start
@@ -1827,8 +1879,11 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         // action
         if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)
             slice_pending[vid] = slice_choose(vid, ctrlData);
+        if (gate_frames[vid] < (1 << 30)) gate_frames[vid] += BUF_SZ / 2;
         if(event == EV_TRG_DOWN)
         {
+            gate_frames[vid] = 0;
+            note_release[vid] = fade_release[vid] = -1;
             if (voice[vid].adsr.adsr_state == OFF)
             {
                 voice_engine[vid]->start(vid);  // from the beginning
@@ -1839,6 +1894,15 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             {
                 process_fade_state(&voice[vid], 1);
             }
+        }
+        else if (event == EV_TRG_UP && voice[vid].fade[0].state == R)
+        {
+            // (a release now was the old note's: the new one never ended)
+            fade_release[vid] = gate_frames[vid];   // as long a note as the gate was
+        }
+        else if (event == EV_TRG_UP && note_waits(vid))
+        {
+            note_release[vid] = gate_frames[vid];
         }
         else
         {
@@ -2052,15 +2116,15 @@ static IRAM_ATTR void audio_task(void *pvParams)
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
             delayCfg.msLength = (float)effectData.delay.time;
-            delayCfg.feedback = effectData.delay.feedback * 0.01;
+            delayCfg.feedback = effectData.delay.feedback * 0.01f;
             delayCfg.pan = FixedToFloat_7(effectData.delay.pan);
-            delayCfg.volume = effectData.delay.volume * 0.01;
+            delayCfg.volume = effectData.delay.volume * 0.01f;
             delayCfg.mode = effectData.delay.mode;
             delay_set_params(&delay, delayCfg);
             // external in
-            extInCfg.volume = effectData.extInData.volume * 0.01;
+            extInCfg.volume = effectData.extInData.volume * 0.01f;
             extInCfg.pan = FixedToFloat_14(effectData.extInData.pan);
-            extInCfg.delay_send = effectData.extInData.delay_send * 0.01;
+            extInCfg.delay_send = effectData.extInData.delay_send * 0.01f;
             // reverb: Clouds' ranges (Time 0.35 to 0.98, low-pass 0.97 bright to 0.6 dark)
             if (effectData.reverb.is_active && !reverb_was_on) reverb_clear();   // no old tail
             reverb_was_on = effectData.reverb.is_active;
@@ -2296,11 +2360,11 @@ static void open_voice_file(int i, const char *filename)
     {
         float ui_sample_start = 0.0f, ui_loop_start = 0.0f, ui_loop_end = 1.0f;
 
-        // calculate percentage ui values
-        if(audio_files[i].fsize > 0){
-            ui_sample_start = voice[i].playback_engine.sample_start / (float) audio_files[i].fsize;
-            ui_loop_start = voice[i].playback_engine.loop_start / (float) audio_files[i].fsize;
-            ui_loop_end = voice[i].playback_engine.loop_end / (float) audio_files[i].fsize;
+        // calculate percentage ui values (the settings, not where a CV has them just now)
+        if(audio_files[i].fsize > 0 && ui_params[i].loop_end > 0){
+            ui_sample_start = ui_params[i].sample_start / (float) audio_files[i].fsize;
+            ui_loop_start = ui_params[i].loop_start / (float) audio_files[i].fsize;
+            ui_loop_end = ui_params[i].loop_end / (float) audio_files[i].fsize;
         }
         
 
@@ -2349,15 +2413,15 @@ static void open_voice_file(int i, const char *filename)
         //calculate new values for sample start, loop start, loop end
         uint32_t sample_start = (ui_sample_start * audio_files[i].fsize / 4);
         sample_start *= 4;
-        voice[i].playback_engine.sample_start = sample_start;
+        voice[i].playback_engine.sample_start = ui_params[i].sample_start = sample_start;
 
         uint32_t loop_start = (ui_loop_start * audio_files[i].fsize / 4);
         loop_start *= 4;
-        voice[i].playback_engine.loop_start = loop_start;
+        voice[i].playback_engine.loop_start = ui_params[i].loop_start = loop_start;
 
         uint32_t loop_end = (ui_loop_end * audio_files[i].fsize / 4);
         loop_end *= 4;
-        voice[i].playback_engine.loop_end = loop_end;
+        voice[i].playback_engine.loop_end = ui_params[i].loop_end = loop_end;
 
         slice_own_first_buffer(i);
         open_first_buf(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i]);

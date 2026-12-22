@@ -15,6 +15,7 @@
 #define AST_H 240
 #define AST_MAX_ROCKS 32        /* 8 large ones, each split into 4 small ones */
 #define AST_MAX_SHOTS 4
+#define AST_MAX_SAUCER_SHOTS 2
 #define AST_MAX_PARTICLES 32
 #define AST_SHAPES 4
 #define AST_SHAPE_POINTS 12
@@ -34,7 +35,7 @@ typedef enum { AST_TITLE, AST_LEVEL, AST_PLAY, AST_OVER } ast_state_t;
 typedef enum { AST_SMALL, AST_MEDIUM, AST_LARGE } ast_size_t;
 typedef enum { AST_SND_FIRE, AST_SND_ROCK_SMALL, AST_SND_ROCK_MEDIUM, AST_SND_ROCK_LARGE,
                AST_SND_SHIP, AST_SND_HYPERSPACE, AST_SND_EXTRA_SHIP, AST_SND_BEAT_LOW,
-               AST_SND_BEAT_HIGH, AST_SND_COUNT } ast_sound_t;
+               AST_SND_BEAT_HIGH, AST_SND_SAUCER, AST_SND_SAUCER_FIRE, AST_SND_COUNT } ast_sound_t;
 
 typedef struct {
     ast_vec_t pos, vel;
@@ -47,6 +48,13 @@ typedef struct {
     ast_vec_t pos, vel, dir;
     float left;                 /* seconds to live; 0: unused */
 } ast_shot_t;
+
+/* crosses the screen once, shooting: a large one anywhere, a small one at the ship */
+typedef struct {
+    ast_vec_t pos, vel;
+    float turn_wait, fire_wait;
+    bool used, small;
+} ast_saucer_t;
 
 typedef struct {
     ast_vec_t pos, vel, dir;
@@ -75,6 +83,9 @@ typedef struct {
     ast_vec_t shapes[AST_SHAPES][AST_SHAPE_POINTS];     /* radius 1 at most */
     ast_rock_t rocks[AST_MAX_ROCKS];
     ast_shot_t shots[AST_MAX_SHOTS];
+    ast_shot_t saucer_shots[AST_MAX_SAUCER_SHOTS];
+    ast_saucer_t saucer;
+    float saucer_wait;          /* seconds of play until the next one */
     ast_particle_t particles[AST_MAX_PARTICLES];
 } asteroids_t;
 

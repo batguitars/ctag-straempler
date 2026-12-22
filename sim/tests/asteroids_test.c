@@ -29,6 +29,7 @@ static void playing(uint32_t seed)
     memset(g.rocks, 0, sizeof(g.rocks));
     g.rocks[0] = (ast_rock_t){.pos = {20, 20}, .size = AST_LARGE, .used = true};
     g.safe = 0;
+    g.saucer_wait = 1e6f;       /* none, unless a test asks for one */
 }
 
 static ast_rock_t *put_rock(float x, float y, ast_size_t size)
@@ -175,6 +176,104 @@ static void test_levels(void)
     }
 }
 
+/* a saucer comes in on the next update; it flies from the left at the height y */
+static void put_saucer(uint32_t seed, int score, float y)
+{
+    playing(seed);
+    g.score = score;
+    g.next_extra = 1000000;
+    g.saucer_wait = 0;
+    asteroids_update(&g, DT, &NONE);
+    CHECK(g.saucer.used);
+    g.saucer.pos = (ast_vec_t){0, y};
+    g.saucer.vel = (ast_vec_t){fabsf(g.saucer.vel.x), 0};
+    g.saucer.turn_wait = 1e6f;
+}
+
+static void test_saucer(void)
+{
+    /* when: only in play, 15 to 25 s after the last one */
+    float first = 0;
+    playing(20);
+    asteroids_init(&g, 20, 0);
+    asteroids_update(&g, DT, &(asteroids_input_t){.fire_presses = 1});
+    for (; !g.saucer.used && first < 60; first += DT) {
+        g.safe = 1;
+        asteroids_update(&g, DT, &NONE);
+    }
+    CHECK(first > 16 && first < 27);
+
+    /* across the screen and gone, no score, and the next one waits */
+    put_saucer(21, 0, 30);
+    g.saucer.fire_wait = 1e6f;
+    CHECK(!g.saucer.small);
+    run(7, NONE);
+    CHECK(g.saucer.used);
+    run(1, NONE);
+    CHECK(!g.saucer.used && g.score == 0 && g.saucer_wait >= 13 && g.sounds[AST_SND_SAUCER] == 0);
+
+    /* shot: 200, the small one 1000 */
+    for (int small = 0; small < 2; small++) {
+        put_saucer(22, small ? 10000 : 0, 60);
+        CHECK(g.saucer.small == small);
+        g.saucer.fire_wait = 1e6f;
+        g.saucer.pos.x = 160;
+        g.saucer.vel.x = 0;
+        run(0.5f, (asteroids_input_t){.fire_presses = 1});
+        CHECK(!g.saucer.used && g.score == (small ? 11000 : 200) && g.best == g.score && g.sounds[AST_SND_SAUCER] == 1);
+    }
+
+    /* flown into: both are lost; not by a new ship */
+    put_saucer(23, 0, 120);
+    g.saucer.pos.x = 150;
+    g.safe = 0.3f;
+    asteroids_update(&g, DT, &NONE);
+    CHECK(g.alive && g.saucer.used);
+    g.safe = 0;
+    asteroids_update(&g, DT, &NONE);
+    CHECK(!g.alive && g.ships == 2 && !g.saucer.used && g.score == 200);
+
+    /* a small one's shots at a ship that stays: most hit, and more with a high score */
+    int hits[2] = {0, 0};
+    for (int high = 0; high < 2; high++)
+        for (uint32_t s = 1; s <= 400; s++) {
+            put_saucer(s * 31, 0, 60);
+            g.saucer.small = true;
+            g.score = high ? 20000 : 3000;
+            g.saucer.pos.x = 80;
+            g.saucer.vel.x = 0;
+            g.saucer.fire_wait = 0;
+            asteroids_update(&g, DT, &NONE);
+            CHECK(g.sounds[AST_SND_SAUCER_FIRE] == 1);
+            g.saucer.fire_wait = 1e6f;
+            run(1.2f, NONE);
+            hits[high] += !g.alive;
+        }
+    printf("small saucer: %d of 400 shots hit, %d with a high score\n", hits[0], hits[1]);
+    CHECK(hits[0] > 40 && hits[1] > 2 * hits[0] && hits[1] < 400);
+
+    /* its shots break rocks, for no score; the level does not end while it is there */
+    put_saucer(24, 0, 30);
+    g.saucer.fire_wait = 1e6f;
+    memset(g.rocks, 0, sizeof(g.rocks));
+    put_rock(160, 60, AST_SMALL);
+    g.saucer_shots[0] = (ast_shot_t){.pos = {160, 66}, .vel = {0, -150}, .left = 1};
+    asteroids_update(&g, DT, &NONE);
+    CHECK(asteroids_rock_count(&g) == 0 && g.score == 0 && g.saucer_shots[0].left == 0);
+    run(1, NONE);
+    CHECK(g.state == AST_PLAY && g.level == 1);
+    g.saucer.pos.x = AST_W + 20;
+    asteroids_update(&g, DT, &NONE);
+    CHECK(g.state == AST_LEVEL && g.level == 2);
+
+    /* gone with the last ship */
+    put_saucer(25, 0, 30);
+    g.ships = 1;
+    put_rock(160, 120, AST_SMALL);
+    asteroids_update(&g, DT, &NONE);
+    CHECK(g.state == AST_OVER && !g.saucer.used);
+}
+
 static int lines, bad_lines;
 static void line(void *ctx, float x0, float y0, float x1, float y1, int shade)
 {
@@ -189,17 +288,24 @@ static void line(void *ctx, float x0, float y0, float x1, float y1, int shade)
 static void test_random_games(void)
 {
     uint32_t r = 99;
+    int saucers = 0, saucers_hit = 0;
     int games = 0, top_level = 0, most_rocks = 0, most_lines = 0;
     asteroids_init(&g, 4711, 0);
     for (int i = 0; i < 2000000; i++) {
         r = r * 1664525u + 1013904223u;
         const uint32_t k = r >> 8;
         const ast_state_t before = g.state;
+        const bool had_saucer = g.saucer.used;
+        const uint32_t hit = g.sounds[AST_SND_SAUCER];
         asteroids_input_t in = {.turn = k % 7 == 0 ? (int)(k / 7 % 5) - 2 : 0, .thrust = k / 64 % 16 == 0,
                                 .fire = i / 200 % 2, .fire_presses = k / 1024 % 8 == 0,
                                 .hyperspace = k / 8192 % 500 == 0};
         asteroids_update(&g, (k / 4096 % 60) * 0.001f, &in);
         if (before == AST_PLAY && g.state == AST_OVER) games++;
+        saucers += g.saucer.used && !had_saucer;
+        saucers_hit += g.sounds[AST_SND_SAUCER] - hit;
+        CHECK(!g.saucer.used || (g.state == AST_PLAY && g.saucer.pos.x > -12 && g.saucer.pos.x < AST_W + 12
+                                 && g.saucer.pos.y > -12 && g.saucer.pos.y < AST_H + 12));
         if (g.level > top_level) top_level = g.level;
         const int n = asteroids_rock_count(&g);
         if (n > most_rocks) most_rocks = n;
@@ -211,7 +317,8 @@ static void test_random_games(void)
         if (lines > most_lines) most_lines = lines;
     }
     CHECK(bad_lines == 0);
-    CHECK(games > 10);
+    CHECK(games > 10 && saucers > 100 && saucers_hit > 5);
+    printf("random play: %d saucers, %d shot\n", saucers, saucers_hit);
     printf("random play: %d games, level %d reached, best %d, at most %d rocks and %d lines\n",
            games, top_level, g.best, most_rocks, most_lines);
 
@@ -246,6 +353,7 @@ int main(void)
     test_ships();
     test_hyperspace();
     test_levels();
+    test_saucer();
     test_random_games();
     printf("asteroids: %d checks, %d failed (state: %zu bytes)\n", checks, failed, sizeof(asteroids_t));
     return failed != 0;

@@ -1,5 +1,6 @@
 #include "fill_buffer.h"
 #include "esp_log.h"
+#include <math.h>
 
 // A voice's card read. One failed read (FR_DISK_ERR, ...) leaves FatFS's error flag set on
 // the file, so every later read of it failed too: the voice went silent until the module
@@ -103,6 +104,78 @@ void fill_buffer_one_shot(void* _playback_engine, void* _buffer, void* _file){
     buffer->len = n; // amount of bytes read from buffer
 }
 
+// Ping-pong turns round wherever the loop ends, mostly while the sound rises or falls: a corner
+// in the wave, heard as a tick (even at 18 of 32768 a step, in a pure tone). What the reversed
+// sound lacks to go on as it was going is a sine, for a sine: one that starts at 0 with the
+// slope that is missing. It is added after the turn and faded out within TURN_FADE frames (or
+// half the loop, if that is shorter). Its pitch is that of the sound before the turn, so it is
+// no louder than the sound; at a peak, where nothing is missing, it is nothing.
+#define TURN_FADE 128
+
+// the last frames of what a buffer plays: a turn may be the next one's first frame
+static void keep_tail(voice_play_mode_t *pe, const void *buf, uint32_t bytes)
+{
+    const int n = bytes / 4 < TURN_TAIL ? bytes / 4 : TURN_TAIL;
+    const int old = pe->tail_n < TURN_TAIL - n ? pe->tail_n : TURN_TAIL - n;
+    memmove(pe->tail, pe->tail + pe->tail_n - old, old * 4);
+    memcpy(pe->tail + old, (const uint8_t *)buf + (bytes / 4 - n) * 4, n * 4);
+    pe->tail_n = old + n;
+}
+
+// a turn, before frame at of buf
+static void turn_begins(voice_play_mode_t *pe, const int16_t (*buf)[2], int at, uint32_t loop_frames)
+{
+    const int n = at + pe->tail_n < TURN_TAIL ? at + pe->tail_n : TURN_TAIL;    // the frames to go by
+    pe->turn_at = pe->turn_len = 0;
+    if (n < 3 || loop_frames < 4) return;
+    for (int c = 0; c < 2; c++)
+    {
+        float steps = 0, bends = 0;
+        int last = 0, step = 0, before = 0;
+        for (int i = at - n; i < at; i++)
+        {
+            const int x = i >= 0 ? buf[i][c] : pe->tail[pe->tail_n + i][c];
+            const int d = x - last;
+            if (i > at - n) steps += (float)d * d;
+            if (i > at - n + 1) bends += (float)(d - step) * (d - step);
+            last = x;
+            before = step;
+            step = d;
+        }
+        // for a sine of w radians a frame bends / steps is (2 sin(w / 2))^2
+        float half = steps > 0 ? 0.5f * sqrtf(bends / steps) : 1.0f;
+        half = half > 1.0f ? 1.0f : half < 1.0f / TURN_FADE ? 1.0f / TURN_FADE : half;
+        pe->turn_w[c] = 2.0f * asinf(half);
+        // the step it would have made next, had it gone on
+        const float next = (2.0f - 4.0f * half * half) * step - before;
+        pe->turn_amp[c] = next / half;
+    }
+    pe->turn_len = loop_frames / 2 < (uint32_t)pe->turn_fade ? (int)(loop_frames / 2) : pe->turn_fade;
+}
+
+// the next n frames after it
+static void turn_round(voice_play_mode_t *pe, int16_t (*x)[2], int n)
+{
+    if (n > pe->turn_len - pe->turn_at) n = pe->turn_len - pe->turn_at;
+    if (n <= 0) return;
+    for (int c = 0; c < 2; c++)
+    {
+        const float w = pe->turn_w[c], turn = 2.0f * cosf(w);
+        float now = pe->turn_amp[c] * sinf(w * (pe->turn_at + 0.5f));
+        float before = pe->turn_amp[c] * sinf(w * (pe->turn_at - 0.5f));
+        for (int i = 0; i < n; i++)
+        {
+            const float t = (float)(pe->turn_at + i) / pe->turn_len;
+            const int y = x[i][c] + (int)lroundf(now * (1.0f - t * t * (3.0f - 2.0f * t)));
+            const float next = turn * now - before;
+            x[i][c] = y > INT16_MAX ? INT16_MAX : y < INT16_MIN ? INT16_MIN : y;
+            before = now;
+            now = next;
+        }
+    }
+    pe->turn_at += n;
+}
+
 // Where the sound starts, and how much of it the first buffer plays before the file goes on
 typedef struct { bool backward, loops; uint32_t at, len; } sound_start_t;
 
@@ -152,6 +225,8 @@ bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,a
     first_buffer->rpos = 0;
     first_buffer->len = len;
     file->fpos = s.backward ? s.at - len : s.at + len;
+    playback_engine->turn_at = playback_engine->turn_len = playback_engine->tail_n = 0;
+    keep_tail(playback_engine, first_buffer->buf, len);
     playback_engine->play_mode(playback_engine, second_buffer, file);
     xSemaphoreGive(*mutex);
     return !ready;
@@ -170,6 +245,8 @@ void open_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio
     buffer->rpos = 0;
     buffer->len = buffer->held < s.len ? buffer->held : s.len;
     file->fpos = s.backward ? s.at - buffer->len : s.at + buffer->len;
+    playback_engine->turn_at = playback_engine->turn_len = playback_engine->tail_n = 0;
+    keep_tail(playback_engine, buffer->buf, buffer->len);
 }
 
 
@@ -184,6 +261,8 @@ void init_play_mode(voice_play_mode_t* pm){
     pm->pitch_increment = 1.0f;
     pm->last_cummulated_sample = 0;
     pm->mode = SINGLE;
+    pm->turn_fade = TURN_FADE;
+    pm->turn_at = pm->turn_len = pm->tail_n = 0;
 }
 
 
@@ -208,7 +287,11 @@ static void fill_buffer_looped(voice_play_mode_t *pe, audio_b_t *buffer, audio_f
         // at an end (or outside the loop, behind it): the other end, or turn round
         if (fwd ? pos >= end : pos <= start)
         {
-            if (pipo) fwd = !fwd;
+            if (pipo)
+            {
+                fwd = !fwd;
+                turn_begins(pe, (const int16_t (*)[2])buf, done / 4, (end - start) / 4);
+            }
             pos = fwd ? start : end;
             if (from == UINT32_MAX) from = done;
         }
@@ -216,7 +299,8 @@ static void fill_buffer_looped(voice_play_mode_t *pe, audio_b_t *buffer, audio_f
         if (len > SD_BUF_SZ - done) len = SD_BUF_SZ - done;
         if (from != UINT32_MAX && done - from >= round)
         {
-            memcpy(buf + done, buf + done - round, len);
+            memcpy(buf + done, buf + done - round, len);    // (its turn rounded already)
+            if (pe->turn_at < pe->turn_len) pe->turn_at += len / 4;
         }
         else
         {
@@ -225,6 +309,7 @@ static void fill_buffer_looped(voice_play_mode_t *pe, audio_b_t *buffer, audio_f
             fb_read(file, buf + done, len, &n);
             if (n < len) break;                 // the card failed: what there is so far
             if (!fwd) reverseBuffer32(len / 4, (int32_t *)(buf + done));
+            if (pipo) turn_round(pe, (int16_t (*)[2])(buf + done), len / 4);
         }
         done += len;
         pos = fwd ? pos + len : pos - len;
@@ -232,6 +317,7 @@ static void fill_buffer_looped(voice_play_mode_t *pe, audio_b_t *buffer, audio_f
 
     file->fpos = pos;
     if (pipo) pe->is_pipo_playback_forward = fwd;
+    keep_tail(pe, buf, done);
     buffer->rpos = 0;
     buffer->len = done;
 }

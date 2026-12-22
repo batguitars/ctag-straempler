@@ -52,6 +52,7 @@ static void run_loop(const char *name, int pipo, int fwd, int start, int ls, int
     p.sample_start = start * 4;
     p.loop_start = ls * 4;
     p.loop_end = le * 4;
+    p.turn_fade = 0;            // (the order alone; the turns: run_turns)
     memset(&f, 0, sizeof(f));
     f.fsize = card_size;
     refill_first_buf(&p, &first, &f, &m);
@@ -96,6 +97,7 @@ static void run_moved(int mode, int fwd)
     p.play_mode = mode == LOOP ? fill_buffer_loop : mode == PIPO ? fill_buffer_pipo : fill_buffer_one_shot;
     p.is_playback_direction_forward = fwd;
     p.loop_end = card_size;
+    p.turn_fade = 0;
     refill_first_buf(&p, &first, &f, &m);
     p.sample_start = p.loop_start = 40000 * 4;
     p.loop_end = 45000 * 4;
@@ -117,6 +119,65 @@ static void run_moved(int mode, int fwd)
         check(f.fpos == pos, name, "loading the first buffer leaves the play position");
     }
     check(!at_once[0] && at_once[1], name, "the second trigger plays at once");
+}
+
+// Ping-pong's turns in a sine (left; right: another one): no corner, whatever the loop and
+// wherever a buffer ends; away from a turn the sound is untouched. fade 0: as it was
+static void run_turns(int start, int ls, int le, int fwd, float period)
+{
+    static uint8_t mem[2][SD_BUF_SZ];
+    static int16_t y[MAX_OUT / 4][2];
+    audio_f_t f;
+    SemaphoreHandle_t m = NULL;
+    int16_t (*card)[2] = (int16_t (*)[2])card_data;
+    char name[96], msg[200];
+    float worst[2] = {0, 0};
+    int turned = 0, touched = 0, loudest = 0;
+    snprintf(name, sizeof(name), "turns, loop %d to %d from %d %s, period %.0f", ls, le, start, fwd ? "forward" : "backward", period);
+    for (int i = 0; i < FRAMES; i++) {
+        card[i][0] = (int16_t)lrintf(9000 * sin(6.283185307179586 * i / period));
+        card[i][1] = (int16_t)lrintf(9000 * cos(6.283185307179586 * i / period));
+    }
+    for (int rounded = 0; rounded < 2; rounded++) {
+        audio_b_t first = {.buf = mem[0]}, buf = {.buf = mem[1]};
+        voice_play_mode_t p;
+        init_play_mode(&p);
+        if (!rounded) p.turn_fade = 0;
+        p.mode = PIPO;
+        p.play_mode = fill_buffer_pipo;
+        p.is_playback_direction_forward = p.is_pipo_playback_forward = fwd;
+        p.sample_start = start * 4;
+        p.loop_start = ls * 4;
+        p.loop_end = le * 4;
+        memset(&f, 0, sizeof(f));
+        f.fsize = card_size;
+        refill_first_buf(&p, &first, &f, &m);
+        jump_to_start(&p, &first, &buf, &f, &m, false);
+        memcpy(y, mem[0], first.len);
+        int n = first.len / 4;
+        while (n < 60000) {
+            memcpy(y + n, mem[1], buf.len);
+            n += buf.len / 4;
+            p.play_mode(&p, &buf, &f);
+        }
+        for (int i = 1; i < n - 1; i++)
+            for (int c = 0; c < 2; c++) {
+                const float d = fabsf((float)y[i + 1][c] - 2 * y[i][c] + y[i - 1][c]);
+                if (d > worst[rounded]) worst[rounded] = d;
+            }
+        if (!rounded) continue;
+        int since = 1 << 20;
+        for (int i = 1; i < n; i++) {
+            const int e = expected(1, fwd, start, ls, le, i);
+            for (int c = 0; c < 2; c++) if (abs(y[i][c]) > loudest) loudest = abs(y[i][c]);
+            if (e == expected(1, fwd, start, ls, le, i - 1)) { since = 0; turned++; }     // (the end's frame twice)
+            if (since++ >= 128 && (y[i][0] != card[e][0] || y[i][1] != card[e][1])) touched++;
+        }
+    }
+    const float bend = 9000 * powf(6.2831853f / period, 2);     // the sine's own sharpest
+    snprintf(msg, sizeof(msg), "%d turns, sharpest bend %.0f (not rounded %.0f, the sine's own %.0f), level %d of 9000, %d frames changed elsewhere",
+             turned, worst[1], worst[0], bend, loudest, touched);
+    check(turned > 0 && worst[1] < 3 * bend + 7 /* (whole numbers) */ && loudest < 9900 && touched == 0, name, msg);
 }
 
 static void run_envelope(float ms)
@@ -179,6 +240,18 @@ int main(void)
         }
     for (int mode = SINGLE; mode <= PIPO; mode++)
         for (int fwd = 0; fwd < 2; fwd++) run_moved(mode, fwd);
+    for (int fwd = 0; fwd < 2; fwd++) {
+        run_turns(0, 0, 22000, fwd, 100);
+        run_turns(3000, 10010, 31000, fwd, 100);
+        run_turns(5000, 5000, 5000 + SD_BUF_SZ / 4, fwd, 147);         // each turn between two buffers
+        run_turns(5000, 5000, 5001 + SD_BUF_SZ / 4, fwd, 147);         // one frame before
+        run_turns(5000, 5001, 5000 + SD_BUF_SZ / 4, fwd, 147);         // and after
+        run_turns(10010, 10010, 11010, fwd, 100);
+        for (int at = 0; at < 100; at += 5) run_turns(10000, 10000, 11000 + at, fwd, 100);     // anywhere in the wave
+        run_turns(10000, 10000, 21130, fwd, 800);       // low
+        run_turns(10000, 10000, 21003, fwd, 12);        // and high
+        run_turns(10010, 10010, 10310, fwd, 200);
+    }
     static const float ms[] = {1, 2, 5, 10, 12, 50, 500};
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) run_envelope(ms[i]);
     free(card_data);
