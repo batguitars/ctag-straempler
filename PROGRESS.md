@@ -373,7 +373,9 @@ header and a size field equal to the file's length.
   loops steady; every note began with a small tick, whatever the attack; a ping-pong loop ticked
   at each turn (told apart blind: the tones with corners at the turns ticked, the one without
   did not). Recorded on the module as well. Four faults, the last found in the code while
-  looking for the others. **Fixed on `game-extras`, not flashed yet:**
+  looking for the others. **Fixed (01cb76f), on the module
+  in 9cf777c, and heard again by the user on 2026-12-22 about 23:24: no tick at the note starts (1 and
+  5 ms attack), none at the ping-pong turns:**
   1. **A tick at the start of each note.** The envelope ran while the card was still being read,
      so the sound came in at full level. The note is now silent, and its envelope waits, until
      its sound is there (at most 100 ms); a gate that ended meanwhile keeps its length.
