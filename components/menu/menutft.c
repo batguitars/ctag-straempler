@@ -786,7 +786,8 @@ void menuTFTSelectPreset(int* activeSlot, cJSON* rootArray, int selected){
                 if(selected) _bg = TFT_CYAN;
             }
             if(cJSON_IsObject(element) && element != NULL){
-                bn = cJSON_GetObjectItemCaseSensitive(element, "presetName")->valuestring;
+                cJSON *pn = cJSON_GetObjectItemCaseSensitive(element, "presetName");
+                bn = cJSON_IsString(pn) ? pn->valuestring : "";
                 //if(i == *activeSlot)ESP_LOGI("menuTFT", "Presetname: %s", bn);
                 if(i == 0 || i == 10 || i == 20 || i == 30) y = 0;
                 
