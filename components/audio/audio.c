@@ -1354,7 +1354,7 @@ static IRAM_ATTR void macro_block(int vid, const uint16_t *ctrl)
     macro_update(vid, false);
 }
 
-static void macro_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+static IRAM_ATTR void macro_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     (void)right;
     (void)ctrl;
@@ -1364,7 +1364,7 @@ static void macro_render(int vid, float *left, float *right, int frames, const u
 }
 
 // Aux on: OUT on the left, AUX on the right (the chain in stereo, Pan balances them)
-static void macro_render_aux(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+static IRAM_ATTR void macro_render_aux(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     (void)ctrl;
     const int st = voice[vid].adsr.adsr_state;
@@ -1786,7 +1786,10 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
     }
 }
 
-static void audio_task(void *pvParams)
+// In IRAM: from flash, its per-block code (with the setup, modulation and parsing inlined
+// into it) waited on the flash cache whenever the Macro Osc on core 0 kept it busy, 100 us
+// and more in the slowest blocks
+static IRAM_ATTR void audio_task(void *pvParams)
 {
     // audio buffers
     int32_t out[BUF_SZ], in[BUF_SZ];

@@ -26,6 +26,7 @@
  *   recordings of the same sound line up whatever the delay before it. Hz: rising zero
  *   crossings per second, a rough pitch for simple sounds.
  */
+#include "esp_attr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +68,7 @@ void th_trig_stats(int vid, int *level, uint32_t *edges, uint32_t *short_pulses)
 }
 
 /* the input is inverted on the board: a high gate reads 0 */
-int th_trig_hook(int vid, int level)
+IRAM_ATTR int th_trig_hook(int vid, int level)
 {
     if (vid == 0 || vid == 1) {
         if (trig_level[vid] >= 0 && level != trig_level[vid]) {
@@ -85,7 +86,7 @@ int th_trig_hook(int vid, int level)
 
 static volatile uint16_t cv_seen[TH_CV_CHANNELS];     /* what the audio task used last */
 
-void th_cv_hook(uint16_t *ctrl)
+IRAM_ATTR void th_cv_hook(uint16_t *ctrl)
 {
     for (int ch = 0; ch < TH_CV_CHANNELS; ch++) {
         int v = cv_override[ch];
@@ -103,7 +104,7 @@ static size_t rec_frames;       /* length of the recording */
 static atomic_size_t rec_pos;   /* frames recorded; the audio task writes, rec_frames ends it */
 static atomic_bool recording;
 
-void th_audio_hook(const int32_t *out, int n_samples)
+IRAM_ATTR void th_audio_hook(const int32_t *out, int n_samples)
 {
     if (!recording) return;
     size_t pos = rec_pos, n = (size_t)n_samples / 2;
@@ -272,7 +273,7 @@ typedef struct {
 static in_stat_t in_st[2];
 static atomic_bool in_measuring;
 
-bool th_input_wanted(void) { return in_measuring; }
+IRAM_ATTR bool th_input_wanted(void) { return in_measuring; }
 
 void th_input_hook(const int32_t *in, int n_samples)
 {
@@ -327,7 +328,7 @@ static volatile float tone_inc[2], tone_amp;     /* phase step per sample (cycle
 static volatile bool tone_on;
 static float tone_ph[2];
 
-void th_tone_hook(int32_t *out, int n_samples)
+IRAM_ATTR void th_tone_hook(int32_t *out, int n_samples)
 {
     if (!tone_on) return;
     for (int i = 0; i < n_samples; i++) {

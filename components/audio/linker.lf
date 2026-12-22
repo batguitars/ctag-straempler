@@ -1,0 +1,12 @@
+# Called on every block by the audio task (in IRAM): from flash they waited on the cache
+# while the Macro Osc on the other core kept it busy. IDF puts _divsf3 in IRAM on the other
+# chips (newlib/src/system_libs.lf), not on the ESP32.
+[mapping:straempler_audio_libgcc]
+archive: libgcc.a
+entries:
+    _divsf3 (noflash)
+
+[mapping:straempler_audio_libm]
+archive: libm.a
+entries:
+    libm_a-sf_lround (noflash)

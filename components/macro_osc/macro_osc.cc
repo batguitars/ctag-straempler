@@ -1,5 +1,6 @@
 // Macro Osc: the voice engine around Plaits' Voice (third_party/plaits, MIT licence).
 
+#include "esp_attr.h"
 #include <new>
 #include <atomic>
 #include <cstring>
@@ -126,7 +127,7 @@ void note_slow(int vid, uint32_t wait_us, bool silent)
 #define NOTE_SILENT(vid, us) ((void)0)
 #endif
 
-void apply_params(MacroOsc *o, const macro_osc_params_t *p)
+IRAM_ATTR void apply_params(MacroOsc *o, const macro_osc_params_t *p)
 {
     int model = p->model;
     if (model < 0 || model >= MACRO_OSC_MODELS) model = MACRO_OSC_DEFAULT_MODEL;
@@ -242,7 +243,7 @@ extern "C" bool macro_osc_start_task(int core, int priority)
     return true;
 }
 
-extern "C" void macro_osc_set(int vid, const macro_osc_params_t *p)
+extern "C" IRAM_ATTR void macro_osc_set(int vid, const macro_osc_params_t *p)
 {
     MacroOsc *o = osc[vid];
     if (!o) return;
@@ -332,7 +333,7 @@ extern "C" bool macro_osc_render(int vid, float note, bool gate, float *out, flo
     return on_time;
 }
 
-extern "C" int macro_osc_late_run(int vid)
+extern "C" IRAM_ATTR int macro_osc_late_run(int vid)
 {
     return vid >= 0 && vid < 2 ? (int)async[vid].late_run : 0;
 }

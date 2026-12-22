@@ -1,3 +1,4 @@
+#include "esp_attr.h"
 #include "sdkconfig.h"
 #include "i2s_per.h"
 #include "freertos/FreeRTOS.h"
@@ -6,7 +7,7 @@
 #include "hal/i2s_ll.h"
 
 static QueueHandle_t i2s_events;
-QueueHandle_t i2sPerEvents(void) { return i2s_events; }
+IRAM_ATTR QueueHandle_t i2sPerEvents(void) { return i2s_events; }   // (the audio task, each block)
 
 void init_i2s(){
     static const i2s_config_t i2s_config = {

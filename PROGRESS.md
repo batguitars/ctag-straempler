@@ -1690,6 +1690,60 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     task, and the module stopped answering. Anything new in IRAM must be weighed.
   - The user: sounds the same, no pops. **Full CI (ci15, 2026-12-22): 432 ok, no failures.
     Committed.**
+- **Internal RAM: the module crash-looped at start-up (2026-12-22, fixed):**
+  - Found while measuring: `heap` gave 8.7 KB of internal RAM free and 368 bytes at the
+    lowest since start-up. Then, on a restart, mDNS could not allocate (`mdns_hostname_set`:
+    Cannot allocate memory) and aborted, 7 s after every start: a restart loop. Same
+    firmware as before; WiFi's start-up took a little more that time.
+  - Why so little: `SPIRAM_USE_CAPS_ALLOC` (plain malloc never uses PSRAM), every task
+    stack internal, 16 static WiFi TX buffers, and all statics in internal RAM.
+  - Fixed (sdkconfig.defaults, also set in `sdkconfig` and `build-test/sdkconfig`):
+    - `CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8` (16 before; more frames wait in PSRAM).
+    - `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`: IDF then puts WiFi's and lwIP's
+      statics in PSRAM (their own linker rules), about 15 KB, and ours marked
+      `EXT_RAM_BSS_ATTR`: the play view's state `pv` (5.2 KB) and the filter graph's
+      arrays (3.2 KB). The simulator defines the attribute empty.
+    - Not moved: the card files (`audio_files`, the recorder's FIL): the SD driver needs
+      internal RAM. Task stacks stay internal: on this chip (ESP32 v1.0, PSRAM workaround)
+      a stack in PSRAM is unsafe for anything calling ROM or WiFi code.
+  - Result: 47 KB free, 29.8 KB at the lowest (after the IRAM work below: 38.4 and 21.6).
+    WiFi connects, the web page loads (40 KB in 0.5 s), no restarts. Committed with the
+    full CI below (ci16).
+  - Checked: the play view (the user saw the waveform on the screen; the harness's
+    screenshot does not catch the live waveform) and the filter graph draw.
+- **The audio task in IRAM: the CPU spikes gone (2026-12-22):**
+  - The slowest blocks of the worst case had setup at 122-161 us (35 average), modulation
+    92-104 (16), parse 36-38 (13): code from the flash cache. `audio_task` (13.3 KB, with
+    the IRAM_ATTR helpers inlined into it, so they went to flash with it) was in flash, and
+    the Macro Osc on core 0 kept the cache busy. WiFi was not the cause (light settings:
+    the same peaks with WiFi off).
+  - Found by walking the audio task's call graph in the ELF for routines in flash.
+  - Changes:
+    - `audio_task`, `macro_render(_aux)` IRAM_ATTR.
+    - Called each block, now in IRAM: `stage_target` (vfilter), `delay_set_params_smooth`,
+      `update_eg_state`, `macro_osc_set` and its `apply_params`, `macro_osc_late_run`,
+      `i2sPerEvents`, the test harness's hooks (test builds); libgcc's `_divsf3` and
+      libm's `lroundf` by a linker fragment (`components/audio/linker.lf`; IDF does this
+      for `_divsf3` on the other chips, not the ESP32).
+    - Room: the display library (`components/tft`) compiled with IRAM_ATTR empty
+      (`idf5_compat.h`), except its drawing path, marked `TFT_IRAM` (pixel loops, DMA
+      send, window, select: about 5 KB). All of it in flash made drawing 40 % slower (the
+      UI shares core 0 and its cache with the Macro Osc). And the distortion's
+      `oversampled` one shared copy, not inlined into stereo and mono (7.5 KB to 2.2 KB).
+    - IRAM: 3.1 KB free (12.8 before).
+  - Result, the worst case (both heavy filters, Warm at Drive 100 on both, delay and reverb
+    with full sends): average 466 to **400 us**, worst block 727-792 to **508 us** of 725,
+    no block over the budget in 10 s (6 before; 87 this morning). Setup 21 us in the
+    slowest blocks.
+  - Drawing: 1.18-1.20 us a pixel (1.06 before, one run; 1.50 with all of it in flash).
+  - Left in flash, called only on changes: `dist_gain`/`powf`/`sqrtf` (a Drive change,
+    each block if a CV moves the Drive), `delay_set_params`, `roundf` (quantized Pitch CV
+    on a new note); IDF's `i2s_read`/`i2s_write`.
+  - The user: the screen feels fine. **Full CI (ci16, 2026-12-22): 432 ok, no failures.
+    Committed** (two commits: the internal RAM, then the IRAM).
+  - The display change is in the submodule `components/tft/ESP32_TFT_library` (the
+    user's fork, branch `straempler-16bit`): committed there too. **When pushing: push the
+    submodule's commit first**, or the main repository points at a commit GitHub lacks.
   - **To consider (later):**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;

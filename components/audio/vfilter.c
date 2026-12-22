@@ -73,7 +73,7 @@ void vfilter_reset(vfilter_t *f)
     f->s1[0][0] = f->s1[0][1] = SEED;
 }
 
-static void stage_target(vfilter_t *f, int s, float hz, float k)
+static IRAM_ATTR void stage_target(vfilter_t *f, int s, float hz, float k)
 {
     if (hz < VF_HZ_MIN) hz = VF_HZ_MIN;
     if (hz > 19000.0f) hz = 19000.0f;

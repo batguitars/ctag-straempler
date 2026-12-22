@@ -41,7 +41,7 @@ IRAM_ATTR void calculate_adsr_phase_increment(adsr_t* adsr){
     }
 }
 
-void update_eg_state(adsr_t* adsr, int ev)
+IRAM_ATTR void update_eg_state(adsr_t* adsr, int ev)
 {
     switch (ev)
     {

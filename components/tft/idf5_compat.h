@@ -17,3 +17,13 @@
 #define gpio_matrix_out(gpio, sig, out_inv, oen_inv) esp_rom_gpio_connect_out_signal((gpio), (sig), (out_inv), (oen_inv))
 #define gpio_matrix_in(gpio, sig, inv)               esp_rom_gpio_connect_in_signal((gpio), (sig), (inv))
 #define gpio_pad_select_gpio(gpio)                   esp_rom_gpio_pad_select_gpio(gpio)
+
+// The library's drawing code goes to flash, not IRAM: it runs in the UI's tasks (no
+// interrupt handlers: the SPI is polled), and the IRAM is better spent on the audio task,
+// whose per-block code otherwise waits on the flash cache while the Macro Osc keeps it busy
+// except the drawing path (TFT_IRAM below: the pixel loops, DMA sends, window and select),
+// which slowed by 40 % from flash: the UI shares core 0 and its cache with the Macro Osc
+#include "esp_attr.h"
+#undef IRAM_ATTR
+#define IRAM_ATTR
+#define TFT_IRAM __attribute__((section(".iram1.tft")))

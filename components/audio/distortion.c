@@ -190,7 +190,9 @@ static inline __attribute__((always_inline)) float hb_side(const float *p)
         memcpy(d->eh[ch], eb + n, sizeof(d->eh[ch]));                                          \
     } while (0)
 
-static inline __attribute__((always_inline)) void oversampled(dist_t *d, int ch, float *x, int n)
+// one copy, called by dist_block and dist_block_mono (inlined into both it took 7.5 KB of IRAM,
+// which the audio task needed); a call per 32 samples costs nothing measurable
+static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
 {
     const float g = d->gain, level = d->level;
     switch (d->type) {

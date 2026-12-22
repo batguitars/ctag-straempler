@@ -44,7 +44,7 @@ void delay_free(delay_t *delay){
     delay->buf = NULL;
 }
 
-void delay_set_params_smooth(delay_t *delay, delay_cfg_t cfg){
+IRAM_ATTR void delay_set_params_smooth(delay_t *delay, delay_cfg_t cfg){
     delay->msLength = cfg.msLength;
     delay->fTapOffset = 0.995f * delay->fTapOffset + 0.005f * (delay->msMaxLength - delay->msLength) * delay->sampleRate * 0.001f;
     delay->tapOffset = tap_offset(delay, delay->fTapOffset);

@@ -15,6 +15,7 @@
  * sound at normal pitch); one over about 40 ms risks a dropout. The file (/SDBENCH.TMP) is
  * deleted afterwards.
  */
+#include "esp_attr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +35,7 @@
 static atomic_uint reads, r_over_40;
 static atomic_llong rmax_us;
 
-int64_t th_now_us(void) { return esp_timer_get_time(); }
+IRAM_ATTR int64_t th_now_us(void) { return esp_timer_get_time(); }
 
 #ifdef STRAEMPLER_SIM
 #include <time.h>
@@ -49,7 +50,7 @@ uint32_t th_cycles(void)
 #include "esp_cpu.h"
 #include "sdkconfig.h"
 #define TH_CYCLES_PER_US ((unsigned)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ)
-uint32_t th_cycles(void) { return esp_cpu_get_cycle_count(); }
+IRAM_ATTR uint32_t th_cycles(void) { return esp_cpu_get_cycle_count(); }
 #endif
 
 void th_sd_read_hook(int64_t t0)
@@ -332,14 +333,14 @@ static uint32_t sb_cur[TH_P_N], sb_worst[TH_P_N];
 static int64_t sb_worst_us, sb_worst_at;
 static volatile bool sb_reset;
 
-void th_part_hook(int part, uint32_t t0)
+IRAM_ATTR void th_part_hook(int part, uint32_t t0)
 {
     const uint32_t c = (uint32_t)(th_cycles() - t0);
     atomic_fetch_add(&bt_part[part], (unsigned long long)c);
     sb_cur[part] += c;
 }
 
-void th_block_hook(int64_t t0)
+IRAM_ATTR void th_block_hook(int64_t t0)
 {
     int64_t d = esp_timer_get_time() - t0;
     if (sb_reset) { sb_reset = false; sb_worst_us = 0; }
