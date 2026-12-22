@@ -28,6 +28,7 @@ typedef struct {
     bool snap;
     float gain, level;          // before and after the curve
     float env[2];               // Warm: the signal's peaks, its curve shifts with them
+    float wb0[2], wbase0[2], wslope0[2];   // Warm: soft(bias) worked out at the bias wb0, its slope
     float hp1[2], hp2[2];       // Warm: the 40 Hz high-pass of its asymmetric part (state)
     // the oversampling: per channel, the last inputs and the curve's last doubled even samples
     float xh[2][DIST_HIST], eh[2][DIST_HIST];

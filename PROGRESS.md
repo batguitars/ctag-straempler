@@ -1649,11 +1649,47 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
         underruns or gaps (the output buffer absorbs them); no late Macro Osc renders. By
         part: Warm 160 (both voices), filters and output 70, reverb 43, setup 37, delay 33.
       - Warm (2x oversampling and the even part's high-pass, stereo) is the largest cost:
-        the first thing to optimise.
+        the first thing to optimise. **Done (2026-12-22), see below.**
       - Afterwards: distortion, delay and reverb turned off again; the filters left on
         for the user to try.
     - The user: no pops, encoder fine. **Full CI (ci14, 2026-12-22): 432 ok, no failures.
       Committed.**
+- **The distortion, faster (2026-12-22, not committed):**
+  - What it costs, found on the module with a temporary benchmark (`distbench`, not
+    kept): a dependent FPU multiply-add takes 4.8 cycles, four side by side no less each.
+    On the ESP32 only fewer float instructions help, not arranging them. Warm used about
+    118 per sample: its curve five times, the halfband filter twice, the high-pass.
+  - Changes (`distortion.c`):
+    - Warm's curve at the base rate, f(v), was worked out twice (the oversampled path's
+      odd samples and the even part): now once and shared. 5 curves a sample to 4.
+    - The reciprocal in the curve: the FPU's own first guess (RECIP0.S, 7.6e-3 measured)
+      and one third-order step (4.4e-7) in place of a straight line and three Newton steps.
+      More exact than before.
+    - The halfband's taps written out, coefficients as constants, two sums.
+    - Short passes (filter, curve, high-pass, filter): with 16 float registers the long
+      ones reloaded their constants on every sample.
+    - soft(bias), Warm's offset: worked out again only when the bias has moved 0.004,
+      followed along its slope in between (6e-6 at the most, its slow part taken out by
+      the high-pass), and 1 from a bias of 3 on (strong drives). State `wb0`, `wbase0`,
+      `wslope0` in `dist_t`, cleared by `dist_reset`.
+    - Tried and dropped (slower on the module): a shorter form of the curve, x (1/9 +
+      24 r), and one range check on x^2 (slower when most samples clip).
+  - Cycles per stereo block of 32 (the benchmark, best of 390): Warm at Drive 5 27198 to
+    19174 (-30 %), Warm at Drive 100 20054 to 15706 (-22 %), Soft 17482 to 13671 (-22 %),
+    Fold 16567 to 14357 (-13 %).
+  - Sound: offline against a double-precision reference of the old code, Warm is off by
+    the same as before (-83 to -88 dB, the high-pass's own rounding), Soft closer (-141
+    to -147 dB, was -115 to -123). The pop tests hold: a retrigger starts at 0, switching
+    fades as before. Sim phases 1, 6, 13-19 and 29 pass.
+  - **On the module, the worst case again** (both heavy filters, Warm at Drive 100 on
+    both, delay and reverb with full sends): the distortion 161 to 107 us, the average
+    520 to 466, the worst block 922 to 727-792 of 725; over the budget in 10 s: 87 blocks
+    to 6. No new underruns or gaps. Afterwards distortion, delay and reverb off again.
+  - A finding: the internal RAM is nearly full (about 10 KB of heap left). A benchmark
+    with a second copy of the distortion in IRAM left too little for the test harness's
+    task, and the module stopped answering. Anything new in IRAM must be weighed.
+  - The user: sounds the same, no pops. **Full CI (ci15, 2026-12-22): 432 ok, no failures.
+    Committed.**
   - **To consider (later):**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;

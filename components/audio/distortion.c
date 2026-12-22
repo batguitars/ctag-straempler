@@ -4,6 +4,9 @@
 #include <string.h>
 #include "esp_attr.h"
 #include "distortion.h"
+#if defined(__XTENSA__)
+#include "xtensa/config/core-isa.h"
+#endif
 
 float dist_gain(float step)
 {
@@ -14,18 +17,37 @@ float dist_gain(float step)
     return 20.0f * powf(5.0f, (step - 330.0f) / (DIST_DRIVE_MAX - 330.0f));
 }
 
+// 1 / d for d from 27 to 108, without a division (the ESP32's is a library call). On the
+// module: the FPU's own first guess (RECIP0.S, 7.6e-3 measured), then one third-order step,
+// r (1 + e + e^2) with e = 1 - d r (4.4e-7): one instruction fewer than two Newton steps, and
+// every float instruction counts here (about 3 cycles each, however they are arranged).
+// Elsewhere (the simulator) the division.
+static inline __attribute__((always_inline)) float recip(float d)
+{
+#if defined(__XTENSA__) && XCHAL_HAVE_FP_RECIP
+    float r;
+    __asm__("recip0.s %0, %1" : "=f"(r) : "f"(d));
+    const float e = 1.0f - d * r;
+    return r + r * (e + e * e);
+#else
+    return 1.0f / d;
+#endif
+}
+
 // close to tanh; reaches 1 at 3, where it has to stop (the formula goes on rising)
 static inline __attribute__((always_inline)) float soft(float x)
 {
     if (x >= 3.0f) return 1.0f;
     if (x <= -3.0f) return -1.0f;
-    const float x2 = x * x, d = 27.0f + 9.0f * x2;
-    // 1 / d (27 to 108) without a division (the ESP32's is a library call): the best straight
-    // line, then three Newton steps (22 %, 4.8 %, 0.23 %, 0.0005 %)
-    float r = 0.0361336947f - 0.000267656998f * d;
-    r *= 2.0f - d * r;
-    r *= 2.0f - d * r;
-    r *= 2.0f - d * r;
+    const float x2 = x * x;
+    return x * (27.0f + x2) * recip(27.0f + 9.0f * x2);
+}
+
+// the same for 0 <= x < 3, and its slope there: 9 (9 - x^2)^2 / (27 + 9 x^2)^2
+static inline __attribute__((always_inline)) float soft_slope(float x, float *slope)
+{
+    const float x2 = x * x, r = recip(27.0f + 9.0f * x2), q = (9.0f - x2) * r;
+    *slope = 9.0f * q * q;
     return x * (27.0f + x2) * r;
 }
 
@@ -35,6 +57,11 @@ static inline __attribute__((always_inline)) float soft(float x)
 #define WARM_BIAS 0.6f
 #define WARM_FOLLOW 0.25f
 #define WARM_DECAY 0.9997f        // the peaks' fall: 75 ms
+// soft(bias), taken off so that silence stays silence, is worked out again when the bias has
+// moved this far, and followed along its slope in between: off by 0.385 x 0.004^2 = 6e-6 at
+// the most (0.385: soft's largest curvature), and the even part's high-pass below takes its
+// slow part out again. From 3 on it is 1 (strong drives), at no cost.
+#define WARM_BASE_STEP 0.004f
 // the even part's high-pass: 40 Hz, Butterworth (b2 = b0)
 #define WARM_HP_B0 9.9597828302e-01f
 #define WARM_HP_B1 -1.9919565660e+00f
@@ -109,6 +136,9 @@ IRAM_ATTR void dist_set(dist_t *d, int type, float step, bool keep_level, int bi
 IRAM_ATTR void dist_reset(dist_t *d)
 {
     memset(d->env, 0, sizeof(d->env));
+    memset(d->wb0, 0, sizeof(d->wb0));          // (0: below any bias, worked out on the first)
+    memset(d->wbase0, 0, sizeof(d->wbase0));
+    memset(d->wslope0, 0, sizeof(d->wslope0));
     memset(d->hp1, 0, sizeof(d->hp1));
     memset(d->hp2, 0, sizeof(d->hp2));
     memset(d->xh, 0, sizeof(d->xh));
@@ -122,8 +152,21 @@ IRAM_ATTR void dist_reset(dist_t *d)
 
 // the halfband filter's taps on one side (the other side the same, the centre 0.5); a sixth,
 // 1.7e-6, left out
-static const float hb[DIST_HB_TAPS] = {2.944855513e-04f, -3.392053693e-03f, 1.832393499e-02f,
-                                       -6.881646113e-02f, 3.035918407e-01f};
+#define HB0 2.944855513e-04f
+#define HB1 -3.392053693e-03f
+#define HB2 1.832393499e-02f
+#define HB3 -6.881646113e-02f
+#define HB4 3.035918407e-01f
+_Static_assert(DIST_HB_TAPS == 5 && DIST_HIST == 9, "hb_side: written out for 5 taps");
+
+// the halfband's side taps at p (the newest) back to p[-9], written out: the coefficients as
+// constants and two sums side by side (a loop reloaded them and waited on one sum, tap by tap)
+static inline __attribute__((always_inline)) float hb_side(const float *p)
+{
+    const float a = HB0 * (p[0] + p[-9]) + HB2 * (p[-2] + p[-7]) + HB4 * (p[-4] + p[-5]);
+    const float b = HB1 * (p[-1] + p[-8]) + HB3 * (p[-3] + p[-6]);
+    return a + b;
+}
 
 #define DIST_CHUNK 32               // samples per pass (a voice's block)
 
@@ -137,18 +180,12 @@ static const float hb[DIST_HB_TAPS] = {2.944855513e-04f, -3.392053693e-03f, 1.83
         memcpy(xb, d->xh[ch], sizeof(d->xh[ch]));                                              \
         memcpy(xb + DIST_HIST, x, n * sizeof(float));                                          \
         memcpy(eb, d->eh[ch], sizeof(d->eh[ch]));                                              \
+        for (int m = 0; m < n; m++) eb[DIST_HIST + m] = 2.0f * hb_side(xb + DIST_HIST + m);    \
         for (int m = 0; m < n; m++) {                                                          \
-            const float *p = xb + DIST_HIST + m;                                               \
-            float up = 0.0f;                                                                   \
-            for (int j = 0; j < DIST_HB_TAPS; j++) up += hb[j] * (p[-j] + p[j - DIST_HIST]);   \
-            eb[DIST_HIST + m] = SHAPE(2.0f * up, m);                                           \
+            eb[DIST_HIST + m] = SHAPE(eb[DIST_HIST + m], m);                                   \
+            x[m] = 0.5f * SHAPE(xb[m], m);                                                     \
         }                                                                                      \
-        for (int m = 0; m < n; m++) {                                                          \
-            const float *e = eb + DIST_HIST + m;                                               \
-            float y = 0.5f * SHAPE(xb[m], m);                                                  \
-            for (int j = 0; j < DIST_HB_TAPS; j++) y += hb[j] * (e[-j] + e[j - DIST_HIST]);    \
-            x[m] = y;                                                                          \
-        }                                                                                      \
+        for (int m = 0; m < n; m++) x[m] += hb_side(eb + DIST_HIST + m);                       \
         memcpy(d->xh[ch], xb + n, sizeof(d->xh[ch]));                                          \
         memcpy(d->eh[ch], eb + n, sizeof(d->eh[ch]));                                          \
     } while (0)
@@ -168,37 +205,64 @@ static inline __attribute__((always_inline)) void oversampled(dist_t *d, int ch,
     default: {                      // Warm: its offset follows the signal's peaks, sample by sample
         float bias[DIST_CHUNK], base[DIST_CHUNK];
         float env = d->env[ch];
+        const float follow = WARM_FOLLOW * g;
+        float b0 = d->wb0[ch], base0 = d->wbase0[ch], slope0 = d->wslope0[ch];
         for (int m = 0; m < n; m++) {
             const float a = fabsf(x[m]), fall = env * WARM_DECAY;
             env = a > fall ? a : fall < 1e-6f ? 0.0f : fall;
-            bias[m] = WARM_BIAS + WARM_FOLLOW * g * env;
-            base[m] = soft(bias[m]);
+            const float b = WARM_BIAS + follow * env;
+            bias[m] = b;
+            if (b >= 3.0f) {
+                base[m] = 1.0f;
+                continue;
+            }
+            if (fabsf(b - b0) > WARM_BASE_STEP) {
+                b0 = b;
+                base0 = soft_slope(b, &slope0);
+            }
+            base[m] = base0 + slope0 * (b - b0);
         }
         d->env[ch] = env;
-        // The curve's even part, (f(v) + f(-v)) / 2, carries its even harmonics and an offset
-        // that follows the loudness: a note's end was a step through a 10 Hz DC blocker, a thump
+        d->wb0[ch] = b0;
+        d->wbase0[ch] = base0;
+        d->wslope0[ch] = slope0;
+        // as OVERSAMPLED, but the odd samples' curve, f(v) at the base rate, is shared with the
+        // even part, (f(v) + f(-v)) / 2: it carries the even harmonics and an offset that
+        // follows the loudness. A note's end was a step through a 10 Hz DC blocker, a thump
         // (a retrigger's 12 ms fade at Drive 100: 14 % of the note). Now only the even part's
         // lows (its part under 40 Hz: e - HP(e), 2nd order) come out; the odd part, the
-        // fundamental, is kept whole: 4 %. Taken at the base rate from the input the
-        // oversampled path shapes (9 samples late, xh), so they line up.
-        float low[DIST_CHUNK];
-        {
-            float z1 = d->hp1[ch], z2 = d->hp2[ch];
-            for (int m = 0; m < n; m++) {
-                const float v = g * (m < DIST_HIST ? d->xh[ch][m] : x[m - DIST_HIST]);
-                const float e = 0.5f * (soft(v + bias[m]) + soft(bias[m] - v)) - base[m];
-                const float h = WARM_HP_B0 * e + z1;                       // HP, transposed form
-                z1 = WARM_HP_B1 * e - WARM_HP_A1 * h + z2;
-                z2 = WARM_HP_B0 * e - WARM_HP_A2 * h;
-                low[m] = e - h;
-            }
-            d->hp1[ch] = fabsf(z1) < 1e-15f ? 0.0f : z1;
-            d->hp2[ch] = fabsf(z2) < 1e-15f ? 0.0f : z2;
+        // fundamental, is kept whole: 4 %. Taken from the input the oversampled path shapes
+        // (9 samples late, xb), so they line up.
+        float xb[DIST_HIST + DIST_CHUNK], eb[DIST_HIST + DIST_CHUNK];
+        memcpy(xb, d->xh[ch], sizeof(d->xh[ch]));
+        memcpy(xb + DIST_HIST, x, n * sizeof(float));
+        memcpy(eb, d->eh[ch], sizeof(d->eh[ch]));
+        // in short passes: the ESP32 has 16 float registers, one pass with the filters, the curve
+        // and the high-pass spilled and reloaded its constants on every sample
+        const float g2 = 2.0f * g;
+        for (int m = 0; m < n; m++) eb[DIST_HIST + m] = g2 * hb_side(xb + DIST_HIST + m) + bias[m];
+        float even[DIST_CHUNK];
+        for (int m = 0; m < n; m++) {
+            const float v = g * xb[m], b = bias[m], bs = base[m];
+            eb[DIST_HIST + m] = soft(eb[DIST_HIST + m]) - bs;
+            const float sp = soft(b + v);
+            even[m] = 0.5f * (sp + soft(b - v)) - bs;
+            x[m] = 0.5f * (sp - bs);
         }
-#define WARM_SHAPE(v, m) (soft(g * (v) + bias[m]) - base[m])
-        OVERSAMPLED(WARM_SHAPE);
-        for (int m = 0; m < n; m++) x[m] -= low[m];
-        break;
+        float z1 = d->hp1[ch], z2 = d->hp2[ch];
+        for (int m = 0; m < n; m++) {                           // the even part's lows out
+            const float e = even[m];
+            const float h = WARM_HP_B0 * e + z1;                // HP, transposed form
+            z1 = WARM_HP_B1 * e - WARM_HP_A1 * h + z2;
+            z2 = WARM_HP_B0 * e - WARM_HP_A2 * h;
+            x[m] -= e - h;
+        }
+        d->hp1[ch] = fabsf(z1) < 1e-15f ? 0.0f : z1;
+        d->hp2[ch] = fabsf(z2) < 1e-15f ? 0.0f : z2;
+        for (int m = 0; m < n; m++) x[m] = (x[m] + hb_side(eb + DIST_HIST + m)) * level;
+        memcpy(d->xh[ch], xb + n, sizeof(d->xh[ch]));
+        memcpy(d->eh[ch], eb + n, sizeof(d->eh[ch]));
+        return;
     }
     }
     if (level != 1.0f)
