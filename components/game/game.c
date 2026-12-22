@@ -14,6 +14,7 @@
 #include "tft.h"
 #include "audio.h"
 #include "display.h"
+#include "game_sound.h"
 #include "asteroids.h"
 #include "game.h"
 
@@ -47,6 +48,8 @@ static bool jump;
 static uint32_t click_us;
 static int64_t button_us, last_us, next_us;       /* button_us 0: not held */
 static uint32_t presses_seen[2];
+
+static uint32_t sounds_seen[AST_SND_COUNT];
 
 static int64_t second_us;
 static int n_frames, n_pixels, work_us;
@@ -214,6 +217,19 @@ static void clear_frame(frame_t *f)
             }
 }
 
+static void play_sounds(const asteroids_t *a)
+{
+    static const game_sound_t sound[AST_SND_COUNT] = {
+        [AST_SND_FIRE] = GS_FIRE, [AST_SND_ROCK_SMALL] = GS_ROCK_SMALL, [AST_SND_ROCK_MEDIUM] = GS_ROCK_MEDIUM,
+        [AST_SND_ROCK_LARGE] = GS_ROCK_LARGE, [AST_SND_SHIP] = GS_SHIP, [AST_SND_HYPERSPACE] = GS_HYPERSPACE,
+        [AST_SND_EXTRA_SHIP] = GS_EXTRA_SHIP, [AST_SND_BEAT_LOW] = GS_BEAT_LOW, [AST_SND_BEAT_HIGH] = GS_BEAT_HIGH};
+    for (int i = 0; i < AST_SND_COUNT; i++) {
+        if (a->sounds[i] != sounds_seen[i]) gameSoundPlay(sound[i]);
+        sounds_seen[i] = a->sounds[i];
+    }
+    gameSoundThrust(a->thrusting);
+}
+
 static void update_info(const asteroids_t *a)
 {
     static const char *const states[] = {"title", "level", "play", "over"};
@@ -257,6 +273,7 @@ bool gameStart(void)
     second_us = last_us = next_us = esp_timer_get_time();
     TFT_resetclipwin();
     TFT_fillScreen(TFT_BLACK);
+    memset(sounds_seen, 0, sizeof(sounds_seen));
     audioGame(true);
     game = g;
     return true;
@@ -268,6 +285,7 @@ void gameStop(void)
     game_t *g = game;
     best = g->ast.best;
     game = NULL;
+    gameSoundThrust(false);
     audioGame(false);
     heap_caps_free(g);
     heap_caps_free(strip);
@@ -316,6 +334,7 @@ bool gameFrame(void)
 
     /* the screensaver knows only the encoder: the triggers count here too */
     if (screensaverActive()) {              /* the game stands still; a trigger wakes the screen */
+        gameSoundThrust(false);
         if (pressed[0] || pressed[1]) screensaverStop();
         return true;
     }
@@ -325,6 +344,7 @@ bool gameFrame(void)
     in.fire = held[1];
     in.fire_presses = pressed[1];
     asteroids_update(&game->ast, dt, &in);
+    play_sounds(&game->ast);
 
     frame_t *f = &game->frame[now_frame], *old = &game->frame[!now_frame];
     clear_frame(f);

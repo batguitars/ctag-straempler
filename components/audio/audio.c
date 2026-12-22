@@ -30,6 +30,7 @@
 #include "testharness.h"
 #include "recorder.h"
 #include "preview.h"
+#include "game_sound.h"
 #include "wave.h"
 #include "cv_cal.h"
 #include "voice_engine.h"
@@ -1235,7 +1236,7 @@ IRAM_ATTR static void startup_gate(float *buf, int n_words)
 
 // The game (audioGame): the finished mix (voices, External In, Monitor, the editor's preview,
 // delay and reverb) fades out; then the voices are ended, so they take no time, and nothing
-// goes into the effects, whose tails die away unheard. At its end the mix fades in again.
+// goes into the effects, whose tails die away unheard; the game's sounds (game_sound.c) take the output. At its end the mix fades in again.
 static volatile bool game_wanted;       // the UI task's
 static bool game_on;                    // faded out: the voices are off
 static float game_gain = 1.0f;          // the mix's
@@ -1253,7 +1254,9 @@ static __attribute__((noinline)) void game_mix(float *buf, int n_words)
             buf[i] *= game_gain;
             buf[i + 1] *= game_gain;
         }
+        if (!game_wanted) game_sound_render(buf, n_words, false);    // (its sounds end)
         if (!game_wanted || game_gain > 0.0f) return;
+        game_sound_reset();
         for (int v = 0; v < 2; v++) {
             voice[v].adsr.adsr_state = OFF;
             voice[v].adsr.last_val = 0.0f;      // a button let go after the game: a release from 0
@@ -1262,6 +1265,7 @@ static __attribute__((noinline)) void game_mix(float *buf, int n_words)
         game_on = true;
     }
     memset(buf, 0, sizeof(float) * n_words);
+    game_sound_render(buf, n_words, true);
 }
 
 // where a hold-up is: the longest waits in i2s_read and i2s_write, and the longest time between

@@ -379,12 +379,17 @@ def raw_rate(d, sid):
     return json.load(open(p)).get("raw_rate") if p else None
 
 
+# 5 presses within 3 s, apart: the UI drops a press it gets to within 120 ms of the last
+# release (its debounce), which on a busy computer lost one of five quick ones
+GAME_ENTER = "press wait:120 press wait:120 press wait:120 press wait:120 press"
+
+
 def game_phase(sim, img):
     """The easter egg (components/game): in and out, its controls, the screen given back.
     Its rules have a unit test (sim/tests/asteroids_test.c)."""
     print("== 37: the easter egg: 5 presses on About; turn, thrust, fire, hyperspace; hold to leave")
     r = Run(sim, img, "37-game")
-    enter = "press press press press press wait:300 state"
+    enter = GAME_ENTER + " wait:300 state"
     r.do("wait:2500 tab:more idle fwd:2 idle press idle press press press press state")     # four presses
     r.do("wait:3100 press state")                               # the fifth too late
     r.do("wait:3100 " + enter)                                  # five: the title
@@ -418,7 +423,7 @@ def game_phase(sim, img):
 
 
 def game_mute_phase(sim):
-    """During the game nothing else sounds, and its buttons play no voice (audioGame)."""
+    """During the game only its own sounds are heard (none on its title), and its buttons play no voice (audioGame)."""
     print("== 38: the easter egg's sound: the voices, External In and reverb silent during it, back after it")
     img = os.path.join(OUT, "card-game.img")
     compare.make_card(sim, os.path.join(HERE, "ci-card"), img)      # its own card: the settings start as new
@@ -438,7 +443,7 @@ def game_mute_phase(sim):
     r.do("tab:main gate:1=on wait:100 gate:1=off gate:2=on wait:300 rec:300 audio state")
     r.do("gate:2=off tab:play idle fwd:2 press idle fwd:1 press idle press fwd:1 press idle")
     r.do("tab:main gate:2=on wait:300 rec:300 audio state")
-    r.do("tab:more idle fwd:2 idle press idle press press press press press wait:300 rec:300 audio state")
+    r.do(f"tab:more idle fwd:2 idle press idle {GAME_ENTER} wait:300 rec:300 audio state")
     r.do("gate:2=off trig:2 wait:100 rec:1500 gate:1=on fwd:3 trig:2 wait:100 trig:2 gate:2=on wait:600 audio state")
     r.do("press:1700 wait:300 rec:300 audio state")         # out, both buttons still held
     r.do("gate:1=off gate:2=off rec:300 audio state")       # let go
@@ -455,8 +460,8 @@ def game_mute_phase(sim):
     check(s[2]["menu_name"] == "game" and peak[2] == 0 and on[2] == [False, False],
           f"in it: digital silence, the voices ended (peak {peak[2]}, {on[2]})")
     g = s[3].get("game") or {}
-    check(g.get("state") in ("level", "play") and g.get("shots", 0) >= 2 and peak[3] == 0 and on[3] == [False, False],
-          f"thrust and fire play no voice ({g.get('shots')} shots, peak {peak[3]}, {on[3]})")
+    check(g.get("state") in ("level", "play") and g.get("shots", 0) >= 2 and 1000 < peak[3] < 32000 and on[3] == [False, False],
+          f"thrust and fire: the game's sounds, no voice ({g.get('shots')} shots, peak {peak[3]}, {on[3]})")
     check(s[4]["menu_name"] == "main" and peak[4] > 500 and on[4] == [False, False],
           f"after it: the input again, buttons still held start nothing (peak {peak[4]}, {on[4]})")
     check(on[5] == [False, False], f"letting them go starts nothing ({on[5]})")
