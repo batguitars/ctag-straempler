@@ -827,6 +827,10 @@ IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
 #define FILTER_GLIDE 0.21f          // per block (725 us): 1 - e^(-0.725 / 3)
 #define FILTER_CUTOFF_CV_OCT 5.0f   // Flt Cutoff at 100 %: +-5 octaves
 static vfilter_t vfilter[2];
+// Type or Slope changed: the old shape's output (vfilter_prev, its settings kept) faded into
+// the new one's over FILTER_XFADE samples; switched at once it popped
+static vfilter_t vfilter_prev[2];
+static int filter_shape_xf[2];
 static float filter_wet[2];
 static float filter_oct[2];         // the cutoff as now (log2 Hz)
 volatile float filter_live_hz[2];   // for the filter page's marker
@@ -876,6 +880,11 @@ IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
     filter_oct[vid] = jump ? oct : filter_oct[vid] + FILTER_GLIDE * (oct - filter_oct[vid]);
     p.hz = fast_exp2f(filter_oct[vid]);
     filter_live_hz[vid] = p.hz;
+    if (!jump && (p.type != vfilter[vid].type || p.slope24 != vfilter[vid].slope24))
+    {
+        vfilter_prev[vid] = vfilter[vid];
+        filter_shape_xf[vid] = FILTER_XFADE;
+    }
     vfilter_set(&vfilter[vid], &p, jump);
 }
 
@@ -1517,15 +1526,34 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             const bool filter_on = voice[vid].lowpass_filter->is_active;   // (Active, modulation.c)
             float wet = filter_wet[vid];
             float *const Rf = eng->mono ? NULL : R;
-            if (filter_on && wet >= 1.0f)        // on: as set
-                vfilter_process(&vfilter[vid], L, Rf, m);
-            else if (filter_on || wet > 0.0f)    // turned on or off: the filtered sound faded in or out
+            const bool shape_xf = filter_shape_xf[vid] > 0 && wet > 0.0f;
+            const bool fading = !(filter_on && wet >= 1.0f) && (filter_on || wet > 0.0f);
+            float dl[BUF_SZ / 2], dr[BUF_SZ / 2];
+            if (shape_xf || fading)          // the sound before the filter
             {
-                if (wet == 0.0f) vfilter_reset(&vfilter[vid]);   // (from off: no earlier sound in it)
-                float dl[BUF_SZ / 2], dr[BUF_SZ / 2];
                 memcpy(dl, L, m * sizeof(float));
                 if (Rf) memcpy(dr, R, m * sizeof(float));
+            }
+            if (fading && wet == 0.0f) vfilter_reset(&vfilter[vid]);   // (from off: no earlier sound)
+            if (filter_on || wet > 0.0f)
                 vfilter_process(&vfilter[vid], L, Rf, m);
+            if (shape_xf)                    // the old shape's output, faded into the new one's
+            {
+                float pl[BUF_SZ / 2], pr[BUF_SZ / 2];
+                memcpy(pl, dl, m * sizeof(float));
+                if (Rf) memcpy(pr, dr, m * sizeof(float));
+                vfilter_process(&vfilter_prev[vid], pl, Rf ? pr : NULL, m);
+                const int left = filter_shape_xf[vid];
+                for (int i = 0; i < m; i++)
+                {
+                    const float w = i < left ? (float)(left - i) * (1.0f / FILTER_XFADE) : 0.0f;
+                    L[i] += w * (pl[i] - L[i]);
+                    if (Rf) R[i] += w * (pr[i] - R[i]);
+                }
+                filter_shape_xf[vid] = left > m ? left - m : 0;
+            }
+            if (fading)                      // turned on or off: the filtered sound faded in or out
+            {
                 const float step = filter_on ? 1.0f / FILTER_XFADE : -1.0f / FILTER_XFADE;
                 for (int i = 0; i < m; i++)
                 {
@@ -1568,6 +1596,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         {
             eng->start(vid);    // from the beginning
             vfilter_reset(&vfilter[vid]);
+            filter_shape_xf[vid] = 0;       // (a new note: nothing to fade from)
             dist_reset(&dist[vid]);
             dist_xfade[vid] = 0;            // (a new note: nothing to fade from)
             update_eg_state(&voice[vid].adsr, 1);

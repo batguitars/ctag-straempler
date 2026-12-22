@@ -2002,6 +2002,7 @@ static int filter_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0;
     static int vid = 0;
     static int selected = 0;
+    static bool graph_due;      // the graph waits while more clicks are queued (turning fast)
     filter_data_t *const f = &data[vid].filter;
     const int sids[] = {SID_FILTER_ACTIVE, SID_FLT_TYPE, SID_BASE, SID_Q, filterShapeSid(f), SID_FLT_TRACK};
 
@@ -2036,11 +2037,16 @@ static int filter_def_handler(int it_id, int event, void* event_data){
             }else{
                 menuTFTPrintFilterValues(f, sids[menu_pos]);
             }
-            menuTFTFilterGraph(f, filter_live_hz[vid], false);
             xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
+            graph_due = true;
+            if(uxQueueMessagesWaiting(ui_ev_queue) == 0){
+                menuTFTFilterGraph(f, filter_live_hz[vid], false);
+                graph_due = false;
+            }
             break;
         case EV_TIMER_REPEATING_FAST:   // the dot: the cutoff as CVs and Track move it
             menuTFTFilterGraph(f, filter_live_hz[vid], false);
+            graph_due = false;
             break;
         case EV_SHORT_PRESS:
             selected = !selected;
@@ -2055,6 +2061,10 @@ static int filter_def_handler(int it_id, int event, void* event_data){
             return M_VOICE;
         default:
             break;
+    }
+    if(graph_due && event != EV_ENTERED_MENU && uxQueueMessagesWaiting(ui_ev_queue) == 0){
+        menuTFTFilterGraph(&data[vid].filter, filter_live_hz[vid], false);   // (caught up)
+        graph_due = false;
     }
 
     return 0;

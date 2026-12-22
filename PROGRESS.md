@@ -1630,7 +1630,30 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     - Firmware builds: 0x1b02a0, IRAM 12.8 KB free (2.5 KB used by the filter).
     - The user tried it in the simulator: "Looks good". **Full CI (ci13, 2026-12-22): 432 ok,
       no failures. Committed.**
-    - **To do:** flash, the user's listening test on the module, CPU per block there.
+    - Flashed (test build 0x1b0280, 2026-12-22); preset 8 loaded with the filter's defaults.
+    - **On the module (the user):** pops when changing Type, and the encoder slow on Morph and
+      Cutoff (the graph redrawn on every click). Fixed (2026-12-22, not committed):
+      - A Type or Slope change crossfades from the old shape's output over 256 samples
+        (`vfilter_prev`), and the second stage starts clean. Offline: the step at a switch
+        went from 0.46-0.60 to 0.02 (the sound's own).
+      - Graph: each column's tan worked out once, the response in one pass
+        (`vfilter_response_mag2`, fast log2, no log10 or sqrt), and columns drawn as
+        lines, not pixel by pixel. The graph waits while more clicks are queued.
+      - Sim phases 1, 6, 13-18 and 36 pass; flashed (0x1b0910).
+    - **CPU on the module (2026-12-22), both voices Macro Osc, gates on:**
+      - Filters off: 199 us average, 282 worst.
+      - Voice 1 Band-pass at Res 80 and voice 2 LP 24 dB at Res 80: 247 average, 461 worst.
+        About 24 us per voice.
+      - **Worst case:** add Warm at Drive 100 on both, and the delay and reverb on with full
+        sends: **520 average, 922 worst** of 725. 87 blocks over in 10 s, but no new
+        underruns or gaps (the output buffer absorbs them); no late Macro Osc renders. By
+        part: Warm 160 (both voices), filters and output 70, reverb 43, setup 37, delay 33.
+      - Warm (2x oversampling and the even part's high-pass, stereo) is the largest cost:
+        the first thing to optimise.
+      - Afterwards: distortion, delay and reverb turned off again; the filters left on
+        for the user to try.
+    - The user: no pops, encoder fine. **Full CI (ci14, 2026-12-22): 432 ok, no failures.
+      Committed.**
   - **To consider (later):**
     - a Type setting (Low-pass, High-pass, Band-pass, perhaps Notch), with Cutoff and Q,
       and the band's width in octaves;

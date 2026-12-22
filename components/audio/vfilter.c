@@ -125,7 +125,11 @@ IRAM_ATTR void vfilter_set(vfilter_t *f, const vfilter_params_t *p, bool jump)
         break;
     }
     }
-    if (p->type != f->type || p->slope24 != f->slope24) jump = true;   // (another shape: no glide)
+    if (p->type != f->type || p->slope24 != f->slope24) {   // another shape: no glide, and the
+        jump = true;                                         // second stage starts clean
+        memset(f->s1[1], 0, sizeof(f->s1[1]));
+        memset(f->s2[1], 0, sizeof(f->s2[1]));
+    }
     f->type = p->type;
     f->slope24 = p->slope24;
     if (jump || !f->primed) {
@@ -205,6 +209,60 @@ IRAM_ATTR void vfilter_process(vfilter_t *f, float *L, float *R, int n)
             if (fabsf(f->s1[s][c]) < 1e-20f) f->s1[s][c] = 0.0f;
             if (fabsf(f->s2[s][c]) < 1e-20f) f->s2[s][c] = 0.0f;
         }
+}
+
+float vfilter_tan(float hz)
+{
+    if (hz < VF_HZ_MIN) hz = VF_HZ_MIN;
+    if (hz > 19000.0f) hz = 19000.0f;
+    return vf_tan(hz * (1.0f / FS));
+}
+
+// |H|^2 of one stage at w (the frequency over the stage's own): num over 1 - w^2 + jkw
+static inline float stage_mag2(float w, float k, float num_re, float num_im)
+{
+    const float dr = 1.0f - w * w, di = k * w;
+    const float d2 = dr * dr + di * di;
+    return (num_re * num_re + num_im * num_im) / (d2 > 1e-12f ? d2 : 1e-12f);
+}
+
+void vfilter_response_mag2(const vfilter_params_t *p, const float *t, float *mag2, int n)
+{
+    const float k = vfilter_damping(p->res);
+    float wd = p->width < VF_WIDTH_MIN ? VF_WIDTH_MIN : p->width > VF_WIDTH_MAX ? VF_WIDTH_MAX : p->width;
+    const float half = fast_exp2f(0.5f * wd);
+    float g0, g1;           // the stages' own tan
+    switch (p->type) {
+    case VF_BP: g0 = vfilter_tan(p->hz / half); g1 = vfilter_tan(p->hz * half); break;
+    default: g0 = g1 = vfilter_tan(p->hz); break;
+    }
+    const float i0 = 1.0f / g0, i1 = 1.0f / g1;
+    const float r = fast_exp2f(wd), kn = (r - 1.0f) / sqrtf(r);
+    const float m = p->morph < 0.0f ? 0.0f : p->morph > 1.0f ? 1.0f : p->morph;
+    const float ma = m < 0.5f ? 1.0f - 2.0f * m : 0.0f, mb = m < 0.5f ? 2.0f * m : 2.0f - 2.0f * m,
+                mc = m < 0.5f ? 0.0f : 2.0f * m - 1.0f;
+    const float bp_gain = 1.0f + fast_exp2f(-2.0f * wd);
+    for (int j = 0; j < n; j++) {
+        const float w = t[j] * i0;
+        float h2;
+        switch (p->type) {
+        case VF_LP:
+        case VF_HP: {
+            const float nr = p->type == VF_HP ? -w * w : 1.0f;
+            h2 = stage_mag2(w, p->slope24 ? k * K_24_A : k, nr, 0.0f);
+            if (p->slope24) h2 *= stage_mag2(w, K_24_B, nr, 0.0f);
+            break;
+        }
+        case VF_BP: {
+            const float wl = t[j] * i1;
+            h2 = stage_mag2(w, k, -w * w, 0.0f) * stage_mag2(wl, k, 1.0f, 0.0f) * bp_gain * bp_gain;
+            break;
+        }
+        case VF_NOTCH: h2 = stage_mag2(w, kn, 1.0f - w * w, 0.0f); break;
+        default: h2 = stage_mag2(w, k, ma - mc * w * w, mb * w); break;
+        }
+        mag2[j] = h2;
+    }
 }
 
 // |H| of one stage at w (the frequency over the stage's own, prewarped): num over 1 - w^2 + jkw

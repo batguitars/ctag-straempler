@@ -40,5 +40,9 @@ void vfilter_set(vfilter_t *f, const vfilter_params_t *p, bool jump);
 void vfilter_process(vfilter_t *f, float *L, float *R, int n);
 // the response at hz, in dB (the graph), from the settings alone (the limiter left out)
 float vfilter_response_db(const vfilter_params_t *p, float hz);
+// the same for many frequencies at once, fast (the graph): t[i] = vfilter_tan(hz[i]) worked out
+// once; out: |H|^2 per point
+float vfilter_tan(float hz);
+void vfilter_response_mag2(const vfilter_params_t *p, const float *t, float *mag2, int n);
 // Resonance 0..1 to the SVF's damping (1/Q); below 0 at the top: it sings
 float vfilter_damping(float res);

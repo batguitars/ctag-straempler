@@ -50,6 +50,7 @@ static void menu_clear(color_t c){
 #include <math.h>
 #include "qrcodegen.h"
 #include "vfilter.h"
+#include "fast_math.h"
 
 //definitions for element highlighting and selection
 int _cur_row = 0, _cur_el = -1;
@@ -1219,6 +1220,9 @@ static int16_t fg_y[FG_W];          // the curve's top per column, -1: not drawn
 static int fg_dot = -1, fg_dot_y = 0;
 static bool fg_on_shown;
 
+static float fg_t[FG_W];            // each column's tan (vfilter_tan), worked out once
+static bool fg_t_done;
+
 static int fg_top(void){ return 3 + (TFT_getfontheight() + 3) * 6 + FG_TOP; }
 static int fg_height(void){ return _height - (TFT_getfontheight() + 9) - fg_top() - FG_LABELS; }
 static float fg_hz(int x){ return 20.0f * powf(1000.0f, (float)x / (FG_W - 1)); }
@@ -1231,20 +1235,19 @@ static void fg_grid_place(int h){
     for(int i = 0; i < 4; i++) fg_gy[i] = (int)((FG_DB_TOP - (12 - 12 * i)) / FG_DB_RANGE * (h - 1));
 }
 
-static bool fg_grid(int x, int y){      // a grid line's pixel
-    return x == fg_gx[0] || x == fg_gx[1] || x == fg_gx[2] ||
-           y == fg_gy[0] || y == fg_gy[1] || y == fg_gy[2] || y == fg_gy[3];
-}
+
 
 static void fg_column(int x, int y, int h, bool on){
     const color_t line = on ? (color_t){0, 220, 255} : (color_t){130, 130, 130};
     const color_t fill = on ? (color_t){0, 55, 75} : (color_t){45, 45, 45};
     const color_t grid = {60, 60, 60}, grid_in = on ? (color_t){20, 90, 110} : (color_t){70, 70, 70};
     const int top = fg_top();
-    if(y > 0) TFT_drawFastVLine(x, top, y, TFT_BLACK);
-    if(y < h) TFT_drawFastVLine(x, top + y, h - y, fill);
-    for(int yy = 0; yy < h; yy++)
-        if(fg_grid(x, yy)) TFT_drawPixel(x, top + yy, yy < y ? grid : grid_in, 1);
+    const bool gcol = x == fg_gx[0] || x == fg_gx[1] || x == fg_gx[2];   // a vertical grid line
+    if(y > 0) TFT_drawFastVLine(x, top, y, gcol ? grid : TFT_BLACK);
+    if(y < h) TFT_drawFastVLine(x, top + y, h - y, gcol ? grid_in : fill);
+    if(!gcol)
+        for(int i = 0; i < 4; i++)
+            if(fg_gy[i] >= 0 && fg_gy[i] < h) TFT_drawPixel(x, top + fg_gy[i], fg_gy[i] < y ? grid : grid_in, 1);
     if(y >= 0 && y < h) TFT_drawFastVLine(x, top + y, y + 2 <= h ? 2 : 1, line);
 }
 
@@ -1270,9 +1273,16 @@ void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all){
     const bool on = d->is_active;
     const bool recolour = all || on != fg_on_shown;
     fg_on_shown = on;
+    if(!fg_t_done){
+        for(int x = 0; x < FG_W; x++) fg_t[x] = vfilter_tan(fg_hz(x));
+        fg_t_done = true;
+    }
+    static float mag2[FG_W];
+    vfilter_response_mag2(&p, fg_t, mag2, FG_W);
+    const float y_per_db = (h - 1) / FG_DB_RANGE;
     for(int x = 0; x < FG_W; x++){
-        const float db = vfilter_response_db(&p, fg_hz(x));
-        int y = (int)lroundf((FG_DB_TOP - db) / FG_DB_RANGE * (h - 1));
+        const float db = 3.0103f * fast_log2f(mag2[x] > 1e-12f ? mag2[x] : 1e-12f);   // 10 log10
+        int y = (int)((FG_DB_TOP - db) * y_per_db + 0.5f);
         y = y < 0 ? 0 : y > h ? h : y;
         if(!recolour && y == fg_y[x]) continue;
         fg_column(x, y, h, on);
