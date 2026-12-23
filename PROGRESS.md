@@ -50,11 +50,20 @@ section.
     8 blocks, 102 in turns of 4, 348 in turns of 1 (Klatt; the PSRAM): the task has to render a voice 8 blocks
     at a time. So: no mode is to be disabled; those seven stop at speed 2 while both voices are WORM.
   - Next, if wanted: two voices in `worm_voice.c`; the top speed of 2 with its message; menu and presets.
-- **The module runs 04a52cc** (branch `worm-two`) since 2026-12-23, about 20:05. The user on 4058c0b: "sounds good", with
+- **The module runs be2a03c** (branch `worm-two`) since 2026-12-23, about 20:20; to be heard by the user. On 04a52cc: "The
+  click is still on voice 1 when you retrigger", at the start of the word, every time if soon after the first trigger,
+  whether voice 2 plays or not. Recorded in the simulator (`recsave:PATH`, new): 18 ms of ringing before the word: what the
+  last sound left in the core's filters (43 of 62 modes, up to 0.8 of full level; some said another word). Now
+  `worm_fresh` sets the core up anew at each phrase, and it starts at its resting level: a word struck again is as at
+  first (ctest `worm`; modes 28 and 35 hold their values at a trigger instead). The delay's and the reverb's sends fade at
+  a retrigger as the dry sound does (all voices; they were cut off dead; the tails go on, as the user wants).
+  In the simulator the voices had shared worm.c's state (the linker's pattern missed a library's file; the module was
+  right): `worm_two_init` now stops at a family without any. Phase 44 on 04a52cc's code: 30 ok; the full CI is still to run.
+- **Before it 04a52cc**, about 20:02. The user on 4058c0b: "sounds good", with
   an occasional pop at voice 1's start while voice 2 played (delay, reverb, distortion on). Measured there: audio blocks 267 us
   on average, 425 at the most; no late block meanwhile (two before, voice 2). Found by calculation: a phrase began at the
   level where the last was cut off (mode 1: over 0.32 of full level 1 time in 20). Now from silence, with a block's fade;
-  also no old sound between two triggers within 12 blocks. To be heard by the user.
+  also no old sound between two triggers within 12 blocks.
 - **Before it, 4058c0b** (both voices can be WORMs), flashed at the user's
   word before the CI had seen it: only the start and both voices as WORMs in QEMU, no crash. Before it 803816a.
   Two voices: 12 blocks ahead (8.7 ms from trigger to sound, one voice 5.8), turns of 4 or more; modes 12, 13,
