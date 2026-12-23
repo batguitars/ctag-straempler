@@ -23,12 +23,12 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
-- **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed, **not on the
-  module: ask first**). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
+- **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed; **on the module
+  since 23:46**, 81d2ab3, the user's yes). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
   the check (it counted 50 ms windows partly filled as full ones; the notes were 125.1 ms, as before the merge). It now adds up
   the windows' squared RMS: passed twice. IRAM: 2085 bytes free. An existing build folder needs `CONFIG_FATFS_FS_LOCK=10` in its sdkconfig.
-  After the flash, to look at: `heap` (about 10 KB more by calculation) and `tasks` after a web search, an upload and some
-  minutes on the Play screen (httpd 8 KB, playview 3.5 KB).
+  Internal heap 55.3 KB free 15 s after the start, 48.7 at the least (45.3 and 40.3 before). Stacks free then: httpd 7212,
+  playview 1240, esp_timer 1780. **To look at again (`tasks`) after a web search, an upload and some minutes on the Play screen.**
 - **`synth-engines`** (local, not pushed): the merge below, moved up at the user's yes, and since then the
   clock's correction and its jack in the CV Matrix (c5585b3). The full CI ran on c91e793, since then ctest
   and phases 24, 25, 35 and 51. `worm-voice` can be fast-forwarded to it. Before a push: the full CI and the QEMU boot test.
