@@ -153,7 +153,7 @@ void menuTFTPrintMainMenus(){
 // full: clear first (a new page); otherwise (once a second, for uptime, memory and signal)
 // only lines whose text changed are cleared and written again, so nothing flickers.
 #define ABOUT_LINES 12
-static char about_last[ABOUT_LINES][48];
+EXT_RAM_BSS_ATTR static char about_last[ABOUT_LINES][48];
 static int about_idx, about_count;  // lines drawn now, and in the last drawing
 
 static void about_line(const char *fmt, ...)
@@ -857,7 +857,7 @@ typedef struct {
     int k;                          // the characters left out at the start
     int64_t next;
 } scroller_t;
-static scroller_t scrollers[SCROLLERS];
+EXT_RAM_BSS_ATTR static scroller_t scrollers[SCROLLERS];
 
 // prints text from character k on, cut to the box (no ".."), the box cleared first
 static void scroll_draw(scroller_t *s){

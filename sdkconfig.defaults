@@ -30,6 +30,9 @@ CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 # statics marked EXT_RAM_BSS_ATTR (the screen's buffers) go to PSRAM
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_FATFS_LFN_HEAP=y
+# FatFs's largest sector is this one's (wear levelling, not used here): with 4096 each open file
+# and its cache took 3.5 KB more internal RAM; SD cards have 512-byte sectors
+CONFIG_WL_SECTOR_SIZE_512=y
 CONFIG_FATFS_FS_LOCK=5
 CONFIG_FATFS_USE_FASTSEEK=y
 CONFIG_LOG_COLORS=y

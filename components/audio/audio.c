@@ -799,7 +799,7 @@ static void unroute_playmode(int dst)
 IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
     //Fetch matrix events
-    if (xQueueReceive(m_event_queue, m_ev, 0))
+    if (queue_poll(m_event_queue, m_ev))
     {
         // ESP_LOGI("AUDIO", "Received matrix_event with Source: %d, Dst: %d, Amt: %d", m_ev->source, m_ev->changed_param, m_ev->amount);
         const int dst_was = matrix[m_ev->source].dst;
@@ -2007,7 +2007,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 {
     // audio buffers
     int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], fx_buf[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
+    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
     size_t nb;
     // control data
     uint16_t cvData[8] = {0};   // as read
@@ -2067,14 +2067,10 @@ static IRAM_ATTR void audio_task(void *pvParams)
     for (;;)
     {
         // get control data
-        xQueueReceive(control_queue, &cvData, 0);
+        queue_poll(control_queue, &cvData);
         TH_CV(cvData);     // test builds: CV values set by the test harness
         cv_take(cvData);
         matrix_cvs(ctrlData, cvData);
-
-        // init buf
-        memset(out, 0, 64 * 2);
-        memset(fx_buf, 0, sizeof(float) * BUF_SZ);
 
         // read the codec input if External In or the recorder needs it
         bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
@@ -2200,7 +2196,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         }
 
         // update effect parameters
-        if (xQueueReceive(effect_parameter_queue, &effectData, 0))
+        if (queue_poll(effect_parameter_queue, &effectData))
         {
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);

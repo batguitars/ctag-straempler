@@ -132,7 +132,7 @@ static void reconnect_timer_cb(void *arg)
  * task collects what was found. */
 #define SCAN_MAX 24
 #define SCAN_TIMEOUT_US (15 * 1000 * 1000)
-static wifi_network_t scan_found[SCAN_MAX];
+EXT_RAM_BSS_ATTR static wifi_network_t scan_found[SCAN_MAX];
 static volatile int scan_count;         // -1: not yet, -2: failed
 static bool scan_running;               // the driver took the start
 static int64_t scan_since;

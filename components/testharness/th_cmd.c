@@ -382,7 +382,7 @@ int th_exec(const char *cmd, const char *val)
         // every task's state, priority, core and stack left, then every task's backtrace
         // (a frozen screen: where its task waits or spins)
 #if !defined(STRAEMPLER_SIM) && CONFIG_FREERTOS_USE_TRACE_FACILITY
-        static TaskStatus_t st[40];
+        EXT_RAM_BSS_ATTR static TaskStatus_t st[40];
         UBaseType_t n = uxTaskGetSystemState(st, 40, NULL);
         static const char *const states[] = {"running", "ready", "blocked", "suspended", "deleted", "invalid"};
         for (UBaseType_t i = 0; i < n; i++) {

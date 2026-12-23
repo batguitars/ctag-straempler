@@ -10,6 +10,14 @@
 #include "fill_buffer.h"
 #include "esp_log.h"
 
+// A queue read once a block by the audio task: nearly always empty, and an empty
+// xQueueReceive costs a lock (0.6 us each, eight a block). The count alone is one read; a
+// message that arrives just after it waits for the next block.
+static inline bool queue_poll(QueueHandle_t q, void *item)
+{
+    return uxQueueMessagesWaitingFromISR(q) && xQueueReceive(q, item, 0) == pdTRUE;
+}
+
 /**
  * @brief initializes the given ui parameter struct
  * 

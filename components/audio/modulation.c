@@ -36,7 +36,7 @@ void init_ui_params(ui_param_holder_t* params){
 IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
     bool dir;
 
-    if(xQueueReceive(*queue, &dir, 0)){
+    if(queue_poll(*queue, &dir)){
         
         if(dir != voice->playback_engine.is_playback_direction_forward)
         {
@@ -50,7 +50,7 @@ IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_han
 
 
 IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
-    if(!xQueueReceive(*queue ,params, 0)) return false;
+    if(!queue_poll(*queue, params)) return false;
     {
             
             //Scale fixed params appropriately
@@ -100,7 +100,7 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
 
 IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
     
-    if(xQueueReceive(*queue, play_state_data, 0))
+    if(queue_poll(*queue, play_state_data))
     {
         
         uint32_t length = file->fsize;

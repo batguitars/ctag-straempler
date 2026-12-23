@@ -70,6 +70,9 @@ void th_trig_stats(int vid, int *level, uint32_t *edges, uint32_t *short_pulses)
 /* the input is inverted on the board: a high gate reads 0 */
 IRAM_ATTR int th_trig_hook(int vid, int level)
 {
+#if CONFIG_STRAEMPLER_QEMU
+    level = 1;      // QEMU's pins read 0, a trigger held from the start: open, so that gate: plays a voice
+#endif
     if (vid == 0 || vid == 1) {
         if (trig_level[vid] >= 0 && level != trig_level[vid]) {
             trig_edges[vid]++;

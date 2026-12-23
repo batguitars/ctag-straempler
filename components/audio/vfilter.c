@@ -89,6 +89,11 @@ static IRAM_ATTR void stage_target(vfilter_t *f, int s, float hz, float k)
 
 IRAM_ATTR void vfilter_set(vfilter_t *f, const vfilter_params_t *p, bool jump)
 {
+    const vfilter_params_t *o = &f->set;    // nothing moved since the last block: the targets stand
+    if (f->primed && !jump && p->type == o->type && p->slope24 == o->slope24 && p->hz == o->hz &&
+        p->res == o->res && p->width == o->width && p->morph == o->morph)
+        return;
+    f->set = *p;
     const float k = vfilter_damping(p->res);
     f->tgain = 1.0f;
     f->tmix[0] = f->tmix[1] = f->tmix[2] = 0.0f;
@@ -142,63 +147,124 @@ IRAM_ATTR void vfilter_set(vfilter_t *f, const vfilter_params_t *p, bool jump)
     }
 }
 
-// one stage on one sample: low-pass, band-pass and high-pass out
-#define SVF(s, c, in, lp, bp, hp)                                                    \
-    do {                                                                             \
-        hp = ((in) - (k##s + g##s) * f->s1[s][c] - f->s2[s][c]) * h##s;              \
-        bp = g##s * hp + f->s1[s][c];                                                \
-        f->s1[s][c] = limit(g##s * hp + bp, a##s, ic##s);                            \
-        lp = g##s * bp + f->s2[s][c];                                                \
-        f->s2[s][c] = limit(g##s * bp + lp, 2.0f * a##s, 0.5f * ic##s);              \
-    } while (0)
+// One stage over one channel's block, in place: a pass of its own per stage and channel, its
+// state and settings in registers (2026-12: all stages and channels in one pass had twice the
+// FPU's 16 registers' worth, and most of the time went into reloading them). want: which output;
+// gl: the settings sample by sample (a glide), NULL: held.
+enum { OUT_LP, OUT_HP, OUT_MIX };
+#define VF_MAX_N 32             // samples a block (a voice's block)
+
+typedef struct {
+    float g[VF_MAX_N], kg[VF_MAX_N], h[VF_MAX_N];
+} glide_t;
+
+static inline __attribute__((always_inline)) void stage_pass(vfilter_t *f, int s, int c, float *x, int n, int want,
+                                                             const glide_t *gl, float mix[3][VF_MAX_N])
+{
+    float g = f->g[s], kg = f->k[s] + g, h = f->h[s];
+    const float a = f->lim[s], ic = f->lim_inv_c[s], a2 = 2.0f * a, ic2 = 0.5f * ic;
+    float s1 = f->s1[s][c], s2 = f->s2[s][c];
+    for (int i = 0; i < n; i++) {
+        if (gl) {
+            g = gl->g[i];
+            kg = gl->kg[i];
+            h = gl->h[i];
+        }
+        const float hp = (x[i] - kg * s1 - s2) * h;
+        const float bp = g * hp + s1;
+        s1 = limit(g * hp + bp, a, ic);
+        const float lp = g * bp + s2;
+        s2 = limit(g * bp + lp, a2, ic2);
+        x[i] = want == OUT_LP ? lp : want == OUT_HP ? hp : mix ? mix[0][i] * lp + mix[1][i] * bp + mix[2][i] * hp : lp + hp;
+    }
+    f->s1[s][c] = s1;
+    f->s2[s][c] = s2;
+}
+
+// (a loop each for low-pass and high-pass; the others share one)
+static IRAM_ATTR __attribute__((noinline)) void stage_lp(vfilter_t *f, int s, int c, float *x, int n, const glide_t *gl)
+{
+    if (gl) stage_pass(f, s, c, x, n, OUT_LP, gl, NULL);
+    else stage_pass(f, s, c, x, n, OUT_LP, NULL, NULL);
+}
+
+static IRAM_ATTR __attribute__((noinline)) void stage_hp(vfilter_t *f, int s, int c, float *x, int n, const glide_t *gl)
+{
+    if (gl) stage_pass(f, s, c, x, n, OUT_HP, gl, NULL);
+    else stage_pass(f, s, c, x, n, OUT_HP, NULL, NULL);
+}
+
+// g and k glide; h = 1 / (1 + k g + g g) follows them by a Newton step a sample (from its
+// exact value at the block's start): glided on its own it did not match them, and a big
+// move went unstable. False: nothing moves.
+static IRAM_ATTR bool stage_glide(const vfilter_t *f, int s, glide_t *gl, int n, float inv)
+{
+    float g = f->g[s], k = f->k[s], h = f->h[s];
+    const float dg = (f->tg[s] - g) * inv, dk = (f->tk[s] - k) * inv;
+    if (dg == 0.0f && dk == 0.0f) return false;
+    for (int i = 0; i < n; i++) {
+        g += dg;
+        k += dk;
+        h *= 2.0f - (1.0f + (k + g) * g) * h;
+        gl->g[i] = g;
+        gl->kg[i] = k + g;
+        gl->h[i] = h;
+    }
+    return true;
+}
+
+static IRAM_ATTR void process(vfilter_t *f, float *L, float *R, int n)
+{
+    const float inv = 1.0f / (float)n;
+    const int channels = R ? 2 : 1;
+    const int type = f->type;
+    const bool two = type == VF_BP || ((type == VF_LP || type == VF_HP) && f->slope24);
+    glide_t gl;
+    const glide_t *g = stage_glide(f, 0, &gl, n, inv) ? &gl : NULL;
+    if (type == VF_LP) {
+        for (int c = 0; c < channels; c++) stage_lp(f, 0, c, c ? R : L, n, g);
+    } else if (type == VF_HP || type == VF_BP) {        // (Band-pass: into the low-pass, below)
+        for (int c = 0; c < channels; c++) stage_hp(f, 0, c, c ? R : L, n, g);
+    } else {
+        float mix[3][VF_MAX_N];
+        if (type != VF_NOTCH)
+            for (int j = 0; j < 3; j++) {
+                float m = f->mix[j];
+                const float dm = (f->tmix[j] - m) * inv;
+                for (int i = 0; i < n; i++) mix[j][i] = m += dm;
+            }
+        for (int c = 0; c < channels; c++) {
+            if (!g) {                   // (one loop for all of these, held or not: IRAM)
+                for (int i = 0; i < n; i++) {
+                    gl.g[i] = f->g[0];
+                    gl.kg[i] = f->k[0] + f->g[0];
+                    gl.h[i] = f->h[0];
+                }
+                g = &gl;
+            }
+            stage_pass(f, 0, c, c ? R : L, n, OUT_MIX, g, type == VF_NOTCH ? NULL : mix);
+        }
+    }
+    if (two) {
+        g = stage_glide(f, 1, &gl, n, inv) ? &gl : NULL;
+        for (int c = 0; c < channels; c++) {
+            float *x = c ? R : L;
+            if (type == VF_HP) stage_hp(f, 1, c, x, n, g);
+            else stage_lp(f, 1, c, x, n, g);
+            if (type == VF_BP) {
+                float gain = f->gain;
+                const float dgain = (f->tgain - gain) * inv;
+                for (int i = 0; i < n; i++) x[i] *= gain += dgain;
+            }
+        }
+    }
+}
 
 IRAM_ATTR void vfilter_process(vfilter_t *f, float *L, float *R, int n)
 {
     if (n <= 0) return;
-    const float inv = 1.0f / (float)n;
-    // g and k glide; h = 1 / (1 + k g + g g) follows them by a Newton step a sample (from its
-    // exact value at the block's start): glided on its own it did not match them, and a big
-    // move went unstable
-    float g0 = f->g[0], k0 = f->k[0], h0 = f->h[0], g1 = f->g[1], k1 = f->k[1], h1 = f->h[1];
-    const float dg0 = (f->tg[0] - g0) * inv, dk0 = (f->tk[0] - k0) * inv;
-    const float dg1 = (f->tg[1] - g1) * inv, dk1 = (f->tk[1] - k1) * inv;
-    const bool glide = dg0 != 0.0f || dk0 != 0.0f || dg1 != 0.0f || dk1 != 0.0f;
-    const float a0 = f->lim[0], ic0 = f->lim_inv_c[0], a1 = f->lim[1], ic1 = f->lim_inv_c[1];
-    float gain = f->gain, m0 = f->mix[0], m1 = f->mix[1], m2 = f->mix[2];
-    const float dgain = (f->tgain - gain) * inv, dm0 = (f->tmix[0] - m0) * inv,
-                dm1 = (f->tmix[1] - m1) * inv, dm2 = (f->tmix[2] - m2) * inv;
-    const int channels = R ? 2 : 1;
-    const int type = f->type;
-    const bool two = type == VF_BP || ((type == VF_LP || type == VF_HP) && f->slope24);
-    for (int i = 0; i < n; i++) {
-        if (glide) {
-            g0 += dg0; k0 += dk0;
-            g1 += dg1; k1 += dk1;
-            h0 *= 2.0f - (1.0f + (k0 + g0) * g0) * h0;
-            h1 *= 2.0f - (1.0f + (k1 + g1) * g1) * h1;
-        }
-        gain += dgain; m0 += dm0; m1 += dm1; m2 += dm2;
-        for (int c = 0; c < channels; c++) {
-            float *x = c ? &R[i] : &L[i];
-            float lp, bp, hp, y;
-            SVF(0, c, *x, lp, bp, hp);
-            switch (type) {
-            case VF_LP: y = lp; break;
-            case VF_HP: y = hp; break;
-            case VF_BP: y = hp; break;                  // into the low-pass, below
-            case VF_NOTCH: y = lp + hp; break;
-            default: y = m0 * lp + m1 * bp + m2 * hp; break;
-            }
-            if (two) {
-                float lp1, bp1, hp1;
-                SVF(1, c, y, lp1, bp1, hp1);
-                y = type == VF_HP ? hp1 : lp1;
-                if (type == VF_BP) y *= gain;
-                (void)bp1;
-            }
-            *x = y;
-        }
-    }
+    if (n > VF_MAX_N) n = VF_MAX_N;         // (no caller has more)
+    process(f, L, R, n);
     memcpy(f->g, f->tg, sizeof(f->g));      // (exactly the targets: no drift from the steps)
     memcpy(f->k, f->tk, sizeof(f->k));
     memcpy(f->h, f->th, sizeof(f->h));

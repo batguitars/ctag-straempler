@@ -31,6 +31,7 @@ typedef struct {
     int type;
     bool slope24;
     bool primed;                    // coefficients set once: the next set may glide
+    vfilter_params_t set;           // what the targets were worked out from
 } vfilter_t;
 
 void vfilter_reset(vfilter_t *f);       // silence: the integrators cleared (settings kept)

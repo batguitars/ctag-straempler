@@ -694,7 +694,7 @@ static void kitProgress(int pct){
 // sounds; a press on a sound adds it (the same one may come more than once).
 static int rec_kit_def_handler(int it_id, int event, void* event_data){
     static names_t items;           // [0] make, [1] remove the last, then the sounds
-    static char kit[WAVE_KIT_MAX][USR_NAME_MAX + 1];
+    EXT_RAM_BSS_ATTR static char kit[WAVE_KIT_MAX][USR_NAME_MAX + 1];
     static int n = 0, sel = 0;
     char title[64], make[40];
 
@@ -774,8 +774,8 @@ static int rec_kit_def_handler(int it_id, int event, void* event_data){
 // The markers (start, end, slices) are kept in the sound's JSN and saved on every change.
 static wave_peaks_t wave_pk;
 static wave_marks_t wave_mk;
-static int16_t wave_min[WAVE_COLS], wave_max[WAVE_COLS];
-static uint8_t wave_kind[WAVE_COLS];
+EXT_RAM_BSS_ATTR static int16_t wave_min[WAVE_COLS], wave_max[WAVE_COLS];
+EXT_RAM_BSS_ATTR static uint8_t wave_kind[WAVE_COLS];
 static uint32_t wave_start, wave_len;
 static int wave_cursor, wave_zoom_mode, wave_play_col = -1;
 static int wave_list_open, wave_action;
@@ -1552,7 +1552,7 @@ static void set_setting(cJSON *settings, const char *key, const char *value){
 // a password goes on to its input. Like the rest of Settings, applied on leaving Settings.
 #define WIFI_LIST_MAX 20
 static int settings_wifi_def_handler(int it_id, int event, void* event_data){
-    static wifi_network_t nets[WIFI_LIST_MAX];
+    EXT_RAM_BSS_ATTR static wifi_network_t nets[WIFI_LIST_MAX];
     static int count = 0, sel = 0;          // count: -1 searching, -2 failed
     static int passwd_pos = 1;              // the password's row in Settings
     cJSON *settings = cJSON_GetObjectItemCaseSensitive((cJSON *)_state_json, "settings");
@@ -1601,7 +1601,7 @@ static int settings_wifi_def_handler(int it_id, int event, void* event_data){
     }
     if(draw){
         const char *names[WIFI_LIST_MAX + 1] = {"Type the name"};
-        static char text[WIFI_LIST_MAX][64];
+        EXT_RAM_BSS_ATTR static char text[WIFI_LIST_MAX][64];
         const int n = count > 0 ? count : 0;
         for(int i = 0; i < n; i++){
             const int db = nets[i].rssi;
@@ -2433,7 +2433,7 @@ static int dst_at(int group, int i){
 // the list (group -1: of the groups) with sel framed
 static void dst_list_show(int row, int group, int sel){
     const char *names[24];
-    static char text[24][32];
+    EXT_RAM_BSS_ATTR static char text[24][32];
     char title[48];
     const int n = group < 0 ? N_DST_GROUPS : dst_count(group);
     if(group < 0) snprintf(title, sizeof(title), "CV %d moves", row + 1);

@@ -24,8 +24,8 @@ static uint32_t get32(const uint8_t *p)
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-// FatFS file objects come from the heap: with ESP-IDF's settings (4096-byte sectors, a
-// cache per file) a FIL is over 4 KB, and two on the UI task's stack overflowed it.
+// FatFS file objects come from the heap: with a cache per file a FIL is about 600 bytes
+// (over 4 KB with ESP-IDF's 4096-byte sectors: two on the UI task's stack overflowed it).
 static FIL *fil_new(void)
 {
     return heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);

@@ -119,7 +119,7 @@ static void pv_sound_name(const char *path, char *name, size_t size)
 
 static void pv_task(void *arg)
 {
-    static int16_t mins[PV_COLS], maxs[PV_COLS];
+    EXT_RAM_BSS_ATTR static int16_t mins[PV_COLS], maxs[PV_COLS];
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));     // asked, or once a second: a slot changed
         for (int vid = 0; vid < 2; vid++) {
@@ -292,7 +292,7 @@ void playViewScope(int vid, int on_screen)
     // crossing, changes few); every SCOPE_FULL_EVERY frames all of them, in case something
     // drew over the panel (the screen's time on core 0: the whole panel twice is about 30
     // ms, and core 0 also renders the Macro Osc)
-    static int16_t old_top[PV_COLS], old_bot[PV_COLS];
+    EXT_RAM_BSS_ATTR static int16_t old_top[PV_COLS], old_bot[PV_COLS];
     xSemaphoreTake(pv_lock, portMAX_DELAY);
     for (int c = 0; c < PV_COLS; c++) {
         int t, b;
