@@ -1353,8 +1353,9 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
        at 95 %. At higher speeds a few blocks are late the first time, until the speed is found.
      - Memory: 28 KB internal free with the task running (17.9 KB at the least since the start); of
        its 6 KB stack 4.4 KB were never used.
-     - 712 CI checks passed on the first build; phase 44 run again on the final code.
-     - Still open: the user's listening test.
+     - 712 CI checks passed on the first build; phases 19, 20 and 44 run again on the
+       final code (48 ok), and the QEMU boot test (passed).
+     - The user played it (2026-12-23): "seems ok".
 3. Typed text for the text modes; the editor for the bend and raw modes.
 4. Perhaps a second WORM voice.
 
