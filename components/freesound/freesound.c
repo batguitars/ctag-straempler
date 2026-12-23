@@ -277,12 +277,13 @@ static void download_task(void *pvParameters)
     i_id = id_obj->valueint;
     const char *mp3_url = mp3_obj->valuestring;
 
-    snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+    // to a file of its own first: a download that fails leaves the sound already there alone
+    snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d" UPLOAD_PART_EXT, i_id);
     ESP_LOGI(TAG, "mp3 URL is: %s, fname: %s", mp3_url, fnamebuf);
     TH_STAGE("dl file open");
     FRESULT fr = f_open(&mp3_file, fnamebuf, FA_CREATE_ALWAYS | FA_WRITE);
     if (fr != FR_OK) {
-        snprintf(err, sizeof(err), "could not create /pool/%d.mp3 (SD card?)", i_id);
+        snprintf(err, sizeof(err), "could not create /pool/%d" UPLOAD_PART_EXT " (SD card?)", i_id);
         ESP_LOGE(TAG, "%s (%d)", err, fr);
         goto done;
     }
@@ -357,9 +358,16 @@ static void download_task(void *pvParameters)
     // keep the sound's metadata next to it, only once the preview is complete
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
     ok = closed && writeJSONObject(fnamebuf, root);
+    if (ok) {
+        char part[32];
+        snprintf(part, sizeof(part), "/pool/%d" UPLOAD_PART_EXT, i_id);
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        fr = f_unlink(fnamebuf);        // FatFS does not rename over a file
+        ok = (fr == FR_OK || fr == FR_NO_FILE) && f_rename(part, fnamebuf) == FR_OK;
+    }
     if (!ok) {
         snprintf(err, sizeof(err), "writing to SD card failed (full?)");
-        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d" UPLOAD_PART_EXT, i_id);
         f_unlink(fnamebuf);
         goto done;
     }
@@ -369,7 +377,7 @@ done:
     if (file_open) {
         // don't leave a truncated mp3 in the pool
         f_close(&mp3_file);
-        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d" UPLOAD_PART_EXT, i_id);
         f_unlink(fnamebuf);
     }
     TH_STAGE("dl close");

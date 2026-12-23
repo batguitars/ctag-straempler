@@ -123,6 +123,7 @@ class FakeFreesound:
     def __init__(self, mp3_path):
         self.mp3 = open(mp3_path, "rb").read()
         self.requests = []    # (path, the token was right)
+        self.cut = False      # the preview breaks off half way
         self.key = API_KEY
         fake = self
 
@@ -160,6 +161,12 @@ class FakeFreesound:
                             "url": "https://freesound.org/s/578526/", "duration": 0.458,
                             "previews": {"preview-hq-mp3": f"https://cdn.freesound.org/previews/{fake.SOUND}-hq.mp3"}}
                     return self.reply(200, json.dumps(info).encode())
+                if url.path == f"/previews/{fake.SOUND}-hq.mp3" and fake.cut:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(fake.mp3)))
+                    self.end_headers()
+                    self.wfile.write(fake.mp3[:len(fake.mp3) // 2])
+                    return None
                 if url.path == f"/previews/{fake.SOUND}-hq.mp3":
                     return self.reply(200, fake.mp3, "audio/mpeg")
                 return self.reply(404, b'{"detail": "Not found."}')
@@ -1755,6 +1762,10 @@ def main():
         return code, j
     code, j = download(FAKE.SOUND)
     check(j and j.get("state") == "done" and j.get("progress") == 100, f"download of {FAKE.SOUND}: {j}")
+    FAKE.cut = True
+    code, j = download(FAKE.SOUND)
+    FAKE.cut = False
+    check(j and j.get("state") == "failed", f"downloaded again, it breaks off: {j} (the MP3 already there stays: below)")
     code, j = download(999999)
     check(j and j.get("state") == "failed", f"download of an unknown sound fails: {j}")
     upload = struct.pack("<hh", 1000, -1000) * 4410
@@ -1774,6 +1785,7 @@ def main():
     d = export(sim, img, "card-5")
     mp3 = find(d, f"POOL/{FAKE.SOUND}.MP3")
     check(mp3 is not None and open(mp3, "rb").read() == FAKE.mp3, "the downloaded MP3 is on the card, intact")
+    check(find(d, f"POOL/{FAKE.SOUND}.UPL") is None, "nothing left of the download that broke off")
     check(raw_frames(d, str(FAKE.SOUND)) == want48, f"its RAW has {raw_frames(d, str(FAKE.SOUND))} frames ({want48} expected)")
     usr = find(d, "USR/ci_upload.RAW")
     check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")

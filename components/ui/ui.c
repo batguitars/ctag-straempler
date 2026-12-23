@@ -229,26 +229,18 @@ void configDisplay(){
     
 }
 
-static void timerRepeatSlow(){
-    ui_ev_ts_t ev;
-    for(;;){
-        //ESP_LOGI("", "Tick");
-        ev.event = EV_TIMER_REPEATING_SLOW;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        vTaskDelay(1000 / portTICK_PERIOD_MS);
-    }
-    vTaskDelete(NULL);
+// the menus' ticks, from esp_timer's task (tasks of their own took 4.5 KB of internal RAM). They never
+// wait there: with the queue full the screen is busy, and the next tick will do
+static void tick_cb(void *event){
+    ui_ev_ts_t ev = {.event = (ui_ev_t)(intptr_t)event};
+    xQueueSend(ui_ev_queue, &ev, 0);
 }
 
-static void timerRepeatFast(){
-    ui_ev_ts_t ev;
-    for(;;){
-        //ESP_LOGI("", "Tick");
-        ev.event = EV_TIMER_REPEATING_FAST;
-        xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
-        vTaskDelay(300 / portTICK_PERIOD_MS);
-    }
-    vTaskDelete(NULL);
+static void startTick(const char *name, ui_ev_t event, int ms){
+    esp_timer_handle_t t;
+    const esp_timer_create_args_t args = {.callback = tick_cb, .arg = (void *)(intptr_t)event, .name = name, .skip_unhandled_events = true};
+    ESP_ERROR_CHECK( esp_timer_create(&args, &t) );
+    ESP_ERROR_CHECK( esp_timer_start_periodic(t, ms * 1000) );
 }
 
 void initUI(){
@@ -280,8 +272,8 @@ void initUI(){
     xTaskCreatePinnedToCore(ui_ev_loop, "ui_ev_loop", 4096*2, params, 11, ui_task, 0);
     
     //initGPIO(ui_ev_queue, au_q);
-    xTaskCreatePinnedToCore(timerRepeatSlow, "timerRepeatSlow", 2048, NULL, 10, NULL, 0);
-    xTaskCreatePinnedToCore(timerRepeatFast, "timerRepeatFast", 2048, NULL, 10, NULL, 0);
+    startTick("tick_slow", EV_TIMER_REPEATING_SLOW, 1000);
+    startTick("tick_fast", EV_TIMER_REPEATING_FAST, 300);
     
     initWifi();
     freesoundInit(ui_ev_queue);

@@ -212,6 +212,38 @@ static void run_envelope(float ms)
     check(steps[0] < 8 / n + 0.01f && steps[1] < 8 / n + 0.01f && steps[2] < 8 / n + 0.01f, name, msg);
 }
 
+// Slice mode: the first buffer's pointer is on the slice's cache (its start, forwards), while held
+// still says what the voice's own buffer has. own: that is the slice's end, backwards
+static void run_slice(int fwd, int own)
+{
+    static uint8_t mem[3][SD_BUF_SZ];
+    audio_b_t first = {.buf = mem[0]}, buf = {.buf = mem[1]};
+    voice_play_mode_t p;
+    audio_f_t f;
+    SemaphoreHandle_t m = NULL;
+    char msg[160];
+    memset(&f, 0, sizeof(f));
+    f.fsize = card_size;
+    init_play_mode(&p);
+    p.mode = SLICE;
+    p.is_playback_direction_forward = fwd;
+    p.sample_start = p.loop_start = 20000 * 4;
+    p.loop_end = 30000 * 4;
+    if (own) refill_first_buf(&p, &first, &f, &m);
+    memcpy(mem[2], card_data + 20000, SD_BUF_SZ);
+    first.buf = mem[2];
+    jump_to_start(&p, &first, &buf, &f, &m, true);
+    memcpy(out, first.buf, first.len);
+    memcpy((uint8_t *)out + first.len, mem[1], buf.len);
+    const int n = (first.len + buf.len) / 4;
+    int bad = 0;
+    for (int i = 0; i < n; i++)
+        if (out[i] != (fwd ? 20000 + i : 29999 - i)) bad++;
+    snprintf(msg, sizeof(msg), "%d of %d frames wrong", bad, n);
+    check(bad == 0 && n > 0, fwd ? (own ? "slice forward, own buffer loaded" : "slice forward")
+                                 : (own ? "slice backward, own buffer loaded" : "slice backward"), msg);
+}
+
 int main(void)
 {
     card_size = FRAMES * 4;
@@ -240,6 +272,7 @@ int main(void)
         }
     for (int mode = SINGLE; mode <= PIPO; mode++)
         for (int fwd = 0; fwd < 2; fwd++) run_moved(mode, fwd);
+    for (int k = 0; k < 4; k++) run_slice(k >> 1, k & 1);
     for (int fwd = 0; fwd < 2; fwd++) {
         run_turns(0, 0, 22000, fwd, 100);
         run_turns(3000, 10010, 31000, fwd, 100);

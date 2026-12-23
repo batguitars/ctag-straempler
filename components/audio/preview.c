@@ -19,6 +19,13 @@ static atomic_uint pos, len;    // frames into the buffer
 static uint32_t origin;         // the sound's frame at buf[0]
 static char last_file[48];      // the file played last (preview_file)
 
+// after preview_stop(): the audio task's block in progress (0.7 ms) no longer reads buf. Two ticks:
+// one may end at once, and 5 ms are none (a tick is 10 ms)
+static void let_block_end(void)
+{
+    vTaskDelay(2);
+}
+
 void preview_stop(void)
 {
     atomic_store(&playing, 0);
@@ -27,7 +34,7 @@ void preview_stop(void)
 void preview_release(void)
 {
     preview_stop();
-    vTaskDelay(pdMS_TO_TICKS(5));  // the audio task's block in progress (0.7 ms) ends
+    let_block_end();
     heap_caps_free(buf);
     buf = NULL;
 }
@@ -43,7 +50,7 @@ int preview_play_file(const char *path, uint32_t start, uint32_t frames)
 {
     UINT br = 0;
     preview_stop();
-    vTaskDelay(pdMS_TO_TICKS(5));
+    let_block_end();
     if (buf == NULL) buf = heap_caps_malloc(PREVIEW_MAX_FRAMES * 4, MALLOC_CAP_SPIRAM);
     if (buf == NULL) return -1;
     if (frames > PREVIEW_MAX_FRAMES) frames = PREVIEW_MAX_FRAMES;

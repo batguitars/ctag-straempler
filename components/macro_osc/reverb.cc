@@ -46,6 +46,7 @@ E engine;
 uint16_t *buffer;
 float lp_decay_1, lp_decay_2;
 float last_l, last_r;       // the previous wet frame, for the interpolation
+int to_clear;               // samples of the buffer that still hold an old tail
 
 }  // namespace
 
@@ -61,7 +62,7 @@ extern "C" bool reverb_init(void)
 
 extern "C" void reverb_clear(void)
 {
-    if (buffer) memset(buffer, 0, 16384 * sizeof(uint16_t));
+    to_clear = 16384;       // (at once it took the audio task longer than a block)
     lp_decay_1 = lp_decay_2 = 0.0f;
     last_l = last_r = 0.0f;
 }
@@ -69,6 +70,11 @@ extern "C" void reverb_clear(void)
 extern "C" IRAM_ATTR void reverb_process(const float *send, float *out, int frames, const reverb_params_t *p)
 {
     if (buffer == NULL) return;
+    if (to_clear > 0) {         // turned on just now: silent for 16 blocks, 11.6 ms, a part cleared in each
+        to_clear -= 1024;
+        memset(buffer + to_clear, 0, 1024 * sizeof(uint16_t));
+        return;
+    }
     // This is the Griesinger topology described in the Dattorro paper
     // (4 AP diffusers on the input, then a loop of 2x 2AP+1Delay).
     // Modulation is applied in the loop of the first diffuser AP for additional

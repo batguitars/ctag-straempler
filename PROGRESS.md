@@ -1964,7 +1964,13 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
   - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
 
-### Second code review of 2026-12-23, after the merge (afb2ea1): nothing fixed yet
+### Second code review of 2026-12-23, after the merge (afb2ea1)
+
+**Fixed on branch `review-fixes-2`** (the user's yes; the full CI and the module: to do): bugs 1 to 3, `control_queue`
+(1, overwritten), `reverb_clear` (a sixteenth a block: the reverb starts 11.6 ms after it is switched on), `FS_LOCK` 10,
+and of the internal RAM the timer tasks, the web server's and `playview`'s stacks: about 10 KB by calculation. ctest
+`sampler` (backward slices: fails on the old code) and `reverb` (new); CI phase 5 breaks a second download off.
+**To check on the module:** `heap`; `tasks` after a web search, an upload and a while on the Play screen.
 
 Read: the audio path, both WORMs, the Macro Osc's task, reverb, delay, filter, distortion, sampler, recorder,
 MP3, files, WiFi, web server, Freesound, and the menu code new since 4b4f438. Not read again: the older menu and
@@ -1986,7 +1992,8 @@ ULP's period is), `FS_LOCK` 5, the effects' tails cut at switching off, `reverb_
 No longer open: the filter's settings (`vfilter_set` returns when nothing moved) and the matrix search (`dst_row`).
 
 **Internal RAM** (`tasks` on the module; 45 KB free, 32.9 KB lowest): two timer tasks to `esp_timer` 4.5 KB; web
-server's stack 12 to 8 KB, 4 KB (it used 4.9); `rec_writer` 6 to 4 KB, 2 KB (1.7 used); `playview` 5 to 3.5 KB,
+server's stack 12 to 8 KB, 4 KB (it used 4.9); `rec_writer` stays at 6 KB until its use
+is measured during a recording (1.7 KB, said first, was the WORM task's); `playview` 5 to 3.5 KB,
 1.5 KB (1.8 used so far). The voices' first buffers to PSRAM, 16 KB, only after a playing test.
 
 **Speed** (`blocktime` on the module, one WORM sounding, delay and reverb on): 219 us of 725 on average, 267 most.

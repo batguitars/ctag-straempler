@@ -33,7 +33,8 @@ CONFIG_FATFS_LFN_HEAP=y
 # FatFs's largest sector is this one's (wear levelling, not used here): with 4096 each open file
 # and its cache took 3.5 KB more internal RAM; SD cards have 512-byte sectors
 CONFIG_WL_SECTOR_SIZE_512=y
-CONFIG_FATFS_FS_LOCK=5
+# files open at once: two voices, a recording, a download, an upload, and what the menus read
+CONFIG_FATFS_FS_LOCK=10
 CONFIG_FATFS_USE_FASTSEEK=y
 CONFIG_LOG_COLORS=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5744
