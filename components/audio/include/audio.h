@@ -31,7 +31,7 @@ int audioVoiceFile(int vid, char *path, size_t size, uint32_t *fsize);
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 // output samples voice vid played with its FIFO run dry (the file reader behind, or the end)
 uint32_t audioFifoDry(int vid);
-// the voice's engine ("Sampler", "Macro Osc") and the Macro Osc's note (MIDI, 60 = C4)
+// the voice's engine ("Sampler", "Macro Osc", "WORM") and the Macro Osc's note (MIDI, 60 = C4)
 const char *audioEngineName(int vid);
 // the play screen's live waveform of a Macro Osc voice: its last n (at most AUDIO_SCOPE_LEN)
 // output samples, oldest first, and the note's period in samples. Returns false while the
@@ -61,6 +61,9 @@ float audioMacroNote(int vid);
 // Morph and Decay (0..1)
 int audioMacroModel(int vid);
 void audioMacroValues(int vid, float v[4]);
+// the same of the WORM: its mode; X, Y, Z (0..1) and the speed it plays at
+int audioWormMode(int vid);
+void audioWormValues(int vid, float v[4]);
 // a voice's reader task and buffers (the test harness's state, for a voice whose reader
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
 // the buffer in use and the three buffers' lengths, the FIFO, envelope and the last read

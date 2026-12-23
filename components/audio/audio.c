@@ -37,6 +37,7 @@
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "macro_osc.h"
+#include "worm.h"
 
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
@@ -138,6 +139,8 @@ static inline int mtx_dst(int vid, matrix_param_t v0)
 {
     if (v0 == MTX_V0_SLICE)
         return MTX_V0_SLICE + vid;
+    if (v0 >= MTX_V0_WORM_MODE)
+        return v0 + vid * (MTX_V1_WORM_MODE - MTX_V0_WORM_MODE);
     if (v0 >= MTX_V0_FLT_MORPH)
         return v0 + vid * (MTX_V1_FLT_MORPH - MTX_V0_FLT_MORPH);
     if (v0 >= MTX_V0_MO_HARMONICS)
@@ -148,6 +151,7 @@ _Static_assert(MTX_V1_MODE_LEND - MTX_V0_MODE_LEND == MTX_V1_VOLUME - MTX_V0_VOL
                MTX_V1_PB_SPEED - MTX_V0_PB_SPEED == MTX_V1_VOLUME - MTX_V0_VOLUME &&
                MTX_V1_SLICE == MTX_V0_SLICE + 1 &&
                MTX_V1_MO_MODEL - MTX_V0_MO_MODEL == MTX_V1_MO_HARMONICS - MTX_V0_MO_HARMONICS &&
+               MTX_V1_WORM_SPEED - MTX_V0_WORM_SPEED == MTX_V1_WORM_MODE - MTX_V0_WORM_MODE &&
                MTX_V1_FLT_VOCT - MTX_V0_FLT_VOCT == MTX_V1_FLT_MORPH - MTX_V0_FLT_MORPH, "the matrix destinations: voice 1's follow voice 0's in the same order");
 
 // playback position scaled to the 300 px wide position bar; safe for empty/tiny files
@@ -1197,6 +1201,7 @@ static volatile uint32_t load_over_blocks, load_late_blocks;
 static uint32_t load_logged_over, load_logged_late;
 static int64_t load_logged_at;
 static bool voice_engine_is_macro(int vid);
+static bool voice_engine_is_worm(int vid);
 
 uint32_t audioOverBlocks(void) { return load_over_blocks; }
 uint32_t audioLateBlocks(void) { return load_late_blocks; }
@@ -1247,7 +1252,8 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
     for (int i = 0; i < n; i++)
         dst[i] = scope_buf[vid][(end - n + i) % AUDIO_SCOPE_LEN];
     if (period) {
-        const float hz = 440.0f * powf(2.0f, (macro_note[vid] - 69.0f) / 12.0f);
+        // (the WORM's speech has no note: 0)
+        const float hz = voice_engine_is_worm(vid) ? 0.0f : 440.0f * powf(2.0f, (macro_note[vid] - 69.0f) / 12.0f);
         *period = hz > 1.0f ? 44100.0f / hz : 0.0f;
     }
     return scope_on[vid];
@@ -1348,7 +1354,8 @@ IRAM_ATTR static void load_block(int64_t us)
     if (us > LOAD_BLOCK_US) load_over_blocks++;
     // a Macro Osc block late this block (macro_osc_late_run: late in a row, 1 = just now)
     for (int v = 0; v < 2; v++)
-        if (voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) load_late_blocks++;
+        if ((voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) ||
+            (voice_engine_is_worm(v) && worm_late_run() > 0)) load_late_blocks++;
 }
 
 static IRAM_ATTR float macro_osc_note(int vid, const uint16_t *ctrl)
@@ -1479,16 +1486,84 @@ static const voice_engine_t macro_engine_aux = {
     .render = macro_render_aux,
 };
 
+// ---- the WORM (components/worm): speech synthesizers. What sets a sample's speed sets its
+// speed (Pitch, Pitch CV, Playback Speed), times its own Speed; the matrix as on the Macro Osc.
+static worm_data_t worm_applied[2];             // the menu's settings
+static worm_params_t worm_sent[2];              // what plays: with the matrix
+static int worm_mode_off[2];                    // the mode CV's, in modes
+static volatile bool worm_wanted;               // its task is started by audio_monitor_task
+
+static void worm_update(int vid, bool struck)
+{
+    const worm_data_t *w = &worm_applied[vid];
+    float mod;
+    if (!macro_cv(vid, MTX_V0_WORM_MODE, &mod))
+        worm_mode_off[vid] = 0;
+    else if (struck)
+        worm_mode_off[vid] = (int)lroundf(mod * (WORM_MODES - 1));
+    const int mode = w->mode + worm_mode_off[vid];
+    worm_params_t p = {.mode = mode < 0 ? 0 : mode >= WORM_MODES ? WORM_MODES - 1 : mode};
+    p.x = macro_value(vid, MTX_V0_WORM_X, w->x);
+    p.y = macro_value(vid, MTX_V0_WORM_Y, w->y);
+    p.z = macro_value(vid, MTX_V0_WORM_Z, w->z);
+    // Speed 0..1: 1/8 to 4 times
+    const float oct = macro_value(vid, MTX_V0_WORM_SPEED, w->speed) * 5.0f - 3.0f + voice_pitch_oct[vid];
+    const float speed = oct > 4.0f ? 16.0f : oct < -10.0f ? 0.0f : fast_exp2f(oct), max = worm_max_speed(p.mode);
+    p.speed = speed > max ? max : speed;
+    worm_sent[vid] = p;
+    worm_voice_set(&p);
+}
+
+int audioWormMode(int vid) { return vid >= 0 && vid < 2 ? worm_sent[vid].mode : 0; }
+void audioWormValues(int vid, float v[4])
+{
+    const worm_params_t *p = &worm_sent[vid & 1];
+    v[0] = p->x;
+    v[1] = p->y;
+    v[2] = p->z;
+    v[3] = p->speed;
+}
+
+static void worm_start(int vid)
+{
+    worm_update(vid, true);
+    worm_voice_trigger();
+}
+
+static void worm_block(int vid, const uint16_t *ctrl)
+{
+    voice_pitch_oct[vid] = (macro_osc_note(vid, ctrl) - 60.0f) * (1.0f / 12.0f);
+    worm_update(vid, false);
+}
+
+static void worm_voice(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
+{
+    (void)right;
+    (void)ctrl;
+    worm_voice_render(left, frames);
+    scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);
+}
+
+static const voice_engine_t worm_engine = {
+    .name = "WORM",
+    .mono = true,
+    .start = worm_start,
+    .block = worm_block,
+    .render = worm_voice,
+};
+
 static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
 static inline bool note_waits(int vid) { return voice_engine[vid] == &sampler_engine && note_wait[vid] >= 0; }
 static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == macro_start; }
+static bool voice_engine_is_worm(int vid) { return voice_engine[vid] == &worm_engine; }
 
 // Voice > Macro Osc: the voice's source and the Macro Osc's settings, from the menu's
 // parameters (once a block: a comparison unless they changed). A voice that is playing
 // goes on with its new source from the start (the filters cleared: the sampler's right
 // channel was not run by the Macro Osc).
-IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m)
+IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const worm_data_t *w)
 {
+    worm_applied[vid] = *w;
     if (!macro_applied_once[vid] || memcmp(m, &macro_applied[vid], sizeof(*m)) != 0)
     {
         macro_applied[vid] = *m;
@@ -1498,6 +1573,11 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m)
     const voice_engine_t *want = &sampler_engine;
     if (m->source == VOICE_SOURCE_MACRO_OSC && macro_osc_ok[vid])
         want = m->aux ? &macro_engine_aux : &macro_engine;
+    if (m->source == VOICE_SOURCE_WORM && !voice_engine_is_worm(1 - vid))   // (the other has it: a sample)
+    {
+        want = &worm_engine;
+        worm_wanted = true;
+    }
     if (want == voice_engine[vid])
         return;
     const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart
@@ -1803,6 +1883,15 @@ static void audio_monitor_task(void *arg)
             ESP_LOGW("AUDIO", "i2s prefill: %d blocks of silence written", mon_prefill_n);
             mon_prefill_n = -1;
         }
+#ifndef STRAEMPLER_SIM
+        // The WORM's renders: under the Macro Osc's (24) and WiFi, so a long one never makes the
+        // other voice late; over the card readers (22 waits for the card most of the time).
+        // Started once a voice wants it: its stack is scarce internal RAM.
+        // (No memory: tried again after 5 s.)
+        static int worm_wait;
+        if (worm_wait > 0) worm_wait--;
+        else if (worm_wanted && !worm_started() && !worm_start_task(0, 22)) worm_wait = 10;
+#endif
         const int64_t now = esp_timer_get_time();
         // the first 30 s after start: a line a second (what start-up costs), then every 10 s
         const int64_t gap_us = now < 30000000 ? 1000000 : LOAD_LOG_US;
@@ -1812,7 +1901,7 @@ static void audio_monitor_task(void *arg)
             const uint32_t over = load_over_blocks, late = load_late_blocks, und = i2s_underruns,
                            gaps = long_gaps, gmax = gap_max, rmax = wait_rd_max, wmax = wait_wr_max;
             gap_max = wait_rd_max = wait_wr_max = 0;
-            ESP_LOGW("AUDIO", "load: %lu blocks over %d us, %lu Macro Osc blocks late, %lu output "
+            ESP_LOGW("AUDIO", "load: %lu blocks over %d us, %lu Macro Osc or WORM blocks late, %lu output "
                      "underruns, %lu gaps over %d us (so far); longest since the last line: gap %lu, "
                      "read wait %lu, write wait %lu us%s", (unsigned long)over, LOAD_BLOCK_US,
                      (unsigned long)late, (unsigned long)und, (unsigned long)gaps, LONG_GAP_US,
@@ -2041,7 +2130,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         {
             parse_play_state_data(&mode_handle[vid], &play_state_data, &ui_params[vid], &file_manipulation_task_handle, &voice[vid], &audio_files[vid], play_modes, vid);
             parse_voice_param_data(&ui_parameter_queue[vid], &voice[vid], &ui_params[vid], &param_data[vid]);
-            apply_source(vid, &param_data[vid].macro);
+            apply_source(vid, &param_data[vid].macro, &param_data[vid].worm);
         }
         for (int vid = 1; vid >= 0; vid--)
             parse_play_direction(&playbackspeed_state_queue[vid], &file_manipulation_task_handle, &voice[vid], vid);

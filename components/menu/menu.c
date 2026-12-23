@@ -26,6 +26,7 @@
 #include "audio_luts.h"
 #include "menu_items.h"
 #include "macro_osc.h"
+#include "worm.h"
 #include "menutft_utils.h"
 #include "gpio.h"
 #include "audio.h"
@@ -1778,15 +1779,32 @@ static void apply_trig_type(int vid){
     else disableTrigModeLatch(vid);
 }
 
-// a voice's rows with no effect: Play Mode for a Macro Osc voice; on its Macro Osc page,
+// a voice's rows with no effect: Play Mode for a Macro Osc or WORM voice; on its Source page,
 // everything but Source for a sample voice
 static void voiceDim(int vid){
     int pm = 0;
     while(pm < n_voice_menus && strcmp(voice_menus[pm], "Play Mode") != 0) pm++;
-    menuTFTSetDimRows(voice_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 1u << pm : 0);
+    menuTFTSetDimRows(voice_menus, data[vid].macro.source != VOICE_SOURCE_SAMPLE ? 1u << pm : 0);
+}
+
+// the WORM's page: X, Y and Z named by what they do in its mode, dimmed if nothing
+static void wormRows(int vid){
+    static char label[3][16];
+    uint32_t dim = 0;
+    for(int k = 0; k < 3; k++){
+        const char *what = worm_knob(data[vid].worm.mode, k);
+        snprintf(label[k], sizeof(label[k]), "%c %s", 'X' + k, what);
+        worm_menus[2 + k] = label[k];
+        if(!what[0]) dim |= 1u << (2 + k);
+    }
+    menuTFTSetDimRows(worm_menus, dim);
 }
 
 static void macroDim(int vid){
+    if(data[vid].macro.source == VOICE_SOURCE_WORM){
+        wormRows(vid);
+        return;
+    }
     menuTFTSetDimRows(macro_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 0 : ~1u);
 }
 
@@ -1912,23 +1930,29 @@ static int voice_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
-// Voice > Macro Osc: what the voice plays (Source: Sample or Macro Osc) and the Macro Osc's
-// settings. Like the Filter page: press selects a row, turning changes it, press again
+// Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and the Macro Osc's
+// or the WORM's settings (other rows). The WORM plays on one voice only: Source does not turn to
+// it while the other voice has it, and says so. Like the Filter page: press selects a row, turning changes it, press again
 // or a long press releases it; a long press goes back to the Voice page.
 static int macro_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0;
     static int vid = 0;
     static int selected = 0;
-    const int items = n_macro_menus;
+    const bool worm = data[_state_voice ? 1 : 0].macro.source == VOICE_SOURCE_WORM;
+    const char **rows = worm ? worm_menus : macro_menus;
+    const int items = worm ? n_worm_menus : n_macro_menus;
+    const int sid = menu_pos == 0 ? SID_SOURCE : (worm ? SID_WORM_MODE : SID_MO_MODEL) + menu_pos - 1;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            if(menu_pos >= items) menu_pos = 0;     // (another voice's page had more)
             vid = (int) _state_voice;
             macroDim(vid);
-            menuTFTPrintMenu(macro_menus, &n_macro_menus);
-            menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
-            menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
+            menuTFTPrintMenu(rows, &items);
+            menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
+            if(worm) menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+            else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
             menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
@@ -1937,30 +1961,60 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 menu_pos += event == EV_FWD ? 1 : -1;
                 if(menu_pos >= items) menu_pos = 0;
                 if(menu_pos < 0) menu_pos = items - 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+                menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             }else{
-                for(int k = encoderSteps(SID_SOURCE + menu_pos); k > 0; k--)
-                    stepMacroValue(&data[vid].macro, SID_SOURCE + menu_pos, event == EV_FWD ? 1 : -1);
-                if(menu_pos == 0){      // Source: the other rows' dimming changes
-                    macroDim(vid);
-                    for(int row = 1; row < items; row++){
-                        menuTFTPrintRowLabel(macro_menus, row);
-                        menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + row);
-                    }
+                const int dir = event == EV_FWD ? 1 : -1, before = data[vid].macro.source;
+                bool taken = false;
+                for(int k = encoderSteps(sid); k > 0; k--){
+                    if(worm && menu_pos > 0) stepWormValue(&data[vid].worm, sid, dir);
+                    else stepMacroValue(&data[vid].macro, sid, dir);
                 }
-                menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + menu_pos);
+                if(data[vid].macro.source == VOICE_SOURCE_WORM && data[1 - vid].macro.source == VOICE_SOURCE_WORM){
+                    data[vid].macro.source = before;
+                    taken = true;
+                }
+                const int source = data[vid].macro.source;
+                if(menu_pos == 0 && worm != (source == VOICE_SOURCE_WORM)){     // other rows
+                    macroDim(vid);
+                    const bool now_worm = !worm;
+                    const char **now_rows = now_worm ? worm_menus : macro_menus;
+                    const int *now_items = now_worm ? &n_worm_menus : &n_macro_menus;
+                    menuTFTPrintMenu(now_rows, now_items);
+                    menuTFTSelectMenuItem(&menu_pos, selected, now_rows, now_items);
+                    if(now_worm) menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                    else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
+                }else if(worm){
+                    if(sid == SID_WORM_MODE){       // X, Y and Z: the new mode's
+                        wormRows(vid);
+                        for(int row = 2; row < 5; row++){
+                            menuTFTPrintRowLabel(rows, row);
+                            menuTFTPrintWormValues(&data[vid], SID_WORM_MODE + row - 1);
+                        }
+                    }
+                    menuTFTPrintWormValues(&data[vid], sid);
+                }else{
+                    if(menu_pos == 0){      // Source: the other rows' dimming changes
+                        macroDim(vid);
+                        for(int row = 1; row < items; row++){
+                            menuTFTPrintRowLabel(macro_menus, row);
+                            menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + row);
+                        }
+                    }
+                    menuTFTPrintMacroValues(&data[vid].macro, sid);
+                    if(taken) menuTFTPrintValueAt(0, vid ? "WORM: V1" : "WORM: V2");
+                }
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             }
             break;
         case EV_SHORT_PRESS:
             selected = !selected;
-            menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             break;
         case EV_LONG_PRESS:
             if(selected){       // one step back: release the value first
                 selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, macro_menus, &n_macro_menus);
+                menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
                 break;
             }
             return M_VOICE;
@@ -2360,8 +2414,10 @@ static const struct { const char *name; uint8_t first, last; const uint8_t *orde
     {"None", MTX_NONE, MTX_NONE, NULL, 0},
     {"Voice 1", 0, 0, v0_order, sizeof(v0_order)},
     {"Voice 1: Macro Osc", MTX_V0_MO_HARMONICS, MTX_V0_MO_MODEL, NULL, 0},
+    {"Voice 1: WORM", MTX_V0_WORM_MODE, MTX_V0_WORM_SPEED, NULL, 0},
     {"Voice 2", 0, 0, v1_order, sizeof(v1_order)},
     {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, NULL, 0},
+    {"Voice 2: WORM", MTX_V1_WORM_MODE, MTX_V1_WORM_SPEED, NULL, 0},
     {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, NULL, 0},
 };
 #define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))
@@ -4004,6 +4060,12 @@ static void macroDefaults(macro_osc_data_t *m){
     m->aux = false;     // mono: cheaper
 }
 
+static void wormDefaults(worm_data_t *w){
+    w->mode = 0;
+    w->x = w->y = w->z = 50;
+    w->speed = WORM_SPEED_NORMAL;
+}
+
 void initParams(){
     memset(envelopeIndex,0,sizeof(envelopeIndex));
 
@@ -4058,6 +4120,7 @@ void initParams(){
         data[i].play_state.loop_position = 0;
         data[i].play_state.loop_length = data[i].play_state.loop_end - data[i].play_state.loop_start;
         macroDefaults(&data[i].macro);
+        wormDefaults(&data[i].worm);
 
     }
 
@@ -4110,6 +4173,18 @@ static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
     cJSON_AddItemToObject(o, "aux", cJSON_CreateString(itoa(m->aux, buf, 10)));
 }
 
+// the WORM's ("worm"), the same way
+static void wormToJson(cJSON *voice, const worm_data_t *w){
+    char buf[12];
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(voice, "worm", o);
+    cJSON_AddItemToObject(o, "mode", cJSON_CreateString(itoa(w->mode, buf, 10)));
+    cJSON_AddItemToObject(o, "x", cJSON_CreateString(itoa(w->x, buf, 10)));
+    cJSON_AddItemToObject(o, "y", cJSON_CreateString(itoa(w->y, buf, 10)));
+    cJSON_AddItemToObject(o, "z", cJSON_CreateString(itoa(w->z, buf, 10)));
+    cJSON_AddItemToObject(o, "speed", cJSON_CreateString(itoa(w->speed, buf, 10)));
+}
+
 // a preset's value as a number, whatever is in the file: held to min..max, def when it is
 // missing or not a number (a damaged or hand-edited bank must not stop the module starting)
 static int presetInt(const cJSON *v, int min, int max, int def){
@@ -4132,7 +4207,7 @@ static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
     macroDefaults(m);
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "macro_osc");
     if(!cJSON_IsObject(o)) return;      // saved before presets held them: the defaults
-    m->source = macroJsonInt(o, "source", VOICE_SOURCE_MACRO_OSC, m->source);
+    m->source = macroJsonInt(o, "source", VOICE_SOURCES - 1, m->source);
     m->model = macroJsonInt(o, "model", MACRO_OSC_MODELS - 1, m->model);
     m->harmonics = macroJsonInt(o, "harmonics", 100, m->harmonics);
     m->timbre = macroJsonInt(o, "timbre", 100, m->timbre);
@@ -4141,6 +4216,17 @@ static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
     m->lpg_colour = macroJsonInt(o, "lpg_colour", 100, m->lpg_colour);
     m->lpg = macroJsonInt(o, "lpg", 1, m->lpg);
     m->aux = macroJsonInt(o, "aux", 1, m->aux);
+}
+
+static void wormFromJson(const cJSON *voice, worm_data_t *w){
+    wormDefaults(w);
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "worm");
+    if(!cJSON_IsObject(o)) return;
+    w->mode = macroJsonInt(o, "mode", WORM_MODES - 1, w->mode);
+    w->x = macroJsonInt(o, "x", 100, w->x);
+    w->y = macroJsonInt(o, "y", 100, w->y);
+    w->z = macroJsonInt(o, "z", 100, w->z);
+    w->speed = macroJsonInt(o, "speed", 100, w->speed);
 }
 
 cJSON* buildPreset(const char* name){
@@ -4233,6 +4319,7 @@ cJSON* buildPreset(const char* name){
         val = cJSON_CreateString (itoa(data[i].play_state.loop_length, buf, 10));
         cJSON_AddItemToObject(paramObject, "play_state_loop_length", val);
         macroToJson(paramObject, &data[i].macro);
+        wormToJson(paramObject, &data[i].worm);
 
         cJSON_AddItemToArray(voiceParamArray, paramObject);
     }
@@ -4370,7 +4457,11 @@ void loadParams(cJSON* preset){
         data[i].play_state.loop_position = macroJsonInt(voiceParams, "play_state_loop_position", 800, 0);
         data[i].play_state.loop_length = macroJsonInt(voiceParams, "play_state_loop_length", 800, 800);
         macroFromJson(voiceParams, &data[i].macro);
+        wormFromJson(voiceParams, &data[i].worm);
     }
+    // (one voice only: a damaged or hand-edited preset)
+    if(data[0].macro.source == VOICE_SOURCE_WORM && data[1].macro.source == VOICE_SOURCE_WORM)
+        data[1].macro.source = VOICE_SOURCE_SAMPLE;
 
     //delay
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");
@@ -4488,7 +4579,10 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     ui_ev_queue = ev_queue;
     playViewInit(ev_queue);
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
-    for(int i = 0; i < 2; i++) macroDefaults(&data[i].macro);
+    for(int i = 0; i < 2; i++){
+        macroDefaults(&data[i].macro);
+        wormDefaults(&data[i].worm);
+    }
     settings_saved();       // the defaults, when there is no preset to load
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();

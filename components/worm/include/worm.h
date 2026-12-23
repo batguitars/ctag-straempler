@@ -19,6 +19,28 @@ void worm_init(void);
 // frames of sound at 44.1 kHz, -1..1; trigger: from the start of the phrase or phoneme
 void worm_render(const worm_params_t *p, bool trigger, float *out, int frames);
 const char *worm_mode_name(int mode);
+const char *worm_knob(int mode, int k);  // what X, Y, Z (k 0..2) do in it, "": nothing
+float worm_max_speed(int mode);          // the fastest it plays: any faster is held to this
+
+// ---- the voice: rendered on the other core, WORM_AHEAD blocks (5.8 ms) ahead, as the Macro
+// Osc is. More blocks than it has: SAM works out a whole phrase at its trigger (up to 3.6 ms).
+#define WORM_AHEAD 8
+// Starts the render task (core, priority), which sets the cores up; until then, and without it,
+// the voice is silent. False: no memory. The simulator starts none: worm_voice_render renders.
+bool worm_start_task(int core, int priority);
+bool worm_started(void);
+// (the audio task's:)
+void worm_voice_set(const worm_params_t *p);
+void worm_voice_trigger(void);
+bool worm_voice_render(float *out, int frames);     // false: late, the block silent
+int worm_late_run(void);                            // late blocks in a row
+
+typedef struct {
+    unsigned renders, lates, late_run_max, max_us;
+    float avg_us;
+    unsigned stack_free;        // the render task's, at the least (bytes)
+} worm_stats_t;
+void worm_stats(worm_stats_t *s, bool reset);
 
 // Test builds (`wormbench` harness command): the time of each mode on the module, on core 0,
 // `blocks` blocks of 32 frames at `speed`; only mode `only` if >= 0

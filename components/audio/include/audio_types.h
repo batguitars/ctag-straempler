@@ -87,6 +87,16 @@ typedef enum{
     MTX_V0_FLT_VOCT,
     MTX_V1_FLT_MORPH,
     MTX_V1_FLT_VOCT,
+    MTX_V0_WORM_MODE,        // the WORM's: as the Macro Osc's (the mode at each trigger)
+    MTX_V0_WORM_X,
+    MTX_V0_WORM_Y,
+    MTX_V0_WORM_Z,
+    MTX_V0_WORM_SPEED,
+    MTX_V1_WORM_MODE,
+    MTX_V1_WORM_X,
+    MTX_V1_WORM_Y,
+    MTX_V1_WORM_Z,
+    MTX_V1_WORM_SPEED,
     MTX_COUNT
 } matrix_param_t;
 
@@ -305,12 +315,12 @@ typedef struct{
 enum { PITCH_CV_OFF = 0, PITCH_CV_SEMITONES = 1, PITCH_CV_VOCT = 2, PITCH_CV_MODES };
 
 // Voice > Macro Osc > Source: what the voice plays (synth plan, 2026-12)
-enum { VOICE_SOURCE_SAMPLE = 0, VOICE_SOURCE_MACRO_OSC = 1, VOICE_SOURCES };
+enum { VOICE_SOURCE_SAMPLE = 0, VOICE_SOURCE_MACRO_OSC = 1, VOICE_SOURCE_WORM = 2, VOICE_SOURCES };
 
 // Voice > Macro Osc: its source and the Macro Osc's settings (percentages 0..100)
 typedef struct
 {
-    uint8_t source;         // VOICE_SOURCE_SAMPLE, _MACRO_OSC
+    uint8_t source;         // VOICE_SOURCE_SAMPLE, _MACRO_OSC, _WORM
     uint8_t model;          // 0 .. MACRO_OSC_MODELS-1 (macro_osc.h)
     uint8_t harmonics;
     uint8_t timbre;
@@ -320,6 +330,15 @@ typedef struct
     bool lpg;               // its low-pass gate struck by each trigger
     bool aux;               // its AUX output on the right (OUT on the left); off: mono, cheaper
 } macro_osc_data_t;
+
+// Voice > Source: the WORM's settings. One voice at a time: its cores keep one state.
+#define WORM_SPEED_NORMAL 60    // speed: 20 steps an octave, from 1/8 (0) to 4 times (100)
+typedef struct
+{
+    uint8_t mode;           // 0 .. WORM_MODES-1 (worm.h)
+    uint8_t x, y, z;        // 0..100: what they do depends on the mode
+    uint8_t speed;          // 0..100
+} worm_data_t;
 
 typedef struct 
 {
@@ -338,5 +357,6 @@ typedef struct
     filter_data_t filter;
     adsr_data_t adsr;
     play_state_data_t play_state;
-    macro_osc_data_t macro;
+    macro_osc_data_t macro;     // (and the voice's source)
+    worm_data_t worm;
 } param_data_t;

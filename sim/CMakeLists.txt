@@ -96,7 +96,28 @@ set_source_files_properties(${MO_THIRD_PARTY} PROPERTIES COMPILE_OPTIONS "-w;-in
 # (stmlib's STATIC_ASSERT leaves unused typedefs in the headers it includes)
 set_source_files_properties(${MO_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter;-Wno-unused-local-typedefs")
 
+# the WORM voice (components/worm): its speech cores as in its CMakeLists.txt
+set(WORM ${FW}/components/worm)
+set(WT ${WORM}/third_party)
+file(GLOB WORM_THIRD_PARTY ${WT}/*.c ${WT}/english2phoneme/*.c ${WT}/rsynth_2005/*.c ${WT}/rsynth-2.0-port/*.c)
+set(WORM_SRCS ${WORM}/worm.c ${WORM}/worm_voice.c)
+# (a library: its headers, audio.h and others, must not hide the firmware's)
+add_library(worm STATIC ${WORM_THIRD_PARTY} ${WORM_SRCS})
+target_include_directories(worm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${GEN} ${WORM}/include ${WT} ${WT}/rsynth-2.0-port ${WT}/LPC
+    ${IDF_PATH}/components/esp_rom/esp32/include)
+target_compile_definitions(worm PRIVATE STRAEMPLER_SIM=1)
+add_dependencies(worm sdkconfig_gen)
+set_source_files_properties(${WORM_THIRD_PARTY} PROPERTIES COMPILE_OPTIONS
+    "-w;-std=gnu99;-fgnu89-inline;-fcommon;-fsingle-precision-constant;-fsigned-char;-fpermissive;-include;string.h")
+set_source_files_properties(${WORM_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+if(SIM_SANITIZE)    # chips' arithmetic on purpose, and packed tables
+    set_property(SOURCE ${WORM_THIRD_PARTY} APPEND PROPERTY COMPILE_OPTIONS
+        -fno-sanitize=shift,signed-integer-overflow,alignment)
+    target_compile_options(worm PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+endif()
+
 add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS} ${MO_THIRD_PARTY} ${MO_SRCS})
+target_link_libraries(straempler-sim PRIVATE worm)
 set_property(SOURCE ${MO_THIRD_PARTY} ${MO_SRCS} APPEND PROPERTY COMPILE_DEFINITIONS TEST)
 add_dependencies(straempler-sim sdkconfig_gen)
 set_property(TARGET straempler-sim PROPERTY C_STANDARD 11)
@@ -114,6 +135,7 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/drivers/include
     ${FW}/components/testharness/include
     ${FW}/components/macro_osc/include
+    ${FW}/components/worm/include
     ${FW}/components/macro_osc/third_party
     ${FW}/components/display/include
     ${FW}/components/freesound/include

@@ -81,7 +81,7 @@ See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of th
 ## Using the encoder
 Turn to move, press to open or select, hold (0.4 s; More > Settings > Long Press: 0.25 to 1 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
 
-A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc, the Macro Osc rows but Source while it plays a sample, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
+A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc or the WORM, the Macro Osc rows but Source while it plays a sample, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
 
 The bars beside the clock show the WiFi signal (all grey: not connected).
 
@@ -127,7 +127,7 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 
 ## CV Matrix
 Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its CV live as a bar, which also helps to find the right cable. Press on a row, then turn to **Amount** or **Destination** and press:
-- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 2, Voice 2: Macro Osc, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
@@ -136,7 +136,15 @@ CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot.
 
 ## Macro Osc
-Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Macro Osc > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+
+## WORM
+The third choice of Play > Voice 1/2 > Source is the **WORM**: 64 modes of old speech synthesizers (Speak & Spell, Intellivision, Votrax, SAM, Digitalker, Rsynth, Klatt, NVP), from Martin Howse's ERD/WORM. One voice at a time can play it: while one has it, the other's Source stops before it and names the voice that has it.
+- **Mode**: the synthesizer and what it says. The play screen shows the mode and the live waveform.
+- **X**, **Y**, **Z**: what they do depends on the mode, and the page says it, e.g. *X Pitch*, *Y Length*, *Z Phrase*. In the Raw and Bend modes X picks one of the synthesizer's inner values (*Number*) and Y sets it, so many can be moved one after another; another mode sets them all back. A preset keeps X, Y and Z, not the values bent before.
+- **Speed**: pitch and time together, 13 % to 400 %; 100 % is as recorded. The voice's Pitch, Pitch CV and Playback Speed change it too, as they do a sample's. The heavier modes stop earlier, at what the module can work out in time: NVP at 120 %, Digitalker and Rsynth at 200 %, most Votrax modes at 300 %.
+
+A trigger starts the phrase or phoneme again; it goes on speaking as long as the envelope lets it be heard. In the CV Matrix, **V1/V2 WORM Mode**, **X**, **Y**, **Z** and **Speed** work as the Macro Osc's settings do; Mode is taken at each trigger. The two **Compost** modes play back pieces of what the WORM has said before.
 
 ## Uploading sounds and kits
 The web page's address is shown under Get > User and More > About; turn on to About's third page for a QR code that opens it on a phone. The page shows the firmware, the card's free space and the network at its top, and has a ▶ player for each of your sounds and each Freesound result (Freesound's previews play from freesound.org). The Freesound API key and the boot logo are under **Setup**, at the bottom. It follows the browser's dark mode.

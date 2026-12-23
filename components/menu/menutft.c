@@ -12,6 +12,7 @@
 #include "tft.h"
 #include "string_tools.h"
 #include "macro_osc.h"
+#include "worm.h"
 #include "menutft.h"
 #include "freesound.h"
 #include "rest-api.h"
@@ -1113,6 +1114,30 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
     _fg = TFT_LIGHTGREY;
 }
 
+// the page with the WORM: one row (SID_SOURCE, SID_WORM_...) or PRINT_ALL
+void menuTFTPrintWormValues(const param_data_t* data, int r){
+    const worm_data_t *w = &data->worm;
+    char tmp[24];
+    for(int row = 0; row < n_worm_menus; row++){
+        const int sid = row == 0 ? SID_SOURCE : SID_WORM_MODE + row - 1;
+        if(r != PRINT_ALL && r != sid) continue;
+        switch(sid){
+            case SID_SOURCE: snprintf(tmp, sizeof(tmp), "%s", source_items[VOICE_SOURCE_WORM]); break;
+            case SID_WORM_MODE: snprintf(tmp, sizeof(tmp), "%s", worm_mode_name(w->mode)); break;
+            case SID_WORM_SPEED:
+                snprintf(tmp, sizeof(tmp), "%d %%", (int)(100.0f * exp2f((w->speed - WORM_SPEED_NORMAL) / 20.0f) + 0.5f));
+                break;
+            default: snprintf(tmp, sizeof(tmp), "%d %%", sid == SID_WORM_X ? w->x : sid == SID_WORM_Y ? w->y : w->z); break;
+        }
+        TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+        _bg = TFT_BLACK;
+        menuTFTFlush(row, &_bg);
+        _fg = dimmed(worm_menus, row) ? dim_colour : TFT_LIGHTGREY;
+        TFT_print(tmp, _width / 2, 3 + (TFT_getfontheight() + 3) * row);
+    }
+    _fg = TFT_LIGHTGREY;
+}
+
 // a page's value at row (in the right half), its old value cleared
 void menuTFTPrintValueAt(int row, const char *text){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
@@ -1858,12 +1883,12 @@ static void print_play_label(int v, const char *text){
     TFT_print((char *)text, x, y);
 }
 
-static void print_macro_label(int v, int model){
+static void print_macro_label(int v, int source, const char *model){
     char buf[64];
-    snprintf(buf, sizeof(buf), "%s: %s", source_items[VOICE_SOURCE_MACRO_OSC], macro_osc_model_name(model));
+    snprintf(buf, sizeof(buf), "%s: %s", source_items[source], model);
     scrollers[4 + v].on = false;
     print_play_label(v, buf);
-    playViewSetMacro(v, macro_osc_model_name(model));
+    playViewSetMacro(v, model);
 }
 
 // the voice's sound and, at the right, its play mode
@@ -1892,7 +1917,7 @@ static void print_sample_label(int v, int mode){
 
 // a voice's sound changed while the play screen shows
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data){
-    if(data->macro.source == VOICE_SOURCE_MACRO_OSC) return;
+    if(data->macro.source != VOICE_SOURCE_SAMPLE) return;
     TFT_saveClipWin();
     TFT_resetclipwin();
     _bg = TFT_BLACK;
@@ -1901,15 +1926,18 @@ void menuTFTUpdateSampleLabel(int v, const param_data_t *data){
     TFT_restoreClipWin();
 }
 
-// the model a Macro Osc voice plays now, when a CV picked another than the one shown
+// the model or mode a Macro Osc or WORM voice plays now, when a CV picked another than the one shown
 void menuTFTUpdateMacroModel(int v){
-    const char *now = macro_osc_model_name(audioMacroModel(v)), *shown = playViewMacro(v);
+    const char *engine = audioEngineName(v);
+    const int source = strcmp(engine, source_items[VOICE_SOURCE_WORM]) == 0 ? VOICE_SOURCE_WORM : VOICE_SOURCE_MACRO_OSC;
+    const char *now = source == VOICE_SOURCE_WORM ? worm_mode_name(audioWormMode(v)) : macro_osc_model_name(audioMacroModel(v));
+    const char *shown = playViewMacro(v);
     if(!shown[0] || strcmp(now, shown) == 0) return;
     TFT_saveClipWin();
     TFT_resetclipwin();
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
-    print_macro_label(v, audioMacroModel(v));
+    print_macro_label(v, source, now);
     TFT_restoreClipWin();
 }
 
@@ -1921,12 +1949,12 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
     char buf[64];
     for(int v = 0; v < 2; v++){
         int y = playViewLabelY(v);
-        const int macro = data[v].macro.source == VOICE_SOURCE_MACRO_OSC;
+        const int source = data[v].macro.source;
         snprintf(buf, sizeof(buf), "Voice: %d", v + 1);
         TFT_print(buf, 10, y);
-        // the Macro Osc: its model on the label line (its panel shows the live waveform)
-        if(macro){
-            print_macro_label(v, data[v].macro.model);
+        // the Macro Osc, the WORM: the model or mode on the label line (the panel: the live waveform)
+        if(source != VOICE_SOURCE_SAMPLE){
+            print_macro_label(v, source, source == VOICE_SOURCE_WORM ? worm_mode_name(data[v].worm.mode) : macro_osc_model_name(data[v].macro.model));
         }else{
             playViewSetMacro(v, NULL);
             print_sample_label(v, data[v].play_state.mode);

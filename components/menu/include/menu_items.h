@@ -38,6 +38,8 @@ extern const int n_reverb_menus;
 
 extern const char* macro_menus[];
 extern const int n_macro_menus;
+extern const char* worm_menus[];
+extern const int n_worm_menus;
 extern const char* source_items[];
 extern const char* aux_items[];
 extern const char* distortion_menus[];

@@ -3,6 +3,7 @@
 #include "menu_utils.h"
 #include "menu_config.h"
 #include "macro_osc.h"
+#include "worm.h"
 
 #define ENC_FAST_US 45000       // clicks closer than this are turning fast (as Drive had it)
 #define ENC_FASTER_CLICKS 10    // this many fast clicks in a row: the step doubles
@@ -13,6 +14,7 @@ static int encoderFastStep(int sid){
         case SID_PBSPEED: return 20;            // 2048 steps
         case SID_DELAY_TIME: return 10;         // 750
         case SID_BASE: return 8;                // 511
+        case SID_WORM_MODE: return 2;           // 64
         case SID_WIDTH: return 2;               // 80
         case SID_START: case SID_LSTART: case SID_LEND: case SID_LPOSITION: return 8;  // 800
         case SID_ATTACK: case SID_DECAY: case SID_RELEASE: return 5;   // 255
@@ -23,6 +25,7 @@ static int encoderFastStep(int sid){
         case SID_DELAY_PAN: return 2;           // 128
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
+        case SID_WORM_X: case SID_WORM_Y: case SID_WORM_Z: case SID_WORM_SPEED:
         case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:
             return 3;                           // 100
         default: return 1;                      // switches, lists, Pitch (semitones)
@@ -231,6 +234,14 @@ void stepMacroValue(macro_osc_data_t* data, int index, int dir){
     }
     if(dir > 0 && *pct < 100) (*pct)++;
     if(dir < 0 && *pct > 0) (*pct)--;
+}
+
+void stepWormValue(worm_data_t* data, int index, int dir){
+    uint8_t *v = index == SID_WORM_MODE ? &data->mode : index == SID_WORM_X ? &data->x : index == SID_WORM_Y ? &data->y :
+                 index == SID_WORM_Z ? &data->z : index == SID_WORM_SPEED ? &data->speed : NULL;
+    if(!v) return;
+    const int top = index == SID_WORM_MODE ? WORM_MODES - 1 : 100, n = *v + dir;
+    if(n >= 0 && n <= top) *v = n;
 }
 
 void incADSRValue(adsr_data_t* data, uint16_t* adsrIndex, int index){

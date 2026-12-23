@@ -24,7 +24,7 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char* effect_menus[] = {"Delay", "External In", "Reverb"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Delay Send", "Distortion", "Filter", "ADSR", "Play Mode", "Macro Osc"};
+const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Delay Send", "Distortion", "Filter", "ADSR", "Play Mode", "Source"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
 const char* externel_in_menus[] = {"Active", "Volume", "Pan", "Delay Send"};
@@ -35,7 +35,9 @@ const int n_reverb_menus = sizeof(reverb_menus) / sizeof(reverb_menus[0]);
 const char* macro_menus[] = {"Source", "Model", "Harmonics", "Timbre", "Morph", "Decay", "LPG Colour", "LPG", "Aux"};
 const char* aux_items[] = {"OFF", "Right"};     // Aux: off (mono) or on the right channel
 const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
-const char* source_items[] = {"Sample", "Macro Osc"};
+const char* worm_menus[] = {"Source", "Mode", "X", "Y", "Z", "Speed"};    // the page with the WORM (X, Y, Z: wormRows)
+const int n_worm_menus = sizeof(worm_menus) / sizeof(worm_menus[0]);
+const char* source_items[] = {"Sample", "Macro Osc", "WORM"};
 const char* distortion_menus[] = {"Type", "Drive", "Keep Level", "Bits", "Snap"};
 const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
 // row 4 is Slope, Width or Morph by the type (filter_shape_label)
@@ -72,6 +74,8 @@ const char* matrix_parameter_items[] = {
     "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 MO Decay", "V1 Model",
     "V2 Harmonics", "V2 Timbre", "V2 Morph", "V2 MO Decay", "V2 Model",
     "V1 Flt Morph", "V1 Flt V/oct", "V2 Flt Morph", "V2 Flt V/oct",
+    "V1 WORM Mode", "V1 WORM X", "V1 WORM Y", "V1 WORM Z", "V1 WORM Speed",
+    "V2 WORM Mode", "V2 WORM X", "V2 WORM Y", "V2 WORM Z", "V2 WORM Speed",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);

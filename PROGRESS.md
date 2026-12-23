@@ -1324,7 +1324,21 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
    - SAM works a phrase out at its trigger: about 1.5 ms once, so blocks must be rendered ahead, as
      the Macro Osc's (5 blocks, 3.6 ms).
    - No late audio blocks during it (nothing was playing).
-2. A voice source WORM, one voice at a time: Mode, X, Y, Z, Speed; CV, presets, tests.
+2. **The voice source (built 2026-12-22, not flashed yet):** Voice > **Source** (the row was "Macro
+   Osc") turns Sample, Macro Osc, WORM. One voice at a time: Source stops before it when the other
+   voice has it ("WORM: V2"); a preset with it on both gives it to voice 1.
+   - The page: Mode, X, Y, Z (named by what they do in the mode, from the WORM's modetable.org),
+     Speed (13 to 400 %, 20 steps an octave). Pitch, Pitch CV and Playback Speed move the speed too.
+   - The CV matrix: V1/V2 WORM Mode (at each trigger), X, Y, Z, Speed (destinations 53 to 62).
+     Presets: "worm" in a voice, "source" 2.
+   - `worm_voice.c`: a render task of its own on core 0 (priority 22: under the Macro Osc's 24 and
+     WiFi's 23), 8 blocks (5.8 ms) ahead; started when a voice first wants it (6 KB stack, internal
+     RAM). Harness: `wormstats[:reset]`; the state has "worm".
+   - Found by measuring loudness: modes 11-21 were all but silent (functions without a `return`),
+     fixed; a gain for each mode (they differed by 16 dB); limits of Speed as in step 1.
+   - CI phase 44 (all 64 modes, the matrix, speed, presets, the page).
+   - **To check on the module:** late blocks and the free stack (`wormstats`), the internal RAM left
+     with the task running, NVP with the Macro Osc on the other voice (a lower limit then?).
 3. Typed text for the text modes; the editor for the bend and raw modes.
 4. Perhaps a second WORM voice.
 

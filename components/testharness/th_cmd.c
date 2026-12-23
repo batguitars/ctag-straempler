@@ -33,9 +33,7 @@ uint32_t audioLateBlocks(void);
 void audioI2sPrefill(void);
 #include "esp_log.h"
 #include "macro_osc.h"
-#ifndef STRAEMPLER_SIM
 #include "worm.h"
-#endif
 #include "textentry.h"
 
 // "wifistress": restarts the radio once a second (a calibration and a connect attempt each
@@ -442,8 +440,15 @@ int th_exec(const char *cmd, const char *val)
 #else
         int blocks = 1000, speed = 100, only = 0;
         if (val) sscanf(val, "%d,%d,%d", &blocks, &speed, &only);
-        worm_bench(blocks, speed * 0.01f, only - 1);
+        if (worm_started()) th_reply("err wormbench: a voice has played the WORM (start the module again)");
+        else worm_bench(blocks, speed * 0.01f, only - 1);
 #endif
+    } else if (strcmp(cmd, "wormstats") == 0) {
+        // as mostats, of the WORM's render task
+        worm_stats_t w;
+        worm_stats(&w, val && strcmp(val, "reset") == 0);
+        th_reply("wormstats started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u stack_free=%u",
+                 worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.stack_free);
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');

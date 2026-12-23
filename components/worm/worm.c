@@ -139,73 +139,75 @@ typedef struct {
     void (*newsay)(void);       // a trigger: from the start of the phrase or phoneme
     uint8_t xy;                 // 1: a trigger freezes the values, 2: it starts the phrase again
     uint8_t text;               // speaks the text
+    float gain;                 // the modes about equally loud (their median over many settings)
+    float max_speed;            // what the module can render in time (measured, README.md)
 } worm_mode_t;
 
 static const worm_mode_t modes[WORM_MODES] = {
-    {"Speak&Spell", 0, 0.25f, tms_get_sample, tms_newsay, 0, 0},
-    {"S&S Low Bit", 0, 0.25f, tms_get_sample_lowbit, tms_newsay_lowbit, 0, 0},
-    {"S&S Sing", 0, 0.25f, tms_get_sample_sing, tms_newsay, 0, 0},
-    {"S&S Length", 0, 0.25f, tms_get_sample_bendlength, tms_newsay, 0, 0},
-    {"S&S Phoneme", 0, 0.25f, tms_get_sample_allphon, tms_newsay_allphon, 0, 0},
-    {"S&S Phon Sing", 0, 0.25f, tms_get_sample_allphon_sing, tms_newsay_allphon, 0, 0},
-    {"S&S Text", 0, 0.25f, tms_get_sample_TTS, tms_retriggerTTS, 0, 1},
-    {"S&S Raw 5100", 10, 0.25f, tms_get_sample_raw5100, tms_newsay_raw5100, 2, 0},
-    {"S&S Raw 5200", 10, 0.25f, tms_get_sample_raw5200, tms_newsay_raw5200, 2, 0},
-    {"S&S Raw 5220", 10, 0.25f, tms_get_sample_raw5220, tms_newsay_raw5220, 2, 0},
-    {"S&S Bend 5100", 11, 0.25f, tms_get_sample_bend5100w, tms_newsay_specific5100, 2, 0},
-    {"S&S Bend 5200", 11, 0.25f, tms_get_sample_bend5200a, tms_newsay_specifica, 2, 0},
-    {"S&S Bend Words", 11, 0.25f, tms_get_sample_bend5200x, tms_newsay_specificx, 2, 0},
-    {"S&S Pitch 5100", 31, 0.25f, tms_get_sample_5100pitchtablew, tms_newsay_specific5100, 2, 0},
-    {"S&S Pitch 5200", 63, 0.25f, tms_get_sample_5200pitchtablea, tms_newsay_specifica, 2, 0},
-    {"S&S Pitch Wrds", 63, 0.25f, tms_get_sample_5200pitchtablex, tms_newsay_specificx, 2, 0},
-    {"S&S Coef 5100", 167, 0.25f, tms_get_sample_5100ktablew, tms_newsay_specific5100, 2, 0},
-    {"S&S Coef 5200", 167, 0.25f, tms_get_sample_5200ktablea, tms_newsay_specifica, 2, 0},
-    {"S&S C+P 5100", 199, 0.25f, tms_get_sample_5100kandpitchtablew, tms_newsay_specific5100, 2, 0},
-    {"S&S C+P 5200", 231, 0.25f, tms_get_sample_5200kandpitchtablea, tms_newsay_specifica, 2, 0},
-    {"S&S C+P Words", 231, 0.25f, tms_get_sample_5200kandpitchtablex, tms_newsay_specificx, 2, 0},
-    {"Intelli Phon", 0, 0.3125f, sp0256_get_sample, sp0256_newsay, 0, 0},
-    {"Intelli Sing", 0, 0.3125f, sp0256_get_sample_sing, sp0256_newsay, 0, 0},
-    {"Intelli Text", 0, 0.3125f, sp0256_get_sampleTTS, sp0256_retriggerTTS, 0, 1},
-    {"Intelli Bank 1", 0, 0.3125f, sp0256_get_samplevocabbankone, sp0256_newsayvocabbankonea, 0, 0},
-    {"Intelli Bank 2", 0, 0.3125f, sp0256_get_samplevocabbanktwo, sp0256_newsayvocabbanktwoa, 0, 0},
-    {"Intelli Words", 0, 0.3125f, sp0256_get_sample1219, sp0256_newsay1219, 0, 0},
-    {"Intelli Bend", 14, 0.3125f, sp0256_get_samplebend, sp0256_newsaybend, 1, 0},
-    {"Votrax Phon", 0, 0.8f, votrax_get_sample, votrax_newsay, 0, 0},
-    {"Votrax Text", 0, 1.25f, votrax_get_sampleTTS, votrax_retriggerTTS, 0, 1},
-    {"Votrax Gorf", 0, 1.25f, votrax_get_samplegorf, votrax_newsaygorfr, 0, 0},
-    {"Votrax Wow", 0, 1.25f, votrax_get_samplewow, votrax_newsaywowr, 0, 0},
-    {"Votrax Filter", 0, 1.25f, votrax_get_samplewow_bendfilter, votrax_newsaywow_bendfilterr, 0, 0},
-    {"Votrax Bend", 8, 1.25f, votrax_get_sample_bend, votrax_newsay_bendr, 2, 0},
-    {"Votrax Raw", 6, 1.25f, votrax_get_sample_rawparam, votrax_rawparam_newsay, 1, 0},
-    {"Votrax Sing", 0, 1.25f, votrax_get_sample_sing, votrax_newsay_sing, 0, 0},
-    {"SAM Bank 1", 0, 1.0f, sam_get_sample_banks0a, sam_newsay_banks0, 0, 0},
-    {"SAM Bank 2", 0, 1.0f, sam_get_sample_banks1a, sam_newsay_banks0, 0, 0},
-    {"SAM Text", 0, 1.0f, sam_get_sample_TTSa, sam_newsay_TTS, 0, 1},
-    {"SAM Text Spd", 0, 1.0f, sam_get_sample_TTSsa, sam_newsay_TTS, 0, 1},
-    {"SAM Phoneme", 0, 1.0f, sam_get_sample_phona, sam_newsay_phon, 0, 0},
-    {"SAM Phon Spd", 0, 1.0f, sam_get_sample_phonsa, sam_newsay_phon, 0, 0},
-    {"SAM Phon Sing", 0, 1.0f, sam_get_sample_phonsinga, sam_newsay_phonsing, 0, 0},
-    {"SAM Words", 0, 1.0f, sam_get_sample_xya, sam_newsay_xy, 0, 0},
-    {"SAM Raw", 3, 1.0f, sam_get_sample_parama, sam_newsay_param, 2, 0},
-    {"SAM Bend", 239, 1.0f, sam_get_sample_benda, sam_newsay_xy, 2, 0},
-    {"Digitalker", 0, 1.0f, digitalk_get_sample, digitalk_newsay, 0, 0},
-    {"Digi Sing", 0, 1.0f, digitalk_get_sample_sing, digitalk_newsay, 0, 0},
-    {"Digi Bend", 31, 1.0f, digitalk_get_sample_bendpitchvals, digitalk_newsay, 2, 0},
-    {"Rsynth", 0, 0.25f, rsynth_get_sample, rsynth_newsay, 0, 0},
-    {"Rsynth List", 0, 0.25f, rsynth_get_sample_elm, rsynth_newsay_elm, 0, 0},
-    {"Rsynth Phon", 0, 0.25f, rsynth_get_sample_single, rsynth_newsay_singlex, 0, 0},
-    {"Rsynth Sing", 0, 0.25f, rsynth_get_sample_sing, rsynth_newsay, 0, 0},
-    {"Klatt List", 0, 1.0f, klatt_get_sample, klatt_newsay, 0, 0},
-    {"Klatt Phon", 0, 1.0f, klatt_get_sample_single, klatt_newsay_single, 0, 0},
-    {"Klatt Ph Sing", 0, 1.0f, klatt_get_sample_single_sing, klatt_newsay_single, 0, 0},
-    {"Klatt Words", 0, 1.0f, klatt_get_sample_vocab, klatt_newsay_vocab, 0, 0},
-    {"Klatt Wd Sing", 0, 1.0f, klatt_get_sample_vocab_sing, klatt_newsay_vocab, 0, 0},
-    {"Klatt Raw", 38, 0.5f, simpleklatt_get_sample, simpleklatt_newsay, 2, 0},
-    {"NVP Phoneme", 0, 0.5f, nvp_get_sample, nvp_newsay, 0, 0},
-    {"NVP Words", 0, 0.5f, nvp_get_sample_vocab, nvp_newsay_vocab_trigger, 0, 0},
-    {"NVP Sing", 0, 0.5f, nvp_get_sample_vocab_sing, nvp_newsay_vocab_trigger, 0, 0},
-    {"Compost", 0, 1.0f, compost_sample, compost_trigger, 0, 0},
-    {"Compost Frzn", 0, 1.0f, compost_sample, compost_trigger_frozen, 0, 0},
+    {"Speak&Spell", 0, 0.25f, tms_get_sample, tms_newsay, 0, 0, 2.4f, 4},
+    {"S&S Low Bit", 0, 0.25f, tms_get_sample_lowbit, tms_newsay_lowbit, 0, 0, 1.3f, 4},
+    {"S&S Sing", 0, 0.25f, tms_get_sample_sing, tms_newsay, 0, 0, 2.8f, 4},
+    {"S&S Length", 0, 0.25f, tms_get_sample_bendlength, tms_newsay, 0, 0, 4.4f, 4},
+    {"S&S Phoneme", 0, 0.25f, tms_get_sample_allphon, tms_newsay_allphon, 0, 0, 4.0f, 4},
+    {"S&S Phon Sing", 0, 0.25f, tms_get_sample_allphon_sing, tms_newsay_allphon, 0, 0, 3.7f, 4},
+    {"S&S Text", 0, 0.25f, tms_get_sample_TTS, tms_retriggerTTS, 0, 1, 2.2f, 4},
+    {"S&S Raw 5100", 10, 0.25f, tms_get_sample_raw5100, tms_newsay_raw5100, 2, 0, 6.0f, 4},
+    {"S&S Raw 5200", 10, 0.25f, tms_get_sample_raw5200, tms_newsay_raw5200, 2, 0, 6.0f, 4},
+    {"S&S Raw 5220", 10, 0.25f, tms_get_sample_raw5220, tms_newsay_raw5220, 2, 0, 4.3f, 4},
+    {"S&S Bend 5100", 11, 0.25f, tms_get_sample_bend5100w, tms_newsay_specific5100, 2, 0, 1.6f, 4},
+    {"S&S Bend 5200", 11, 0.25f, tms_get_sample_bend5200a, tms_newsay_specifica, 2, 0, 1.8f, 4},
+    {"S&S Bend Words", 11, 0.25f, tms_get_sample_bend5200x, tms_newsay_specificx, 2, 0, 1.6f, 4},
+    {"S&S Pitch 5100", 31, 0.25f, tms_get_sample_5100pitchtablew, tms_newsay_specific5100, 2, 0, 1.8f, 4},
+    {"S&S Pitch 5200", 63, 0.25f, tms_get_sample_5200pitchtablea, tms_newsay_specifica, 2, 0, 6.0f, 4},
+    {"S&S Pitch Wrds", 63, 0.25f, tms_get_sample_5200pitchtablex, tms_newsay_specificx, 2, 0, 3.1f, 4},
+    {"S&S Coef 5100", 167, 0.25f, tms_get_sample_5100ktablew, tms_newsay_specific5100, 2, 0, 1.2f, 4},
+    {"S&S Coef 5200", 167, 0.25f, tms_get_sample_5200ktablea, tms_newsay_specifica, 2, 0, 1.6f, 4},
+    {"S&S C+P 5100", 199, 0.25f, tms_get_sample_5100kandpitchtablew, tms_newsay_specific5100, 2, 0, 2.1f, 4},
+    {"S&S C+P 5200", 231, 0.25f, tms_get_sample_5200kandpitchtablea, tms_newsay_specifica, 2, 0, 6.0f, 4},
+    {"S&S C+P Words", 231, 0.25f, tms_get_sample_5200kandpitchtablex, tms_newsay_specificx, 2, 0, 4.2f, 4},
+    {"Intelli Phon", 0, 0.3125f, sp0256_get_sample, sp0256_newsay, 0, 0, 4.2f, 4},
+    {"Intelli Sing", 0, 0.3125f, sp0256_get_sample_sing, sp0256_newsay, 0, 0, 3.9f, 4},
+    {"Intelli Text", 0, 0.3125f, sp0256_get_sampleTTS, sp0256_retriggerTTS, 0, 1, 1.4f, 4},
+    {"Intelli Bank 1", 0, 0.3125f, sp0256_get_samplevocabbankone, sp0256_newsayvocabbankonea, 0, 0, 2.2f, 4},
+    {"Intelli Bank 2", 0, 0.3125f, sp0256_get_samplevocabbanktwo, sp0256_newsayvocabbanktwoa, 0, 0, 2.3f, 4},
+    {"Intelli Words", 0, 0.3125f, sp0256_get_sample1219, sp0256_newsay1219, 0, 0, 1.8f, 4},
+    {"Intelli Bend", 14, 0.3125f, sp0256_get_samplebend, sp0256_newsaybend, 1, 0, 6.0f, 4},
+    {"Votrax Phon", 0, 0.8f, votrax_get_sample, votrax_newsay, 0, 0, 3.3f, 4},
+    {"Votrax Text", 0, 1.25f, votrax_get_sampleTTS, votrax_retriggerTTS, 0, 1, 2.3f, 3},
+    {"Votrax Gorf", 0, 1.25f, votrax_get_samplegorf, votrax_newsaygorfr, 0, 0, 2.2f, 3},
+    {"Votrax Wow", 0, 1.25f, votrax_get_samplewow, votrax_newsaywowr, 0, 0, 2.2f, 3},
+    {"Votrax Filter", 0, 1.25f, votrax_get_samplewow_bendfilter, votrax_newsaywow_bendfilterr, 0, 0, 2.3f, 3},
+    {"Votrax Bend", 8, 1.25f, votrax_get_sample_bend, votrax_newsay_bendr, 2, 0, 3.5f, 3},
+    {"Votrax Raw", 6, 1.25f, votrax_get_sample_rawparam, votrax_rawparam_newsay, 1, 0, 5.3f, 3},
+    {"Votrax Sing", 0, 1.25f, votrax_get_sample_sing, votrax_newsay_sing, 0, 0, 3.3f, 3},
+    {"SAM Bank 1", 0, 1.0f, sam_get_sample_banks0a, sam_newsay_banks0, 0, 0, 1.0f, 4},
+    {"SAM Bank 2", 0, 1.0f, sam_get_sample_banks1a, sam_newsay_banks0, 0, 0, 1.0f, 4},
+    {"SAM Text", 0, 1.0f, sam_get_sample_TTSa, sam_newsay_TTS, 0, 1, 1.4f, 4},
+    {"SAM Text Spd", 0, 1.0f, sam_get_sample_TTSsa, sam_newsay_TTS, 0, 1, 1.4f, 4},
+    {"SAM Phoneme", 0, 1.0f, sam_get_sample_phona, sam_newsay_phon, 0, 0, 0.9f, 4},
+    {"SAM Phon Spd", 0, 1.0f, sam_get_sample_phonsa, sam_newsay_phon, 0, 0, 0.9f, 4},
+    {"SAM Phon Sing", 0, 1.0f, sam_get_sample_phonsinga, sam_newsay_phonsing, 0, 0, 1.0f, 4},
+    {"SAM Words", 0, 1.0f, sam_get_sample_xya, sam_newsay_xy, 0, 0, 1.1f, 4},
+    {"SAM Raw", 3, 1.0f, sam_get_sample_parama, sam_newsay_param, 2, 0, 1.2f, 4},
+    {"SAM Bend", 239, 1.0f, sam_get_sample_benda, sam_newsay_xy, 2, 0, 1.0f, 4},
+    {"Digitalker", 0, 1.0f, digitalk_get_sample, digitalk_newsay, 0, 0, 0.9f, 2},
+    {"Digi Sing", 0, 1.0f, digitalk_get_sample_sing, digitalk_newsay, 0, 0, 0.9f, 2},
+    {"Digi Bend", 31, 1.0f, digitalk_get_sample_bendpitchvals, digitalk_newsay, 2, 0, 1.0f, 3.5f},
+    {"Rsynth", 0, 0.25f, rsynth_get_sample, rsynth_newsay, 0, 0, 1.3f, 2},
+    {"Rsynth List", 0, 0.25f, rsynth_get_sample_elm, rsynth_newsay_elm, 0, 0, 1.0f, 2},
+    {"Rsynth Phon", 0, 0.25f, rsynth_get_sample_single, rsynth_newsay_singlex, 0, 0, 1.7f, 2},
+    {"Rsynth Sing", 0, 0.25f, rsynth_get_sample_sing, rsynth_newsay, 0, 0, 1.3f, 2},
+    {"Klatt List", 0, 1.0f, klatt_get_sample, klatt_newsay, 0, 0, 1.7f, 4},
+    {"Klatt Phon", 0, 1.0f, klatt_get_sample_single, klatt_newsay_single, 0, 0, 4.6f, 4},
+    {"Klatt Ph Sing", 0, 1.0f, klatt_get_sample_single_sing, klatt_newsay_single, 0, 0, 4.4f, 4},
+    {"Klatt Words", 0, 1.0f, klatt_get_sample_vocab, klatt_newsay_vocab, 0, 0, 1.9f, 4},
+    {"Klatt Wd Sing", 0, 1.0f, klatt_get_sample_vocab_sing, klatt_newsay_vocab, 0, 0, 1.8f, 4},
+    {"Klatt Raw", 38, 0.5f, simpleklatt_get_sample, simpleklatt_newsay, 2, 0, 6.0f, 4},
+    {"NVP Phoneme", 0, 0.5f, nvp_get_sample, nvp_newsay, 0, 0, 1.3f, 1.2f},
+    {"NVP Words", 0, 0.5f, nvp_get_sample_vocab, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 1.2f},
+    {"NVP Sing", 0, 0.5f, nvp_get_sample_vocab_sing, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 1.2f},
+    {"Compost", 0, 1.0f, compost_sample, compost_trigger, 0, 0, 1.3f, 4},
+    {"Compost Frzn", 0, 1.0f, compost_sample, compost_trigger_frozen, 0, 0, 1.3f, 4},
 };
 
 #define WORM_RATE 32000.0f
@@ -226,10 +228,12 @@ static float ctl[3];            // X, Y and Z as set, reversed
 static int mode = -1;
 static float phase;             // between the last two samples of the core, 0..1
 static int16_t last[2];
+static float offset;            // of what plays (the cores' levels are not centred)
 static bool frozen;             // xy 1: the values stand still
 
 // Compost: plays between two places in what was spoken before
 #define HEARD 32768
+#define SHORTEST 320
 static int16_t heard[HEARD];
 static unsigned heard_at, compost_at;
 static bool compost_writes;
@@ -272,7 +276,14 @@ static int16_t compost_sample(void)
         }
         worm_controls();
     }
-    const unsigned from = (1.0f - _selx) * (HEARD - 1), to = (1.0f - _sely) * (HEARD - 1);
+    // at least 10 ms: X and Y in the same place would be one sample, silence
+    unsigned from = (1.0f - _selx) * (HEARD - 1), to = (1.0f - _sely) * (HEARD - 1);
+    if (from <= to && to - from < SHORTEST)
+    {
+        if (from > HEARD - 1 - SHORTEST) from = HEARD - 1 - SHORTEST;
+        to = from + SHORTEST;
+    }
+    else if (from > to && from - to < SHORTEST) from = to + SHORTEST < HEARD ? to + SHORTEST : HEARD - 1;
     if (from > to)
     {
         if (compost_at <= to || compost_at > from) compost_at = from;
@@ -290,6 +301,39 @@ static void compost_trigger(void)
 }
 
 static void compost_trigger_frozen(void) { compost_writes = !compost_writes; }
+
+// what X, Y and Z do in each mode (its modetable.org)
+static const char knobs[WORM_MODES][4] = {
+    "PBH", "PBH", "PBH", "LBH", "PLN", "PLN", "P--", "XVP", "XVP", "XVP", "XDH", "XDN",
+    "XDN", "XDH", "XDN", "XDN", "XDH", "XDN", "XDH", "XDN", "XDN", "PLN", "PLN", "P--",
+    "PLH", "PLH", "PLH", "XDH", "PLN", "P--", "PLH", "PLH", "PDH", "XDH", "XVP", "PLN",
+    "PBH", "LBH", "P--", "L--", "PON", "LON", "PON", "PLH", "XVH", "XDH", "PLH", "PLH",
+    "XDH", "PLH", "OLN", "PLN", "PLH", "OLN", "PLN", "PLN", "PLH", "PLH", "XVL", "PLN",
+    "PLH", "PLH", "SEM", "SEM",
+};
+
+const char *worm_knob(int m, int k)
+{
+    if (m < 0 || m >= WORM_MODES || k < 0 || k > 2) return "";
+    switch (knobs[m][k])
+    {
+    case 'P': return "Pitch";
+    case 'L': return "Length";
+    case 'B': return "Bank";
+    case 'H': return "Phrase";
+    case 'N': return "Phoneme";
+    case 'O': return "Position";
+    case 'X': return "Number";      // of the value that Y sets
+    case 'V': return "Value";
+    case 'D': return "Bend";
+    case 'S': return "Start";
+    case 'E': return "End";
+    case 'M': return "Mode";
+    default: return "";             // nothing
+    }
+}
+
+float worm_max_speed(int m) { return m >= 0 && m < WORM_MODES ? modes[m].max_speed : 1.0f; }
 
 const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].name : ""; }
 
@@ -324,7 +368,9 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
     if (changed)
     {
         frozen = false;
-        if (mode == WORM_MODES - 1) compost_writes = false;     // (the last one never starts by a trigger)
+        for (int i = 0; i < 240; i++) exy[i] = 0.4f;    // (the values mean something else in each mode)
+        // (nothing heard yet: the frozen one would stay silent)
+        if (mode == WORM_MODES - 1) compost_writes = heard_at < HEARD;
         else m->newsay();
     }
     else if (trigger)
@@ -338,11 +384,17 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
         exy[m->extent - (i > m->extent ? m->extent : i)] = ctl[1];
     }
 
-    const float step = p->speed * m->ratio * (WORM_RATE / OUT_RATE);
+    const float speed = p->speed > m->max_speed ? m->max_speed : p->speed > 0.0f ? p->speed : 0.0f;
+    const float step = speed * m->ratio * (WORM_RATE / OUT_RATE);
     for (int i = 0; i < frames; i++)
     {
         const int16_t y = between(last, phase);
-        out[i] = y * (1.0f / 32768.0f);
+        // its offset taken out (it would click with the envelope), the mode's gain, and what
+        // is above 0.75 rounded off below 1
+        const float v = y * (1.0f / 32768.0f);
+        offset += (v - offset) * 0.0007f;
+        const float w = (v - offset) * m->gain, a = fabsf(w), over = (a - 0.75f) * 4.0f;
+        out[i] = a <= 0.75f ? w : copysignf(0.75f + 0.25f * over / (1.0f + over), w);
         if (mode < COMPOST) heard[heard_at++ % HEARD] = y;
         for (phase += step; phase >= 1.0f; phase -= 1.0f)
         {

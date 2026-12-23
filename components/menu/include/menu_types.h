@@ -100,7 +100,7 @@ typedef enum{
     SID_TIMEZONE,
     SID_SCREENSAVER,
     SID_LONG_PRESS,
-    SID_SOURCE,             // Voice > Macro Osc: its rows in order
+    SID_SOURCE,             // Voice > Source: its rows in order (the Macro Osc's)
     SID_MO_MODEL,
     SID_MO_HARMONICS,
     SID_MO_TIMBRE,
@@ -113,7 +113,12 @@ typedef enum{
     SID_PREVIEW,            // Settings > Preview: turning in Slot's sound lists plays the sound
     SID_DIST_BITS,          // Distortion > Bits (Crush)
     SID_DIST_SNAP,          // Distortion > Snap (Crush)
-    SID_REVERB              // Effects > Reverb: its values (0 to 100, for encoderSteps)
+    SID_REVERB,             // Effects > Reverb: its values (0 to 100, for encoderSteps)
+    SID_WORM_MODE,          // Voice > Source with the WORM: its rows after Source, in order
+    SID_WORM_X,
+    SID_WORM_Y,
+    SID_WORM_Z,
+    SID_WORM_SPEED
 } submenu_ids_t;
 
 typedef enum{

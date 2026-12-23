@@ -269,6 +269,16 @@ char *th_state_json(void)
             cJSON_AddNumberToObject(mo, "morph", (double)mv[2]);
             cJSON_AddNumberToObject(mo, "decay", (double)mv[3]);
         }
+        if (strcmp(audioEngineName(v), "WORM") == 0) {
+            float wv[4];                /* with the CV matrix */
+            audioWormValues(v, wv);
+            cJSON *w = cJSON_AddObjectToObject(o, "worm");
+            cJSON_AddNumberToObject(w, "mode", audioWormMode(v));
+            cJSON_AddNumberToObject(w, "x", (double)wv[0]);
+            cJSON_AddNumberToObject(w, "y", (double)wv[1]);
+            cJSON_AddNumberToObject(w, "z", (double)wv[2]);
+            cJSON_AddNumberToObject(w, "speed", (double)wv[3]);
+        }
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
         if (sp > 0.0f) {                /* Pitch CV on: what it plays */

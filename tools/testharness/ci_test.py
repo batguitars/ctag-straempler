@@ -559,6 +559,111 @@ def game_best_phase(sim):
         check(best(r)[-1:] == [want], f"{name[3:]}: {want} ({best(r)[-1:]})")
 
 
+def worm_phase(sim):
+    """The WORM as a voice's source (its own card, presets written for it)."""
+    print("== 44: the WORM: all 64 modes sound; one voice at a time; the CV matrix, Pitch and Speed; presets")
+    d, img = os.path.join(OUT, "card-44"), os.path.join(OUT, "44.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="PLAIN", bank="DEFAULT")
+    with open(path, "w") as f:
+        json.dump(cfg, f)
+    os.makedirs(os.path.join(d, "BANKS"), exist_ok=True)
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "20"}
+    worm = lambda mode, speed=60, **kw: dict(voice, macro_osc={"source": "2"}, worm=dict(
+        {"mode": str(mode), "x": "50", "y": "50", "z": "50", "speed": str(speed)}, **kw))
+    none = [{"amount": "0", "destination": "0"} for _ in range(8)]
+    presets = [("PLAIN", voice, voice), ("BOTH", worm(4), worm(5)), ("NVP", worm(60, 100), voice),
+               ("SECOND", voice, worm(24, x="10", y="20", z="30"))]
+    with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
+        json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [a, b], "modMatrixParameters": none}}
+                            for n, a, b in presets]}, f)
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "44-worm", no_wifi=True)
+    state = lambda cmd: ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    voices = lambda cmd: (state(cmd).get("voices") or [{}, {}])
+    worm_of = lambda v, cmd: voices(cmd)[v].get("worm") or {}
+    quiet_v2 = lambda: r.do("gate:2=off wait:200")          # (a sounding voice's waveform keeps the screen moving)
+    PAGE = "gate:1=off gate:2=off tab:play idle {}press idle bwd:1 press idle"      # Voice > Source (the last row)
+    V1, V2, BACK = PAGE.format(""), PAGE.format("fwd:1 "), "long idle long idle long idle"
+    ON = "gate:{0}=off wait:60 gate:{0}=on wait:100"
+    load = lambda n: voices(f"gate:1=off gate:2=off tab:preset idle press idle press idle fwd:{n} idle press wait:1200 tab:main idle")
+
+    def loudest(cmd):
+        res = r.do(cmd + " rec:450 audio")
+        return max((x[3] for x in res.audio[0][2]), default=0) if res and res.audio else 0
+
+    # the page: Source past the Macro Osc; the play screen's label
+    st = state(f"wait:1500 {V1} press fwd:2 press idle shot:{OUT}/44-page.png {BACK}")
+    first = (st.get("voices") or [{}])[0]
+    r.do(f"tab:main idle {ON.format(1)} wait:300 shot:{OUT}/44-play-screen.png")
+    # the other voice cannot have it too: Source stays at Macro Osc and says why
+    other = voices(f"{V2} press fwd:1 idle wait:200 fwd:1 idle shot:{OUT}/44-taken.png fwd:1 press idle {BACK}")
+    voices(f"{V2} press bwd:2 press idle {BACK}")
+    # another mode names its own X, Y and Z; the page's title stays
+    before = r.do(f"{V1} fwd:1 press idle shot:{OUT}/44-mode-1.png")
+    after = r.do(f"fwd:1 bwd:1 idle fwd:7 idle shot:{OUT}/44-mode-8.png")
+    part = lambda res, y0, y1, x0, x1: b"".join(res.shots[-1][1].rgb[(y * 320 + x0) * 3:(y * 320 + x1) * 3] for y in range(y0, y1)) \
+        if res and res.shots else None
+    title = [part(q, 22, 38, 262, 320) for q in (before, after)]
+    labels = [part(q, 56, 104, 2, 150) for q in (before, after)]
+    r.do("bwd:7 idle")
+    # every mode, on its page: a strike, its loudest moment
+    peaks, modes = [], []
+    for m in range(64):
+        peaks.append(loudest(("fwd:1 " if m else "") + "gate:1=off wait:40 gate:1=on"))
+        modes.append(worm_of(0, "").get("mode"))
+    r.do(f"gate:1=off press idle fwd:1 press fwd:100 press idle {BACK}")
+    x = worm_of(0, ON.format(1)).get("x")
+    # Pitch an octave up: twice the speed; each mode at most as fast as the module can render it
+    voices(f"{V1} fwd:1 press bwd:70 press fwd:1 press bwd:50 press idle {BACK}")
+    normal = worm_of(0, ON.format(1)).get("speed")
+    up = worm_of(0, f"gate:1=off tab:play idle press idle fwd:3 press fwd:12 press idle {BACK} {ON.format(1)}").get("speed")
+    nvp = load(2)[0].get("engine"), worm_of(0, ON.format(1)).get("speed")
+    # presets: one that wants it on both voices; one with it on voice 2, taken over from voice 1
+    both = [v.get("engine") for v in load(1)]
+    second = load(3)
+    # the matrix, on voice 2 (menu: mode 24, X 10 %, Y 20 %, Z 30 %, normal speed)
+    group, got = "Voice 2: WORM", {}
+    for i, what in enumerate(("X", "Y", "Z", "Speed")):
+        ok = matrix_set(r, 3, group, "V2 WORM " + what, None if i else 100)
+        got[what] = [ok] + [round(worm_of(1, f"cv:3={cv} {ON.format(2)}").get(what.lower(), -1), 3) for cv in (0, 2048, 2560)]
+        quiet_v2()
+    matrix_set(r, 3, group, "V2 WORM Mode", 100)
+    at = lambda n: 2048 + round(n * 2048 / 63)
+    cv_modes = [worm_of(1, f"cv:3={at(5)} {ON.format(2)}").get("mode"),
+                worm_of(1, f"cv:3={at(-9)} wait:200").get("mode"), worm_of(1, ON.format(2)).get("mode")]
+    r.do("cv:3=off gate:1=off gate:2=off wait:200")
+    # saved and loaded again
+    r.do(f"{V2} fwd:1 press fwd:3 press idle {BACK} tab:preset idle press idle fwd:1 idle press idle fwd:3 idle press idle fwd:1 press idle")     # Save, over SECOND
+    load(0)
+    saved = load(3)[1].get("engine"), worm_of(1, ON.format(2))
+    r.finish()
+    check(first.get("engine") == "WORM" and first.get("panel_macro") == "Speak&Spell",
+          f"Source WORM: the voice plays it, the play screen names the mode ({first.get('engine')}, {first.get('panel_macro')!r})")
+    check(other[1].get("engine") == "Macro Osc" and other[0].get("engine") == "WORM",
+          f"one voice at a time: the other's Source stops before it ({[v.get('engine') for v in other]})")
+    check(title[0] and any(title[0]) and title[0] == title[1] and labels[0] != labels[1],
+          "another mode: the page names its X, Y and Z, and still says which voice")
+    quiet = [m + 1 for m, p in enumerate(peaks) if p < 300]
+    check(modes == list(range(64)) and not quiet, f"all 64 modes sound when struck (quiet: {quiet or 'none'}; modes {modes == list(range(64))}, peaks {peaks})")
+    check(x == 1, f"X turned up: 1.0 ({x})")
+    check(abs((normal or 0) - 1) < 0.01 and abs((up or 0) - 2) < 0.02, f"Pitch +12: twice the speed ({normal}, {up})")
+    check(nvp[0] == "WORM" and abs((nvp[1] or 0) - 1.2) < 0.01, f"NVP at 400 % is held to what the module can render ({nvp})")
+    check(both == ["WORM", "Sampler"], f"a preset with it on both voices: the first has it ({both})")
+    check([v.get("engine") for v in second] == ["Sampler", "WORM"] and second[1].get("panel_macro") == "Intelli Bank 1",
+          f"a preset moves it to voice 2 ({[v.get('engine') for v in second]}, {second[1].get('panel_macro')!r})")
+    want = {"X": [0.0, 0.1, 0.35], "Y": [0.0, 0.2, 0.45], "Z": [0.0, 0.3, 0.55], "Speed": [0.125, 1.0, 2.378]}
+    check(all(got[k][0] and all(abs(a - b) < 0.02 for a, b in zip(got[k][1:], want[k])) for k in want),
+          f"CV 3 on X, Y, Z and Speed: added to the menu's value ({got})")
+    check(cv_modes == [29, 29, 15], f"a CV on Mode is taken at each trigger ({cv_modes})")
+    w = saved[1]
+    check(saved[0] == "WORM" and w.get("mode") == 27 and abs(w.get("x", 0) - 0.1) < 0.001 and abs(w.get("z", 0) - 0.3) < 0.001,
+          f"a preset keeps its settings ({saved})")
+
+
 def note_phase(sim):
     """How a sampler note begins and ends, sample by sample from the module's own recorder (its own card)."""
     print("== 43: notes begin with their attack, a short trigger ends its note, a CV's Start goes with its route")
@@ -3233,6 +3338,7 @@ def main():
     mp3_phase(sim)
     game_best_phase(sim)
     note_phase(sim)
+    worm_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
