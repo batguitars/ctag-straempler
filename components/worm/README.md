@@ -10,6 +10,8 @@ their state in statics).
 - `worm.c` (`include/worm.h`): what its `audio.c` and `samplerate.c` do around the cores, for
   blocks of floats at 44.1 kHz. X, Y, Z and Speed are 0..1 and a factor; the WORM's inputs were
   reversed, which is undone here.
+- `worm_voice.c`: the voice: rendered by a task of its own on core 0, 8 blocks ahead (the
+  simulator renders in the audio task).
 - `worm_bench.c`: the harness command `wormbench[:BLOCKS[,SPEED%[,MODE]]]` (test builds).
 - `linker.lf`: the cores' state and Compost's 64 KB in PSRAM.
 
@@ -38,3 +40,8 @@ Marked "straempler" in the files:
   `logspeed[1024]` (resources.c), the phoneme before the first (sam.c), past the end of the
   phoneme lists (both holmes.c) and of the ROM (digitalker.c), `singmode` read as an int (render.c).
 - `rsynth-2.0-port/holmes.c` takes X, Y and Z from `worm.c`.
+- The eleven `tms_get_sample_...w/a/x` functions (modes 11-21) had no `return`: their sound got
+  through on the WORM's ARM only by luck, and was lost here. `zpar` (modes 11-13), a sample
+  (digitalker.c) and SAM's end marker read before they were set.
+- Each mode has a gain (they differed by 16 dB) and a highest speed (measured on the module,
+  PROGRESS.md); the bend values go back to the middle when the mode changes.

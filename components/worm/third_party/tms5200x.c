@@ -1210,6 +1210,7 @@ int16_t process_pitchk_tabled5100(u8 *ending) // for 5100 we have 32+168 in exy=
 			MAXED(val,127);
 			m_target_pitch = m_coeff->pitchtable[m_new_frame_pitch_idx]*logpitch[val];
 
+			zpar = NEW_FRAME_UNVOICED_FLAG;  // straempler: as the others (was not set)
 			offsetage=1<<m_coeff->pitch_bits; // 32 in case of 5100 or 64 for others
 			
 			
@@ -2262,7 +2263,7 @@ int16_t tms_get_sample_bend5100(u8 fix){
 }
 
 int16_t tms_get_sample_bend5100w(){// for a 5100 vocab such as 0 to begin with
-  tms_get_sample_bend5100(0);
+  return tms_get_sample_bend5100(0); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_bend5200(u8 fix){ 
@@ -2277,11 +2278,11 @@ int16_t tms_get_sample_bend5200(u8 fix){
 }
 
 int16_t tms_get_sample_bend5200a(){ // for allphons 
-  tms_get_sample_bend5200(ALLPHON_BANK);
+  return tms_get_sample_bend5200(ALLPHON_BANK); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_bend5200x(){ // for allphons 
-  tms_get_sample_bend5200(EXTRAX);
+  return tms_get_sample_bend5200(EXTRAX); // straempler: the value was not returned
 }
 
 
@@ -2297,7 +2298,7 @@ int16_t tms_get_sample_5100pitchtable(u8 fix){
 }
 
 int16_t tms_get_sample_5100pitchtablew(){  
-  tms_get_sample_5100pitchtable(0);
+  return tms_get_sample_5100pitchtable(0); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5200pitchtable(u8 fix){ 
@@ -2312,11 +2313,11 @@ int16_t tms_get_sample_5200pitchtable(u8 fix){
 }
 
 int16_t tms_get_sample_5200pitchtablea(){
-  tms_get_sample_5200pitchtable(ALLPHON_BANK);
+  return tms_get_sample_5200pitchtable(ALLPHON_BANK); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5200pitchtablex(){
-  tms_get_sample_5200pitchtable(EXTRAX);
+  return tms_get_sample_5200pitchtable(EXTRAX); // straempler: the value was not returned
 }
 
 
@@ -2332,7 +2333,7 @@ int16_t tms_get_sample_5100ktable(u8 fix){
 }
 
 int16_t tms_get_sample_5100ktablew(){  /// additional vocabs as extra functions - which ones?
-  tms_get_sample_5100ktable(0);
+  return tms_get_sample_5100ktable(0); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5200ktable(u8 fix){
@@ -2347,7 +2348,7 @@ int16_t tms_get_sample_5200ktable(u8 fix){
 }
 
 int16_t tms_get_sample_5200ktablea(){ 
-tms_get_sample_5200ktable(ALLPHON_BANK);
+return tms_get_sample_5200ktable(ALLPHON_BANK); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5100kandpitchtable(u8 fix){
@@ -2362,7 +2363,7 @@ int16_t tms_get_sample_5100kandpitchtable(u8 fix){
 }
 
 int16_t tms_get_sample_5100kandpitchtablew(){ 
-  tms_get_sample_5100kandpitchtable(0);
+  return tms_get_sample_5100kandpitchtable(0); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5200kandpitchtable(u8 fix){
@@ -2377,9 +2378,9 @@ int16_t tms_get_sample_5200kandpitchtable(u8 fix){
 }
 
 int16_t tms_get_sample_5200kandpitchtablea(){ 
-  tms_get_sample_5200kandpitchtable(ALLPHON_BANK);
+  return tms_get_sample_5200kandpitchtable(ALLPHON_BANK); // straempler: the value was not returned
 }
 
 int16_t tms_get_sample_5200kandpitchtablex(){ 
-  tms_get_sample_5200kandpitchtable(EXTRAX);
+  return tms_get_sample_5200kandpitchtable(EXTRAX); // straempler: the value was not returned
 }

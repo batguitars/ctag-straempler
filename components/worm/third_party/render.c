@@ -26,7 +26,7 @@ extern int32_t bufferpos;
 static inline unsigned char Output(unsigned char index) // is one step behind what it should be
 {
   static unsigned char oldtimetableindex = 0; unsigned char older;
-  unsigned char k;
+  unsigned char k = 0;   // straempler: was not set
 	bufferpos += timetable[oldtimetableindex][index];
 	//	oldtimetableindex = index;
 	//	older=	(bufferpos/50)-(oldbufferpos/50);

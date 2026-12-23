@@ -835,7 +835,7 @@ void digitalk_newsayarg(int which){
 
 int16_t digitalk_get_sample_arg(int val){ // BREAK DOWN TO SINGLE SAMpLES - is done?
 
-  int16_t sample; static int pp;//=m_pitch_pos;
+  int16_t sample=0; static int pp; // straempler: was not set//=m_pitch_pos;
   
   //	static int cpos = 0;
 
@@ -874,7 +874,7 @@ int16_t digitalk_get_sample_arg(int val){ // BREAK DOWN TO SINGLE SAMpLES - is d
 
 int16_t digitalk_get_sample_sing(){ 
   modus=1;
-  int16_t sample; static int pp;
+  int16_t sample=0; static int pp; // straempler: was not set
 
   for (u8 xx=0;xx<32;xx++){
 
@@ -912,7 +912,7 @@ int16_t digitalk_get_sample_sing(){
 
 int16_t digitalk_get_sample(){ 
   modus=0;
-  int16_t sample; static int pp;
+  int16_t sample=0; static int pp; // straempler: was not set
 
   for (u8 xx=0;xx<32;xx++){
 
@@ -950,7 +950,7 @@ int16_t digitalk_get_sample(){
 
 int16_t digitalk_get_sample_bendpitchvals(){ 
   modus=0; // no changes - no mode anyways
-  int16_t sample; static int pp;
+  int16_t sample=0; static int pp; // straempler: was not set
 
   for (u8 xx=0;xx<32;xx++){
 

@@ -1717,8 +1717,8 @@ pos48644:
 			else
 			mem56 = flags[index];
 
-            // not a consonant
-			if ((flags[index] & 64) == 0)
+            // not a consonant (straempler: mem56, not flags[255])
+			if ((mem56 & 64) == 0)
 			{
                 // RX or LX?
 				if ((index == 18) || (index == 19))  // 'RX' & 'LX'
