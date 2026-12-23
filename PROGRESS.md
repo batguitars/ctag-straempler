@@ -1935,7 +1935,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
   controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
 - **The envelope can be switched off (the user, 2026-12-23): fb3a397, on the module since
-  22:38; the user has not said yet how it plays.** Voice > Envelope >
+  22:38; the user, of it and the four LFOs: "all works well".** Voice > Envelope >
   Active, the page's first row (as Filter, Delay, Reverb); in the preset ("adsr_active", missing: on). Off: a
   trigger's end does not end the sound (`envelope_off_event`); Trigger On/off stops it with the next one, so does switching the
   envelope on again with no trigger there. The matrix's Attack to Release do nothing then. My choice, the user
