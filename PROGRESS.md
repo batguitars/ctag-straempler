@@ -1964,6 +1964,34 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
   - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
 
+### Second code review of 2026-12-23, after the merge (afb2ea1): nothing fixed yet
+
+Read: the audio path, both WORMs, the Macro Osc's task, reverb, delay, filter, distortion, sampler, recorder,
+MP3, files, WiFi, web server, Freesound, and the menu code new since 4b4f438. Not read again: the older menu and
+drawing code, the game, the test harness, third-party code, the display library.
+
+**Bugs, new:**
+
+1. **A slice played backwards can begin with 46 ms of its start, forwards** (shown on the desktop with the real
+   `fill_buffer.c`). `jump_to_start` asks `holds_start` about the voice's own first buffer while its pointer is
+   on the slice's cache. Needs the own buffer loaded backwards for the same end: a sound without markers set
+   to Backward, then Slice; or Backward chosen in Slice mode, then each time that slice comes round.
+2. **The preview's buffer is freed or filled again without waiting for the audio task** (read).
+   `pdMS_TO_TICKS(5)` is 0 at 100 Hz (`preview.c`, twice). At worst a wrong block (0.7 ms).
+3. **A sound downloaded from Freesound again loses its MP3 if the second download fails** (read): it is written
+   over the good one, then removed. It should go to a file of its own first, as uploads do.
+
+**Still open from before:** `control_queue` (CVs up to 7 ms late; a queue of 1, overwritten, is right whatever the
+ULP's period is), `FS_LOCK` 5, the effects' tails cut at switching off, `reverb_clear` in the audio task.
+No longer open: the filter's settings (`vfilter_set` returns when nothing moved) and the matrix search (`dst_row`).
+
+**Internal RAM** (`tasks` on the module; 45 KB free, 32.9 KB lowest): two timer tasks to `esp_timer` 4.5 KB; web
+server's stack 12 to 8 KB, 4 KB (it used 4.9); `rec_writer` 6 to 4 KB, 2 KB (1.7 used); `playview` 5 to 3.5 KB,
+1.5 KB (1.8 used so far). The voices' first buffers to PSRAM, 16 KB, only after a playing test.
+
+**Speed** (`blocktime` on the module, one WORM sounding, delay and reverb on): 219 us of 725 on average, 267 most.
+Delay 42, reverb 44, envelope 19 us (in attack, decay and release it goes sample by sample through its struct).
+
 ### Code review of 2026-12-23: bugs, internal RAM, speed
 
 All of `components/` read, except the third-party code (Plaits, helix, qrcode), most of the display
