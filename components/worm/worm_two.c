@@ -28,6 +28,7 @@ static const range_t range[] = {FILES(ENTRY)};      // (whole words: the linker 
 
 int16_t worm_heard[2][WORM_HEARD];
 static uint32_t stored[WORM_STORE / 4];         // of the voice that does not have it, all families
+static uint32_t clean[WORM_STORE / 4];          // as they were set up
 static uint32_t at[WORM_FAMILIES];              // where in it, in words
 static uint8_t owner[WORM_FAMILIES];
 static int now;
@@ -69,6 +70,16 @@ void worm_two_init(void)
     assert(words <= (int)(sizeof(stored) / 4));     // (at every start: not to be missed)
     now = 0;
     for (int f = 0; f < WORM_FAMILIES; f++) exchange(f, true);
+    for (int i = 0; i < words; i++) clean[i] = stored[i];
+}
+
+// the family (this voice has it) as it was set up
+__attribute__((no_sanitize_address, no_sanitize_undefined, noinline)) void worm_fresh(int f)
+{
+    const uint32_t *s = clean + at[f];
+    for (int r = 0; r < RANGES; r++)
+        if (range[r].family == f)
+            for (uint32_t *p = range[r].start; p < range[r].end;) *p++ = *s++;
 }
 
 void worm_own(int f)

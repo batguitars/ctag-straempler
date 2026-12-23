@@ -460,6 +460,8 @@ int th_exec(const char *cmd, const char *val)
         th_reply("readfail %c set", val[0]);
     } else if (strcmp(cmd, "freq") == 0) {
         th_freq_report();
+    } else if (strcmp(cmd, "recsave") == 0 && val) {
+        th_rec_save(val);
     } else if (strcmp(cmd, "audio") == 0) {
         th_audio_report();
     } else if (strcmp(cmd, "saver") == 0) {

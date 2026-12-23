@@ -144,6 +144,18 @@ int th_rec_start(int ms)
     return 0;
 }
 
+/* recsave:PATH: the recording as it is (16 bit stereo, 44.1 kHz) into a file on the card */
+void th_rec_save(const char *path)
+{
+    for (int waited = 0; recording && waited < MAX_REC_MS + 2000; waited += 20) vTaskDelay(pdMS_TO_TICKS(20));
+    char full[96];
+    snprintf(full, sizeof(full), "/sdcard%s", path);
+    FILE *f = rec && !recording ? fopen(full, "wb") : NULL;
+    const size_t n = f ? fwrite(rec, 2 * sizeof(int16_t), rec_pos, f) : 0;
+    const bool ok = f && fclose(f) == 0 && n == rec_pos;
+    th_reply(ok ? "recsave %u frames" : "err recsave: not recorded or not written (%u frames)", (unsigned)n);
+}
+
 void th_audio_report(void)
 {
     if (!rec) {

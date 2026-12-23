@@ -68,6 +68,7 @@ int th_rec_start(int ms);
 void th_inlevel(int ms);
 void th_tone(const char *val);
 void th_audio_report(void);
+void th_rec_save(const char *path);
 void th_freq_report(void);   /* "freq": each channel's frequency of the recording, precisely */
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_sdread(const char *val);       /* th_sd.c: "sdread" */

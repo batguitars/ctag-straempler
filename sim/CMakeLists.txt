@@ -224,6 +224,16 @@ endif()
 target_link_libraries(tempo-test PRIVATE m)
 add_test(NAME tempo COMMAND tempo-test)
 
+# the WORM's cores: a word struck again while it sounds
+add_executable(worm-test tests/worm_test.c)
+target_include_directories(worm-test PRIVATE ${WORM}/include)
+target_compile_options(worm-test PRIVATE -Wall -Wextra -O1)
+target_link_libraries(worm-test PRIVATE worm -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/worm_state.ld m)
+if(SIM_SANITIZE)
+    target_link_options(worm-test PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME worm COMMAND worm-test)
+
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)
 set(AU ${FW}/components/audio)

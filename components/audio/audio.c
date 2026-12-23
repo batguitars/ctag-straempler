@@ -1754,16 +1754,17 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         for (int i = 0; i < m; i++)
         {
             const float l = L[i] * pan_l, r = Rs[i] * pan_r;
-            ds[2 * i] += l * dsend;
-            ds[2 * i + 1] += r * dsend;
+            // (the sends fade too: cut off dead at a retrigger, the delay and the reverb clicked)
+            ds[2 * i] += l * g0[i] * dsend;
+            ds[2 * i + 1] += r * g1[i] * dsend;
             out[2 * i] += l * g0[i];
             out[2 * i + 1] += r * g1[i];
         }
         if (rev_gain > 0.0f)
             for (int i = 0; i < m; i++)
             {
-                rs[2 * i] += L[i] * pan_l * rev_gain;
-                rs[2 * i + 1] += Rs[i] * pan_r * rev_gain;
+                rs[2 * i] += L[i] * pan_l * g0[i] * rev_gain;
+                rs[2 * i + 1] += Rs[i] * pan_r * g1[i] * rev_gain;
             }
         if (tap && !raw)
             for (int i = 0; i < m; i++)

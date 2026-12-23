@@ -22,5 +22,6 @@ extern uint32_t worm_swaps, worm_swapped_bytes;
 void worm_two_init(void);           // after the cores' own: both voices start alike
 void worm_be(int vid);              // 0, 1: from now on (not from within worm.c)
 void worm_own(int family);          // before a core of that family runs
+void worm_fresh(int family);        // that core as it was set up (worm_own first)
 int worm_state_bytes(int family);
 void worm_two_there_and_back(int mode);      // (the bench's: the exchanges of a turn of both)

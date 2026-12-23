@@ -418,14 +418,15 @@ float worm_max_speed(int m, bool two)
 
 const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].name : ""; }
 
-static void own_cores(int m)
+static int family_of(int m)
 {
-    if (m >= COMPOST) return;
     static const uint8_t last_of[] = {20, 27, 35, 45, 48, 58, 61};      // each family's last mode
     int f = 0;
     while (m > last_of[f]) f++;
-    worm_own(WORM_FAMILY_tms + f);
+    return WORM_FAMILY_tms + f;
 }
+
+static void own_cores(int m) { if (m < COMPOST) worm_own(family_of(m)); }
 
 // (the bench's: what two voices of this mode exchange, there and back; Compost's core is not fixed)
 void worm_two_there_and_back(int m)
@@ -471,9 +472,13 @@ void worm_take(int vid, const worm_extras_t *e)
     worm_take_now(e);
 }
 
-// (from silence: not from where the last phrase was cut off, a click)
+// From silence: not from where the last phrase was cut off, and without what its sound left in
+// the core's filters, which rang on into the new one
 static void from_start(const worm_mode_t *m)
 {
+#ifndef NO_FRESH
+    if (mode < COMPOST) worm_fresh(family_of(mode));
+#endif
     m->newsay();
     last[0] = last[1] = (int16_t)(offset * 32768.0f);
 }
