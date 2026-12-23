@@ -48,14 +48,28 @@ int main(void)
             moves = 0;
             run(&c, tempi[k], ppb[i], 20, ppb[i] == 24 ? 2 : 10, 0, 0);
             snprintf(what, sizeof(what), "%d a beat at %.1f: followed, and still (%d changes)", ppb[i], tempi[k], moves);
-            check(c.running && fabs(c.bpm - tempi[k]) < 0.005 * tempi[k] && moves <= 1, what, c.bpm);
+            check(c.running && fabs(c.bpm - tempi[k]) < 0.0003 * tempi[k] && moves <= 2, what, c.bpm);
         }
     clock_in_reset(&c);
     run(&c, 120, 4, 6, 5, 1, 0);
     moves = 0;
     run(&c, 120, 4, 30, 5, 1, 0);
-    check(fabs(c.bpm - 120) < 0.8, "pulses up to 1 ms early or late", c.bpm);
-    check(moves < 12, "and few changes in 30 s", moves);
+    check(fabs(c.bpm - 120) < 0.05, "pulses up to 1 ms early or late", c.bpm);
+    check(moves < 6, "and few changes in 30 s", moves);
+    // small steps, as when a clock's knob turns: there soon, exact a little later
+    static const double turns[] = {120.5, 121, 123, 124, 119, 119.9};
+    for (int i = 0; i < 4; i++)
+        for (int k = 0; k < 6; k++) {
+            clock_in_reset(&c);
+            run(&c, 120, ppb[i], 20, ppb[i] == 24 ? 2 : 10, 0.3, 0);
+            run(&c, turns[k], ppb[i], 4, ppb[i] == 24 ? 2 : 10, 0.3, 0);
+            const float soon = c.bpm;
+            run(&c, turns[k], ppb[i], 21, ppb[i] == 24 ? 2 : 10, 0.3, 0);
+            snprintf(what, sizeof(what), "%d a beat, 120 to %.1f: %.2f after 4 s, then exact", ppb[i], turns[k], soon);
+            check(fabs(soon - turns[k]) < 0.6 && fabs(c.bpm - turns[k]) < 0.05, what, c.bpm);
+        }
+    clock_in_reset(&c);
+    run(&c, 120, 4, 20, 5, 0, 0);
     run(&c, 90, 4, 3, 5, 0, 0);
     check(fabs(c.bpm - 90) < 0.6, "another tempo, 3 s later", c.bpm);
     moves = 0;
