@@ -472,7 +472,7 @@ void worm_take(int vid, const worm_extras_t *e)
     worm_take_now(e);
 }
 
-// From silence: not from where the last phrase was cut off, and without what its sound left in
+// From silence: at the level the core starts at, not where the last phrase was cut off, and without what its sound left in
 // the core's filters, which rang on into the new one
 static void from_start(const worm_mode_t *m)
 {
@@ -480,7 +480,10 @@ static void from_start(const worm_mode_t *m)
     if (mode < COMPOST) worm_fresh(family_of(mode));
 #endif
     m->newsay();
-    last[0] = last[1] = (int16_t)(offset * 32768.0f);
+    // (the level it rests at is not heard either)
+    worm_controls();
+    last[0] = last[1] = m->sample();
+    offset = last[0] * (1.0f / 32768.0f);
 }
 
 static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float *out, int frames)

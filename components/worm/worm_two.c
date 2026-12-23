@@ -64,6 +64,7 @@ void worm_two_init(void)
     for (int f = 0; f < WORM_FAMILIES; f++)
     {
         at[f] = words;
+        assert(worm_state_bytes(f) > 0);        // (a file that the linker script does not find)
         words += worm_state_bytes(f) / 4;
         owner[f] = 0;
     }

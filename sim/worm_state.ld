@@ -1,17 +1,20 @@
 /* The WORM's state for the simulator, each file's together, as components/worm/linker.lf does
-   for the module: worm_two.c exchanges it between the voices. */
+   for the module: worm_two.c exchanges it between the voices. (worm.c.o, sam.c.o: in a library a member has no path.) */
 SECTIONS
 {
   .worm_state : ALIGN(16)
   {
     . = ALIGN(16); _worm_worm_bss_start = .;
     */worm.c.o(.bss .bss.*)
+    [w]orm.c.o(.bss .bss.*)
     . = ALIGN(4); _worm_worm_bss_end = .;
     . = ALIGN(16); _worm_worm_common_start = .;
     */worm.c.o(COMMON)
+    [w]orm.c.o(COMMON)
     . = ALIGN(4); _worm_worm_common_end = .;
     . = ALIGN(16); _worm_worm_data_start = .;
     */worm.c.o(.data .data.rel .data.rel.local)
+    [w]orm.c.o(.data .data.rel .data.rel.local)
     . = ALIGN(4); _worm_worm_data_end = .;
     . = ALIGN(16); _worm_tms5200x_bss_start = .;
     *tms5200x.c.o(.bss .bss.*)
@@ -51,12 +54,15 @@ SECTIONS
     . = ALIGN(4); _worm_newvotrax_data_end = .;
     . = ALIGN(16); _worm_sam_bss_start = .;
     */sam.c.o(.bss .bss.*)
+    [s]am.c.o(.bss .bss.*)
     . = ALIGN(4); _worm_sam_bss_end = .;
     . = ALIGN(16); _worm_sam_common_start = .;
     */sam.c.o(COMMON)
+    [s]am.c.o(COMMON)
     . = ALIGN(4); _worm_sam_common_end = .;
     . = ALIGN(16); _worm_sam_data_start = .;
     */sam.c.o(.data .data.rel .data.rel.local)
+    [s]am.c.o(.data .data.rel .data.rel.local)
     . = ALIGN(4); _worm_sam_data_end = .;
     . = ALIGN(16); _worm_render_bss_start = .;
     *render.c.o(.bss .bss.*)
