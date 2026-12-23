@@ -816,8 +816,9 @@ void digitalk_newsay(){
     val=val-65;
     m_rom=m_rom_scorpion; m_rom_len=sizeof(m_rom_scorpion);
   }
-  else 
+  else {                        // straempler: the braces (the scorpion's words were cut at 8 KB)
     m_rom=m_rom_SSR1; m_rom_len=sizeof(m_rom_SSR1);
+  }
   //  u8 which=val; 
 #else
        u8 which =1;
