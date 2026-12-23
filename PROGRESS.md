@@ -33,6 +33,10 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
+- **Review of all the code, bugs and savings (2026-12-23, the user's request; not on a module yet):**
+  three sets of changes made, the rest listed under Open issues ("Code review of 2026-12-23").
+  CI phase 48. Tested in the simulator: the full CI (745 ok, 0 failed, 48 phases), ctest 6 of 6, the QEMU
+  boot test; the test build compiles. Nothing of it has been heard or measured on the module.
 - **The Live page, step 3 (2026-12-23, the user's request; not on a module yet):** the main screen
   held opens it (its last line says so); held again it goes back. The preset, and for each voice
   Volume, Cutoff, Delay and Reverb Send with a bar (grey: the filter or effect is off). On the
@@ -1696,6 +1700,67 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   - The delay and reverb sends do not get a retrigger's fade (`process_next_audio_block`: `ds`,
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
   - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
+
+### Code review of 2026-12-23: bugs, internal RAM, speed
+
+All of `components/` read, except the third-party code (Plaits, helix, qrcode), most of the display
+library, the test harness and the end of the web page's script. "Tried": seen in the simulator before
+the fix. "Read": from the code only.
+
+**Done** (the user chose these three sets; CI phase 48):
+
+1. **A CV Matrix row on Speed at 0 % (also as soon as Speed is chosen) multiplied the voice's speed
+   twice**, so half speed played at a quarter, and made a backwards sound play forwards (tried; in
+   the original firmware too). `speed_mod_factor` gives 1 now, for the Macro Osc as well.
+2. **A CV that turned the sound round cut its first note off after about 0.15 s, and a voice whose
+   Speed row was removed stayed reversed** (tried). `update_direction` decides once a block, before the
+   triggers and in silence too. One CV step below the middle keeps the direction, so that a CV
+   resting there does not have the card read all the time.
+3. **The Delay switched on again played its old echoes** (tried: 4 s old, at full level).
+   `delay_restart` counts the line as empty; `delay_process` clears only what it is about to read.
+4. **Without a readable CONFIG.JSN the Sound page crashed, and Settings could use freed memory**
+   (both tried). Settings says so now and changes nothing; the Sound page shows empty names. Banks
+   with an empty list (Load, Delete) had the same kind of fault (read).
+5. **The lists of sounds took the scarce internal RAM, unchecked** (read; estimated to run out at 400
+   to 600 sounds). `list.c` and the menus' `names_t` are in PSRAM, checked; a list that does not fit is
+   cut short, not a crash. The simulator shows 600 sounds; it cannot show the RAM. The MP3 decoding
+   screen no longer loses the memory of the list before it.
+6. **512-byte sectors in FatFs** (`CONFIG_WL_SECTOR_SIZE_512`, as `worm-voice` has): the static internal
+   RAM is 10744 bytes smaller (measured in the test build's map), each file open besides 3.5 KB less.
+7. **The slices' starts (up to 264 KB) are read only for a voice in Slice mode**, by the file
+   manipulation task and with the file locked for one read at a time (`fill_slice_cache`). Until they
+   are there a slice starts a card read later. How much shorter a preset's loading gets: not measured.
+
+**To do on the module:** the free internal RAM (`heap`), the pause when a preset loads, playing with 512-byte
+sectors at speed 4 on both voices, a voice switched to Slice mode while it plays.
+
+**Open, bugs:**
+
+- **Delay Send is squared** (tried: 50 % sends 25 %, 10 % sends 1 %); the other sends are linear. A fix
+  makes the delay louder in existing presets: the user's choice, left alone.
+- Delay feedback has no limit in its loop: 100 % from the menu, 110 % with a CV, can grow without end (read).
+- The CVs may be up to 10 blocks (7 ms) late: `control_queue` holds 10 readings, the audio task takes one
+  a block, and the ULP's clock differs from chip to chip. A queue of 1, overwritten, would cure it.
+  To measure first (read).
+- "Saved" though the card write failed: `writeJSONObject` returns nothing (markers, `savePresetConfig`,
+  Settings, the recorder's settings), `cv_cal_save` checks only that the file is there; a Freesound
+  download ignores the last `f_close` (read).
+- Files in more than about 127 fragments: the fast-seek table does not fit, `cltbl` stays set and later
+  seeks read past its end (`open_voice_file`, `fb_read`). To do: `cltbl = NULL` when it fails (read).
+- Preset > New, then Cancel or a long press: the bank's JSON (PSRAM) is not freed; Banks > New: its list
+  (read; a measurement in the simulator was too noisy to show it).
+- A sound loaded while a CV moves its Start or loop points: rarely the old points stay (read).
+- Smaller (read): switching Delay or Reverb off cuts the tail at once; `CONFIG_FATFS_FS_LOCK=5` may be
+  few; the timers' callbacks wait without end on a full UI queue.
+
+**Open, internal RAM:** the menus' static buffers to PSRAM, about 9 KB (`worm-voice` has moved several,
+f0af38b); two timer tasks replaced by `esp_timer`, about 4.5 KB; the web server's stack 12 to 8 KB (it used
+4.9); the voices' first buffers to PSRAM, 16 KB, after a playing test on the module.
+
+**Open, speed:** loading a preset reads and writes CONFIG.JSN twice; `reverb_clear` clears 32 KB in the audio
+task (about 1 ms by estimate, more than a block); a turn on a menu redraws every row's frame; the
+Freesound lists read each sound's JSON; the CV Matrix is searched about 15 times per voice and block;
+the filter's settings are worked out each block although nothing changed.
 
 ### Code review of 2026-12-22: problems 1 to 8 (branch `review-fixes`)
 

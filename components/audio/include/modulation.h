@@ -33,15 +33,10 @@ bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holde
 
 
 /**
- * @brief 
- * 
- * @param queue 
- * @param task_handle 
- * @param voice 
- * @param vid 
+ * @brief takes the menu's playing direction from its queue into ui_params (forward)
  */
 
-void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid);
+void parse_play_direction(QueueHandle_t* queue, ui_param_holder_t* ui_params);
 
 
 /**

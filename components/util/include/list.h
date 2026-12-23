@@ -3,7 +3,12 @@
 #ifndef __LIST_H
 #define __LIST_H
 
+#include <stddef.h>
 #include <pthread.h>
+
+// in PSRAM (internal RAM if that is full); NULL without memory; free() as usual
+void *ext_realloc(void *p, size_t size);
+char *ext_strdup(const char *s);
 
 typedef struct _list_item{
   void *value;
@@ -18,10 +23,10 @@ typedef struct {
   pthread_mutex_t mutex;
 } list_t;
 
-list_t *list_create();
+list_t *list_create();      // NULL without memory
 void list_free(list_t *l);
 
-list_item_t *list_add_element(list_t *l, void *ptr);
+list_item_t *list_add_element(list_t *l, void *ptr);    // NULL: not added, ptr is still the caller's
 list_item_t *list_add_element_if(list_t *l, int (*func)(list_item_t *, void*), void * ptr);
 list_item_t *list_get_item(list_t *l, int item);
 int list_remove_element(list_t *l, void *ptr);

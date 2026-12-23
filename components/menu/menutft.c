@@ -479,13 +479,14 @@ void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
     for(i=0; i<2; i++){
         cJSON *slotObj = cJSON_GetArrayItem(slots, i);
         char *slot;
-        snprintf(s, 64, "slot%d", i+1);
-        slot = cJSON_GetObjectItemCaseSensitive(slotObj, "name")->valuestring;
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(slotObj, "name");
+        slot = cJSON_IsString(name) ? name->valuestring : "";     // (CONFIG.JSN cannot be read)
         snprintf(s, 64, "Voice %d: %s", i + 1, slot);
         bbox_t *bbox = (bbox_t*)calloc(1, sizeof(bbox_t));
+        if(bbox == NULL) break;
         bbox->x = 2; bbox->y = (TFT_getfontheight()+3)*_cur_row;
         bbox->w = TFT_getStringWidth(s) + 4; bbox->h = TFT_getfontheight() + 4;
-        list_add_element(_bbox_list, (void*)bbox);
+        if(list_add_element(_bbox_list, (void*)bbox) == NULL) free(bbox);
         TFT_print(s, x, 3 + (TFT_getfontheight() + 3) *_cur_row);
         _cur_row++;
     }
@@ -504,7 +505,7 @@ void menuTFTPrintSettings(const cJSON *data){
     if(data != NULL){
         _cur_row = 0;
         val = cJSON_GetObjectItemCaseSensitive(data, "ssid");
-        TFT_print(val->valuestring, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
+        TFT_print(cJSON_IsString(val) ? val->valuestring : "", x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
         _cur_row++;
         for(int i = 0; i < n_hidden_items; i++)
         {
@@ -810,7 +811,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected){
     int x_incr = _width/3;
     h = TFT_getfontheight();
     char* bn;
-    for(int i=0;i<list->count;i++){
+    for(int i=0;list != NULL && i<list->count;i++){
         _bg = TFT_BLACK;
         if(i==*activeSlot){
             //ESP_LOGI("menuTFTSelectPresetBank", "i == activeSlot: %d | Value: %s", i, (char*)list_get_item(list, i)->value);
@@ -1934,6 +1935,7 @@ void menuTFTUpdateProgress(char *text, int progress){
 
 
 int menuTFTHighlightNextEl(){
+    if(_bbox_list == NULL || _bbox_list->count == 0) return _cur_el;
     _bg = TFT_BLACK;
     bbox_t *bbox = list_get_item(_bbox_list, _cur_el)->value;
     TFT_drawRect(bbox->x, bbox->y, bbox->w, bbox->h, _bg);
@@ -1946,6 +1948,7 @@ int menuTFTHighlightNextEl(){
 }
 
 int menuTFTHighlightPrevEl(){
+    if(_bbox_list == NULL || _bbox_list->count == 0) return _cur_el;
     _bg = TFT_BLACK;
     bbox_t *bbox = list_get_item(_bbox_list, _cur_el)->value;
     TFT_drawRect(bbox->x, bbox->y, bbox->w, bbox->h, _bg);
@@ -2008,7 +2011,8 @@ void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc){
 void menuTFTPrintDecoding(){
     _cur_el = -1;
     _cur_row = 0;
-    _bbox_list = list_create();
+    if(_bbox_list != NULL) list_free(_bbox_list);
+    _bbox_list = NULL;
     _bg = (color_t){ 32, 32, 32 };
     menu_clear(_bg);
     TFT_print("MP3 file to raw samples:", 3, 4);
@@ -2141,8 +2145,9 @@ int menuTFTPrintSearchResults(list_t *results){
         if(bbox == NULL) break;
         bbox->x = 2; bbox->y = y + 1;
         bbox->w = _width - 6; bbox->h = TFT_getfontheight() + 4;
-        list_add_element(_bbox_list, (void*)bbox);
+        if(list_add_element(_bbox_list, (void*)bbox) == NULL){ free(bbox); break; }
     }
+    if(_bbox_list == NULL) return 0;
     if(_bbox_list->count > 0) menuTFTHighlightNextEl();
     return _bbox_list->count;
 }

@@ -550,7 +550,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
 static char edit_name[72];          // the file the list shows selected / the view shows
 static char edit_seen_rec[16];      // the last recording the list has jumped to
 
-typedef struct { char **items; int count; } names_t;
+typedef struct { char **items; int count; } names_t;       // in PSRAM
 
 static void namesFree(names_t *n){
     for(int i = 0; i < n->count; i++) free(n->items[i]);
@@ -560,10 +560,12 @@ static void namesFree(names_t *n){
 }
 
 static void namesAdd(names_t *n, const char *s){
-    char **it = realloc(n->items, (n->count + 1) * sizeof(char *));
-    if(it == NULL) return;
-    n->items = it;
-    n->items[n->count] = strdup(s);
+    if(n->count % 32 == 0){         // room for 32 more
+        char **it = ext_realloc(n->items, (n->count + 32) * sizeof(char *));
+        if(it == NULL) return;
+        n->items = it;
+    }
+    n->items[n->count] = ext_strdup(s);
     if(n->items[n->count]) n->count++;
 }
 
@@ -576,7 +578,7 @@ static void namesFromDir(names_t *n, const char *dir){
     list_t *l = list_create();
     getFilesInDir(l, dir, ".RAW");
     int first = n->count;
-    for(int i = 0; i < l->count; i++) namesAdd(n, (char *)list_get_item(l, i)->value);
+    for(list_item_t *li = list_get_item(l, 0); li != NULL; li = li->next) namesAdd(n, li->value);
     list_free(l);
     if(n->count > first) qsort(n->items + first, n->count - first, sizeof(char *), namesCmp);
 }
@@ -669,6 +671,10 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
             }
             namesFree(&fs);
             namesFree(&usr);
+            if(labels.count != ids.count){      // (no memory: they would not belong together)
+                namesFree(&labels);
+                namesFree(&ids);
+            }
             if(sel >= labels.count) sel = 0;
             menuTFTPrintNameList("Copy which sound?", (const char *const *)labels.items, labels.count, sel);
             if(labels.count) TH_BROWSER(ids.items[sel] + 1, sel, labels.count);
@@ -1484,24 +1490,32 @@ static int settings_def_handler(int it_id, int event, void* event_data){
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
+    if(event != EV_ENTERED_MENU && settings == NULL){       // (the message below: nothing to set)
+        if(event != EV_SHORT_PRESS && event != EV_LONG_PRESS) return 0;
+        menuTFTFlushMenuDataRect();
+        return M_MORE;
+    }
     switch(event){
         case EV_ENTERED_MENU:
             selected = 0;
+            cfgData = _state_json != NULL ? (cJSON*) _state_json : readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
+            if(settings == NULL && cfgData != NULL) settings = cJSON_AddObjectToObject(cfgData, "settings");
+            cfg_open = cfgData;
+            if(settings == NULL){
+                ESP_LOGE("SETTINGS", "CONFIG.JSN cannot be read");
+                menuTFTPrintMessage("The settings cannot be read", "Check the card, then try again", "press: back");
+                break;
+            }
             menuTFTPrintMenu(settings_menus, &n_settings_menus);
             menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
-            if(_state_json != NULL)cfgData = (cJSON*) _state_json;  
-            else cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            cfg_open = cfgData;
             ESP_LOGI("SETTINGS", "Settings menu entered (%s)", _state_json != NULL ? "returning from input, edits kept" : "loaded CONFIG.JSN");
-            if(cfgData != NULL){
-                settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
-                if(settings != NULL)menuTFTPrintSettings(settings);
-                menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
-            }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
+            menuTFTPrintSettings(settings);
+            menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
             break;
         case EV_FWD:
             if(!selected){
@@ -1603,6 +1617,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             menu_pos = 0;
             cfg_open = NULL;
             cJSON_Delete(cfgData);
+            cfgData = settings = NULL;
             return M_MORE;
             break;
         default:
@@ -2867,7 +2882,7 @@ static void slot_list_load(bool fs){
     }
     list_t *l = list_create();
     getFilesInDir(l, "/sdcard/POOL", ".MP3");
-    for(int i = 0; i < l->count; i++) namesAdd(&sl.ids, (char *)list_get_item(l, i)->value);
+    for(list_item_t *li = list_get_item(l, 0); li != NULL; li = li->next) namesAdd(&sl.ids, li->value);
     list_free(l);
     if(sl.ids.count) qsort(sl.ids.items, sl.ids.count, sizeof(char *), namesCmp);
     for(int i = 0; i < sl.ids.count; i++){
@@ -3353,7 +3368,7 @@ static void load_preset_list(cJSON **root, cJSON **bank){
 static list_t *read_banks(void){
     list_t *l = list_create();
     getFilesInDir(l, "/sdcard/banks", ".JSN");
-    for(list_item_t *a = l->head; a != NULL; a = a->next)       // (a handful)
+    for(list_item_t *a = list_get_item(l, 0); a != NULL; a = a->next)       // (a handful)
         for(list_item_t *b = a->next; b != NULL; b = b->next)
             if(strcasecmp(b->value, a->value) < 0){
                 void *v = a->value;
@@ -3939,6 +3954,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 bank_select(&list_pos, file_list, selected);
             }else if(selected && submenu_active){   //in submenu
                 current_fb_pos = menu_state_current;
+                if(list_get_item(file_list, list_pos) == NULL) break;       // no banks: the card cannot be read
                 switch (menu_states[menu_state_current]){
                     case M_PRESET_BANK_LOAD:
                         //Loading bank and preset at index 0 (the bank in use changes only if it has one)
@@ -3989,7 +4005,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                             //create updated list
                             file_list = read_banks();
                             //clear deleted bank from list
-                            if(list_pos != file_list->count){
+                            if(file_list != NULL && list_pos != file_list->count){
                                 //deleted item not last in list, refresh
                                 menuTFTPrintBankList(file_list, PRINT_CLEAR);
                             }else menuTFTClearListItem(&list_pos); //clear last item

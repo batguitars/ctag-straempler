@@ -13,6 +13,7 @@ typedef struct{
     float *buf;             // interleaved L/R frames, bufLen of them
     uint32_t bufLen;
     uint32_t pos;
+    uint32_t filled;        // frames written since delay_restart, up to bufLen or a little more
     float sampleRate, msMaxLength, msLength;
     uint32_t tapOffset;
     float fTapOffset;
@@ -39,5 +40,5 @@ void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg
 void delay_set_params_smooth(delay_t *delay, delay_cfg_t cfg);
 void delay_set_params(delay_t *delay, delay_cfg_t cfg);
 void delay_free(delay_t *delay);
-void delay_clear(delay_t *delay);
+void delay_restart(delay_t *delay);     // empty again; takes no time
 void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen);

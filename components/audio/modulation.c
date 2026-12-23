@@ -21,6 +21,7 @@ void init_ui_params(ui_param_holder_t* params){
     params->is_pitch_cv_quantized = true;
     params->dist_type = 0;
     params->playback_speed = 1;
+    params->forward = true;
     params->volume = 1.0f;
     params->pitch = 12;
     params->attack_time = 44100.0f;
@@ -33,19 +34,10 @@ void init_ui_params(ui_param_holder_t* params){
     params->mode = SINGLE;
 }
 
-IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, TaskHandle_t* task_handle, voice_t* voice, int vid){
+// the menu's direction (update_direction in audio.c turns the voice round)
+IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, ui_param_holder_t* ui_params){
     bool dir;
-
-    if(xQueueReceive(*queue, &dir, 0)){
-        
-        if(dir != voice->playback_engine.is_playback_direction_forward)
-        {
-            voice->playback_engine.is_playback_direction_forward = dir;
-            xTaskNotify(*task_handle, 1 << vid, eSetBits); // trigger buffer reload (BIT_VOICE_n_TRIG)
-        }
-    }
-
-    
+    if(xQueueReceive(*queue, &dir, 0)) ui_params->forward = dir;
 }
 
 

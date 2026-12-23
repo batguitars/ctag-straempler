@@ -40,6 +40,8 @@ and checks:
   - what a power cut or a broken-off upload leaves behind (the settings, a bank, a sound of the
     same name), banks with long names, missing or impossible values, a 23 ms
     loop, and Start moved (also by a CV): nothing of the file's beginning is heard
+  - a CV on Speed: at 0 % it changes nothing, turning a sound round it plays whole notes; the
+    Delay switched on starts empty; 600 sounds in the lists; Sound and Settings without CONFIG.JSN
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
@@ -659,6 +661,125 @@ def note_phase(sim):
     check(long not in (0, None) and after == 0 and short == 0, f"a 4 ms trigger on a sounding voice: its note ends ({long}, {after}); from silence too ({short})")
     x = recorded("gate:1=3 wait:300")
     check(max(x, default=0) > 200, f"a 3 ms trigger is heard ({max(x, default=0)})")
+    r.finish()
+
+
+def direction_phase(sim):
+    """what the code review of 2026-12-23 found (its own cards)"""
+    print("== 48: a CV on Speed, at 0 % and turning a sound round; the Delay starts empty; slices only when needed; "
+          "600 sounds; no CONFIG.JSN")
+    def card(name, slot, presets, files):
+        d, img = os.path.join(OUT, "card-" + name), os.path.join(OUT, name + ".img")
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+        path = os.path.join(d, "CONFIG.JSN")
+        cfg = json.load(open(path))
+        cfg["settings"].update(preset=presets[0]["presetName"], bank="DEFAULT")
+        cfg["slots"][0].update(name=slot, file=f"/USR/{slot}.RAW")
+        with open(path, "w") as f:
+            json.dump(cfg, f)
+        for sub in ("USR", "BANKS"):
+            os.makedirs(os.path.join(d, sub), exist_ok=True)
+        for rel, data in files.items():
+            with open(os.path.join(d, "USR", rel), "wb") as f:
+                f.write(data)
+        with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
+            json.dump({"bank": presets}, f)
+        compare.make_card(sim, d, img)
+        return img
+
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_decay": "10", "adsr_sustain": "100", "adsr_release": "5",
+             "playback_speed": "16384", "pbs_state": "1"}
+    back, half = {"playback_speed": "-16384", "pbs_state": "0"}, {"playback_speed": "8192"}
+    echo = {"delay_is_active": "1", "delay_time": "500", "delay_feedback": "90", "delay_volume": "100", "delay_mode": "0", "delay_pan": "64"}
+
+    def preset(name, v=None, speed=None, fx=None):
+        m = [{"amount": "0", "destination": "0"} for _ in range(8)]
+        if speed is not None:
+            m[2] = {"amount": str(speed), "destination": "4"}            # CV 3 to V1 Speed
+        return {"presetName": name, "paramData": {"voiceParameters": [dict(voice, **(v or {})), {}],
+                                                  "modMatrixParameters": m, "effectsParameters": fx or {}}}
+    names = ["BACK0", "HALF0", "CV", "ECHO", "SLICE", "MO", "MO0"]
+    mo = {"pitch": "24", "macro_osc": {"source": "1", "model": "8", "harmonics": "0", "timbre": "0", "morph": "0", "decay": "100"}}
+    # a second at 441 Hz, a second at 1764 Hz: which end a sound starts at is heard
+    img = card("48-speed", "TWO", [preset("BACK0", back, 0), preset("HALF0", half, 0), preset("CV", None, 100),
+                                   preset("ECHO", {"delay_send": "100"}, None, echo), preset("SLICE", {"play_state_mode": "3", "play_state_loop_end": "800"}),
+                                   preset("MO", dict(half, **mo)), preset("MO0", dict(half, **mo), 0)],
+               {"TWO.RAW": tone_raw(441, 1) + tone_raw(1764, 1),
+                "TWO.JSN": json.dumps({"id": "TWO", "edit": {"start": 0, "end": 88200, "slices": [44100]}}).encode()})
+    r = Run(sim, img, "48-speed", no_wifi=True)
+    r.do("wait:1500 idle")
+    load = lambda n: (load_now(r, f"tab:preset idle press idle press idle fwd:{names.index(n)} idle press wait:300"), r.do("tab:main wait:300"))
+
+    def note():
+        """Hz of what 350 ms of gate play, per 50 ms"""
+        res = r.do("rec:400 gate:1=350 audio wait:150")
+        return [w[4] if w[1] > 1000 else 0 for w in (res.audio[-1][2] if res and res.audio else [])[1:7]]
+    near = lambda x, hz: len(x) == 6 and all(abs(v - hz) <= 0.06 * hz + 10 for v in x)
+    load("BACK0")
+    got = [note() for _ in range(3)]
+    check(all(near(x, 1764) for x in got), f"a Speed row at 0 % leaves a backwards sound backwards, note after note ({got})")
+    load("HALF0")
+    x = note()
+    check(near(x, 220), f"and half speed half ({x})")
+    load("CV")
+    got = []
+    for cv in (4000, 0, 4000, 0):
+        r.do(f"cv:3={cv} wait:200")
+        got.append(note())
+    check(near(got[0], 441 * 0.953) and near(got[2], 441 * 0.953) and near(got[1], 1764) and near(got[3], 1764),
+          f"a CV on Speed turns the sound round: whole notes from the first one on ({got})")
+    matrix_set(r, 3, "None")
+    x = [note(), note()]
+    check(near(x[0], 441) and near(x[1], 441), f"its row removed: forwards again, though the CV is low ({x})")
+    r.do("cv:3=off")
+
+    load("ECHO")
+    peaks = lambda cmd: [w[3] for w in (lambda res: res.audio[-1][2] if res and res.audio else [])(r.do(cmd + " audio"))]
+    on = peaks("rec:1500 gate:1=150")
+    r.do("tab:play idle fwd:2 press idle press idle press idle gate:1=300 fwd:1 wait:300")     # Effects > Delay > off
+    off = peaks("rec:300")
+    again = peaks("rec:1800 fwd:1")
+    fresh = peaks("rec:1200 gate:1=100")
+    check(max(on[11:14], default=0) > 3000 and max(off, default=1) < 50 and len(again) > 30 and max(again) < 50,
+          f"the Delay switched on again: none of its old echoes (echo {max(on[11:14], default=0)}, off {max(off, default=-1)}, on {max(again, default=-1)})")
+    check(max(fresh[11:14], default=0) > 3000, f"and new ones as before ({max(fresh[11:14], default=0)})")
+    r.do("press idle long idle long idle long idle tab:main idle")
+
+    read = "the starts of its 2 slices read"
+    before = r.logged(read)
+    load("SLICE")
+    got = [note(), note(), note()]
+    check(not before and r.logged(read) and near(got[0], 441) and near(got[1], 1764) and near(got[2], 441),
+          f"the slices are read when a voice goes to Slice mode, not before ({before}), and play in turn ({got})")
+    got = []
+    for name in ("MO", "MO0"):
+        load(name)
+        got.append(round(sum(note()) / 6))          # (low: counted over the whole note)
+    check(got[0] > 50 and abs(got[1] - got[0]) <= 0.15 * got[0], f"the Macro Osc at half speed: with a Speed row at 0 % at the same pitch ({got})")
+    r.finish()
+
+    # a card with very many sounds, then without its settings
+    n = 600
+    img = card("48-many", "SOUND_0003", [preset("PLAIN")],
+               {f"SOUND_{i:04d}{'_WITH_A_LONG_NAME' if i % 2 else ''}.RAW": b"\0" * 64 for i in range(n)})
+    r = Run(sim, img, "48-many", no_wifi=True)
+    browser = lambda cmd: ((lambda s: s[-1] if s else {})((r.do(cmd + " state") or th.Result("")).states).get("browser") or {})
+    b = browser("wait:1500 idle tab:slot idle press idle fwd:1 press wait:800 bwd:1 wait:300")
+    check(b.get("count") == n and b.get("index") == n - 1 and str(b.get("name")).startswith("SOUND_0599"), f"{n} sounds in the User list ({b})")
+    b = browser("long idle long idle long idle tab:rec idle bwd:1 press wait:1500")
+    check(b.get("count") == n + 2, f"and in Rec > Edit ({b})")
+    r.do("long idle long idle long idle tab:main idle")
+
+    menu = lambda cmd: (lambda s: s[-1] if s else {})((r.do(cmd + " state") or th.Result("")).states).get("menu_name")
+    r.do("tab:more idle press idle long idle tab:main idle mv:/CONFIG.JSN=/CONFIG.OLD")
+    got = [menu("tab:slot idle"), menu("fwd:1 idle press idle"), menu("long idle long idle tab:main idle"),
+           menu("tab:more idle press idle"), menu("fwd:1 bwd:1 long idle"), menu("press idle"), menu("press idle")]
+    check(got == ["slot", "slot_typeselect", "main", "settings", "more", "settings", "more"],
+          f"CONFIG.JSN gone: Sound and Settings open and close ({got})")
+    r.do("tab:main idle mv:/CONFIG.OLD=/CONFIG.JSN")
+    got = [menu("tab:more idle press idle"), menu("press idle"), menu("long idle"), menu("long idle")]
+    check(got[0] == "settings" and got[1] != "settings" and got[2:] == ["settings", "more"], f"and with it again as before ({got})")
     r.finish()
 
 
@@ -3435,6 +3556,7 @@ def main():
     mp3_phase(sim)
     game_best_phase(sim)
     note_phase(sim)
+    direction_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

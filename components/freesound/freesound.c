@@ -552,9 +552,12 @@ static void search_task(void *pvParameters)
             r->duration = (float)cJSON_GetObjectItem(o, "duration")->valuedouble;
             snprintf(r->name, sizeof(r->name), "%s", cJSON_GetObjectItem(o, "name")->valuestring);
             snprintf(r->username, sizeof(r->username), "%s", cJSON_GetObjectItem(o, "username")->valuestring);
-            list_add_element(list, r);
+            if (list_add_element(list, r) == NULL) {
+                free(r);
+                break;
+            }
         }
-        n = list->count;
+        n = list != NULL ? list->count : 0;
         cJSON_Delete(arr);
     }
 

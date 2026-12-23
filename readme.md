@@ -145,6 +145,7 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its CV live as a bar, which also helps to find the right cable. Press on a row, then turn to **Amount** or **Destination** and press:
 - **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 2, Voice 2: Macro Osc, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
+- A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 

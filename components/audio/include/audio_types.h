@@ -214,7 +214,8 @@ typedef struct{
     bool is_pitch_cv_active;
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
-    float playback_speed;
+    float playback_speed;       // without its sign, which is:
+    bool forward;               // the menu's direction (a CV on Speed may turn it round)
     // the filter (vfilter.h): its settings from the menu
     uint8_t filter_type;
     bool filter_slope24;
