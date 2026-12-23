@@ -56,7 +56,12 @@ section.
   times a second. To be measured on the module: late blocks with that. The full CI on
   c9cc90d: **833 ok, 0 failed** (55 phases, 2070 s; on be2a03c 804 ok, 0 failed). QEMU boot test ok. Test build: 31 % of the
   app partition free, IRAM 2457 bytes free. The other session read the merge: no findings.
-- **The module runs the build with Play: Loop / Once** (branch `worm-two`) since 2026-12-23, about 20:45, flashed at the
+- **The module runs c9cc90d** (the merge; test build) since 2026-12-23, 21:32, flashed by the other session at the user's yes; to
+  be tried. Measured by it, two WORMs, 3 s each, us a block of 725, average / most: held 316 / 489; LFOs at 7 and 7.4 Hz on both
+  triggers 331 / 514; modes 33+60 337 / 495, 60+33 333 / 497, 21+46 330 / 512. No late block, no block over the time; speed 1.0
+  throughout. Not measured: LFO strikes at speeds 2 and 4. At a change of preset 3 late blocks, 2 underruns. Internal memory 45.6 KB free,
+  32.9 KB at the lowest; stacks: worm 2476, audio_task 1824 bytes left.
+- **Before it the build with Play: Loop / Once** (branch `worm-two`) since 2026-12-23, about 20:45, flashed at the
   user's word before phase 44 had ended; it starts, both voices WORMs, preset 1 loaded. **The user: "works well. Sounds great"** (asked to try Once and the
   retrigger click). Phase 44 since then: 31 ok, 0 failed, the page seen; the full CI on this code is still to come. The user asked why a
   short trigger with a long Release says a word again: the cores never stop. New row Play on the WORM's page (preset key
