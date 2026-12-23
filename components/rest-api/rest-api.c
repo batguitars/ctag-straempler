@@ -863,7 +863,7 @@ static esp_err_t sound_edit_handler(httpd_req_t *req){
         case EDIT_NO_SOUND:   return send_error_json(req, "404 Not Found", "no such sound");
         case EDIT_NAME_TAKEN: return send_error_json(req, "409 Conflict", "that name is taken");
         case EDIT_IN_SLOT:    return send_error_json(req, "409 Conflict", "it is in a slot: put another sound there first");
-        case EDIT_BUSY:       return send_error_json(req, "409 Conflict", "the sound editor is open on the module (Rec > Edit): leave it first");
+        case EDIT_BUSY:       return send_error_json(req, "409 Conflict", "the sound editor or the Presets page is open on the module: leave it first");
         default:              return send_error_json(req, "500 Internal Server Error", "the card refused it");
     }
     cJSON *o = cJSON_CreateObject();

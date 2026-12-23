@@ -51,9 +51,9 @@
 
     <section>
         <h2>Your sounds</h2>
-        <p class="note">Recordings, uploads, copies and trims in the module's User folder. Slot 1 and Slot 2 are
-           the sounds the module's two voices play: the slot buttons change them at once. ▶ plays a sound here,
-           in this browser. A renamed sound stays in its slot; one in a slot cannot be deleted. Deleting cannot
+        <p class="note">Recordings, uploads, copies and trims in the module's User folder. The buttons Voice 1
+           and Voice 2 give a sound to one of the module's two voices at once. ▶ plays a sound here,
+           in this browser. A renamed sound stays with its voice and in the presets that use it; one that a voice has now cannot be deleted. Deleting cannot
            be undone. Download WAV: 44.1 kHz, 16 bit, stereo.</p>
         <p id="slots_now"></p>
         <p id="slot_status"></p>
@@ -112,8 +112,8 @@
             <button type="submit" id="search_btn">Search</button>
         </form>
         <p class="note">Searches take a few seconds. ▶ plays a short preview from freesound.org in this browser;
-           a name opens the sound's page there. Sounds sent to the module go to its sound pool: the slot buttons
-           that follow put one in a slot (on the module: Slot &rarr; Freesound).</p>
+           a name opens the sound's page there. Sounds sent to the module go to its sound pool: the buttons
+           that follow give one to a voice (on the module: Sound &rarr; Freesound).</p>
         <p id="key_hint"></p>
         <p id="search_status"></p>
         <table id="results" hidden>
@@ -330,7 +330,7 @@
                     setText("dl_status", "'" + name + "': " + st.message + " (" + st.progress + "%)");
                     setTimeout(function () { pollDownload(id, name); }, 1000);
                 } else if (st.state === "done") {
-                    downloadFinished("'" + name + "' saved to the module. Put it in a slot:", "ok");
+                    downloadFinished("'" + name + "' saved to the module. Give it to a voice:", "ok");
                     _("dl_slots").replaceChildren(slotButtons("freesound", String(id), name, "dl_status"));
                 } else {
                     downloadFinished("Download failed: " + st.message, "error");
@@ -592,7 +592,7 @@
             setText("status", "Not uploaded: " + why, "error");
             return;
         }
-        setText("status", "Uploaded. Put it in a slot:", "ok");
+        setText("status", "Uploaded. Give it to a voice:", "ok");
         _("up_slots").replaceChildren(slotButtons("user", uploadName, uploadName, "status"));
         _("filename").value = "";
         _("description").value = "";
@@ -606,21 +606,21 @@
     /* ---------- slots ---------- */
 
     function showSlots(d) {
-        setText("slots_now", d.slots.map(function (n, i) { return "Slot " + (i + 1) + ": " + (n || "(empty)"); }).join("   ·   "));
+        setText("slots_now", d.slots.map(function (n, i) { return "Voice " + (i + 1) + ": " + (n || "(empty)"); }).join("   ·   "));
     }
 
     function loadSlots() {
         return fetch("/api/slots").then(function (r) { return r.json(); }).then(function (d) { showSlots(d); return d; });
     }
 
-    // "Slot 1" and "Slot 2" for a sound; the result is shown in the element status
+    // "Voice 1" and "Voice 2" for a sound; the result is shown in the element status
     function slotButtons(kind, id, title, status) {
         var box = document.createElement("span");
         [1, 2].forEach(function (slot) {
             var b = document.createElement("button");
             b.type = "button";
-            b.textContent = "Slot " + slot;
-            b.title = "Put this sound in slot " + slot;
+            b.textContent = "Voice " + slot;
+            b.title = "Give this sound to voice " + slot;
             b.className = "slot_btn";
             b.addEventListener("click", function () { putInSlot(slot, kind, id, title, status); });
             box.append(b, " ");
@@ -635,7 +635,7 @@
     function putInSlot(slot, kind, id, title, status) {
         var done = function (text, cls) { setText(status, text, cls); setSlotButtons(false); };
         setSlotButtons(true);
-        setText(status, "Putting '" + title + "' in slot " + slot + "…");
+        setText(status, "Giving '" + title + "' to voice " + slot + "…");
         fetch("/api/slots?slot=" + slot + "&kind=" + kind + "&name=" + encodeURIComponent(id), { method: "POST" })
             .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
             .then(function (res) {
@@ -644,7 +644,7 @@
                     return loadSlots().then(function (d) {
                         if (!d.decoding) {
                             if (d.failed) throw new Error("the module could not decode it");
-                            return done("Slot " + slot + " now plays '" + title + "'", "ok");
+                            return done("Voice " + slot + " now plays '" + title + "'", "ok");
                         }
                         setText(status, "The module is decoding '" + title + "'…");
                         return new Promise(function (go) { setTimeout(go, 1000); }).then(wait);
@@ -652,7 +652,7 @@
                 };
                 return wait();
             })
-            .catch(function (err) { done("Slot " + slot + " not changed: " + err.message, "error"); });
+            .catch(function (err) { done("Voice " + slot + " not changed: " + err.message, "error"); });
     }
 
     /* ---------- your sounds ---------- */

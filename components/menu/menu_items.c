@@ -1,21 +1,21 @@
 #include "menu_items.h"
 #include "audio_types.h"
 
-const char* toggle_items[] = {"OFF", "ON"};
-const char* pitch_cv_items[] = {"OFF", "Semitones", "V/oct"};   // PITCH_CV_OFF, _SEMITONES, _VOCT
-const char* dist_items[] = {"OFF", "Soft", "Warm", "Fold", "Crush"};   // DIST_OFF, ...
+const char* toggle_items[] = {"Off", "On"};
+const char* pitch_cv_items[] = {"Off", "Semitones", "V/oct"};   // PITCH_CV_OFF, _SEMITONES, _VOCT
+const char* dist_items[] = {"Off", "Soft", "Warm", "Fold", "Crush"};   // DIST_OFF, ...
 const int n_toggle_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 
-const char* trig_items[] = {"Gate", "Latch"};
+const char* trig_items[] = {"Hold", "On/off"};    // plays while the trigger is high; or one starts, the next stops
 const int n_trig_items = sizeof(trig_items) / sizeof(trig_items[0]);
 
-const char* main_menus[] = {"Play", "Slot", "Get", "Rec", "Preset", "More"};
+const char* main_menus[] = {"Play", "Sound", "Get", "Rec", "Preset", "More"};
 const int n_main_menus = sizeof(main_menus) / sizeof(main_menus[0]);
 
 const char* record_menus[] = {"Record", "Source", "Start", "Threshold", "Format", "Max length", "Then", "Monitor", "Edit"};
 const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 
-const char* browse_menus[] = {"Tag", "ID", "Text", "User"};
+const char* browse_menus[] = {"Tag", "ID", "Text", "Upload"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 
 const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "CV Matrix"};
@@ -24,22 +24,22 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char* effect_menus[] = {"Delay", "External In", "Reverb"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char* voice_menus[] = {"Trig Type", "Volume", "Pan", "Pitch", "Pitch CV", "Playback Speed", "Delay Send", "Distortion", "Filter", "ADSR", "Play Mode", "Macro Osc"};
+const char* voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Source", "Filter", "Envelope", "Distortion", "Play Mode"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
-const char* externel_in_menus[] = {"Active", "Volume", "Pan", "Delay Send"};
+const char* externel_in_menus[] = {"External In", "Volume", "Pan", "Delay Send", "Reverb Send"};
 const int n_externel_in_menus = sizeof(externel_in_menus) / sizeof(externel_in_menus[0]);
-const char* reverb_menus[] = {"Active", "Level", "Time", "Damping", "Diffusion", "V1 Send", "V2 Send", "In Send"};
+const char* reverb_menus[] = {"Reverb", "Level", "Time", "Damping", "Diffusion", "V1 Send", "V2 Send", "In Send"};
 const int n_reverb_menus = sizeof(reverb_menus) / sizeof(reverb_menus[0]);
 
-const char* macro_menus[] = {"Source", "Model", "Harmonics", "Timbre", "Morph", "Decay", "LPG Colour", "LPG", "Aux"};
-const char* aux_items[] = {"OFF", "Right"};     // Aux: off (mono) or on the right channel
+const char* macro_menus[] = {"Source", "Model", "Harmonics", "Timbre", "Morph", "Decay", "Gate Colour", "Low-pass Gate", "Aux"};
+const char* aux_items[] = {"Off", "Right"};     // Aux: off (mono) or on the right channel
 const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
 const char* source_items[] = {"Sample", "Macro Osc"};
 const char* distortion_menus[] = {"Type", "Drive", "Keep Level", "Bits", "Snap"};
 const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
 // row 4 is Slope, Width or Morph by the type (filter_shape_label)
-const char* filter_menus[] = {"Active", "Type", "Cutoff", "Resonance", "Slope", "Track"};
+const char* filter_menus[] = {"Filter", "Type", "Cutoff", "Resonance", "Slope", "Track"};
 const char* filter_type_items[] = {"Low-pass", "High-pass", "Band-pass", "Notch", "Morph"};   // VF_LP, ...
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 
@@ -51,7 +51,7 @@ const char* playmode_modes[] = {"Single Shot", "Loop", "Ping Pong", "Slice"};   
 const int n_playmode_menus = sizeof(playmode_menus) / sizeof(playmode_menus[0]);
 const int n_play_modes = sizeof(playmode_modes) / sizeof(playmode_modes[0]);
 
-const char* delay_menus[] = {"Active", "Mode", "Time", "Pan", "Feedback", "Volume"};
+const char* delay_menus[] = {"Delay", "Mode", "Time", "Pan", "Feedback", "Level", "V1 Send", "V2 Send", "In Send"};
 const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
 const char* delay_mode_items[] = {"Stereo", "Ping Pong"};
@@ -63,14 +63,14 @@ const int n_cv_matrix_items = sizeof(cv_matrix_items) / sizeof(cv_matrix_items[0
 // matrix_param_t's order. Voices are 1 and 2 on the screen, 0 and 1 in the code and the files.
 const char* matrix_parameter_items[] = {
     "None",
-    "V1 Volume", "V1 Pan", "V1 Pitch", "V1 Speed", "V1 Drive", "V1 Dly Send", "V1 Flt Cutoff", "V1 Flt Width",
-    "V1 Flt Res", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
-    "V2 Volume", "V2 Pan", "V2 Pitch", "V2 Speed", "V2 Drive", "V2 Dly Send", "V2 Flt Cutoff", "V2 Flt Width",
-    "V2 Flt Res", "V2 Attack", "V2 Decay", "V2 Sustain", "V2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
-    "Dly Time", "Dly Pan", "Dly Feedback", "Dly Volume",
+    "V1 Volume", "V1 Pan", "V1 Pitch", "V1 Speed", "V1 Drive", "V1 Delay Send", "V1 Cutoff", "V1 Flt Width",
+    "V1 Resonance", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
+    "V2 Volume", "V2 Pan", "V2 Pitch", "V2 Speed", "V2 Drive", "V2 Delay Send", "V2 Cutoff", "V2 Flt Width",
+    "V2 Resonance", "V2 Attack", "V2 Decay", "V2 Sustain", "V2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
+    "Delay Time", "Delay Pan", "Dly Feedback", "Delay Level",
     "V1 Slice", "V2 Slice",
-    "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 MO Decay", "V1 Model",
-    "V2 Harmonics", "V2 Timbre", "V2 Morph", "V2 MO Decay", "V2 Model",
+    "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 Osc Decay", "V1 Model",
+    "V2 Harmonics", "V2 Timbre", "V2 Morph", "V2 Osc Decay", "V2 Model",
     "V1 Flt Morph", "V1 Flt V/oct", "V2 Flt Morph", "V2 Flt V/oct",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
@@ -91,8 +91,8 @@ const int n_choices = sizeof(choices) / sizeof(choices[0]);
 const char* more_menus[] = {"Settings", "Calibrate CV", "About"};
 const int n_more_menus = sizeof(more_menus) / sizeof(more_menus[0]);
 
-const char* slot_menus[] = {"Freesound", "User"};
+const char* slot_menus[] = {"Freesound", "My sounds"};
 const int n_slot_menus = sizeof(slot_menus) / sizeof(slot_menus[0]);
 
-const char* settings_menus[] = {"SSID", "Password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview", "Swap CV 6/7"};
+const char* settings_menus[] = {"WiFi name", "WiFi password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview", "Swap CV 6/7"};
 const int n_settings_menus = sizeof(settings_menus) / sizeof(settings_menus[0]);

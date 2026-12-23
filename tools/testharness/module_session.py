@@ -457,7 +457,7 @@ def step_voct(s, args):
         if ok:
             s.do("press wait:1000 long idle long idle")
         # Pitch CV two steps up from wherever it is: V/oct (it stops there)
-        s.do("tab:play idle press idle fwd:4 press fwd:2 press idle long idle long idle long idle")
+        s.do("tab:play idle press idle fwd:3 press fwd:2 press idle long idle long idle long idle")
         v0 = (s.state().get("voices") or [{}])[0]
         print(f"  VOCT_TONE in slot 1: {'yes' if ok else 'NOT FOUND'}; Pitch CV on: "
               f"{'yes' if v0.get('speed') is not None else 'NO'} (speed {v0.get('speed')})")

@@ -23,7 +23,7 @@ static int encoderFastStep(int sid){
         case SID_DELAY_PAN: return 2;           // 128
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
-        case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:
+        case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_REVERB_SEND: case SID_DELAY_SENDS: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:
             return 3;                           // 100
         default: return 1;                      // switches, lists, Pitch (semitones)
     }
