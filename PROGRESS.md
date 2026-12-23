@@ -18,7 +18,7 @@ section.
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
-## Now (2026-12-23, 17:20)
+## Now (2026-12-23, 18:00)
 
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
@@ -29,7 +29,15 @@ section.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
-- **On the module:** the `worm-voice` build (a2c02e1's notes: checked and heard). Before it, from
+- **On the module since 2026-12-23, 17:52:** the merge c91e793 (test build; only the app flashed).
+  Measured, no audio block over 725 us: both voices Macro Osc: 142 us on average, 214 at the most; voice 1
+  the WORM: 148 to 150, at the most 265. `wormstats` in modes 1, 33 and 60: none late, normal speed, at the most
+  2.5 ms a render, 3.1 KB of its 4 KB stack never used. Internal RAM: 51 KB free with the WORM started, 42 KB at
+  the least since the start; the build before: 34 and 18 half a minute after its start. One Macro Osc or WORM block came late in the minute after the
+  WORM was chosen (not looked into). The harness's `tasks` holds the audio for 0.23 s (two underruns). Not
+  tried there yet: the pages by hand, a clock at a jack, by ear Votrax Filter (33) and NVP (60 to 62), Delay Send's
+  loudness, a preset's loading pause, both voices at speed 4.
+- **Before it on the module:** the `worm-voice` build (a2c02e1's notes: checked and heard). Before it, from
   2026-12-22, 23:14: 9cf777c, checked: MP3s, 12 of 12 slot changes, Long Press; the user heard no
   ticks in the sampler. Internal RAM at the least 9.9 KB free (a decode with three web requests).
 - **`synth-engines` (4b4f438) merged into `worm-voice` (e4e7396), 2026-12-23,** on the branch `worm-merge`
