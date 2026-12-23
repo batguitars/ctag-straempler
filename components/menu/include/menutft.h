@@ -54,6 +54,8 @@ void menuTFTWormValueText(const char *name, const char *value, int selected);
 void menuTFTWormBar(int i, int n, int value, int current, int selected);
 void menuTFTPrintWormValues(const param_data_t* data, int, bool two);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
+#define MATRIX_SHOWN (MTX_SOURCES < 10 ? MTX_SOURCES : 10)   // the matrix page's rows; more scroll
+bool menuTFTMatrixShow(int row);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
 // a list with up to three lines about the selected entry below it
 void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]);

@@ -32,3 +32,15 @@ typedef struct {
 void clock_in_reset(clock_in_t *c);
 // cv: the jack's reading (0 V 2048, about 410 a volt); pulses: how many a beat has
 void clock_in_block(clock_in_t *c, uint16_t cv, int pulses);
+
+// ---- the beats, for what runs in time with the tempo (the LFOs): held to a clock's pulses, so
+// they do not drift apart; its first pulse after a stop is beat 0
+#define BEATS_ROUND 192
+typedef struct {
+    int beat;                       // 0 to BEATS_ROUND - 1
+    float part;                     // of it, 0 to 1
+    uint32_t first;                 // the clock's count at beat 0
+    bool clocked;
+} beat_t;
+// once per block; c: the clock, NULL without one
+void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm);

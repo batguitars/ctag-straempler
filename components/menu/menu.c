@@ -147,7 +147,7 @@ EXT_RAM_BSS_ATTR static worm_extras_t worm_extras[2];   // the WORM's text and v
 static effect_data_t effectData;
 static uint16_t envelopeIndex[2][3];
 static bool pbs_state_v0, pbs_state_v1;
-static matrix_ui_row_t matrix[8];
+static matrix_ui_row_t matrix[MTX_SOURCES];
 static matrix_event_t matrix_event;
 // bank names are entered with up to 8 characters, preset names with up to 12 (see the
 // *_new_def_handler input menus); names read from the SD card are truncated to fit
@@ -156,7 +156,7 @@ static matrix_event_t matrix_event;
 static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 // the settings as last loaded or saved: while they differ, the preset's name carries a *
-static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[8]; } saved_settings;
+static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[MTX_SOURCES]; } saved_settings;
 
 static void settings_saved(void){
     memcpy(saved_settings.data, data, sizeof(data));
@@ -1835,7 +1835,7 @@ static int browse_def_handler(int it_id, int event, void* event_data){
 }
 
 static int play_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_TEMPO, M_CV_MATRIX};
+    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_TEMPO, M_LFOS, M_CV_MATRIX};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
 
@@ -2646,12 +2646,12 @@ static const uint8_t v0_order[] = {
     MTX_V0_VOLUME, MTX_V0_PAN, MTX_V0_PITCH, MTX_V0_PB_SPEED, MTX_V0_DIST_DRIVE, MTX_V0_DLY_SEND,
     MTX_V0_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V0_FILTER_Q, MTX_V0_FLT_MORPH, MTX_V0_FLT_VOCT,
     MTX_V0_ADSR_ATTACK, MTX_V0_ADSR_DECAY, MTX_V0_ADSR_SUSTAIN, MTX_V0_ADSR_RELEASE,
-    MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE};
+    MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE, MTX_V0_TRIGGER};
 static const uint8_t v1_order[] = {
     MTX_V1_VOLUME, MTX_V1_PAN, MTX_V1_PITCH, MTX_V1_PB_SPEED, MTX_V1_DIST_DRIVE, MTX_V1_DLY_SEND,
     MTX_V1_FILTER_BASE, MTX_V1_FILTER_WIDTH, MTX_V1_FILTER_Q, MTX_V1_FLT_MORPH, MTX_V1_FLT_VOCT,
     MTX_V1_ADSR_ATTACK, MTX_V1_ADSR_DECAY, MTX_V1_ADSR_SUSTAIN, MTX_V1_ADSR_RELEASE,
-    MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE};
+    MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE, MTX_V1_TRIGGER};
 static const struct { const char *name; uint8_t first, last; const uint8_t *order; uint8_t n_order; } dst_groups[] = {
     {"None", MTX_NONE, MTX_NONE, NULL, 0},
     {"Voice 1", 0, 0, v0_order, sizeof(v0_order)},
@@ -2673,14 +2673,30 @@ static int dst_at(int group, int i){
     return dst_groups[group].order ? dst_groups[group].order[i] : dst_groups[group].first + i;
 }
 
+static int groups_of(int row){ return row < CV_JACKS ? N_DST_GROUPS : N_DST_GROUPS - 1; }   // (an LFO is no clock)
+
+// another source that has destination d already, -1: none. An LFO may be on a voice's Pitch beside Pitch CV
+static int dst_taken(int row, int d){
+    for(int k = row < CV_JACKS ? 0 : 2; k < MTX_SOURCES; k++) if(d != MTX_NONE && k != row && matrix[k].dst == d) return k;
+    return -1;
+}
+
+static const char *source_name(int row, char *s, size_t n){
+    if(row < CV_JACKS) snprintf(s, n, "CV %d", row + 1);
+    else snprintf(s, n, "LFO %d", row - CV_JACKS + 1);
+    return s;
+}
+
 // the list (group -1: of the groups) with sel framed
 static void dst_list_show(int row, int group, int sel){
     const char *names[24];
     EXT_RAM_BSS_ATTR static char text[24][32];
     char title[48];
-    const int n = group < 0 ? N_DST_GROUPS : dst_count(group);
-    if(group < 0) snprintf(title, sizeof(title), "CV %d moves", row + 1);
-    else snprintf(title, sizeof(title), "CV %d moves: %s", row + 1, dst_groups[group].name);
+    char src[20];
+    const int n = group < 0 ? groups_of(row) : dst_count(group);
+    source_name(row, src, sizeof(src));
+    if(group < 0) snprintf(title, sizeof(title), "%s moves", src);
+    else snprintf(title, sizeof(title), "%s moves: %s", src, dst_groups[group].name);
     for(int i = 0; i < n; i++){
         names[i] = text[i];
         if(group < 0){
@@ -2689,8 +2705,8 @@ static void dst_list_show(int row, int group, int sel){
         }
         const int d = dst_at(group, i);
         snprintf(text[i], sizeof(text[i]), "%s", matrix_parameter_items[d]);
-        for(int k = 0; k < 8; k++)      // each can have one CV
-            if(k != row && matrix[k].dst == d) snprintf(text[i], sizeof(text[i]), "%s  (CV %d has it)", matrix_parameter_items[d], k + 1);
+        const int k = dst_taken(row, d);        // each can have one source
+        if(k >= 0) snprintf(text[i], sizeof(text[i]), "%s  (%s has it)", matrix_parameter_items[d], source_name(k, src, sizeof(src)));
     }
     menuTFTPrintNameList(title, names, n, sel);
     TH_BROWSER(group < 0 ? dst_groups[sel].name : matrix_parameter_items[dst_at(group, sel)], sel, n);
@@ -2699,14 +2715,14 @@ static void dst_list_show(int row, int group, int sel){
 static int matrix_def_handler(int it_id, int event, void* event_data){
     static int matrix_pos_v = 0, matrix_pos_h = 0;  //vertical/horizontal position
     static bool selected_v = 0, selected_h = 0;
-    static int items_v = 8, items_h = 3;            //vertical/horizontal number of items in matrix
+    static int items_v = MTX_SOURCES, items_h = 3;            //vertical/horizontal number of items in matrix
     static int list = 0, group = 0, sel = 0;        // choosing a destination: 1 the groups, 2 the group's
-    static int16_t cv_shown[8];                     // the CV a row's bar shows, -1: none
+    static int16_t cv_shown[MTX_SOURCES];                     // the CV a row's bar shows, -1: none
     const int dir = event == EV_FWD ? 1 : -1;
     bool draw = false;
 
     if(list && (event == EV_FWD || event == EV_BWD)){
-        const int n = list == 1 ? N_DST_GROUPS : dst_count(group);
+        const int n = list == 1 ? groups_of(matrix_pos_v) : dst_count(group);
         sel = (sel + dir + n) % n;
         dst_list_show(matrix_pos_v, list == 1 ? -1 : group, sel);
         return 0;
@@ -2731,10 +2747,11 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             return 0;
         }
         const int d = list == 1 ? MTX_NONE : dst_at(group, sel);
-        for(int k = 0; k < 8; k++) if(d != MTX_NONE && k != matrix_pos_v && matrix[k].dst == d) return 0;   // taken
+        if(dst_taken(matrix_pos_v, d) >= 0) return 0;
         if(d != row->dst){
             send_matrix_row(matrix_pos_v, row->dst, 0);     // lets go of the old one
             row->dst = d;
+            if((d == MTX_V0_TRIGGER || d == MTX_V1_TRIGGER) && row->amt == 0) row->amt = 100;     // (at 0 it does nothing)
             send_matrix_row(matrix_pos_v, row->dst, row->amt);
         }
         list = 0;
@@ -2762,6 +2779,10 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             }
             if(selected_v) matrix_pos_h = (matrix_pos_h + dir + items_h) % items_h;
             else matrix_pos_v = (matrix_pos_v + dir + items_v) % items_v;
+            if(menuTFTMatrixShow(matrix_pos_v)){
+                draw = true;
+                break;
+            }
             menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
             break;
         case EV_SHORT_PRESS:
@@ -2775,7 +2796,7 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
                 if(matrix_pos_v < 2) break;     // Pitch CV's (Voice > Pitch CV)
                 list = 1;
                 sel = 0;
-                for(int g = 0; g < N_DST_GROUPS; g++)
+                for(int g = 0; g < groups_of(matrix_pos_v); g++)
                     for(int i = 0; i < dst_count(g); i++) if(dst_at(g, i) == matrix[matrix_pos_v].dst) sel = g;
                 dst_list_show(matrix_pos_v, -1, sel);
                 break;
@@ -2790,8 +2811,8 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_TIMER_REPEATING_FAST:
             if(list) break;
-            for(int i = 0; i < 8; i++){         // redrawn when it moved by a pixel
-                const int cv = audioCVReading(i);
+            for(int i = 0; i < MTX_SOURCES; i++){       // redrawn when it moved by a pixel
+                const int cv = i >= CV_JACKS && matrix[i].dst == MTX_NONE ? 0 : audioCVReading(i);      // (an LFO that moves nothing: still)
                 if(cv_shown[i] >= 0 && abs(cv - cv_shown[i]) < 4096 / MATRIX_CV_W) continue;
                 cv_shown[i] = cv;
                 menuTFTPrintMatrixCV(i, (cv * MATRIX_CV_W + 2048) / 4096);
@@ -2817,12 +2838,13 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
     }
     if(draw){
         TH_BROWSER("", 0, 0);
+        menuTFTMatrixShow(matrix_pos_v);
         menuTFTPrintMatrixMenu();
         menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
         menuTFTPrintMatrixAmount(matrix, PRINT_ALL);
         menuTFTPrintMatrixDestination(matrix, PRINT_ALL);
         if(selected_v) menuTFTPrintMatrixRowIndicator(1, matrix_pos_v);
-        for(int i = 0; i < 8; i++) cv_shown[i] = -1;
+        for(int i = 0; i < MTX_SOURCES; i++) cv_shown[i] = -1;
     }
     return 0;
 }
@@ -3095,7 +3117,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
 static int clock_pulses = 4;
 
 static int clock_jack(void){            // 3 to 8, 0: none
-    for(int i = 2; i < 8; i++) if(matrix[i].dst == MTX_CLOCK) return i + 1;
+    for(int i = 2; i < CV_JACKS; i++) if(matrix[i].dst == MTX_CLOCK) return i + 1;
     return 0;
 }
 
@@ -3206,6 +3228,158 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
             }
             changed = told;             // (tried again when the page is left the next time)
             return M_PLAY;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// Play > LFOs: a row for each, with its speed and what it moves (in the CV Matrix)
+static int lfo_at;              // the one whose page is open
+
+static void lfo_speed_text(const lfo_data_t *d, char *s, size_t n){
+    if(!d->clocked) snprintf(s, n, d->hz100 < 1000 ? "%d.%02d Hz" : "%d.%d Hz", d->hz100 / 100, d->hz100 < 1000 ? d->hz100 % 100 : d->hz100 % 100 / 10);
+    else snprintf(s, n, "%s", lfo_div_name(d->div));
+}
+
+static int lfos_def_handler(int it_id, int event, void* event_data){
+    static char text[LFOS][20];
+    static const char *names[LFOS];
+    static const int count = LFOS;
+    char s[48], speed[16];
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) lfo_at = 0; }
+            for(int k = 0; k < LFOS; k++) names[k] = source_name(CV_JACKS + k, text[k], sizeof(text[k]));
+            menuTFTPrintMenu(names, &count);
+            menuTFTSelectMenuItem(&lfo_at, 0, names, &count);
+            for(int k = 0; k < LFOS; k++){
+                const int dst = matrix[CV_JACKS + k].dst;
+                lfo_speed_text(&effectData.lfo[k], speed, sizeof(speed));
+                snprintf(s, sizeof(s), "%s%s%s", speed, dst == MTX_NONE ? "" : ", ", dst == MTX_NONE ? "" : matrix_parameter_items[dst]);
+                menuTFTPrintValueFit(k, s);
+            }
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            lfo_at = (lfo_at + (event == EV_FWD ? 1 : LFOS - 1)) % LFOS;
+            menuTFTSelectMenuItem(&lfo_at, 0, names, &count);
+            break;
+        case EV_SHORT_PRESS: return M_LFO;
+        case EV_LONG_PRESS: return M_PLAY;
+        default: break;
+    }
+    return 0;
+}
+
+enum { LFO_ROW_SHAPE, LFO_ROW_WIDTH, LFO_ROW_RANGE, LFO_ROW_BY, LFO_ROW_SPEED, LFO_ROW_PHASE, LFO_ROW_CHANCE, LFO_ROW_RESTART, LFO_ROW_MOVES };
+
+static void lfoDimRows(const lfo_data_t *d){
+    menuTFTSetDimRows(lfo_menus, 1u << LFO_ROW_MOVES | (d->shape == LFO_SQUARE ? 0 : 1u << LFO_ROW_WIDTH));
+}
+
+static void lfoPrint(int row){          // or PRINT_ALL
+    const lfo_data_t *d = &effectData.lfo[lfo_at];
+    const matrix_ui_row_t *m = &matrix[CV_JACKS + lfo_at];
+    char s[48];
+    for(int i = 0; i < n_lfo_menus; i++){
+        if(row != PRINT_ALL && row != i) continue;
+        switch(i){
+            case LFO_ROW_SHAPE: snprintf(s, sizeof(s), "%s", lfo_shape_name(d->shape)); break;
+            case LFO_ROW_WIDTH: snprintf(s, sizeof(s), "%d %%", d->width); break;
+            case LFO_ROW_CHANCE: snprintf(s, sizeof(s), "%d %%", d->chance); break;
+            case LFO_ROW_RANGE: snprintf(s, sizeof(s), "%s", d->unipolar ? "Unipolar (+)" : "Bipolar (-/+)"); break;
+            case LFO_ROW_BY: snprintf(s, sizeof(s), "%s", d->clocked ? "Clock (Tempo)" : "Hz"); break;
+            case LFO_ROW_SPEED: {
+                lfo_speed_text(d, s, sizeof(s));
+                const int beats = (int)lfo_div_beats(d->div);
+                if(d->clocked && beats > 1) snprintf(s + strlen(s), sizeof(s) - strlen(s), " (%d beats)", beats);
+                else if(d->clocked && beats == 1) snprintf(s + strlen(s), sizeof(s) - strlen(s), " (1 beat)");
+                else if(d->clocked) snprintf(s + strlen(s), sizeof(s) - strlen(s), " (%d a beat)", (int)(1.0f / lfo_div_beats(d->div) + 0.5f));
+                break;
+            }
+            case LFO_ROW_PHASE: snprintf(s, sizeof(s), "%d deg", d->phase * LFO_PHASE_DEG); break;
+            case LFO_ROW_RESTART:
+                if(d->restart) snprintf(s, sizeof(s), "Trigger %d", d->restart);
+                else snprintf(s, sizeof(s), "Off");
+                break;
+            default:
+                if(m->dst == MTX_NONE) snprintf(s, sizeof(s), "set in CV Matrix");
+                else snprintf(s, sizeof(s), "%s, %d %%", matrix_parameter_items[m->dst], m->amt);
+        }
+        if(i == LFO_ROW_SHAPE) menuTFTPrintRowValue(i, s);      // (the title is beside it)
+        else menuTFTPrintValueFit(i, s);
+    }
+}
+
+static int lfo_def_handler(int it_id, int event, void* event_data){
+    static int menu_pos = 0, selected = 0;
+    lfo_data_t *d = &effectData.lfo[lfo_at];
+    const int dir = event == EV_FWD ? 1 : -1;
+    char s[20];
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            lfoDimRows(d);
+            menuTFTPrintMenu(lfo_menus, &n_lfo_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+            lfoPrint(PRINT_ALL);
+            menuTFTPrintPageTitle(source_name(CV_JACKS + lfo_at, s, sizeof(s)));
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + dir + n_lfo_menus) % n_lfo_menus;
+                menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+                break;
+            }
+            switch(menu_pos){
+                case LFO_ROW_SHAPE: {
+                    const bool square = d->shape == LFO_SQUARE;
+                    d->shape = (d->shape + dir + LFO_SHAPES) % LFO_SHAPES;
+                    if(square != (d->shape == LFO_SQUARE)){     // Width: dim or not
+                        lfoDimRows(d);
+                        menuTFTPrintMenu(lfo_menus, &n_lfo_menus);
+                        menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+                        lfoPrint(PRINT_ALL);
+                        menuTFTPrintPageTitle(source_name(CV_JACKS + lfo_at, s, sizeof(s)));
+                    }
+                    break;
+                }
+                case LFO_ROW_WIDTH:
+                case LFO_ROW_CHANCE: {
+                    const bool w = menu_pos == LFO_ROW_WIDTH;
+                    const int v = (w ? d->width : d->chance) + dir * encoderSteps(SID_LFO_PERCENT);
+                    if(w) d->width = v < 1 ? 1 : v > 99 ? 99 : v;
+                    else d->chance = v < 0 ? 0 : v > 100 ? 100 : v;
+                    break;
+                }
+                case LFO_ROW_RANGE: d->unipolar = !d->unipolar; break;
+                case LFO_ROW_BY: d->clocked = !d->clocked; lfoPrint(LFO_ROW_SPEED); break;
+                case LFO_ROW_SPEED:             // clockwise: faster, by either
+                    if(!d->clocked) d->hz100 = lfo_hz_step(d->hz100, dir * encoderSteps(SID_LFO_HZ));
+                    else if(d->div - dir >= 0 && d->div - dir < LFO_DIVS) d->div -= dir;
+                    break;
+                case LFO_ROW_PHASE:             // goes round
+                    d->phase = (d->phase + dir * encoderSteps(SID_LFO_PHASE) + LFO_PHASES) % LFO_PHASES;
+                    break;
+                default: d->restart = (d->restart + dir + 3) % 3;
+            }
+            lfoPrint(menu_pos);
+            xQueueOverwrite(eff_queue, &effectData);
+            break;
+        case EV_SHORT_PRESS:
+            if(menu_pos == LFO_ROW_MOVES) break;        // (set in the CV Matrix)
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+                break;
+            }
+            return M_LFOS;
         default:
             break;
     }
@@ -4704,7 +4878,7 @@ void initParams(){
     memset(envelopeIndex,0,sizeof(envelopeIndex));
 
     //Init matrix - every source/amount/destination to 0
-    for(int j = 0; j < 8; j++)
+    for(int j = 0; j < MTX_SOURCES; j++)
     {
         if(j != 0 && j != 1){
             matrix[j].dst = MTX_NONE;
@@ -4772,7 +4946,7 @@ void initParams(){
     effectData.extInData.pan = 0;         // center
     effectData.extInData.delay_send = 0;   // don't send anything into delay
     reverbDefaults(&effectData.reverb);
-    
+    for(int k = 0; k < LFOS; k++) lfo_defaults(&effectData.lfo[k]);
 
     //Init Audio-Thread params via. queue
     xQueueOverwrite(v1_queue, (void*) &data[1]);
@@ -4784,7 +4958,7 @@ void initParams(){
     xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
     //Pass matrix data to audio thread
-    for(int i = 0; i < 8; i++)
+    for(int i = 0; i < MTX_SOURCES; i++)
     {
         matrix_event.changed_param = matrix[i].dst;
         matrix_event.source = i;
@@ -5036,9 +5210,22 @@ cJSON* buildPreset(const char* name){
             cJSON_AddItemToObject(efx, rk[k].key, cJSON_CreateString(itoa(rk[k].v, buf, 10)));
     }
 
+    // the LFOs
+    cJSON *lfos = cJSON_CreateArray();
+    cJSON_AddItemToObject(paramData, "lfos", lfos);
+    for(int k = 0; k < LFOS; k++){
+        const lfo_data_t *d = &effectData.lfo[k];
+        const struct { const char *key; int v; } lk[] = {{"shape", d->shape}, {"unipolar", d->unipolar}, {"clocked", d->clocked},
+            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"width", d->width}, {"probability", d->chance}, {"restart", d->restart}};
+        cJSON *o = cJSON_CreateObject();
+        for(size_t i = 0; i < sizeof(lk) / sizeof(lk[0]); i++)
+            cJSON_AddItemToObject(o, lk[i].key, cJSON_CreateString(itoa(lk[i].v, buf, 10)));
+        cJSON_AddItemToArray(lfos, o);
+    }
+
     cJSON *modMatrixArray = cJSON_CreateArray();
     cJSON_AddItemToObject(paramData, "modMatrixParameters", modMatrixArray);
-    for(int i = 0; i < 8; i++)
+    for(int i = 0; i < MTX_SOURCES; i++)       // (older firmware takes the first 8, the CVs)
     {
         cJSON* matrixObject = cJSON_CreateObject();
         val = cJSON_CreateString (itoa(matrix[i].amt, buf, 10));
@@ -5215,14 +5402,30 @@ void loadParams(cJSON* preset){
     }
 
 
+    paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "lfos");
+    for(int k = 0; k < LFOS; k++){              // (a preset without them: as new)
+        const cJSON *o = cJSON_GetArrayItem(paramObject, k);
+        lfo_data_t *d = &effectData.lfo[k];
+        lfo_defaults(d);
+        d->shape = presetInt(cJSON_GetObjectItemCaseSensitive(o, "shape"), 0, LFO_SHAPES - 1, d->shape);
+        d->unipolar = presetInt(cJSON_GetObjectItemCaseSensitive(o, "unipolar"), 0, 1, d->unipolar);
+        d->clocked = presetInt(cJSON_GetObjectItemCaseSensitive(o, "clocked"), 0, 1, d->clocked);
+        d->hz100 = presetInt(cJSON_GetObjectItemCaseSensitive(o, "hz100"), LFO_HZ_MIN, LFO_HZ_MAX, d->hz100);
+        d->div = presetInt(cJSON_GetObjectItemCaseSensitive(o, "div"), 0, LFO_DIVS - 1, d->div);
+        d->phase = presetInt(cJSON_GetObjectItemCaseSensitive(o, "phase"), 0, 360 - LFO_PHASE_DEG, 0) / LFO_PHASE_DEG;
+        d->width = presetInt(cJSON_GetObjectItemCaseSensitive(o, "width"), 1, 99, d->width);
+        d->chance = presetInt(cJSON_GetObjectItemCaseSensitive(o, "probability"), 0, 100, d->chance);
+        d->restart = presetInt(cJSON_GetObjectItemCaseSensitive(o, "restart"), 0, 2, d->restart);
+    }
+
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData,"modMatrixParameters");
-    for(int i = 0; i < 8; i++)
+    for(int i = 0; i < MTX_SOURCES; i++)
     {
         cJSON *matrixParams = cJSON_GetArrayItem(paramObject, i);
         matrix[i].amt = presetInt(cJSON_GetObjectItemCaseSensitive(matrixParams, "amount"), i < 2 ? 0 : -100, 100, 0);
         // rows 1 and 2 are the voices' pitch (as initParams)
         matrix[i].dst = macroJsonInt(matrixParams, "destination", MTX_COUNT, i == 0 ? MTX_V0_PITCH : i == 1 ? MTX_V1_PITCH : MTX_NONE);
-        if(matrix[i].dst >= MTX_COUNT) matrix[i].dst = MTX_NONE;
+        if(matrix[i].dst >= MTX_COUNT || (i >= CV_JACKS && matrix[i].dst == MTX_CLOCK)) matrix[i].dst = MTX_NONE;
     }
 
     //pass param data to audio thread
@@ -5235,7 +5438,7 @@ void loadParams(cJSON* preset){
     xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
     //pass matrix data to audio thread
-    for(int i = 0; i < 8; i++)
+    for(int i = 0; i < MTX_SOURCES; i++)
     {
         matrix_event.changed_param = matrix[i].dst;
         matrix_event.source = i;
@@ -5358,6 +5561,10 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
             menusys_new_item(_ms, M_TEMPO);
             menusys_item_set_default_cb(_ms, M_TEMPO, tempo_def_handler);
+            menusys_new_item(_ms, M_LFOS);
+            menusys_item_set_default_cb(_ms, M_LFOS, lfos_def_handler);
+            menusys_new_item(_ms, M_LFO);
+            menusys_item_set_default_cb(_ms, M_LFO, lfo_def_handler);
 
     menusys_new_item(_ms, M_SLOT);
     menusys_item_set_default_cb(_ms, M_SLOT, bank_def_handler);

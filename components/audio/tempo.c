@@ -92,3 +92,35 @@ void clock_in_block(clock_in_t *c, uint16_t cv, int pulses)
     c->bpm = bpm;
     c->err = err;
 }
+
+void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm)
+{
+    float step = bpm * (CLOCK_BLOCK_MS / 60000.0f);
+    if (pulses < 1) pulses = 1;
+    if (c && c->running) {
+        const bool begins = !b->clocked;
+        if (begins) b->first = c->count - (c->n - 1);
+        // where the pulses say it is: the last one's beat, and on from there up to the next one
+        float on = (c->now - pulse_at(c, 0)) * step * pulses;
+        if (on > 1.0f) on = 1.0f;
+        const uint32_t n = c->count - b->first;
+        const int beat = n / pulses % BEATS_ROUND;
+        const float part = (n % pulses + on) / pulses;
+        if (begins) {
+            b->beat = beat;
+            b->part = part;
+        } else {
+            float off = beat - b->beat + part - b->part - step;
+            if (off > BEATS_ROUND / 2) off -= BEATS_ROUND;
+            if (off < -BEATS_ROUND / 2) off += BEATS_ROUND;
+            off *= 0.02f;                       // there in about 40 ms, never backwards
+            step += off > 0.5f * step ? 0.5f * step : off < -0.5f * step ? -0.5f * step : off;
+        }
+    }
+    b->clocked = c && c->running;
+    b->part += step;
+    while (b->part >= 1.0f) {
+        b->part -= 1.0f;
+        b->beat = (b->beat + 1) % BEATS_ROUND;
+    }
+}

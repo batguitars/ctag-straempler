@@ -18,7 +18,7 @@ const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 const char* browse_menus[] = {"Tag", "ID", "Text", "Upload"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 
-const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "CV Matrix"};
+const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "LFOs", "CV Matrix"};
 const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 
 const char* effect_menus[] = {"Delay", "External In", "Reverb"};
@@ -59,6 +59,8 @@ const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
 const char* tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat"};
 const int n_tempo_menus = sizeof(tempo_menus) / sizeof(tempo_menus[0]);
+const char* lfo_menus[] = {"Shape", "Width", "Range", "Speed by", "Speed", "Phase", "Probability", "Restart", "Moves"};
+const int n_lfo_menus = sizeof(lfo_menus) / sizeof(lfo_menus[0]);
 const char* delay_mode_items[] = {"Stereo", "Ping Pong"};
 const int n_delay_mode_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 
@@ -80,6 +82,7 @@ const char* matrix_parameter_items[] = {
     "V1 WORM Mode", "V1 WORM X", "V1 WORM Y", "V1 WORM Z", "V1 WORM Speed",
     "V2 WORM Mode", "V2 WORM X", "V2 WORM Y", "V2 WORM Z", "V2 WORM Speed",
     "Tempo Clock",
+    "V1 Trigger", "V2 Trigger",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);

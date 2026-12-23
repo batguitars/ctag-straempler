@@ -50,6 +50,10 @@ section.
     8 blocks, 102 in turns of 4, 348 in turns of 1 (Klatt; the PSRAM): the task has to render a voice 8 blocks
     at a time. So: no mode is to be disabled; those seven stop at speed 2 while both voices are WORM.
   - Next, if wanted: two voices in `worm_voice.c`; the top speed of 2 with its message; menu and presets.
+- **`synth-engines` (f3d48ed, the LFOs) merged into `worm-two`** on 2026-12-23, about 20:50 (the user's yes; agreed with the
+  other session, which flashes it once the full CI has passed). `audio.c`: the gliding volume, pan and sends, with the
+  retrigger's fade on the dry sound and both sends. ctest 10 of 10. New CI phase 54: two LFOs strike two WORMs 7 and 11
+  times a second. To be measured on the module: late blocks with that. The full CI on be2a03c: no failure in its first six groups.
 - **The module runs the build with Play: Loop / Once** (branch `worm-two`) since 2026-12-23, about 20:45, flashed at the
   user's word before phase 44 had ended; it starts, both voices WORMs, preset 1 loaded. **The user: "works well. Sounds great"** (asked to try Once and the
   retrigger click). Phase 44 since then: 31 ok, 0 failed, the page seen; the full CI on this code is still to come. The user asked why a
@@ -118,8 +122,8 @@ section.
   19:04, c5585b3; the user: "it works well"):**
   destination Tempo Clock (group Tempo, `MTX_CLOCK`, the last number), without an amount; so it is in the
   preset. The Tempo page only shows it. `clock_cv` in CONFIG.JSN is gone, `clock_pulses` stays. ctest,
-  CI phases 24, 25 and 51 ok; IRAM 3101 free. The page's own row under Play (after Effects) is not on the
-  module yet; CI phases 22, 24 to 27, 31 and 51 ok.
+  CI phases 24, 25 and 51 ok; IRAM 3101 free. The page's own row under Play (after Effects):
+  1fcf7ff, on the module since 19:29. Full CI on it: 803 ok, 0 failed (two at a time, 33 min).
 - **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
   names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
   once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels
@@ -1918,11 +1922,31 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
-- **HIGH PRIORITY to do (the user, 2026-12-23): an LFO.** Not designed yet. To decide with the user: how
-  many, the shapes, free in Hz or in note values of the tempo (Play > Tempo, so a clock at a jack drives it
-  too), a restart by a voice's trigger. Its place would be the CV Matrix, as sources beside CV 1 to 8
-  (`matrix_row_t` has one row for each CV now, and presets store eight rows). New destinations at the end,
-  after `MTX_CLOCK`. Measure the audio task's time and the IRAM (3.1 KB free).
+- **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI.** Not designed yet. The chip (ESP32) has
+  Bluetooth LE beside WiFi on one radio. First question: memory. The Bluetooth stack wants tens of KB
+  of internal RAM, 42 to 55 KB are free (IRAM 3 KB); measure it in a test build (NimBLE), and whether
+  WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
+  controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
+- **To do (the user, 2026-12-23): an option to turn a voice's ADSR envelope off** (Voice > Envelope, in the
+  preset). Then an LFO can shape the volume instead. To decide with the user: whether the sound then plays
+  on after the trigger ends (a Macro Osc, WORM or loop as a drone), and what stops it.
+- **LFOs (the user, 2026-12-23): built, not on the module yet.** Play > LFOs: two (`LFOS` in `lfo.h`), as
+  sources of the CV Matrix after the 8 CVs (`MTX_SOURCES`); Shape, bipolar or unipolar, Hz or a
+  divider of the tempo's beat, Phase, Restart by a trigger; in the preset ("lfos", and rows 9 on of
+  "modMatrixParameters": older firmware ignores them, older presets get the defaults).
+  - More of them: change `LFOS` (six compile; with four the matrix page scrolls, tried in the simulator).
+    One costs a value a block and about 40 bytes; a destination finds its source in `dst_row`, no search.
+  - `beat_block` (tempo.c) counts the beats, held to a clock's pulses: an hour on a clock of 123.37 BPM
+    stays within 0.05 % of a cycle at /4 (unit test).
+  - An LFO goes up and down from a setting where a CV starts at 0 or cuts down (`row_is_lfo`). Volume,
+    Pan and Delay Send now glide through a block, for the CVs too.
+  - The user's additions, the same day: Width (Square), Probability (that a cycle comes at all; the user
+    wants Amount kept beside it) and the destinations V1 and V2 Trigger (`MTX_V0_TRIGGER`, the last numbers):
+    the voice's trigger is held while source times amount is above 0.2 (`trigs_block`), beside its input. It takes the
+    LFO without its glide. An LFO that triggers a voice is restarted by the trigger inputs only.
+  - Checks: ctest 8/8 (`lfo` is new), CI phases 52 and 53 (new) and 10, 18, 22, 24, 35, 51 ok; the full CI is still to come.
+  - IRAM: 2513 bytes free in build-test (3101 before). Still to measure on the module: the audio
+    task's time. Not done: two LFOs on one destination (each destination has one source, as before).
 
 - **Crackles on the module (2026-12-22, 23:45): the Attack setting, no fault (the user).** Voice 1:
   String Machine, Warm at Drive 288, Attack very short; gone with a longer Attack. The envelope

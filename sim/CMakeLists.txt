@@ -235,6 +235,17 @@ endif()
 add_test(NAME worm COMMAND worm-test)
 add_test(NAME worm-once COMMAND worm-test once)
 
+# the LFOs, and the beats they follow
+add_executable(lfo-test tests/lfo_test.c ${FW}/components/audio/lfo.c ${FW}/components/audio/tempo.c)
+target_include_directories(lfo-test PRIVATE ${FW}/components/audio/include)
+target_compile_options(lfo-test PRIVATE -Wall -Wextra -O1)
+if(SIM_SANITIZE)
+    target_compile_options(lfo-test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(lfo-test PRIVATE -fsanitize=address,undefined)
+endif()
+target_link_libraries(lfo-test PRIVATE m)
+add_test(NAME lfo COMMAND lfo-test)
+
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)
 set(AU ${FW}/components/audio)
