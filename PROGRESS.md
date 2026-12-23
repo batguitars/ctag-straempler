@@ -50,7 +50,10 @@ section.
     8 blocks, 102 in turns of 4, 348 in turns of 1 (Klatt; the PSRAM): the task has to render a voice 8 blocks
     at a time. So: no mode is to be disabled; those seven stop at speed 2 while both voices are WORM.
   - Next, if wanted: two voices in `worm_voice.c`; the top speed of 2 with its message; menu and presets.
-- **The module runs 803816a** (branch `worm-two`: 1fcf7ff's menus, one WORM at a time) since 2026-12-23, about 19:36.
+- **The module runs 4058c0b** (branch `worm-two`: both voices can be WORMs) since 2026-12-23, flashed at the user's
+  word before the CI had seen it: only the start and both voices as WORMs in QEMU, no crash. Before it 803816a.
+  Two voices: 12 blocks ahead (8.7 ms from trigger to sound, one voice 5.8), turns of 4 or more; modes 12, 13,
+  54 to 58 to twice the speed. `worm_voice.c` alone with a stand-in for the cores: no block lost or out of order.
 - **On the module since 2026-12-23, 17:52:** the merge c91e793 (test build; only the app flashed).
   **The user tried it: "all is good and works as expected"** (asked to try: Votrax Filter and NVP by ear, 0 V,
   Text and Values, Delay Send, Live, Tempo).
