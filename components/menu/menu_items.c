@@ -18,10 +18,10 @@ const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 const char* browse_menus[] = {"Tag", "ID", "Text", "Upload"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 
-const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "CV Matrix"};
+const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "CV Matrix"};
 const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 
-const char* effect_menus[] = {"Delay", "External In", "Reverb", "Tempo"};
+const char* effect_menus[] = {"Delay", "External In", "Reverb"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
 const char* voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Sound", "Source", "Filter", "Envelope", "Distortion", "Play Mode"};

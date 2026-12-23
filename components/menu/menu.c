@@ -1835,7 +1835,7 @@ static int browse_def_handler(int it_id, int event, void* event_data){
 }
 
 static int play_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_CV_MATRIX};
+    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_TEMPO, M_CV_MATRIX};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
 
@@ -2914,7 +2914,7 @@ static int reverb_def_handler(int it_id, int event, void* event_data){
 }
 
 static int effects_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB, M_TEMPO};
+    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0; 
     
@@ -3089,7 +3089,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-// Effects > Tempo: BPM and Tap (in the preset); a clock at a CV jack: its jack in the CV Matrix (this
+// Play > Tempo: BPM and Tap (in the preset); a clock at a CV jack: its jack in the CV Matrix (this
 // page only says it), its pulses the module's (CONFIG.JSN)
 static int clock_pulses = 4;
 
@@ -3204,7 +3204,7 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             changed = told;             // (tried again when the page is left the next time)
-            return M_EFFECTS;
+            return M_PLAY;
         default:
             break;
     }

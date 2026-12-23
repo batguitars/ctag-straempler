@@ -1138,7 +1138,7 @@ def voice_sound_phase(sim):
 
 def tempo_phase(sim):
     """the tempo: BPM, tapped, from a clock at a CV jack; the Delay in notes (its own card)"""
-    print("== 51: Effects > Tempo: BPM, Tap, a clock at CV 4; the Delay's Time in notes; presets")
+    print("== 51: Play > Tempo: BPM, Tap, a clock at CV 4; the Delay's Time in notes; presets")
     d, img = os.path.join(OUT, "card-51"), os.path.join(OUT, "51.img")
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
@@ -1159,7 +1159,7 @@ def tempo_phase(sim):
     compare.make_card(sim, d, img)
     r = Run(sim, img, "51-tempo", no_wifi=True)
     BACK = "long idle long idle long idle"
-    TEMPO, DELAY = "tab:play idle fwd:2 press idle bwd:1 press idle", "tab:play idle fwd:2 press idle press idle"
+    TEMPO, DELAY = "tab:play idle fwd:3 press idle", "tab:play idle fwd:2 press idle press idle"
 
     def tempo(cmd):
         st = ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
@@ -2894,7 +2894,7 @@ def main():
         r.do("long idle")
     t0, t1 = titles["voice", 0][0], titles["voice", 1][0]
     same = all(titles[k][0] == (t1 if k[1] else t0) and titles[k][1] for k in titles)
-    plain = area("tab:play idle bwd:2 press idle press idle", *TITLE)           # Delay: its own title
+    plain = area("tab:play idle bwd:3 press idle press idle", *TITLE)           # Delay: its own title
 
     def play_names():
         res = r.do("tab:main idle wait:2500 state")
@@ -3189,8 +3189,8 @@ def main():
     seen = {}
     for what, there, back in (
             ("voice", VOL.format("bwd:2"), VOL.format("fwd:2")),
-            ("delay", "tab:play idle bwd:2 press idle press idle fwd:5 press fwd:1 press idle",
-                      "tab:play idle bwd:2 press idle press idle fwd:5 press bwd:1 press idle"),
+            ("delay", "tab:play idle bwd:3 press idle press idle fwd:5 press fwd:1 press idle",
+                      "tab:play idle bwd:3 press idle press idle fwd:5 press bwd:1 press idle"),
             ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:1 press idle press idle",
                        "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle bwd:1 press idle")):
         seen[what] = (preset_now(there)[1], preset_now(back)[1])

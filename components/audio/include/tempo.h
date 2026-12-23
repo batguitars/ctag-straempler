@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The tempo (Effects > Tempo): the Delay's Time in note values, and a clock at a CV jack.
+// The tempo (Play > Tempo): the Delay's Time in note values, and a clock at a CV jack.
 
 #define TEMPO_MIN 20
 #define TEMPO_MAX 300

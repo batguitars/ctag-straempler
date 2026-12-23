@@ -8,7 +8,7 @@ about half the time. Each group is a process with a card, a port and an output f
 A phase may use what an earlier one left on the card or in a variable. The variables are looked
 after here (functions and plain settings of left-out phases are kept, a missing one stops the
 run); what is on the card is in GROUPS: phase 1 makes the card, 8 needs 5's upload, 26 needs 25's
-preset. The phases that are functions of their own (after the last one in main()) need nothing.
+preset, 31 a sound decoded in 26 or 27 (--phases 25,26,27,31). The phases that are functions of their own (after the last one in main()) need nothing.
 A phase in no group, or one that did not run, fails the CI.
 
 The simulator plays in real time, so more --jobs than about one for each core of the computer
