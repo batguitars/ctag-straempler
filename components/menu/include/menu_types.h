@@ -57,7 +57,9 @@ typedef enum{
     M_SETTINGS_WIFI,
     M_GAME,                 // the easter egg (components/game)
     M_LIVE,                 // the main screen, held: presets and the voices' main values
-    M_TEMPO                 // Play > Tempo
+    M_TEMPO,                // Play > Tempo
+    M_LFOS,                 // Play > LFOs: the list
+    M_LFO                   // one of them
 } menu_ids_t;
 
 typedef enum{
@@ -108,6 +110,8 @@ typedef enum{
     SID_REVERB_SEND,        // a voice's or External In's (in effectData.reverb)
     SID_DELAY_NOTE,         // Effects > Delay > Note
     SID_TEMPO,              // Play > Tempo > BPM
+    SID_LFO_HZ,             // Play > LFOs > Speed
+    SID_LFO_PHASE,
     SID_DELAY_SENDS,        // Effects > Delay: V1, V2 and In Send
     SID_SOURCE,             // Voice > Source: its rows in order (the Macro Osc's)
     SID_MO_MODEL,

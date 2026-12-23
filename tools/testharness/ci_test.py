@@ -293,17 +293,19 @@ def matrix_set(run, cv, group=None, dest=None, amount=None):
     """Play > CV Matrix from anywhere: CV cv's destination (group, then dest in its list; only
     group for "None") and amount (None: left as it is); ends in the main menu on Play"""
     ok = True
-    run.do(f"tab:play idle bwd:1 press idle fwd:{cv - 1} press idle fwd:2")
+    # 9 on: the LFOs; one that moves something never leaves the page still
+    still = "idle" if cv <= 8 else "wait:300"
+    run.do(f"tab:play idle bwd:1 press {still} fwd:{cv - 1} press {still} fwd:2")
     if group:
         run.do("press idle")
         ok = turn_to(run, group)
         run.do("press idle")
         if dest:
             ok = turn_to(run, dest) and ok
-            run.do("press idle")
+            run.do(f"press {still}")
     if amount is not None:
         run.do(f"bwd:1 press fwd:200 bwd:{100 - amount} press" if amount < 100 else "bwd:1 press fwd:200 press")
-    run.do("long idle long idle long idle tab:main idle")
+    run.do(f"long {still} long {still} long {still} tab:main idle")
     return ok
 
 
@@ -1225,6 +1227,104 @@ def tempo_phase(sim):
     check(t10.get("menu_bpm") == t4.get("menu_bpm") and t10.get("delay_note") == "1/4" and t10.get("clock") == 0,
           f"and what was saved, the clock's jack too ({t10})")
     check(t11.get("clock") == 1 and 120 <= t11.get("bpm", 0) <= 152, f"followed again: Pulses a Beat was kept ({t11})")
+
+
+def lfo_phase(sim):
+    """the LFOs: their pages, the CV Matrix, what they do to a constant sound (its own card)"""
+    print("== 52: Play > LFOs: shapes, ranges, Hz and the clock, a trigger's restart, the CV Matrix; presets")
+    d, img = os.path.join(OUT, "card-52"), os.path.join(OUT, "52.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="OLD", bank="DEFAULT")
+    cfg["slots"][0].update(name="LEVEL", file="/USR/LEVEL.RAW")
+    json.dump(cfg, open(path, "w"))
+    for sub in ("USR", "BANKS"):
+        os.makedirs(os.path.join(d, sub), exist_ok=True)
+    with open(os.path.join(d, "USR", "LEVEL.RAW"), "wb") as f:      # a constant: the level heard is the volume
+        f.write(struct.pack("<hh", 8000, 8000) * 88200)
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "5", "play_state_mode": "1",
+             "play_state_loop_end": "800"}
+    macro = {"volume": "100", "adsr_sustain": "100", "macro_osc": {"source": "1", "model": "0"}}
+    rows = lambda *lfo: [{"amount": "0", "destination": "0"}] * 8 + [{"amount": str(a), "destination": str(t)} for a, t in lfo]
+    lfo = lambda **kw: {k: str(v) for k, v in kw.items()}
+    VOL, PITCH2, CLOCK = 1, 19, 63                                  # matrix_param_t's numbers
+    bank = [("OLD", rows(), None),
+            ("UP", rows((-50, VOL)), [lfo(shape=4, unipolar=1, hz100=200)]),
+            ("CLOCK", rows((-50, VOL)), [lfo(shape=4, unipolar=1, clocked=1, div=3)]),
+            ("PITCH", rows((0, 0), (100, PITCH2)), [lfo(), lfo(shape=4, hz100=100)]),
+            ("BAD", rows((100, CLOCK)), [lfo(shape=99, hz100=99999, div=77, restart=9, phase=999)]),
+            ("PHASE", rows(), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)])]
+    with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
+        json.dump({"bank": [{"presetName": n, "paramData": dict({"voiceParameters": [voice, macro], "modMatrixParameters": m,
+                                                                 "effectsParameters": {"tempo_bpm": "120"}}, **({"lfos": l} if l else {}))}
+                            for n, m, l in bank]}, f)
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "52-lfo", no_wifi=True)
+    BACK = "long wait:300 long wait:300 long wait:300 tab:main idle"     # (the matrix page is not still)
+    PAGE = "tab:play idle fwd:4 press idle {}press idle"
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: (load_now(r, f"gate:1=off gate:2=off tab:preset idle press idle press idle fwd:{n} idle press wait:600"), state("tab:main idle"))[1]
+
+    def levels(ms=2000):
+        """voice 1's level each 50 ms, as parts of the first preset's; how often it goes up"""
+        res = r.do(f"gate:1=off wait:100 gate:1=on wait:200 rec:{ms} audio gate:1=off")
+        w = [x[1] / full[0] for x in (res.audio[-1][2] if res and res.audio else [])]
+        ups = sum(a < 0.75 <= b for a, b in zip(w, w[1:]))
+        return (round(min(w), 2), round(max(w), 2), ups) if w else (0, 0, 0)
+    full = [1.0]
+    r.do("wait:1500 idle")
+    st0 = state()
+    lv = levels(500)
+    full[0] = max(lv[1], 1)
+    flat = levels(500)
+    # the first one by the menus: Square, 2 Hz (a click over 1 Hz is 0.1 Hz), on V1 Volume at 50 %
+    listed = matrix_set(r, 9, "Voice 1", "V1 Volume", 50)
+    r.do("tab:play idle bwd:1 press wait:300 fwd:9 press wait:300 fwd:2 press idle")     # LFO 2's destination: its groups
+    clock_offered = turn_to(r, "Tempo")
+    r.do("long wait:300 " + BACK)
+    r.do(f"{PAGE.format('')} press fwd:4 press idle fwd:3 press lfwd:10 press idle shot:{OUT}/52-lfo.png long idle shot:{OUT}/52-lfos.png {BACK}")
+    st1 = state(f"tab:play idle bwd:1 press wait:300 fwd:8 wait:300 shot:{OUT}/52-matrix.png {BACK}")
+    menu = levels()
+    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
+    up, up_st = load(1), levels()
+    clocked = (load(2), levels())[1]
+    r.do("tab:play idle fwd:3 press idle press lbwd:60 press idle " + BACK)       # 60 BPM: half as fast
+    slow = (state(), levels())
+    slow_bpm = (slow[0].get("tempo") or {}).get("bpm", 0)
+    load(3)
+    notes = [((state("wait:90").get("voices") or [{}, {}])[1]).get("note") for _ in range(24)] if r.do("gate:2=on wait:200") else []
+    bad = load(4)
+    # a trigger restarts it: a saw of 1 Hz is near its bottom right after each
+    r.do(f"{PAGE.format('fwd:1 ')} press fwd:2 press idle fwd:5 press fwd:1 press idle {BACK}")
+    reading = lambda st: (st.get("lfos") or [{}, {}])[1].get("reading", -1)
+    begun = [reading(state(f"wait:{w} gate:1=off wait:20 gate:1=on wait:20")) for w in (130, 310, 470)]
+    apart = load(5)
+    apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])] for st in [apart] + [state("wait:300") for _ in range(3)]]
+    mine = load(6)
+    r.finish()
+    a, b = (st0.get("lfos") or [{}, {}])[:2]
+    check(a.get("shape") == "Sine" and a.get("hz100") == 100 and not a.get("unipolar") and a.get("restart") == 0 and b == dict(a, reading=b.get("reading"))
+          and flat[0] > 0.97 and flat[1] < 1.03, f"an older preset: the LFOs as new, on nothing ({a}, level {flat})")
+    l1 = (st1.get("lfos") or [{}])[0]
+    check(listed and l1.get("shape") == "Square" and l1.get("hz100") == 200, f"set by the menus: {l1}")
+    check(not clock_offered, "an LFO is not offered as the tempo's clock")
+    check(abs(menu[0] - 0.5) < 0.04 and abs(menu[1] - 1) < 0.04 and menu[2] in (3, 4, 5),
+          f"bipolar, 50 % on Volume at 100 %: down to a half, not over full, twice a second ({menu})")
+    check(abs(up_st[0] - 0.5) < 0.04 and abs(up_st[1] - 1) < 0.04 and up_st[2] in (3, 4, 5),
+          f"unipolar at -50 %: from full down to a half ({up_st})")
+    check(clocked[2] in (7, 8, 9), f"by the clock, x2 at 120 BPM: 4 a second ({clocked})")
+    check(40 < slow_bpm < 119 and abs(slow[1][2] - 2 * slow_bpm / 60 * 2) <= 1.5, f"slower with the tempo ({slow_bpm} BPM: {slow[1]})")
+    notes = [n for n in notes if n is not None]
+    check(notes and abs(max(notes) - min(notes) - 24) < 0.6, f"on V2 Pitch at 100 %: an octave up and down ({sorted({round(n, 1) for n in notes})[:1]} to {round(max(notes or [0]), 1)})")
+    x = (bad.get("lfos") or [{}])[0]
+    check(x.get("shape") in ("Sine", "Random") and 1 <= x.get("hz100", 0) <= 3000 and x.get("restart") in (0, 1, 2) and 0 <= x.get("phase", -1) < 360 and (bad.get("tempo") or {}).get("clock") == -1,
+          f"a preset with impossible values: held to the range ({x})")
+    check(all(0 <= v < 300 for v in begun), f"a trigger begins the cycle ({begun})")
+    check(all(abs((y - x) % 4095 - 1024) < 60 for x, y in apart), f"Phase 90: a quarter of the cycle ahead of the other one ({apart})")
+    m = (mine.get("lfos") or [{}])[0]
+    check(m.get("shape") == "Square" and m.get("hz100") == 200, f"saved with the preset ({m})")
 
 
 def broken_card_phase(sim):
@@ -2894,7 +2994,7 @@ def main():
         r.do("long idle")
     t0, t1 = titles["voice", 0][0], titles["voice", 1][0]
     same = all(titles[k][0] == (t1 if k[1] else t0) and titles[k][1] for k in titles)
-    plain = area("tab:play idle bwd:3 press idle press idle", *TITLE)           # Delay: its own title
+    plain = area("tab:play idle fwd:2 press idle press idle", *TITLE)           # Delay: its own title
 
     def play_names():
         res = r.do("tab:main idle wait:2500 state")
@@ -3189,8 +3289,8 @@ def main():
     seen = {}
     for what, there, back in (
             ("voice", VOL.format("bwd:2"), VOL.format("fwd:2")),
-            ("delay", "tab:play idle bwd:3 press idle press idle fwd:5 press fwd:1 press idle",
-                      "tab:play idle bwd:3 press idle press idle fwd:5 press bwd:1 press idle"),
+            ("delay", "tab:play idle fwd:2 press idle press idle fwd:5 press fwd:1 press idle",
+                      "tab:play idle fwd:2 press idle press idle fwd:5 press bwd:1 press idle"),
             ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:1 press idle press idle",
                        "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle bwd:1 press idle")):
         seen[what] = (preset_now(there)[1], preset_now(back)[1])
@@ -4022,6 +4122,7 @@ def main():
     refused_save_phase(sim)
     voice_sound_phase(sim)
     tempo_phase(sim)
+    lfo_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

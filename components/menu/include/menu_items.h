@@ -60,6 +60,8 @@ extern const char* delay_menus[];
 extern const int n_delay_menus;
 extern const char* tempo_menus[];
 extern const int n_tempo_menus;
+extern const char* lfo_menus[];
+extern const int n_lfo_menus;
 
 extern const char* delay_mode_items[];
 extern const int n_delay_mode_items;

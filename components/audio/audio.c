@@ -83,7 +83,9 @@ static audio_f_t audio_files[2];
 static audio_b_t audio_buffers[6];
 static voice_t voice[2];
 static fifo_t voice_fifos[2];
-static matrix_row_t matrix[8];
+static matrix_row_t matrix[MTX_SOURCES];
+static int8_t dst_row[MTX_COUNT];       // the row (source) that moves a destination, -1: none (route_rows)
+static int8_t lfo_pitch_row[2];         // an LFO on a voice's Pitch, which is also always Pitch CV's
 static ui_param_holder_t ui_params[2];
 static void (*play_modes[])(void *, void *, void *) = {fill_buffer_one_shot, fill_buffer_loop, fill_buffer_pipo, fill_buffer_one_shot};
 
@@ -435,7 +437,7 @@ IRAM_ATTR static void pitch_cv_update(int vid, uint16_t reading)
 
 // The CV inputs as the audio task reads them, and a measurement for the calibration
 // (More > Calibrate CV): the mean and spread of each jack's readings over a while
-static volatile uint16_t cv_now[8];
+static volatile uint16_t cv_now[MTX_SOURCES];
 static volatile bool cv_swap67;     // Antumbra's version of the module has CV 6 and 7 the other way round
 static volatile int cv_meas_on;
 static uint32_t cv_meas_n;
@@ -444,7 +446,7 @@ static uint16_t cv_meas_min[CV_CAL_JACKS], cv_meas_max[CV_CAL_JACKS];
 
 IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 {
-    for (int ch = 0; ch < 8; ch++) cv_now[ch] = ctrl[ch];
+    for (int ch = 0; ch < CV_JACKS; ch++) cv_now[ch] = ctrl[ch];
     if (!cv_meas_on) return;
     for (int ch = 0; ch < CV_CAL_JACKS; ch++) {
         uint16_t v = ctrl[ch];
@@ -461,6 +463,7 @@ void audioCVSwap67(bool on) { cv_swap67 = on; }
 // ---- the tempo (Play > Tempo): the menu's, or a clock's at a CV jack
 static volatile uint8_t clock_cv, clock_pulses = 4;     // the CV Matrix's row for it (0: none), and a beat's pulses
 static clock_in_t clock_in;             // the audio task's
+static beat_t beats;
 static volatile float tempo_now = TEMPO_DEFAULT;
 static volatile bool clock_runs;
 
@@ -482,8 +485,8 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
 {
     static uint8_t had_cv, had_pulses;
     const uint8_t pulses = clock_pulses;
-    uint8_t in = 0;
-    for (int i = 0; i < 8; i++) if (matrix[i].dst == MTX_CLOCK) in = i + 1;
+    const int row = dst_row[MTX_CLOCK];
+    const uint8_t in = row >= 0 && row < CV_JACKS ? row + 1 : 0;
     clock_cv = in;
     if (in != had_cv || pulses != had_pulses) clock_in_reset(&clock_in);
     had_cv = in;
@@ -491,9 +494,36 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
     if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
     clock_runs = in && clock_in.running;
     tempo_use(menu_bpm);
+    beat_block(&beats, in ? &clock_in : NULL, pulses, tempo_now);
 }
 
-uint16_t audioCVReading(int ch) { return ch >= 0 && ch < 8 ? cv_now[ch] : 0; }
+// ---- the LFOs (lfo.c): the matrix's rows after the CVs. Their values go where the CVs' readings are,
+// 2048 for 0, so that what moves around a CV's middle takes both alike; what a CV moves from
+// 0 up (or cuts down) adds an LFO to its setting (row_is_lfo, lfo_value)
+static lfo_t lfos[LFOS];
+static uint8_t lfo_restart;             // the voices' triggers since the last block
+static bool lfo_unipolar[LFOS];
+
+static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
+{
+    const uint8_t trig = lfo_restart;
+    lfo_restart = 0;
+    float out[LFOS];
+    lfo_block_all(lfos, set, LFOS, &beats, trig, out);
+    for (int k = 0; k < LFOS; k++)
+    {
+        lfo_unipolar[k] = set[k].unipolar;
+        cv_now[CV_JACKS + k] = cv[CV_JACKS + k] = 2048.5f + 2047.0f * out[k];
+    }
+}
+
+static inline bool row_is_lfo(int row) { return row >= CV_JACKS; }
+// -1 to 1, turned round by a negative amount already
+static inline float lfo_value(const uint16_t *ctrl, int row) { return ((float)ctrl[row] - 2048.0f) * (1.0f / 2047.0f); }
+
+static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+uint16_t audioCVReading(int ch) { return ch >= 0 && ch < MTX_SOURCES ? cv_now[ch] : 0; }
 
 void audioCVMeasureStart(void)
 {
@@ -535,59 +565,37 @@ void audioPitchCV(int vid, float *volts, float *semis, float *speed)
 
 IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
 {
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-    float ui_pan = ui_params[vid].pan;
-
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0f)
-                return ui_pan;
-            src = i;
-            break;
-        }
-    }
-
-    if (src >= 0 && src < 8)
-    {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
-        input_value += ui_pan;
-        if (input_value >= amount)
-        {
-            return amount;
-        }
-        if (input_value <= (-1.0f * amount))
-        {
-            return (-1.0f * amount);
-        }
-        return input_value;
-    }
-
-    return ui_pan;
+    const float ui_pan = ui_params[vid].pan;
+    const int src = dst_row[index];
+    if (src < 0 || matrix[src].amt == 0.0f) return ui_pan;
+    const float amount = matrix[src].amt;
+    if (row_is_lfo(src)) return clampf(ui_pan + amount * lfo_value(ctrl_data, src), -1.0f, 1.0f);
+    return clampf(FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f + ui_pan, -amount, amount);
 }
 
 // The matrix's Speed for the sampler and the Macro Osc: the CV's distance from its middle, up
 // to the row's amount; the voice's own speed is multiplied with it. 1 without a row, and with
 // one at 0 % (until 2026-12-23 that gave the voice's speed once more: half speed played at a
-// quarter).
+// quarter). An LFO goes up and down from the voice's speed, to a standstill and twice as fast
+// at 100 %; on Pitch an octave up and down.
 static IRAM_ATTR float speed_mod_factor(int vid, const uint16_t *ctrl_data)
 {
-    const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
-    for (size_t i = 0; i < 8; i++)
+    float m = 1.0f;
+    const int row = dst_row[mtx_dst(vid, MTX_V0_PB_SPEED)];
+    if (row >= 0 && matrix[row].amt != 0.0f)
     {
-        if (matrix[i].dst != index)
-            continue;
-        const float amount = matrix[i].amt;
-        if (amount == 0.0f)
-            return 1.0f;
-        const float v = fabsf(FixedToFloat_8((ctrl_data[i] >> 3)) - 1.0f);
-        return v >= amount ? amount : v;
+        const float amount = matrix[row].amt;
+        if (row_is_lfo(row))
+            m = clampf(1.0f + amount * lfo_value(ctrl_data, row), 0.0f, 2.0f);
+        else
+        {
+            const float v = fabsf(FixedToFloat_8((ctrl_data[row] >> 3)) - 1.0f);
+            m = v >= amount ? amount : v;
+        }
     }
-    return 1.0f;
+    const int pitch = lfo_pitch_row[vid];
+    if (pitch >= 0 && matrix[pitch].amt != 0.0f) m *= fast_exp2f(matrix[pitch].amt * lfo_value(ctrl_data, pitch));
+    return m;
 }
 
 static bool voice_engine_is_macro(int vid);
@@ -603,18 +611,13 @@ static IRAM_ATTR void update_direction(int vid, const uint16_t *ctrl_data)
     voice_play_mode_t *pm = &voice[vid].playback_engine;
     const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
     bool forward = ui_params[vid].forward;
-    for (size_t i = 0; i < 8; i++)
+    const int row = dst_row[index];
+    if (row >= 0 && !row_is_lfo(row) && matrix[row].amt != 0.0f)
     {
-        if (matrix[i].dst != index)
-            continue;
-        if (matrix[i].amt != 0.0f)
-        {
-            // the step just below the middle keeps the direction: a CV resting there (an open
-            // input) would turn the voice round, and have the card read, again and again
-            const int cv = (int)(ctrl_data[i] >> 3) - 256;
-            forward = cv >= 0 || (cv == -1 && pm->is_playback_direction_forward);
-        }
-        break;
+        // the step just below the middle keeps the direction: a CV resting there (an open
+        // input) would turn the voice round, and have the card read, again and again
+        const int cv = (int)(ctrl_data[row] >> 3) - 256;
+        forward = cv >= 0 || (cv == -1 && pm->is_playback_direction_forward);
     }
     if (forward == pm->is_playback_direction_forward) return;
     pm->is_playback_direction_forward = forward;
@@ -787,11 +790,25 @@ static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
 
 // A negative amount: every destination gets the CV turned round, with the amount as a
 // positive one. 2048 (no modulation where a CV goes both ways) stays 2048.
-static bool matrix_inverted[8];
+static bool matrix_inverted[MTX_SOURCES];
+
+// which row moves what: looked up, not searched, so that more sources cost nothing here
+static void route_rows(void)
+{
+    memset(dst_row, -1, sizeof(dst_row));
+    for (int i = MTX_SOURCES - 1; i >= 0; i--) dst_row[matrix[i].dst] = i;
+    dst_row[MTX_NONE] = -1;
+    for (int vid = 0; vid < 2; vid++)
+    {
+        lfo_pitch_row[vid] = -1;
+        for (int i = CV_JACKS; i < MTX_SOURCES; i++)
+            if ((int)matrix[i].dst == mtx_dst(vid, MTX_V0_PITCH)) lfo_pitch_row[vid] = i;
+    }
+}
 
 IRAM_ATTR static void matrix_cvs(uint16_t *ctrl, const uint16_t *cv)
 {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < MTX_SOURCES; i++)
         ctrl[i] = !matrix_inverted[i] ? cv[i] : cv[i] == 0 ? 4095 : cv[i] >= 4095 ? 0 : 4096 - cv[i];
 }
 
@@ -818,6 +835,7 @@ IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_even
         // ESP_LOGI("AUDIO", "Received matrix_event with Source: %d, Dst: %d, Amt: %d", m_ev->source, m_ev->changed_param, m_ev->amount);
         const int dst_was = matrix[m_ev->source].dst;
         matrix[m_ev->source].dst = m_ev->changed_param;
+        route_rows();
         if (dst_was != (int)m_ev->changed_param) unroute_playmode(dst_was);
         matrix[m_ev->source].amt = fabsf(m_ev->amount / 100.0f);
         matrix_inverted[m_ev->source] = m_ev->amount < 0;
@@ -837,47 +855,23 @@ static int dist_xfade[2];       // samples of the fade left
 IRAM_ATTR static float modulated_drive(int vid, const uint16_t *ctrl_data)
 {
     const int index = mtx_dst(vid, MTX_V0_DIST_DRIVE);
-    for (int i = 0; i < 8; i++) {
-        if (matrix[i].dst != index || matrix[i].amt == 0.0f) continue;
-        const float cv = ctrl_data[i] * (1.0f / 4095.0f);
-        float step = ui_params[vid].dist_step +
-                     (matrix_inverted[i] ? cv - 1.0f : cv) * matrix[i].amt * DIST_DRIVE_MAX;
-        return step < 0.0f ? 0.0f : step > DIST_DRIVE_MAX ? DIST_DRIVE_MAX : step;
-    }
-    return ui_params[vid].dist_step;
+    const int row = dst_row[index];
+    if (row < 0 || matrix[row].amt == 0.0f) return ui_params[vid].dist_step;
+    const float cv = ctrl_data[row] * (1.0f / 4095.0f);
+    const float by = row_is_lfo(row) ? lfo_value(ctrl_data, row) : matrix_inverted[row] ? cv - 1.0f : cv;
+    return clampf(ui_params[vid].dist_step + by * matrix[row].amt * DIST_DRIVE_MAX, 0.0f, DIST_DRIVE_MAX);
 }
 
-IRAM_ATTR float modulateParameter(int index, uint16_t *ctrl_data)
+// a level (0 to 1) with the matrix on it: a CV cuts it down, up to the row's amount goes
+// through; an LFO is added to it
+IRAM_ATTR static float modulated_level(int index, float level, const uint16_t *ctrl_data)
 {
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0f)
-                return 1.0f;
-            src = i;
-            break;
-        }
-    }
-
-    if (src >= 0 && src < 8)
-    {
-
-        input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-
-        if (input_value >= amount)
-        {
-            return amount;
-        }
-
-        return input_value;
-    }
-    return 1.0;
+    const int row = dst_row[index];
+    if (row < 0 || matrix[row].amt == 0.0f) return level;
+    const float amount = matrix[row].amt;
+    if (row_is_lfo(row)) return clampf(level + amount * lfo_value(ctrl_data, row), 0.0f, 1.0f);
+    const float cv = FixedToFloat_9((ctrl_data[row] >> 3));
+    return level * (cv >= amount ? amount : cv);
 }
 
 // The voices' filter (vfilter.c). Its share of the voice's sound (0 dry, 1 filtered): Active
@@ -901,13 +895,11 @@ static float voice_pitch_oct[2];    // the voice's pitch in octaves from its own
 // the matrix row (CV) on destination index, its CV as 0..1 (*cv) and amount; -1 if none
 IRAM_ATTR static int filter_cv(int index, const uint16_t *ctrl_data, float *cv, float *amt)
 {
-    for (int i = 0; i < 8; i++)
-        if (matrix[i].dst == index && matrix[i].amt != 0.0f) {
-            *cv = ctrl_data[i] * (1.0f / 4095.0f);
-            *amt = matrix[i].amt;
-            return i;
-        }
-    return -1;
+    const int row = dst_row[index];
+    if (row < 0 || matrix[row].amt == 0.0f) return -1;
+    *cv = ctrl_data[row] * (1.0f / 4095.0f);
+    *amt = matrix[row].amt;
+    return row;
 }
 
 IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
@@ -926,11 +918,11 @@ IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
         oct += amt * (voct < CV_CAL_JACKS ? cv_volts(voct, ctrl_data[voct])
                                           : (ctrl_data[voct] - 2048.0f) * (1.0f / CV_CAL_OTHER_CPV));
     oct += u->filter_track * voice_pitch_oct[vid];
-    // Width and Resonance: added to (as before 2026-12); Morph: up or down
-    if (filter_cv(mtx_dst(vid, MTX_V0_FILTER_WIDTH), ctrl_data, &cv, &amt) >= 0)
-        p.width += cv * amt * VF_WIDTH_MAX;
-    if (filter_cv(mtx_dst(vid, MTX_V0_FILTER_Q), ctrl_data, &cv, &amt) >= 0)
-        p.res += cv * amt;
+    // Width and Resonance: added to (as before 2026-12; an LFO up and down); Morph: up or down
+    int row = filter_cv(mtx_dst(vid, MTX_V0_FILTER_WIDTH), ctrl_data, &cv, &amt);
+    if (row >= 0) p.width += (row_is_lfo(row) ? lfo_value(ctrl_data, row) : cv) * amt * VF_WIDTH_MAX;
+    row = filter_cv(mtx_dst(vid, MTX_V0_FILTER_Q), ctrl_data, &cv, &amt);
+    if (row >= 0) p.res += (row_is_lfo(row) ? lfo_value(ctrl_data, row) : cv) * amt;
     if (filter_cv(mtx_dst(vid, MTX_V0_FLT_MORPH), ctrl_data, &cv, &amt) >= 0)
         p.morph += (2.0f * cv - 1.0f) * amt;
     p.res = p.res < 0.0f ? 0.0f : p.res > 1.0f ? 1.0f : p.res;
@@ -949,62 +941,25 @@ IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
     vfilter_set(&vfilter[vid], &p, jump);
 }
 
-// how much of the voice's Delay Send its CV lets through: up to the row's amount; all without one
-IRAM_ATTR static float dly_send_factor(int index, const uint16_t *ctrl_data)
+// a setting (0 to max) with the matrix on it: a CV moves it on towards max, an LFO up and down
+IRAM_ATTR static float modulated_setting(int index, float set, float max, const uint16_t *ctrl_data)
 {
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst != index) continue;
-        const float amount = matrix[i].amt;
-        if (amount == 0.0f) return 1.0f;
-        const float cv = FixedToFloat_9((ctrl_data[i] >> 3));
-        return cv >= amount ? amount : cv;
-    }
-    return 1.0f;
+    const int row = dst_row[index];
+    if (row < 0) return set;
+    if (row_is_lfo(row)) return clampf(set + max * matrix[row].amt * lfo_value(ctrl_data, row), 0.0f, max);
+    return modulate_unipolar(set, max, FixedToFloat_9((ctrl_data[row] >> 3)), matrix[row].amt);
 }
 
 IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 {
-    bool time_value_modulated = false;
-    
-    voice[vid].adsr.attack_time = ui_params[vid].attack_time * 44.1f;
-    voice[vid].adsr.decay_time = ui_params[vid].decay_time * 44.1f;
-    voice[vid].adsr.sustain_level = ui_params[vid].sustain_level * 0.01f;
-    voice[vid].adsr.release_time = ui_params[vid].release_time * 44.1f;
-
-    for(size_t i = 2; i < 8; i++)
-    {
-        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_ATTACK))
-        {
-            voice[vid].adsr.attack_time = modulate_unipolar(ui_params[vid].attack_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
-            time_value_modulated = true;
-        }
-
-        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_DECAY))
-        {
-            voice[vid].adsr.decay_time = modulate_unipolar(ui_params[vid].decay_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
-            time_value_modulated = true;
-        }
-
-        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_SUSTAIN))
-        {
-            voice[vid].adsr.sustain_level = modulate_unipolar(ui_params[vid].sustain_level, 100, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 0.01f;
-        }
-
-        if(matrix[i].dst == mtx_dst(vid, MTX_V0_ADSR_RELEASE))
-        {
-            voice[vid].adsr.release_time = modulate_unipolar(ui_params[vid].release_time, 10000, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt) * 44.1f;
-            time_value_modulated = true;
-        }
-
-        if(time_value_modulated)
-        {
-            calculate_adsr_phase_increment(&voice[vid].adsr);
-        }
-
-        time_value_modulated = false;
-    }
-    
+    const ui_param_holder_t *u = &ui_params[vid];
+    adsr_t *a = &voice[vid].adsr;
+    const int at = mtx_dst(vid, MTX_V0_ADSR_ATTACK), de = mtx_dst(vid, MTX_V0_ADSR_DECAY), re = mtx_dst(vid, MTX_V0_ADSR_RELEASE);
+    a->attack_time = modulated_setting(at, u->attack_time, 10000, ctrl_data) * 44.1f;
+    a->decay_time = modulated_setting(de, u->decay_time, 10000, ctrl_data) * 44.1f;
+    a->sustain_level = modulated_setting(mtx_dst(vid, MTX_V0_ADSR_SUSTAIN), u->sustain_level, 100, ctrl_data) * 0.01f;
+    a->release_time = modulated_setting(re, u->release_time, 10000, ctrl_data) * 44.1f;
+    if (dst_row[at] >= 0 || dst_row[de] >= 0 || dst_row[re] >= 0) calculate_adsr_phase_increment(a);
 }
 
 IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
@@ -1016,68 +971,44 @@ IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
              temp_loop_end = ui_params[vid].loop_end;
     uint32_t fsize = audio_files[vid].fsize;
 
-    for (size_t i = 2; i < 8; i++)
+    int row = dst_row[mtx_dst(vid, MTX_V0_MODE_START)];
+    if (row >= 0)
+        temp_sample_start = (uint32_t)modulated_setting(mtx_dst(vid, MTX_V0_MODE_START), temp_sample_start, fsize, ctrl_data) / 4 * 4;
+    row = dst_row[mtx_dst(vid, MTX_V0_MODE_LSTART)];
+    if (row >= 0)
+        temp_loop_start = (uint32_t)modulated_setting(mtx_dst(vid, MTX_V0_MODE_LSTART), temp_loop_start, fsize, ctrl_data) / 4 * 4;
+    row = dst_row[mtx_dst(vid, MTX_V0_MODE_LEND)];
+    if (row >= 0)       // (a CV moves it towards the start)
+        temp_loop_end = (row_is_lfo(row) ? (uint32_t)modulated_setting(mtx_dst(vid, MTX_V0_MODE_LEND), temp_loop_end, fsize, ctrl_data)
+                                         : (uint32_t)modulate_unipolar(temp_loop_end, 0, 1.0f - FixedToFloat_9((ctrl_data[row] >> 3)), matrix[row].amt)) / 4 * 4;
+
+    if (temp_loop_end > fsize) temp_loop_end = fsize;       // (a float's rounding, in a very long file)
+    if (temp_loop_start >= temp_loop_end)
     {
-        if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_START))
+        if (temp_loop_end == 0)
         {
-            temp_sample_start = (uint32_t)modulate_unipolar(ui_params[vid].sample_start, fsize, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
-            temp_sample_start /= 4;
-            temp_sample_start *= 4;
+            temp_loop_end = 4;
+            temp_loop_start = 0;
         }
-        else if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_LSTART))
-        {
-            temp_loop_start = (uint32_t)modulate_unipolar(ui_params[vid].loop_start, fsize, FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
-            temp_loop_start /= 4;
-            temp_loop_start *= 4;
-        }
-        else if (matrix[i].dst == mtx_dst(vid, MTX_V0_MODE_LEND))
-        {
-            temp_loop_end = (uint32_t)modulate_unipolar(ui_params[vid].loop_end, 0, 1.0f - FixedToFloat_9((ctrl_data[i] >> 3)), matrix[i].amt);
-            temp_loop_end /= 4;
-            temp_loop_end *= 4;
-        }
-
-        if (temp_loop_start >= temp_loop_end)
-        {
-            if (temp_loop_end == 0)
-            {
-                temp_loop_end = 4;
-                temp_loop_start = 0;
-            }
-            else
-            {
-                temp_loop_start = temp_loop_end - 4;
-            }
-        }
-
-        if (temp_sample_start >= temp_loop_end)
-        {
-            if (temp_loop_end == 0)
-            {
-                temp_loop_end = 4;
-                temp_sample_start = 0;
-            }
-            else
-            {
-                temp_sample_start = temp_loop_end - 4;
-            }
-        }
-
-        voice[vid].playback_engine.sample_start = temp_sample_start;
-
-        voice[vid].playback_engine.loop_start = temp_loop_start;
-
-        voice[vid].playback_engine.loop_end = temp_loop_end;
+        else temp_loop_start = temp_loop_end - 4;
     }
+    if (temp_sample_start >= temp_loop_end)     // (loop_end is 4 at the least here)
+        temp_sample_start = temp_loop_end - 4;
+
+    voice[vid].playback_engine.sample_start = temp_sample_start;
+    voice[vid].playback_engine.loop_start = temp_loop_start;
+    voice[vid].playback_engine.loop_end = temp_loop_end;
 }
 
 // follow: cfg may have changed since the last block (the tempo's), gone to smoothly as with a CV
 IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData, bool follow)
 {
     bool isModulated = follow;
-    for (size_t i = 2; i < 8; i++) // first two are for pitch cv
+    for (int d = MTX_DELAY_TIME; d <= MTX_DELAY_VOL; d++)
     {
-        switch (matrix[i].dst)
+        const int i = dst_row[d];
+        if (i < 0) continue;
+        switch (d)
         {
         case MTX_DELAY_TIME:
             isModulated = true;
@@ -1383,15 +1314,11 @@ static IRAM_ATTR bool macro_cv(int vid, matrix_param_t v0, float *mod)
 {
     const int index = mtx_dst(vid, v0);
     *mod = 0.0f;
-    for (int i = 2; i < 8; i++)                 // (CV 1 and 2 are Pitch CV's)
-    {
-        if (matrix[i].dst != index)
-            continue;
-        if (macro_ctrl)
-            *mod = ((float)macro_ctrl[i] - 2048.0f) * (1.0f / 2048.0f) * matrix[i].amt;
-        return matrix[i].amt > 0.0f;
-    }
-    return false;
+    const int i = dst_row[index];
+    if (i < 0) return false;
+    if (macro_ctrl)
+        *mod = ((float)macro_ctrl[i] - 2048.0f) * (1.0f / 2048.0f) * matrix[i].amt;
+    return matrix[i].amt > 0.0f;
 }
 
 static IRAM_ATTR float macro_value(int vid, matrix_param_t v0, uint8_t percent)
@@ -1600,6 +1527,10 @@ float audioMacroNote(int vid) { return vid >= 0 && vid < 2 ? macro_note[vid] : 0
 // mid-block the engine starts again and renders the rest of the block afresh.
 // tap: the voice's own signal for the recorder (NULL: not wanted), as it goes into the mix or,
 // raw, as its engine renders it
+// a voice's volume, pan and Delay Send at its last block's end; on: it sounded then
+typedef struct { float vol, l, r, send; bool on; } voice_mix_t;
+static voice_mix_t voice_mix[2];
+
 static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
 static int32_t voice_tap_i[2][BUF_SZ];
 
@@ -1617,8 +1548,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     modulate_adsr_parameter(vid, ctrl_data);
 
-    const float dsend = ui_params[vid].delay_send * dly_send_factor(mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
-    const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
+    const float dsend = modulated_level(mtx_dst(vid, MTX_V0_DLY_SEND), ui_params[vid].delay_send, ctrl_data);
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
     if (ui_params[vid].dist_type != dist[vid].type || ui_params[vid].dist_level != dist[vid].keep_level ||
@@ -1636,7 +1566,17 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
     TH_PART(vid ? TH_P_V1_RENDER : TH_P_V0_RENDER, th_r0);
     // in passes over the samples (a distortion pass in one go is much cheaper); a fade that
     // ends restarts the engine, and the passes go on from the next sample
-    const float vol = ui_params[vid].volume * mod_volume;
+    // volume, pan and Delay Send go through the block to where they are now: in steps, 1378 a second,
+    // an LFO on them buzzed
+    const float vol = modulated_level(mtx_dst(vid, MTX_V0_VOLUME), ui_params[vid].volume, ctrl_data);
+    // stereo_balance: the far side turned down
+    const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
+    const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
+    voice_mix_t *const mix = &voice_mix[vid];
+    if (!mix->on) *mix = (voice_mix_t){vol, pan_l, pan_r, dsend, true};      // (silent until now)
+    const float per = 1.0f / frames;
+    const float vol_by = (vol - mix->vol) * per, l_by = (pan_l - mix->l) * per, r_by = (pan_r - mix->r) * per,
+                send_by = (dsend - mix->send) * per;
     int start = 0;
     while (start < frames)
     {
@@ -1655,13 +1595,15 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             else adsr_block(&voice[vid].adsr, eg, n);
             if (note_release[vid] >= 0 && !note_waits(vid) && (note_release[vid] -= n) < 0)
                 update_eg_state(&voice[vid].adsr, EV_TRG_UP);
+            const float v0 = mix->vol + vol_by * (start + 1);
+            for (int i = 0; i < n; i++) eg[i] *= v0 + vol_by * i;
             if (eng->mono)
-                for (int i = 0; i < n; i++) L[i] = L[i] * eg[i] * vol;
+                for (int i = 0; i < n; i++) L[i] *= eg[i];
             else
                 for (int i = 0; i < n; i++)
                 {
-                    L[i] = L[i] * eg[i] * vol;
-                    R[i] = R[i] * eg[i] * vol;
+                    L[i] *= eg[i];
+                    R[i] *= eg[i];
                 }
         }
         TH_PART(TH_P_CH_ENV, th_c0);
@@ -1746,29 +1688,27 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             }
         }
         const float *Rs = eng->mono ? L : R;
-        // stereo_balance: the far side turned down
-        const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
-        const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
+        const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start, *const rs = rev_send + 2 * start;
         for (int i = 0; i < m; i++)
         {
-            const float l = L[i] * pan_l, r = Rs[i] * pan_r;
-            ds[2 * i] += l * dsend;
-            ds[2 * i + 1] += r * dsend;
+            const float l = L[i] * (pl + l_by * i), r = Rs[i] * (pr + r_by * i), d = sd + send_by * i;
+            ds[2 * i] += l * d;
+            ds[2 * i + 1] += r * d;
             out[2 * i] += l * g0[i];
             out[2 * i + 1] += r * g1[i];
         }
         if (rev_gain > 0.0f)
             for (int i = 0; i < m; i++)
             {
-                rs[2 * i] += L[i] * pan_l * rev_gain;
-                rs[2 * i + 1] += Rs[i] * pan_r * rev_gain;
+                rs[2 * i] += L[i] * (pl + l_by * i) * rev_gain;
+                rs[2 * i + 1] += Rs[i] * (pr + r_by * i) * rev_gain;
             }
         if (tap && !raw)
             for (int i = 0; i < m; i++)
             {
-                tap[2 * (start + i)] = L[i] * pan_l * g0[i];
-                tap[2 * (start + i) + 1] = Rs[i] * pan_r * g1[i];
+                tap[2 * (start + i)] = L[i] * (pl + l_by * i) * g0[i];
+                tap[2 * (start + i) + 1] = Rs[i] * (pr + r_by * i) * g1[i];
             }
         int next = start + m;
         if (voice[vid].fade[0].state == OFF)
@@ -1789,6 +1729,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         TH_PART(TH_P_CH_OUT, th_c0);    // (a restart's render in it: rare)
         start = next;
     }
+    *mix = (voice_mix_t){vol, pan_l, pan_r, dsend, true};
 }
 
 IRAM_ATTR static int check_state(int vid)
@@ -1976,6 +1917,7 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         if(event == EV_TRG_DOWN)
         {
             gate_frames[vid] = 0;
+            lfo_restart |= 1 << vid;
             note_release[vid] = fade_release[vid] = -1;
             if (voice[vid].adsr.adsr_state == OFF)
             {
@@ -2015,7 +1957,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     size_t nb;
     // control data
     uint16_t cvData[8] = {0};   // as read
-    uint16_t ctrlData[8];       // as the matrix and Pitch CV use them
+    uint16_t ctrlData[MTX_SOURCES];     // as the matrix and Pitch CV use them; the LFOs after the CVs
     // matrix data
     matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
@@ -2074,11 +2016,12 @@ static IRAM_ATTR void audio_task(void *pvParams)
         // get control data
         queue_poll(control_queue, &cvData);
         TH_CV(cvData);     // test builds: CV values set by the test harness
-        uint16_t cv[8];     // (a copy: cvData stays for the blocks without a new reading)
-        memcpy(cv, cvData, sizeof(cv));
+        uint16_t cv[MTX_SOURCES];   // (a copy: cvData stays for the blocks without a new reading)
+        memcpy(cv, cvData, sizeof(cvData));
         if (cv_swap67) { cv[5] = cvData[6]; cv[6] = cvData[5]; }
         cv_take(cv);
         tempo_block(cv, effectData.tempo_bpm);
+        lfos_block(effectData.lfo, cv);
         matrix_cvs(ctrlData, cv);
         for (int vid = 0; vid < 2; vid++) update_direction(vid, ctrlData);
 
@@ -2191,6 +2134,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             TH_PART(TH_P_MISC, th_m0);
             if (skip)
             {
+                voice_mix[i].on = false;
                 th_m0 = TH_PART_T();
                 continue;
             }
@@ -2327,13 +2271,13 @@ IRAM_ATTR static int slice_choose(int vid, const uint16_t *ctrl)
 {
     int n = slice_n[vid];
     if (n <= 0) return 0;
-    for (int i = 2; i < 8; i++)
+    const int i = dst_row[mtx_dst(vid, MTX_V0_SLICE)];
+    if (i >= 0)
     {
-        if (matrix[i].dst == mtx_dst(vid, MTX_V0_SLICE))
-        {
-            int k = (int)(FixedToFloat_9((ctrl[i] >> 3)) * matrix[i].amt * n);
-            return k < 0 ? 0 : k >= n ? n - 1 : k;
-        }
+        float at = FixedToFloat_9((ctrl[i] >> 3));
+        if (row_is_lfo(i) && lfo_unipolar[i - CV_JACKS]) at = matrix_inverted[i] ? 2.0f * at : 2.0f * at - 1.0f;    // (half the range)
+        const int k = (int)(at * matrix[i].amt * n);
+        return k < 0 ? 0 : k >= n ? n - 1 : k;
     }
     return (slice_cur[vid] + 1) % n;
 }
@@ -2628,7 +2572,7 @@ static void initAudioStructs()
     first_buf_orig[1] = audio_buffers[3].buf;
 
     //Init matrix - every source/amount/destination to 0
-    for (int j = 0; j < 8; j++)
+    for (int j = 0; j < MTX_SOURCES; j++)
     {
         if (j != 0 && j != 1)
         {
@@ -2640,6 +2584,7 @@ static void initAudioStructs()
         }
         matrix[j].amt = 0.0f;
     }
+    route_rows();
 
     for (int i = 0; i < 2; i++)
     {

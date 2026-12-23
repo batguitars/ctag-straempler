@@ -128,7 +128,7 @@ bool initBank(char* fileName){       // false: not written
 
     cJSON *modMatrixArray = cJSON_CreateArray();
     cJSON_AddItemToObject(paramData, "modMatrixParameters", modMatrixArray);
-    for(int i = 0; i < 8; i++)
+    for(int i = 0; i < CV_JACKS; i++)
     {
         cJSON* matrixObject = cJSON_CreateObject();
         val = cJSON_CreateString (itoa(0, buf, 10));

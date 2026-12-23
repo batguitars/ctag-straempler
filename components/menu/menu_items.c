@@ -18,7 +18,7 @@ const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 const char* browse_menus[] = {"Tag", "ID", "Text", "Upload"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 
-const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "CV Matrix"};
+const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "LFOs", "CV Matrix"};
 const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 
 const char* effect_menus[] = {"Delay", "External In", "Reverb"};
@@ -58,6 +58,8 @@ const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
 const char* tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat"};
 const int n_tempo_menus = sizeof(tempo_menus) / sizeof(tempo_menus[0]);
+const char* lfo_menus[] = {"Shape", "Range", "Speed by", "Speed", "Phase", "Restart", "Moves"};
+const int n_lfo_menus = sizeof(lfo_menus) / sizeof(lfo_menus[0]);
 const char* delay_mode_items[] = {"Stereo", "Ping Pong"};
 const int n_delay_mode_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 

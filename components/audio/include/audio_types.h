@@ -1,4 +1,5 @@
 #pragma once
+#include "lfo.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -101,6 +102,10 @@ typedef enum{
     MTX_COUNT
 } matrix_param_t;
 
+// the matrix's sources, a row each: the 8 CVs (the first two are Pitch CV's), then the LFOs
+#define CV_JACKS 8
+#define MTX_SOURCES (CV_JACKS + LFOS)
+
 typedef struct{
     matrix_param_t dst;
     float amt;
@@ -109,7 +114,7 @@ typedef struct{
 
 typedef struct{
     matrix_param_t dst;
-    int8_t amt;         // -100 to 100 %: negative turns the CV round (CV 3 to 8)
+    int8_t amt;         // -100 to 100 %: negative turns the CV round (not CV 1 and 2)
 } matrix_ui_row_t;
 
 typedef struct{
@@ -313,6 +318,7 @@ typedef struct{
     ext_in_data_t extInData;
     reverb_data_t reverb;
     uint16_t tempo_bpm;     // Play > Tempo; a clock at a CV jack goes before it
+    lfo_data_t lfo[LFOS];   // Play > LFOs
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)

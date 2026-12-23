@@ -40,9 +40,9 @@ static const char *const menu_names[] = {
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
     "worm_text", "worm_values",
-    "settings_wifi", "game", "live", "tempo",
+    "settings_wifi", "game", "live", "tempo", "lfos", "lfo",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_TEMPO - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_LFO - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -121,7 +121,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_TEMPO ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_LFO ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON *vs = cJSON_AddArrayToObject(root, "voice_settings");    /* as the menus hold them */
     for (int v = 0; v < 2; v++) {
@@ -393,6 +393,19 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "clock", clock);     /* 1 running, 0 not, -1 internal */
         cJSON_AddStringToObject(o, "delay_note", tempo_note_name(fx->delay.note));
         cJSON_AddNumberToObject(o, "delay_ms", fx->delay.time);
+        cJSON *a = cJSON_AddArrayToObject(root, "lfos");
+        for (int k = 0; k < LFOS; k++) {
+            const lfo_data_t *d = &fx->lfo[k];
+            cJSON *q = cJSON_CreateObject();
+            cJSON_AddStringToObject(q, "shape", lfo_shape_name(d->shape));
+            cJSON_AddBoolToObject(q, "unipolar", d->unipolar);
+            cJSON_AddNumberToObject(q, "hz100", d->clocked ? 0 : d->hz100);
+            cJSON_AddStringToObject(q, "div", d->clocked ? lfo_div_name(d->div) : "");
+            cJSON_AddNumberToObject(q, "phase", d->phase * LFO_PHASE_DEG);
+            cJSON_AddNumberToObject(q, "restart", d->restart);
+            cJSON_AddNumberToObject(q, "reading", audioCVReading(CV_JACKS + k));
+            cJSON_AddItemToArray(a, q);
+        }
     }
 
     {   /* Effects > Reverb */
