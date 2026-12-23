@@ -1118,7 +1118,7 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
 void menuTFTPrintWormValues(const param_data_t* data, int r){
     const worm_data_t *w = &data->worm;
     char tmp[24];
-    for(int row = 0; row < n_worm_menus; row++){
+    for(int row = 0; row < n_worm_menus - 1; row++){     // (the last: menuTFTPrintValueFit)
         const int sid = row == 0 ? SID_SOURCE : SID_WORM_MODE + row - 1;
         if(r != PRINT_ALL && r != sid) continue;
         switch(sid){
@@ -1136,6 +1136,49 @@ void menuTFTPrintWormValues(const param_data_t* data, int r){
         TFT_print(tmp, _width / 2, 3 + (TFT_getfontheight() + 3) * row);
     }
     _fg = TFT_LIGHTGREY;
+}
+
+// a text as a page's value at row: as much of it as there is room for
+void menuTFTPrintValueFit(int row, const char *text){
+    char s[48];
+    snprintf(s, sizeof(s), "%s", text);
+    for(int n = strlen(s); n > 2 && TFT_getStringWidth(s) > _width - _width / 2 - 4; n--) strcpy(s + n - 2, "..");
+    menuTFTPrintValueAt(row, s);
+}
+
+// Voice > Source > Values: a title, the chosen value in words, a bar for each one
+#define WORM_BARS_H 120
+static int wormBarsTop(void){ return 3 + 3 * (TFT_getfontheight() + 3); }
+
+void menuTFTWormValuesPage(const char *title){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    menu_clear(TFT_BLACK);
+    _bg = TFT_BLACK;
+    _fg = TFT_WHITE;
+    TFT_print((char *)title, 4, 3);
+    TFT_drawFastHLine(0, wormBarsTop() + WORM_BARS_H, _width, TFT_DARKGREY);
+    _fg = TFT_LIGHTGREY;
+}
+
+void menuTFTWormValueText(const char *name, const char *value, int selected){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    const int y = 3 + TFT_getfontheight() + 6;
+    TFT_fillRect(0, y, _width, TFT_getfontheight(), TFT_BLACK);
+    _bg = TFT_BLACK;
+    _fg = selected ? TFT_YELLOW : TFT_LIGHTGREY;
+    TFT_print((char *)name, 4, y);
+    TFT_print((char *)value, _width / 2, y);
+    _fg = TFT_LIGHTGREY;
+}
+
+// bar i of n, value 0..100; current: a mark under it too (240 bars are a pixel wide each)
+void menuTFTWormBar(int i, int n, int value, int current, int selected){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    const int pitch = _width / n > 40 ? 40 : _width / n, w = pitch > 2 ? pitch - 1 : pitch;
+    const int x = (_width - n * pitch) / 2 + i * pitch, top = wormBarsTop(), h = 1 + value * (WORM_BARS_H - 1) / 100;
+    if(h < WORM_BARS_H) TFT_fillRect(x, top, w, WORM_BARS_H - h, TFT_BLACK);
+    TFT_fillRect(x, top + WORM_BARS_H - h, w, h, !current ? TFT_DARKGREEN : selected ? TFT_YELLOW : TFT_GREEN);
+    TFT_fillRect(x, top + WORM_BARS_H + 2, w, 4, !current ? TFT_BLACK : selected ? TFT_YELLOW : TFT_WHITE);
 }
 
 // a page's value at row (in the right half), its old value cleared

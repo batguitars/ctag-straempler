@@ -1301,7 +1301,7 @@ return output;
    return output;
  }
 
-extern char TTSinarray[17];
+extern char TTSinarray[];     // straempler: worm.c's, as long as the text is
 static u8 TTSoutarray[256];
 static u8 TTSindex=0;
 static u8 TTSlength=0;
@@ -1329,7 +1329,7 @@ void sp0256_newsayTTS(void){// called at end of phoneme
    TTSindex++;
    if (TTSindex>=TTSlength) {
      TTSindex=0;
-     TTSlength= text2speechfor256(16,TTSinarray,TTSoutarray);
+     TTSlength= text2speechfor256(strlen(TTSinarray),TTSinarray,TTSoutarray);
    }
 
    m_ald = ((dada&63) << 4); 
@@ -1346,7 +1346,7 @@ void sp0256_retriggerTTS(void){// called on an outside trigger
    m_romm=m_romAL2;
    
    //     TTSindex=0;
-     TTSlength= text2speechfor256(16,TTSinarray,TTSoutarray);
+     TTSlength= text2speechfor256(strlen(TTSinarray),TTSinarray,TTSoutarray);
      dada=TTSoutarray[0]; 
      TTSindex=1;
      m_ald = ((dada&63) << 4); 

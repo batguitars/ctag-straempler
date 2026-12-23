@@ -11,6 +11,8 @@ void menuProcessEvent(int ev, void * ev_data);     // EV_GAME_LEAVE: ends the ga
 const char *menuPresetName(void);  // the preset loaded or saved last
 int menuPresetUnsaved(void);       // the settings differ from it since
 int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 More
+struct cJSON;
+void menuWormJson(int vid, struct cJSON *o);     // the WORM's text and edited values, as in presets
 const param_data_t *menuVoiceSettings(int vid);   // a voice's settings as the menus hold them
 const rec_cfg_t *menuRecordSettings(void);        // the Rec page's settings
 const effect_data_t *menuEffectSettings(void);    // Effects' settings as the menus hold them

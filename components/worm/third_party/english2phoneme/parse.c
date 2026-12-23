@@ -73,7 +73,7 @@ static const vottts ourvot[] =  {{1, {0x21}}, //IY 0 // start to convert to sc01
 };// 43
 
 
-static const unsigned char poynt[5]   ={16, 15, 32, 18, 41};
+static const unsigned char poynt[6]   ={16, 15, 32, 18, 41, 255};     // (straempler: its end)
 
 //KLATT: END 0",  Q 1,  P 2,  PY 3,  PZ 4,  T 5,  TY 6,  TZ 7,  K 8,  KY 9,  KZ 10,  B 11,  BY 12,  BZ 13,  D 14,  DY 15,  DZ 16,  G 17,  GY 18,  GZ 19,  M 20,  N 21,  NG 22,  F 23,  TH 24,  S 25,  SH 26,  X 27,  H 28,  V 29,  QQ 30,  DH 31,  DI 32,  Z 33,  ZZ 34,  ZH 35,  CH 36,  CI 37,  J 38,  JY 39,  L 40,  LL 41,  RX 42,  R 43,  W 44,  Y 45,  I 46,  E 47,  AA 48,  U 49,  O 50,  OO 51,  A 52,  EE 53,  ER 54,  AR 55,  AW 56,  UU 57,  AI 58,  IE 59,  OI 60,  OU 61,  OV 62,  OA 63,  IA 64,  IB 65,  AIR 66,  OOR 67,  OR 68
 
@@ -261,7 +261,6 @@ unsigned char text2speech(unsigned char input_len, unsigned char *input, unsigne
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
   xlate_file();
   //  printf("xxxxx %d\n", output_count);
   for (unsigned char i=0;i<output_count;i++){
@@ -274,7 +273,6 @@ unsigned char text2speech(unsigned char input_len, unsigned char *input, unsigne
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
   xlate_file();
   unsigned char countme=0;
    if (output_count>=32) output_count=32;
@@ -293,31 +291,22 @@ unsigned char text2speechfor256(unsigned char  input_len, signed char *input, si
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
       xlate_file();
   //        output_count=16;
    if (output_count>=255) output_count=254;
-  for (unsigned char i=0;i<output_count;i++){
-              output[i]=remap256[output_array[i]];
-	if (output_array[i]==12){
-	  output[i]=15;
-	  output[i++]=15;
-	  //	  output_array[++i]=12; //>>???
-	  output_count++;
-	  if (output_count>=255) output_count=254;
- 	  }
-    //    output[i]=remap256[rand()%43];
-    //    output[i]=remap256[input[i]-97];
+  // straempler: AH is AX twice; the phoneme after it was lost and what the last text left spoken
+  int n=0;
+  for (int i=0;i<output_count && n<254;i++){
+	output[n++]=remap256[output_array[i]];
+	if (output_array[i]==12) output[n++]=15;
   }
-  //  output[output_count-1]=255; 
-  return output_count; //check TODO!
+  return n;
 }
 
 unsigned char text2speechforvotrax(unsigned char  input_len, unsigned char *input, unsigned char *output){
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
 
   xlate_file();
   if (output_count>=255) output_count=254;
@@ -341,7 +330,6 @@ unsigned char text2speechforSAM(unsigned char  input_len, unsigned char *input, 
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
 
   for (unsigned char i=0;i>input_len;i++) {
     if (input[i]>61) input[i]=61;
@@ -362,7 +350,6 @@ unsigned char text2speechforTMS(unsigned char input_len, unsigned char *input, u
   input_array = input;
   input_length = input_len;
   input_count = 0; output_count=0;
-  input[input_len] = EOF;
 
   xlate_file();
   if (output_count>255) output_count=254;
@@ -451,7 +438,7 @@ int new_char()
 		Char1 = Char2;
 		Char2 = Char3;
 		if (Char3 != '\n' && Char3 != EOF)
-			Char3 = input_array[input_count];
+			Char3 = input_count < input_length ? input_array[input_count] : EOF;	/* (straempler: the text stays as it is) */
       input_count++;
 		}
 	return Char;
@@ -511,7 +498,8 @@ void have_number()
 	value = Char - '0';
 	lastdigit = Char;
 
-	for (new_char() ; isdigit(Char) ; new_char())
+	// (straempler: at most nine digits, the rest as another number: the value overflowed)
+	for (new_char() ; isdigit(Char) && value < 100000000L ; new_char())
 		{
 		value = 10 * value + (Char-'0');
 		lastdigit = Char;

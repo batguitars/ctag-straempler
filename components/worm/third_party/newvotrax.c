@@ -55,7 +55,7 @@ extern u8 TTS;
 #endif
 #include "vocab_votrax.h"
 
-extern char TTSinarray[17];
+extern char TTSinarray[];     // straempler: worm.c's, as long as the text is
 static u8 TTSoutarray[256];
 static u8 TTSindex=0;
 static u8 TTSlength=0;
@@ -1596,14 +1596,14 @@ void votrax_newsayTTS(){
   TTSindex++;
    if (TTSindex>=TTSlength) {
      TTSindex=0;
-     TTSlength= text2speechforvotrax(16,TTSinarray,TTSoutarray);
+     TTSlength= text2speechforvotrax(strlen(TTSinarray),TTSinarray,TTSoutarray);
    }
 }
 
 void votrax_retriggerTTS(){
     m_sample_count=0;
   m_cclock = m_mainclock / 36.0f;
-  TTSlength= text2speechforvotrax(16,TTSinarray,TTSoutarray);
+  TTSlength= text2speechforvotrax(strlen(TTSinarray),TTSinarray,TTSoutarray);
   writer(TTSoutarray[0]); 
   phone_commit();
   inflection_w(TTSoutarray[0]>>6); // how many bits?

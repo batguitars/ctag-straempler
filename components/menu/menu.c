@@ -116,6 +116,7 @@ static set_slot_t web_slot;
 static bool web_decoding = false;
 
 static param_data_t data [2]; //data that gets displayed
+EXT_RAM_BSS_ATTR static worm_extras_t worm_extras[2];   // the WORM's text and values (their number is in data)
 static effect_data_t effectData;
 static uint16_t envelopeIndex[2][3];
 static bool pbs_state_v0, pbs_state_v1;
@@ -1797,7 +1798,19 @@ static void wormRows(int vid){
         worm_menus[2 + k] = label[k];
         if(!what[0]) dim |= 1u << (2 + k);
     }
+    const int m = data[vid].worm.mode;
+    worm_menus[6] = worm_values(m) ? "Values" : "Text";
+    if(!worm_values(m) && !worm_speaks_text(m)) dim |= 1u << 6;
     menuTFTSetDimRows(worm_menus, dim);
+}
+
+// what the last row says: the text, or how many values there are
+static void wormPrintExtras(int vid){
+    char s[WORM_TEXT + 1] = "";
+    const int m = data[vid].worm.mode, n = worm_values(m);
+    if(worm_speaks_text(m)) snprintf(s, sizeof(s), "%s", worm_extras[vid].text);
+    else if(n) snprintf(s, sizeof(s), "%d%s", n, worm_extras[vid].mode == m ? ", edited" : "");
+    menuTFTPrintValueFit(6, s);
 }
 
 static void macroDim(int vid){
@@ -1951,7 +1964,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             macroDim(vid);
             menuTFTPrintMenu(rows, &items);
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
-            if(worm) menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+            if(worm){
+                menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                wormPrintExtras(vid);
+            }
             else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
             menuTFTPrintVoiceTitle(vid);
             break;
@@ -1981,7 +1997,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                     const int *now_items = now_worm ? &n_worm_menus : &n_macro_menus;
                     menuTFTPrintMenu(now_rows, now_items);
                     menuTFTSelectMenuItem(&menu_pos, selected, now_rows, now_items);
-                    if(now_worm) menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                    if(now_worm){
+                        menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                        wormPrintExtras(vid);
+                    }
                     else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
                 }else if(worm){
                     if(sid == SID_WORM_MODE){       // X, Y and Z: the new mode's
@@ -1990,6 +2009,8 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                             menuTFTPrintRowLabel(rows, row);
                             menuTFTPrintWormValues(&data[vid], SID_WORM_MODE + row - 1);
                         }
+                        menuTFTPrintRowLabel(rows, 6);
+                        wormPrintExtras(vid);
                     }
                     menuTFTPrintWormValues(&data[vid], sid);
                 }else{
@@ -2008,6 +2029,12 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_SHORT_PRESS:
+            if(worm && sid == SID_WORM_TEXT){       // a page of its own, if the mode has either
+                const int m = data[vid].worm.mode;
+                if(worm_speaks_text(m)) return M_WORM_TEXT;
+                if(worm_values(m)) return M_WORM_VALUES;
+                break;
+            }
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             break;
@@ -2018,6 +2045,142 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             return M_VOICE;
+        default:
+            break;
+    }
+    return 0;
+}
+
+static void wormExtrasSend(int vid){
+    data[vid].worm.extras = worm_extras_set(vid, &worm_extras[vid]);
+    xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
+}
+
+// printable ASCII, no spaces around it; nothing left: the text it starts with
+static void wormSetText(int vid, const char *s){
+    char *t = worm_extras[vid].text;
+    int n = 0;
+    memset(t, 0, WORM_TEXT + 1);
+    for(; *s && n < WORM_TEXT; s++) if((*s > ' ' && *s < 127) || (*s == ' ' && n > 0)) t[n++] = *s;
+    while(n > 0 && t[n - 1] == ' ') t[--n] = 0;
+    if(n == 0) strcpy(t, WORM_TEXT_DEFAULT);
+}
+
+// Voice > Source > Text: what the WORM's Text modes speak
+static int worm_text_def_handler(int it_id, int event, void* event_data){
+    static char input[WORM_TEXT + 1];
+    const int vid = _state_voice ? 1 : 0;
+    switch(event){
+        case EV_ENTERED_MENU:
+            snprintf(input, sizeof(input), "%s", worm_extras[vid].text);
+            te_begin("Text to speak:", "abcdefghijklmnopqrstuvwxyz0123456789 '-.,!?&+=%$#@*/", input, WORM_TEXT);
+            TH_BROWSER(input, strlen(input), WORM_TEXT);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+        case EV_SHORT_PRESS:
+            switch(te_event(event)){
+                case TE_CANCEL:
+                    return M_MACRO_OSC;
+                case TE_SAVE:
+                    wormSetText(vid, input);
+                    wormExtrasSend(vid);
+                    return M_MACRO_OSC;
+                default:
+                    break;
+            }
+            TH_BROWSER(input, strlen(input), WORM_TEXT);
+            break;
+        case EV_LONG_PRESS:
+            return M_MACRO_OSC;     // back: cancel, the text unchanged
+        default:
+            break;
+    }
+    return 0;
+}
+
+// Voice > Source > Values: all the values of a raw or bend mode, that X and Y set one at a
+// time. Turn: choose one, press: change it; the last place puts them all back.
+EXT_RAM_BSS_ATTR static uint8_t worm_shown[WORM_VALUES];
+
+static void wormShow(int vid){      // the edited ones, or what the mode starts with
+    const worm_data_t *w = &data[vid].worm;
+    const int n = worm_values(w->mode);
+    if(worm_extras[vid].mode == w->mode) memcpy(worm_shown, worm_extras[vid].value, n);
+    else{
+        memset(worm_shown, WORM_VALUE_DEFAULT, n);
+        worm_shown[worm_value_at(w->mode, w->x * 0.01f)] = w->y;
+    }
+}
+
+static void wormValueText(int vid, int pos, int selected){
+    char name[24], value[48];
+    const int m = data[vid].worm.mode, n = worm_values(m);
+    if(pos < n){
+        worm_value_name(m, pos, name, sizeof(name));
+        snprintf(value, sizeof(value), "%d %%  (%d/%d)", worm_shown[pos], pos + 1, n);
+    }else{
+        snprintf(name, sizeof(name), "All as they were");
+        snprintf(value, sizeof(value), "%s", worm_extras[vid].mode == m ? "Press" : "(not edited)");
+    }
+    menuTFTWormValueText(name, value, selected);
+    TH_BROWSER(name, pos, n + 1);
+}
+
+static int worm_values_def_handler(int it_id, int event, void* event_data){
+    static int pos = 0, selected = 0;
+    const int vid = _state_voice ? 1 : 0;
+    const int m = data[vid].worm.mode, n = worm_values(m);
+    worm_extras_t *e = &worm_extras[vid];
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static int of = -1; if(of != m) pos = 0; of = m; }
+            selected = 0;
+            wormShow(vid);
+            menuTFTWormValuesPage(worm_mode_name(m));
+            menuTFTPrintVoiceTitle(vid);
+            for(int i = 0; i < n; i++) menuTFTWormBar(i, n, worm_shown[i], i == pos, selected);
+            wormValueText(vid, pos, selected);
+            break;
+        case EV_FWD:
+        case EV_BWD: {
+            const int d = (event == EV_FWD ? 1 : -1) * encoderSteps(SID_WORM_X);
+            if(!selected){
+                const int old = pos;
+                pos = (pos + d + 2 * (n + 1)) % (n + 1);
+                if(old < n) menuTFTWormBar(old, n, worm_shown[old], 0, 0);
+                if(pos < n) menuTFTWormBar(pos, n, worm_shown[pos], 1, 0);
+            }else{
+                const int v = worm_shown[pos] + d;
+                worm_shown[pos] = v < 0 ? 0 : v > 100 ? 100 : v;
+                e->mode = m;
+                memset(e->value, 0, sizeof(e->value));
+                memcpy(e->value, worm_shown, n);
+                wormExtrasSend(vid);
+                menuTFTWormBar(pos, n, worm_shown[pos], 1, 1);
+            }
+            wormValueText(vid, pos, selected);
+            break;
+        }
+        case EV_SHORT_PRESS:
+            if(pos < n){
+                selected = !selected;
+                menuTFTWormBar(pos, n, worm_shown[pos], 1, selected);
+            }else if(e->mode == m){
+                e->mode = WORM_NO_VALUES;
+                memset(e->value, 0, sizeof(e->value));
+                wormExtrasSend(vid);
+                wormShow(vid);
+                for(int i = 0; i < n; i++) menuTFTWormBar(i, n, worm_shown[i], 0, 0);
+            }
+            wormValueText(vid, pos, selected);
+            break;
+        case EV_LONG_PRESS:
+            if(!selected) return M_MACRO_OSC;
+            selected = 0;           // one step back: release the value first
+            menuTFTWormBar(pos, n, worm_shown[pos], 1, 0);
+            wormValueText(vid, pos, selected);
+            break;
         default:
             break;
     }
@@ -4060,10 +4223,17 @@ static void macroDefaults(macro_osc_data_t *m){
     m->aux = false;     // mono: cheaper
 }
 
-static void wormDefaults(worm_data_t *w){
+static void wormDefaults(int vid){
+    static uint8_t loads;
+    worm_data_t *w = &data[vid].worm;
     w->mode = 0;
     w->x = w->y = w->z = 50;
     w->speed = WORM_SPEED_NORMAL;
+    memset(&worm_extras[vid], 0, sizeof(worm_extras[vid]));
+    strcpy(worm_extras[vid].text, WORM_TEXT_DEFAULT);
+    worm_extras[vid].mode = WORM_NO_VALUES;
+    worm_extras[vid].load = ++loads;
+    w->extras = worm_extras_set(vid, &worm_extras[vid]);
 }
 
 void initParams(){
@@ -4120,7 +4290,7 @@ void initParams(){
         data[i].play_state.loop_position = 0;
         data[i].play_state.loop_length = data[i].play_state.loop_end - data[i].play_state.loop_start;
         macroDefaults(&data[i].macro);
-        wormDefaults(&data[i].worm);
+        wormDefaults(i);
 
     }
 
@@ -4173,8 +4343,22 @@ static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
     cJSON_AddItemToObject(o, "aux", cJSON_CreateString(itoa(m->aux, buf, 10)));
 }
 
+// its text, and the values if any were edited: a string, two hex digits each
+void menuWormJson(int vid, cJSON *o){
+    const worm_extras_t *e = &worm_extras[vid ? 1 : 0];
+    cJSON_AddItemToObject(o, "text", cJSON_CreateString(e->text));
+    const int n = worm_values(e->mode);
+    if(!n) return;
+    char buf[12];
+    EXT_RAM_BSS_ATTR static char hex[2 * WORM_VALUES + 1];
+    for(int i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", e->value[i]);
+    cJSON_AddItemToObject(o, "values_mode", cJSON_CreateString(itoa(e->mode, buf, 10)));
+    cJSON_AddItemToObject(o, "values", cJSON_CreateString(hex));
+}
+
 // the WORM's ("worm"), the same way
-static void wormToJson(cJSON *voice, const worm_data_t *w){
+static void wormToJson(cJSON *voice, int vid){
+    const worm_data_t *w = &data[vid].worm;
     char buf[12];
     cJSON *o = cJSON_CreateObject();
     cJSON_AddItemToObject(voice, "worm", o);
@@ -4183,6 +4367,7 @@ static void wormToJson(cJSON *voice, const worm_data_t *w){
     cJSON_AddItemToObject(o, "y", cJSON_CreateString(itoa(w->y, buf, 10)));
     cJSON_AddItemToObject(o, "z", cJSON_CreateString(itoa(w->z, buf, 10)));
     cJSON_AddItemToObject(o, "speed", cJSON_CreateString(itoa(w->speed, buf, 10)));
+    menuWormJson(vid, o);
 }
 
 // a preset's value as a number, whatever is in the file: held to min..max, def when it is
@@ -4218,8 +4403,13 @@ static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
     m->aux = macroJsonInt(o, "aux", 1, m->aux);
 }
 
-static void wormFromJson(const cJSON *voice, worm_data_t *w){
-    wormDefaults(w);
+static int hexDigit(char c){
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+static void wormFromJson(const cJSON *voice, int vid){
+    worm_data_t *w = &data[vid].worm;
+    wormDefaults(vid);
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "worm");
     if(!cJSON_IsObject(o)) return;
     w->mode = macroJsonInt(o, "mode", WORM_MODES - 1, w->mode);
@@ -4227,6 +4417,20 @@ static void wormFromJson(const cJSON *voice, worm_data_t *w){
     w->y = macroJsonInt(o, "y", 100, w->y);
     w->z = macroJsonInt(o, "z", 100, w->z);
     w->speed = macroJsonInt(o, "speed", 100, w->speed);
+    worm_extras_t *e = &worm_extras[vid];
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, "text");
+    if(cJSON_IsString(v)) wormSetText(vid, v->valuestring);
+    v = cJSON_GetObjectItemCaseSensitive(o, "values");
+    const int m = macroJsonInt(o, "values_mode", 255, WORM_NO_VALUES), n = worm_values(m);
+    if(n && cJSON_IsString(v)){
+        e->mode = m;
+        const char *s = v->valuestring;
+        for(int i = 0; i < n; i++){         // (too short or damaged: what the mode starts with)
+            const int hi = *s ? hexDigit(*s++) : -1, lo = *s ? hexDigit(*s++) : -1, x = hi * 16 + lo;
+            e->value[i] = hi < 0 || lo < 0 || x > 100 ? WORM_VALUE_DEFAULT : x;
+        }
+    }
+    w->extras = worm_extras_set(vid, e);
 }
 
 cJSON* buildPreset(const char* name){
@@ -4319,7 +4523,7 @@ cJSON* buildPreset(const char* name){
         val = cJSON_CreateString (itoa(data[i].play_state.loop_length, buf, 10));
         cJSON_AddItemToObject(paramObject, "play_state_loop_length", val);
         macroToJson(paramObject, &data[i].macro);
-        wormToJson(paramObject, &data[i].worm);
+        wormToJson(paramObject, i);
 
         cJSON_AddItemToArray(voiceParamArray, paramObject);
     }
@@ -4457,7 +4661,7 @@ void loadParams(cJSON* preset){
         data[i].play_state.loop_position = macroJsonInt(voiceParams, "play_state_loop_position", 800, 0);
         data[i].play_state.loop_length = macroJsonInt(voiceParams, "play_state_loop_length", 800, 800);
         macroFromJson(voiceParams, &data[i].macro);
-        wormFromJson(voiceParams, &data[i].worm);
+        wormFromJson(voiceParams, i);
     }
     // (one voice only: a damaged or hand-edited preset)
     if(data[0].macro.source == VOICE_SOURCE_WORM && data[1].macro.source == VOICE_SOURCE_WORM)
@@ -4581,7 +4785,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     loadPresetConfig(current_preset_name, sizeof(current_preset_name), current_bank, sizeof(current_bank));
     for(int i = 0; i < 2; i++){
         macroDefaults(&data[i].macro);
-        wormDefaults(&data[i].worm);
+        wormDefaults(i);
     }
     settings_saved();       // the defaults, when there is no preset to load
     initParamsFromPreset(current_preset_name, current_bank);
@@ -4610,6 +4814,10 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
                 menusys_item_set_default_cb(_ms, M_PLAYMODE, playmode_def_handler);
                 menusys_new_item(_ms, M_MACRO_OSC);
                 menusys_item_set_default_cb(_ms, M_MACRO_OSC, macro_def_handler);
+                    menusys_new_item(_ms, M_WORM_TEXT);
+                    menusys_item_set_default_cb(_ms, M_WORM_TEXT, worm_text_def_handler);
+                    menusys_new_item(_ms, M_WORM_VALUES);
+                    menusys_item_set_default_cb(_ms, M_WORM_VALUES, worm_values_def_handler);
                 menusys_new_item(_ms, M_CV_MATRIX);
                 menusys_item_set_default_cb(_ms, M_CV_MATRIX, matrix_def_handler);
             menusys_new_item(_ms, M_EFFECTS);

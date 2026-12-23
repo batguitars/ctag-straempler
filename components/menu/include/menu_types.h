@@ -52,6 +52,8 @@ typedef enum{
     M_REC_KIT,
     M_CV_CAL,
     M_MACRO_OSC,
+    M_WORM_TEXT,
+    M_WORM_VALUES,
     M_SETTINGS_WIFI,
     M_GAME                  // the easter egg (components/game)
 } menu_ids_t;
@@ -118,7 +120,8 @@ typedef enum{
     SID_WORM_X,
     SID_WORM_Y,
     SID_WORM_Z,
-    SID_WORM_SPEED
+    SID_WORM_SPEED,
+    SID_WORM_TEXT           // (or its values: what the mode has)
 } submenu_ids_t;
 
 typedef enum{

@@ -1502,7 +1502,8 @@ static void worm_update(int vid, bool struck)
     else if (struck)
         worm_mode_off[vid] = (int)lroundf(mod * (WORM_MODES - 1));
     const int mode = w->mode + worm_mode_off[vid];
-    worm_params_t p = {.mode = mode < 0 ? 0 : mode >= WORM_MODES ? WORM_MODES - 1 : mode};
+    worm_params_t p = {.mode = mode < 0 ? 0 : mode >= WORM_MODES ? WORM_MODES - 1 : mode,
+                       .extras = w->extras};
     p.x = macro_value(vid, MTX_V0_WORM_X, w->x);
     p.y = macro_value(vid, MTX_V0_WORM_Y, w->y);
     p.z = macro_value(vid, MTX_V0_WORM_Z, w->z);
@@ -1532,7 +1533,9 @@ static void worm_start(int vid)
 
 static void worm_block(int vid, const uint16_t *ctrl)
 {
-    voice_pitch_oct[vid] = (macro_osc_note(vid, ctrl) - 60.0f) * (1.0f / 12.0f);
+    // normal speed at 0 V, not at +2 V as a sample: with no cable in Pitch CV it speaks as recorded
+    const float zero = ui_params[vid].is_pitch_cv_active ? CV_PITCH_ROOT_V : 0.0f;
+    voice_pitch_oct[vid] = (macro_osc_note(vid, ctrl) - 60.0f) * (1.0f / 12.0f) + zero;
     worm_update(vid, false);
 }
 

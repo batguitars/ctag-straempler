@@ -13,7 +13,7 @@ section.
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
 | `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | yes; `master` fast-forwarded to it at `284026d` (2026-12-23) |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
-| `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), steps 1 and 2 of the plan below, and the optimisations of 2026-12-23; worktree `~/ctag-straempler-worm` | no |
+| `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), steps 1 to 3 of the plan below, and the optimisations of 2026-12-23; worktree `~/ctag-straempler-worm` | no |
 | `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `synth-engines`, see Now | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
@@ -68,7 +68,11 @@ QEMU counting instructions, the same figure each time; the module takes 2 to 2.5
 - **Tests:** full CI on the final code: 713 ok, no failures, 46 phases, 26 minutes; the QEMU boot
   test passed; the address and undefined-behaviour sanitizers clean on the WORM. An earlier run,
   before the optimisations, had one failure, "Warm, Fold and Crush sound" (Crush at 0.062, 0.25 is
-  usual); phase 29 passed when run again and in the full run. Not explained: watch for it.
+  usual). **Explained and fixed, a fault of the test:** at full Drive Crush samples the 440 Hz test
+  tone at 441 Hz, so it beats once a second and is all but silent for 0.17 s twice in it; 400 ms
+  recorded at a bad moment (a busy computer) can be mostly that. Reproduced by moving the
+  recording (0.053 at the worst); over a whole beat it is 0.155 to 0.178 wherever it starts, so
+  the test now records 1100 ms.
 - **To do with the module:** flash; listen to Votrax Filter (33) and NVP (60-62); `wormbench`,
   `macroosc`, `blocktime`; Rsynth at 100 %; the WORM task's stack (4 KB now).
 
@@ -1389,7 +1393,18 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
      - 712 CI checks passed on the first build; phases 19, 20 and 44 run again on the
        final code (48 ok), and the QEMU boot test (passed).
      - The user played it (2026-12-23): "seems ok".
-3. Typed text for the text modes; the editor for the bend and raw modes.
+3. **Typed text and the values' editor (built 2026-12-23, in the simulator; not on the module):**
+   the page's last row is Text or Values by the mode, each with a page of its own (WORM.md says
+   how they work). `worm_extras_t` (worm.h): the text, the values and their mode. The menu puts a
+   voice's into `worm_voice.c` under a number made from the contents; the number travels with the
+   settings, and the render task takes them when it arrives, so mode, X, Y and values change together.
+   - Presets: "text", "values_mode" and "values" (two hex digits each) in "worm"; the state has them.
+   - **0 V is normal speed for the WORM** (`worm_block`; the user: "Agreed on making 0 v normal speed").
+   - Faults in the text-to-speech code found with random texts: `components/worm/README.md`.
+   - With the default text and values all modes sound as before (compared sample by sample): 62
+     identical; not compared: Compost).
+   - Full CI (full3): 717 ok, no failures, 46 phases, 28 minutes; the QEMU boot test passed; test
+     firmware 0x2b7f90 (32 % free).
 4. Perhaps a second WORM voice.
 
 ## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)

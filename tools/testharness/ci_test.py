@@ -577,7 +577,9 @@ def worm_phase(sim):
     none = [{"amount": "0", "destination": "0"} for _ in range(8)]
     presets = [("PLAIN", voice, voice), ("BOTH", worm(4), worm(5)), ("NVP", worm(60, 100), voice),
                ("SECOND", voice, worm(24, x="10", y="20", z="30")),
-               ("BEND", worm(11, 100, x="30", y="0", z="0"), voice)]
+               ("BEND", worm(11, 100, x="30", y="0", z="0"), voice),
+               ("WORDS", dict(worm(38, text="'" * 20), pitch_cv_active="2"), voice),
+               ("RAW", worm(7, x="100", values_mode="7", values="00" + "3c" * 10), voice)]
     with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
         json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [a, b], "modMatrixParameters": none}}
                             for n, a, b in presets]}, f)
@@ -647,7 +649,38 @@ def worm_phase(sim):
     r.do(f"{V1} fwd:4 press idle")
     bent = [loudest(("fwd:20 " if z else "") + "gate:1=off wait:40 gate:1=on wait:700") for z in range(6)]
     bent_at = worm_of(0, f"gate:1=off press idle {BACK}")
+    # Pitch CV on: normal speed at 0 V (a sample's is at +2 V)
+    load(5)
+    by_cv = [round(worm_of(0, f"cv:1={cv} {ON.format(1)}").get("speed", 0), 2) for cv in (836, 836 - 588, 836 + 588, 2012)]
+    # the text: apostrophes only (SAM says nothing), then a q typed after them; cancelled: as it was
+    r.do("cv:1=off")
+    LAST = f"gate:1=off {V1} fwd:6 press idle"
+    texts = [loudest(ON.format(1))]
+    r.do(f"{LAST} press idle shot:{OUT}/44-text.png bwd:1 press idle shot:{OUT}/44-text-row.png {BACK}")
+    texts.append(loudest(ON.format(1)))
+    typed = worm_of(0, "").get("text")
+    r.do(f"{LAST} press idle long idle {BACK}")
+    kept = worm_of(0, "").get("text")
+    # the values: Energy 0 is silent; turned up on its page; saved; put back; loaded again
+    load(6)
+    raw = [loudest(ON.format(1))]
+    r.do(f"{LAST} press idle fwd:100 idle press idle shot:{OUT}/44-values.png long idle {BACK}")
+    raw.append(loudest(ON.format(1)))
+    edited = worm_of(0, "")
+    r.do(f"gate:1=off tab:preset idle press idle fwd:1 idle press idle fwd:6 idle press idle fwd:1 press idle")
+    r.do(f"{LAST} bwd:1 press idle shot:{OUT}/44-values-reset.png long idle {BACK}")
+    back = worm_of(0, "")
+    load(0)
+    load(6)
+    again = worm_of(0, ON.format(1))
+    r.do(f"{V1} fwd:1 press fwd:51 press fwd:5 press idle shot:{OUT}/44-values-39.png long idle fwd:2 press bwd:13 press fwd:5 press idle shot:{OUT}/44-values-240.png long idle {BACK}")
     r.finish()
+    check(by_cv == [1, 0.5, 2, 4], f"Pitch CV: normal speed at 0 V (what no cable reads on the module), an octave a volt ({by_cv})")
+    check(texts[0] < 300 < texts[1] and typed == "'" * 20 + "q" and kept == typed,
+          f"a Text mode speaks what is typed ({texts}, {typed!r}, {kept!r})")
+    check(raw[0] < 300 < raw[1] and edited.get("values") == "64" + "3c" * 10 and edited.get("values_mode") == "7",
+          f"a value turned up on the Values page is heard ({raw}, {edited})")
+    check("values" not in back and again.get("values") == edited["values"], f"the values put back; a preset keeps them ({back}, {again})")
     check(first.get("engine") == "WORM" and first.get("panel_macro") == "Speak&Spell",
           f"Source WORM: the voice plays it, the play screen names the mode ({first.get('engine')}, {first.get('panel_macro')!r})")
     check(other[1].get("engine") == "Macro Osc" and other[0].get("engine") == "WORM",
@@ -2732,8 +2765,8 @@ def main():
     PAGE = "tab:play idle press idle"
     BACK = "long idle long idle"
 
-    def rms_at(cmd):
-        r.do(f"{cmd} gate:1=100 wait:300 rec:400 audio gate:1=100 wait:300")
+    def rms_at(cmd, ms=400):
+        r.do(f"{cmd} gate:1=100 wait:300 rec:{ms} audio gate:1=100 wait:300")
         rows = r.audio()[-1][3:-1]
         return sum(x[1] for x in rows) / len(rows) / 32768 if rows else 0.0
 

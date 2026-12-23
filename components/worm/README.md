@@ -54,5 +54,11 @@ Marked "straempler" in the files:
   register's 20 steps from tables), Rsynth halved (filters worked out when they change).
   `filter_math.h`: exp and cos for filter coefficients. Compared with the version before on all
   modes: 40 bit-identical, the rest -49 dB or better, but for Votrax Filter and NVP's new noise.
+- The text (`TTSinarray`) is as long as what was typed, up to 32 characters, and is no longer
+  written to. Found with random texts and the sanitizers: the phoneme list was not bounded and
+  ran over, "point" had no end mark, numbers of ten digits and more overflowed, and a long word
+  with no pause in it hung SAM (`InsertBreath`). Intelli Text lost the phoneme after each AH and
+  said an old one. SAM Text ended at its first breath (2.3 s) or full stop; it goes on now
+  (`sam_retriggerTTS`: from the start).
 - nvp.c: a fade's filters are worked out every 16 samples, not each one (`FADE_STEP`): it took more
   time than there is.

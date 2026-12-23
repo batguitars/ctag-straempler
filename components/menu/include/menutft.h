@@ -47,6 +47,10 @@ void menuTFTPrintFilterValues(filter_data_t* data, int);
 int filterShapeSid(const filter_data_t *d);
 void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all);   // all: the whole graph
 void menuTFTPrintMacroValues(macro_osc_data_t* data, int);
+void menuTFTPrintValueFit(int row, const char *text);
+void menuTFTWormValuesPage(const char *title);
+void menuTFTWormValueText(const char *name, const char *value, int selected);
+void menuTFTWormBar(int i, int n, int value, int current, int selected);
 void menuTFTPrintWormValues(const param_data_t* data, int);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);

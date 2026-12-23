@@ -222,7 +222,7 @@ const TMS_vocab *const allTMSvocabs[TMS_VOCAB]={&vocab_2303, &vocab_2304, &vocab
 static const uint8_t* ptrAddr; static uint8_t ptrBit;
 uint8_t byte_rev[256];
 
-extern char TTSinarray[17];
+extern char TTSinarray[];     // straempler: worm.c's, as long as the text is
 static u8 TTSoutarray[256];
 static u8 TTSindex=0;
 static u8 TTSlength=0;
@@ -2035,7 +2035,7 @@ void tms_newsay_TTS(){
     TTSindex++;
    if (TTSindex>=TTSlength) {
      TTSindex=0;
-     TTSlength= text2speechforTMS(16,TTSinarray,TTSoutarray);
+     TTSlength= text2speechforTMS(strlen(TTSinarray),TTSinarray,TTSoutarray);
      }
    m_IP=0; m_PC=12;m_subcycle=1; // ???
 };
@@ -2047,7 +2047,7 @@ void tms_retriggerTTS(){
   m_new_frame_pitch_idx = 0;
   m_talk_status = 1;
 
-  TTSlength= text2speechforTMS(16,TTSinarray,TTSoutarray); 
+  TTSlength= text2speechforTMS(strlen(TTSinarray),TTSinarray,TTSoutarray); 
   ptrAddr=allTMSvocabs[ALLPHON_BANK]->wordlist[TTSoutarray[0]]; 
   ptrBit = 0;
   TTSindex=1; // for next round

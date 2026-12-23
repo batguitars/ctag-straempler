@@ -3,29 +3,45 @@
 ## Pitch CV and speed
 
 The WORM has no notes: Pitch, Pitch CV and Playback Speed set how fast it speaks (pitch and time
-together), times its own Speed setting. With V/oct at 100 % a volt is an octave, and **+2 V is normal
-speed**, as for a sample.
+together), times its own Speed setting. With V/oct at 100 % a volt is an octave, and **0 V is normal
+speed** (since 2026-12-23, the user's decision; before, +2 V was, as it is for a sample).
 
 | Pitch CV | Speed 100 % | Speed 400 % |
 |---|---|---|
-| 0 V (nothing patched) | 1/4x | 1x (normal) |
-| +1 V | 1/2x | 2x |
-| +2 V | 1x (normal) | 4x |
-| +3 V | 2x | 4x |
-| +4 V | 4x | 4x |
+| -1 V | 1/2x | 2x |
+| 0 V (nothing patched) | 1x (normal) | 4x |
+| +1 V | 2x | 4x |
+| +2 V | 4x | 4x |
 
-- **With nothing patched into its Pitch CV input the module reads 0 V**, so that is the default: at
-  Speed 100 % the WORM speaks at a quarter of normal speed, two octaves down.
+- **With nothing patched into its Pitch CV input the module reads 0 V**, so without a cable the WORM
+  speaks at normal speed, with Pitch CV on or off.
+- A sample and the Macro Osc still play at their own pitch at +2 V: the same CV plays the WORM two
+  octaves higher against its normal speed than it plays them against theirs.
 - 4x is the fastest. The heavier modes stop earlier, at what the module can work out in time (NVP,
   Digitalker and Rsynth at 2x, most Votrax modes at 3x, Digi Bend at 3.5x), and somewhat below that
   next to a Macro Osc.
-- To hear normal speed without a cable: Speed 400 %.
-- Possible change, not decided: 0 V as normal speed for the WORM only. It would then no longer track
-  the same CV as the samples and the Macro Osc.
+- The filter's Track follows the speed from normal, so it is at its Cutoff at 0 V too.
+
+## The text and the values (step 3, 2026-12-23; in the simulator, not on the module yet)
+
+The last row of Voice > Source with the WORM, by its mode:
+- **Text** (S&S Text, Intelli Text, Votrax Text, SAM Text, SAM Text Spd): up to 32 characters, typed
+  as a preset's name is. The new text is spoken from the next trigger, or when the phrase comes
+  round again. Digits are read as numbers, signs by their names. Saved empty: "worm speech worm"
+  again.
+- **Values** (the 21 raw and bend modes; 4 to 240 of them): a bar for each. Turn to choose one,
+  press and turn to change it; it is heard at once. The last place puts them all back.
+  - X and Y still set one value at a time, X which and Y what. Once values are edited they do so
+    only when they are moved (or a CV moves them). What they do is not stored in the values.
+  - One set of values for a voice, belonging to the mode it was edited in: another mode plays its
+    own start values, and going back brings the edited ones again. Editing in another mode
+    replaces them.
+- Presets keep both.
 
 ## What the tests on the module used (2026-12-23)
 
-WORM on voice 2, Macro Osc sounding on voice 1, Speed at **400 %** throughout.
+WORM on voice 2, Macro Osc sounding on voice 1, Speed at **400 %** throughout. (That build still had
+normal speed at +2 V.)
 
 | Pitch CV | Plays at | Same as, with Speed 100 % | Modes |
 |---|---|---|---|

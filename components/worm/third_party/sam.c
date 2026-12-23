@@ -11,7 +11,7 @@
 
 extern float _selx, _sely, _selz;
 extern float exy[240];
-extern char TTSinarray[17];
+extern char TTSinarray[];     // straempler: worm.c's
 u8 modus;
 u8 resetted=0;
 
@@ -174,24 +174,30 @@ void sam_newsay_banks0(void){
 	}	
 }
 
+// straempler: a phrase goes to a breath (2.3 s at most, or a full stop) and the text ended there;
+// the next call goes on from it, sam_retriggerTTS from the start
+static u8 tts_next;
+
 void sam_newsay_TTS(void){
   X=Y=0;
 
   u8 beginning=0;
+  if (tts_next && phonemeindex[tts_next] != 255) { X=tts_next; goto speak; }
+  tts_next=0;
   singmode=0; pitch=64; mouth=128; throat=128; 
   Init();
   //  phonemeindex[255] = 32; //to prevent buffer overflow or 255
 
 // FOR TTS
-    char teststring[256];
-    unsigned char ttslength=text2speechforSAM(16, TTSinarray, tmpinput);
-    teststring[0] = '\0';
+    // (straempler: in input itself; SAM's tables hold 256 with the up to three it makes of one)
+    unsigned char ttslength=text2speechforSAM(strlen(TTSinarray), TTSinarray, tmpinput);
+    if (ttslength > 72) ttslength = 72;
+    input[0] = '\0';
 
     for (u8 x=0;x<ttslength;x++){
-      strcat(teststring,phoneme_list[tmpinput[x]]);
+      strcat(input,phoneme_list[tmpinput[x]]);
     }
-    strcat(teststring,".\x9b");
-    strcpy(input,teststring);
+    strcat(input,".\x9b");
 
         if (!Parser1()) return; // if we don't parse then reject and do what? well still have last
   Parser2();
@@ -211,12 +217,15 @@ void sam_newsay_TTS(void){
 		} while (X != 0);
   InsertBreath();
 	A=0; X=0; Y=0;
+ speak:
+	A=0; Y=0;
 
 	while(beginning==0){
     A = phonemeindex[X];
-    if (A == 254)
+    if (A == 254 || A == 255 || Y == 59)     // (straempler: the end, and all it holds)
 	{
-	  X++;
+	  if (A == 254) X++;
+	  tts_next = X;
 	  phonemeIndexOutput[Y] = 255;
 	  renderframe(); // this is a new frame
 	  Y = 0;
@@ -236,6 +245,10 @@ void sam_newsay_TTS(void){
 	}	
 }
 
+void sam_retriggerTTS(void){
+  tts_next=0;
+  sam_newsay_TTS();
+}
 
 void sam_newsay_phon(void){
     X=Y=0;
@@ -837,7 +850,15 @@ void InsertBreath()
 			mem66++;
 			continue;
 		}
+		if (mem54 == 255)       // straempler: no pause to breathe in (one long word): here, or it never ended
+		{
+			mem55 = 0;
+			Insert(X, 254, mem59, 0);
+			mem66 = X + 1;
+			continue;
+		}
 		X = mem54;
+		mem54 = 255;            // (straempler: that one is used)
 		phonemeindex[X] = 31;   // 'Q*' glottal stop
 		phonemeLength[X] = 4;
 		stress[X] = 0;

@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include "sdkconfig.h"
 #include "esp_attr.h"
@@ -81,7 +82,7 @@ void nvp_newsay_vocab_trigger(void);
 void rsynth_newsay(void);
 void rsynth_newsay_elm(void);
 void rsynth_newsay_singlex(void);
-void sam_newsay_TTS(void);
+void sam_retriggerTTS(void);
 void sam_newsay_banks0(void);
 void sam_newsay_param(void);
 void sam_newsay_phon(void);
@@ -182,8 +183,8 @@ static const worm_mode_t modes[WORM_MODES] = {
     {"Votrax Sing", 0, 1.25f, votrax_get_sample_sing, votrax_newsay_sing, 0, 0, 3.3f, 3},
     {"SAM Bank 1", 0, 1.0f, sam_get_sample_banks0a, sam_newsay_banks0, 0, 0, 1.0f, 4},
     {"SAM Bank 2", 0, 1.0f, sam_get_sample_banks1a, sam_newsay_banks0, 0, 0, 1.0f, 4},
-    {"SAM Text", 0, 1.0f, sam_get_sample_TTSa, sam_newsay_TTS, 0, 1, 1.4f, 4},
-    {"SAM Text Spd", 0, 1.0f, sam_get_sample_TTSsa, sam_newsay_TTS, 0, 1, 1.4f, 4},
+    {"SAM Text", 0, 1.0f, sam_get_sample_TTSa, sam_retriggerTTS, 0, 1, 1.4f, 4},
+    {"SAM Text Spd", 0, 1.0f, sam_get_sample_TTSsa, sam_retriggerTTS, 0, 1, 1.4f, 4},
     {"SAM Phoneme", 0, 1.0f, sam_get_sample_phona, sam_newsay_phon, 0, 0, 0.9f, 4},
     {"SAM Phon Spd", 0, 1.0f, sam_get_sample_phonsa, sam_newsay_phon, 0, 0, 0.9f, 4},
     {"SAM Phon Sing", 0, 1.0f, sam_get_sample_phonsinga, sam_newsay_phonsing, 0, 0, 1.0f, 4},
@@ -217,8 +218,8 @@ static const worm_mode_t modes[WORM_MODES] = {
 
 // what the cores read: X, Y and Z, reversed as the module's knobs were, and the bend values
 float _selx, _sely, _selz;
-float exy[240];
-char TTSinarray[17] = "worm speech worm";
+float exy[WORM_VALUES];
+char TTSinarray[WORM_TEXT + 1] = WORM_TEXT_DEFAULT;
 // what main.c starts with, spoken by two list modes
 uint8_t test_elm[51] = {44, 8, 0, 54, 16, 0, 20, 8, 0, 1, 6, 0, 1, 6, 0, 25, 12, 0, 2, 8, 0, 3, 1, 0, 4, 2, 0,
     53, 9, 0, 8, 8, 0, 9, 1, 0, 10, 4, 0, 46, 7, 0, 22, 8, 0, 1, 6, 0, 1, 6, 0};
@@ -230,6 +231,9 @@ static float phase;             // between the last two samples of the core, 0..
 static int16_t last[2];
 static float offset;            // of what plays (the cores' levels are not centred)
 static bool frozen;             // xy 1: the values stand still
+static worm_extras_t extras;
+static float xy_at[2];          // xy modes: X and Y set a value when they are moved, not over
+static bool xy_pending;         // an edited one; pending: once without that
 
 // Compost: plays between two places in what was spoken before
 #define HEARD 32768
@@ -333,14 +337,81 @@ const char *worm_knob(int m, int k)
     }
 }
 
+bool worm_speaks_text(int m) { return m >= 0 && m < WORM_MODES && modes[m].text; }
+int worm_values(int m) { return m >= 0 && m < WORM_MODES && modes[m].xy ? modes[m].extent + 1 : 0; }
+
+static int value_at(int m, float reversed)
+{
+    const int i = (int)(reversed * (modes[m].extent + 4.0f));
+    return modes[m].extent - (i > modes[m].extent ? modes[m].extent : i);
+}
+
+int worm_value_at(int m, float x) { return worm_values(m) ? value_at(m, 1.0f - x) : 0; }
+
+void worm_value_name(int m, int i, char *s, int size)
+{
+    static const char klatt[][5] = {"F0", "AV", "F1", "B1", "F2", "B2", "F3", "B3", "F4", "B4", "F5", "B5", "F6",
+        "B6", "FNZ", "BNZ", "FNP", "BNP", "ASP", "Open", "Turb", "Tilt", "AF", "Skew", "A1", "B1P", "A2", "B2P",
+        "A3", "B3P", "A4", "B4P", "A5", "B5P", "A6", "B6P", "ANP", "AB", "AVP"};
+    static const char votrax[][7] = {"Pitch", "Voice", "F1", "F2", "F3", "F2 Q", "Fric.F", "Fric.", "Length"};
+    static const char sam[][7] = {"Pitch", "Speed", "Mouth", "Throat"};
+    s[0] = 0;
+    if (i < 0 || i >= worm_values(m)) return;
+    if (m <= 9)                             // S&S Raw
+        i ? snprintf(s, size, "K%d", i) : snprintf(s, size, "Energy");
+    else if (m <= 12)                       // S&S Bend
+        i > 1 ? snprintf(s, size, "K%d", i - 1) : snprintf(s, size, "%s", i ? "Pitch" : "Energy");
+    else if (m <= 20)                       // tables: pitches, the filter's coefficients
+    {
+        const int pitches = m == 13 || m == 18 ? 32 : m == 16 || m == 17 ? 0 : 64;
+        if (i < pitches)
+        {
+            snprintf(s, size, "Pitch %d", i + 1);
+            return;
+        }
+        static const uint8_t n[10] = {32, 32, 16, 16, 16, 16, 16, 8, 8, 8};
+        int k = 0;
+        for (i -= pitches; k < 9 && i >= n[k]; k++) i -= n[k];
+        snprintf(s, size, "K%d %d", k + 1, i + 1);
+    }
+    else if (m == 27)                       // Intelli Bend
+        i < 2 || i == 14 ? snprintf(s, size, "%s", i == 14 ? "Length" : i ? "Level" : "Pitch")
+                         : snprintf(s, size, "%c%d", i & 1 ? 'F' : 'B', i / 2);
+    else if (m == 33) snprintf(s, size, "%s", votrax[i]);
+    else if (m == 34) snprintf(s, size, "%s", votrax[i + 1]);
+    else if (m == 44) snprintf(s, size, "%s", sam[i]);
+    else if (m == 45) snprintf(s, size, "F%d %d", i / 80 + 1, i % 80 + 1);
+    else if (m == 58) snprintf(s, size, "%s", klatt[i]);
+    else snprintf(s, size, "Pitch %d", i + 1);      // Digi Bend
+}
+
+static float value_of(int percent) { return percent == WORM_VALUE_DEFAULT ? 0.4f : 1.0f - percent * 0.01f; }
+
+void worm_take(const worm_extras_t *e)
+{
+    const bool all = e->load != extras.load || e->mode != extras.mode;
+    if (strcmp(e->text, extras.text) != 0) snprintf(TTSinarray, sizeof(TTSinarray), "%s", e->text);
+    const int n = worm_values(mode);
+    if (n && (all || e->mode == mode))
+    {
+        const bool edited = e->mode == mode;
+        for (int i = 0; i < n; i++)
+            if (all || e->value[i] != extras.value[i]) exy[i] = edited ? value_of(e->value[i]) : 0.4f;
+        xy_pending = edited;
+        if (!edited) xy_at[0] = -1.0f;
+    }
+    extras = *e;
+}
+
 float worm_max_speed(int m) { return m >= 0 && m < WORM_MODES ? modes[m].max_speed : 1.0f; }
 
 const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].name : ""; }
 
 void worm_init(void)
 {
+    extras = (worm_extras_t){.text = WORM_TEXT_DEFAULT, .mode = WORM_NO_VALUES};
     worm_controls();
-    for (int i = 0; i < 240; i++) exy[i] = 0.4f;
+    for (int i = 0; i < WORM_VALUES; i++) exy[i] = 0.4f;
     sp0256_init();
     sp0256_initbend();
     votrax_init();
@@ -368,7 +439,12 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
     if (changed)
     {
         frozen = false;
-        for (int i = 0; i < 240; i++) exy[i] = 0.4f;    // (the values mean something else in each mode)
+        // (the values mean something else in each mode)
+        const bool edited = extras.mode == mode;
+        for (int i = 0; i < WORM_VALUES; i++)
+            exy[i] = edited && i < worm_values(mode) ? value_of(extras.value[i]) : 0.4f;
+        xy_pending = edited;
+        xy_at[0] = -1.0f;
         // (nothing heard yet: the frozen one would stay silent)
         if (mode == WORM_MODES - 1) compost_writes = heard_at < HEARD;
         else m->newsay();
@@ -378,10 +454,12 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
         if (m->xy == 1) frozen = !frozen;
         else m->newsay();
     }
-    if (m->xy && !frozen)
+    if (m->xy && !frozen && (xy_pending || ctl[0] != xy_at[0] || ctl[1] != xy_at[1]))
     {
-        const int i = (int)(ctl[0] * (m->extent + 4.0f));
-        exy[m->extent - (i > m->extent ? m->extent : i)] = ctl[1];
+        if (!xy_pending) exy[value_at(mode, ctl[0])] = ctl[1];
+        xy_pending = false;
+        xy_at[0] = ctl[0];
+        xy_at[1] = ctl[1];
     }
 
     const float speed = p->speed > m->max_speed ? m->max_speed : p->speed > 0.0f ? p->speed : 0.0f;

@@ -338,6 +338,7 @@ typedef struct
     uint8_t mode;           // 0 .. WORM_MODES-1 (worm.h)
     uint8_t x, y, z;        // 0..100: what they do depends on the mode
     uint8_t speed;          // 0..100
+    uint32_t extras;        // its text and values (worm_extras_set)
 } worm_data_t;
 
 typedef struct 

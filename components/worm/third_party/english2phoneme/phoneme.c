@@ -50,7 +50,7 @@ typedef struct{
 
 extern Rule *Rules[];	/* An array of pointers to rules */
 
-extern char output_array[MAX_LENGTH]; /*Array of ints to output*/
+extern char output_array[]; /*Array of ints to output*/
 extern int output_count; /*Count of ints currently in output array*/
 
 int leftmatch(char* pattern, char* context);
@@ -92,7 +92,7 @@ void xlate_word(char word[])
 
 void outnum(const char* ooo){
   // run through until we get to -1 end
-  while (*ooo != -1){
+  while (*ooo != -1 && output_count < 250){     // (straempler: its 256, and counted in a byte)
 //    printf("%d ", *ooo);
     output_array[output_count]=*ooo;
     output_count++;

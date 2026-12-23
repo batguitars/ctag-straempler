@@ -8,6 +8,7 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -24,7 +25,7 @@ typedef struct {
 
 static slot_t slot[SLOTS];
 static int head, tail;              // the audio task's: the oldest slot out, the next to post
-static worm_params_t params = {0, 0.5f, 0.5f, 0.5f, 1.0f};
+static worm_params_t params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f};
 static bool triggered;              // goes with the next request
 static bool old_sound;              // what was rendered before the trigger: not to be heard
 static uint32_t renders, lates, late_run, late_run_max;
@@ -82,6 +83,37 @@ static void time_block(const worm_params_t *p, uint32_t us)
     if (mean_us > BUSY_US && p->speed > 0.25f) speed_cap[p->mode] = p->speed * 0.95f * BUSY_US / mean_us;
 }
 
+// ---- the text and the values: from the menu to whoever renders
+static worm_extras_t mail[2];    // each voice's (this component's data is in PSRAM, the flag must not be)
+static uint32_t mail_id[2];
+DRAM_ATTR static atomic_flag mail_busy = ATOMIC_FLAG_INIT;
+
+uint32_t worm_extras_set(int vid, const worm_extras_t *e)
+{
+    uint32_t id = 2166136261u;                      // FNV-1a
+    for (size_t i = 0; i < sizeof(*e); i++) id = (id ^ ((const uint8_t *)e)[i]) * 16777619u;
+    if (!id) id = 1;
+    if (mail_id[vid & 1] == id) return id;          // (only this task writes it)
+    while (atomic_flag_test_and_set(&mail_busy)) vTaskDelay(1);
+    mail[vid & 1] = *e;
+    mail_id[vid & 1] = id;
+    atomic_flag_clear(&mail_busy);
+    return id;
+}
+
+static void take_extras(uint32_t id)
+{
+    static uint32_t have;
+    if (id == have || !id || atomic_flag_test_and_set(&mail_busy)) return;  // (busy: the next block)
+    for (int v = 0; v < 2 && id != have; v++)
+        if (mail_id[v] == id)
+        {
+            worm_take(&mail[v]);
+            have = id;
+        }
+    atomic_flag_clear(&mail_busy);
+}
+
 static void render_task(void *arg)
 {
     (void)arg;
@@ -94,6 +126,7 @@ static void render_task(void *arg)
         {
             slot_t *s = &slot[next];
             const int64_t t0 = esp_timer_get_time();
+            take_extras(s->p.extras);
             hold_speed(&s->p, s->trigger);
             worm_render(&s->p, s->trigger, s->out, BLOCK);
             const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
@@ -128,6 +161,7 @@ bool worm_voice_render(float *out, int frames)
         worm_init();
         atomic_store(&ready, 1);
     }
+    take_extras(params.extras);
     worm_render(&params, triggered, out, frames);
     triggered = false;
     return true;

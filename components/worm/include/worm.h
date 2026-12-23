@@ -2,6 +2,7 @@
 // The WORM's speech cores as a voice engine (README.md). One voice: the cores keep their
 // state in statics.
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,7 +14,27 @@ typedef struct {
     int mode;           // 0 .. WORM_MODES-1
     float x, y, z;      // 0..1: what they do depends on the mode
     float speed;        // 1: as recorded; 0.125 to 4 on the WORM (pitch and time together)
+    uint32_t extras;    // worm_extras_set's: which text and values go with them
 } worm_params_t;
+
+// What some modes have beside X, Y and Z: the text the five Text modes speak, and the values
+// (up to 240) of the raw and bend modes, which X and Y set one at a time
+#define WORM_TEXT 32
+#define WORM_TEXT_DEFAULT "worm speech worm"
+#define WORM_VALUES 240
+#define WORM_NO_VALUES 255
+#define WORM_VALUE_DEFAULT 60       // percent
+typedef struct {
+    char text[WORM_TEXT + 1];       // ASCII; zeros after its end
+    uint8_t load;                   // another number: loaded afresh, all values are set
+    uint8_t mode;                   // the values' mode, WORM_NO_VALUES: none edited
+    uint8_t value[WORM_VALUES];     // percent, as Y; zeros where there is none
+} worm_extras_t;
+bool worm_speaks_text(int mode);
+int worm_values(int mode);          // how many values it has, 0: none
+int worm_value_at(int mode, float x);   // the one that X (0..1) chooses
+void worm_value_name(int mode, int i, char *s, int size);
+void worm_take(const worm_extras_t *e);     // (the renderer's, between two worm_render)
 
 void worm_init(void);
 // frames of sound at 44.1 kHz, -1..1; trigger: from the start of the phrase or phoneme
@@ -31,6 +52,9 @@ bool worm_start_task(int core, int priority);
 bool worm_started(void);
 // (the audio task's:)
 void worm_voice_set(const worm_params_t *p);
+// The menu's: a voice's text and values, taken when the params with this number arrive. Its
+// contents make the number, never 0.
+uint32_t worm_extras_set(int vid, const worm_extras_t *e);
 void worm_voice_trigger(void);
 bool worm_voice_render(float *out, int frames);     // false: late, the block silent
 int worm_late_run(void);                            // late blocks in a row

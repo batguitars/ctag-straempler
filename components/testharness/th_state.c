@@ -38,6 +38,7 @@ static const char *const menu_names[] = {
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
+    "worm_text", "worm_values",
     "settings_wifi", "game",
 };
 _Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_GAME - M_MAIN + 1,
@@ -278,6 +279,7 @@ char *th_state_json(void)
             cJSON_AddNumberToObject(w, "y", (double)wv[1]);
             cJSON_AddNumberToObject(w, "z", (double)wv[2]);
             cJSON_AddNumberToObject(w, "speed", (double)wv[3]);
+            menuWormJson(v, w);
         }
         float pv, ps, sp;
         audioPitchCV(v, &pv, &ps, &sp);
