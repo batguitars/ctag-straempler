@@ -30,6 +30,8 @@ section.
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
 - **On the module since 2026-12-23, 17:52:** the merge c91e793 (test build; only the app flashed).
+  **The user tried it: "all is good and works as expected"** (asked to try: Votrax Filter and NVP by ear, 0 V,
+  Text and Values, Delay Send, Live, Tempo).
   Measured, no audio block over 725 us: both voices Macro Osc: 142 us on average, 214 at the most; voice 1
   the WORM: 148 to 150, at the most 265. `wormstats` in modes 1, 33 and 60: none late, normal speed, at the most
   2.5 ms a render, 3.1 KB of its 4 KB stack never used. Internal RAM: 51 KB free with the WORM started, 42 KB at
@@ -1476,7 +1478,7 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
      - 712 CI checks passed on the first build; phases 19, 20 and 44 run again on the
        final code (48 ok), and the QEMU boot test (passed).
      - The user played it (2026-12-23): "seems ok".
-3. **Typed text and the values' editor (built 2026-12-23, in the simulator; not on the module):**
+3. **Typed text and the values' editor (built 2026-12-23; on the module and tried by the user, "all is good"):**
    the page's last row is Text or Values by the mode, each with a page of its own (WORM.md says
    how they work). `worm_extras_t` (worm.h): the text, the values and their mode. The menu puts a
    voice's into `worm_voice.c` under a number made from the contents; the number travels with the

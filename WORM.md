@@ -25,7 +25,7 @@ speed** (since 2026-12-23, the user's decision; before, +2 V was, as it is for a
   next to a Macro Osc.
 - The filter's Track follows the speed from normal, so it is at its Cutoff at 0 V too.
 
-## The text and the values (step 3, 2026-12-23; in the simulator, not on the module yet)
+## The text and the values (step 3, 2026-12-23; on the module, tried by the user)
 
 The last row of Voice > Source with the WORM, by its mode:
 - **Text** (S&S Text, Intelli Text, Votrax Text, SAM Text, SAM Text Spd): up to 32 characters, typed
