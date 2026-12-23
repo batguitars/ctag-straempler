@@ -146,10 +146,14 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 ## LFOs
 Play > LFOs has two LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** and **LFO 2** have rows below the CVs.
 - **Shape**: Sine, Triangle, Saw up, Saw down, Square or Random (a new value each cycle).
+- **Width**: how much of the cycle Square is high, 1 to 99 %.
 - **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down).
 - **Speed by** Hz or Clock. By **Hz**: 0.01 to 30 Hz. By the **Clock** it follows Play > Tempo (the BPM, or the clock at a CV input) and Speed is a multiplier or divider of the beat: x8, x4, x3, x2, x1, /2, /3, /4, /8, /16, /32 or /64 (one cycle in 64 beats). It stays locked to the clock's pulses.
 - **Phase**: where in its cycle it is, 0 to 355 degrees. Two LFOs by the same clock, or with the same Hz and the same Restart, run together, so the Phase sets how far one is ahead of the other.
-- **Restart**: Off, or Trigger 1 or 2: each trigger of that voice begins the cycle again.
+- **Probability**: the chance, 0 to 100 %, that a cycle comes at all, decided anew for each one. One that does not come leaves the parameter at rest (Square stays low, Random keeps its value).
+- **Restart**: Off, or Trigger 1 or 2: each trigger of that voice begins the cycle again. An LFO that itself triggers a voice is restarted by the trigger inputs only.
+
+**Rhythms**: with **V1 Trigger** or **V2 Trigger** as its destination an LFO plays the voice, beside the voice's trigger input. Take Square by the Clock: Speed sets the notes (x4: sixteenths, /4: one a bar), Width their length (with the voice's Trigger on Hold), Phase moves them off the beat, and Probability leaves some out. The voice plays while the LFO times its **Amount** is above about a fifth of its height, so Square needs more than 20 %; a negative amount plays the low part of the cycle instead. A CV on these destinations is one more trigger input (above about 1 V at 100 %).
 
 On **Pitch** an amount of 100 % is an octave up and down (1 %: 12 cents), beside the Pitch CV; on **Speed**, from a standstill to twice as fast. The LFOs belong to the preset.
 

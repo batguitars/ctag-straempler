@@ -402,6 +402,8 @@ char *th_state_json(void)
             cJSON_AddNumberToObject(q, "hz100", d->clocked ? 0 : d->hz100);
             cJSON_AddStringToObject(q, "div", d->clocked ? lfo_div_name(d->div) : "");
             cJSON_AddNumberToObject(q, "phase", d->phase * LFO_PHASE_DEG);
+            cJSON_AddNumberToObject(q, "width", d->width);
+            cJSON_AddNumberToObject(q, "probability", d->chance);
             cJSON_AddNumberToObject(q, "restart", d->restart);
             cJSON_AddNumberToObject(q, "reading", audioCVReading(CV_JACKS + k));
             cJSON_AddItemToArray(a, q);

@@ -37,6 +37,8 @@ void lfo_defaults(lfo_data_t *d)
     memset(d, 0, sizeof(*d));
     d->div = LFO_DIV_BEAT;
     d->hz100 = 100;
+    d->width = 50;
+    d->chance = 100;
 }
 
 static float triangle(float p)          // from 0 up, as a sine
@@ -63,9 +65,14 @@ float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
     }
     p += d->phase * (1.0f / LFO_PHASES);
     if (p >= 1.0f) p -= 1.0f;
-    if (restart || p < l->phase - 0.5f || l->seed == 0) {   // a new cycle
+    const bool begins = restart || p < l->phase - 0.5f || l->seed == 0;
+    if (begins) {
         l->seed = l->seed * 1664525u + 1013904223u;
-        l->held = (int32_t)l->seed * (1.0f / 2147483648.0f);
+        l->rests = (l->seed >> 16) * 100u >> 16 >= d->chance;
+        if (!l->rests) {
+            l->seed = l->seed * 1664525u + 1013904223u;
+            l->held = (int32_t)l->seed * (1.0f / 2147483648.0f);
+        }
     }
     l->phase = p;
 
@@ -82,22 +89,28 @@ float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
             break;
         case LFO_SAW_UP: x = 2.0f * p - 1.0f; break;
         case LFO_SAW_DOWN: x = 1.0f - 2.0f * p; break;
-        case LFO_SQUARE: x = p < 0.5f ? 1.0f : -1.0f; break;
+        case LFO_SQUARE:
+            // the shortest pulse and the shortest gap are a block, so that each cycle is a trigger
+            x = begins ? (l->high ? -1.0f : 1.0f) : p < 0.01f * d->width ? 1.0f : -1.0f;
+            if (l->rests) x = -1.0f;
+            l->high = x > 0.0f;
+            break;
         default: x = l->held;
     }
     if (d->unipolar) x = 0.5f * (x + 1.0f);
+    if (l->rests && d->shape < LFO_SQUARE) x = 0.0f;
+    l->raw = x;
     l->out += LFO_GLIDE * (x - l->out);
     return l->out;
 }
 
-void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, unsigned trigs, float *out)
+void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, float *out)
 {
     for (int k = 0; k < n; k++) {
-        const bool restart = d[k].restart && (trigs >> (d[k].restart - 1) & 1);
-        out[k] = lfo_block(&l[k], &d[k], beat, restart);
+        out[k] = lfo_block(&l[k], &d[k], beat, trigs & restart[k]);
         if (d[k].clocked) continue;
         for (int j = 0; j < k; j++)
-            if (!d[j].clocked && d[j].hz100 == d[k].hz100 && d[j].restart == d[k].restart) {
+            if (!d[j].clocked && d[j].hz100 == d[k].hz100 && restart[j] == restart[k]) {
                 l[k].pos = l[j].pos;            // (heard from the next block on)
                 break;
             }

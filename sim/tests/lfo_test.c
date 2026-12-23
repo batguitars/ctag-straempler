@@ -129,23 +129,66 @@ int main(void)
         lfo_t two[2] = {{.pos = 0.31f}, {.pos = 0.77f}};
         lfo_data_t set[2];
         float out[2];
+        const uint8_t restart[2] = {how == 2, how == 2};
         memset(&b, 0, sizeof(b));
         for (int k = 0; k < 2; k++) {
             lfo_defaults(&set[k]);
             set[k].clocked = how == 1;
             set[k].div = 7;
-            set[k].restart = how == 2;
         }
         set[1].phase = 90 / LFO_PHASE_DEG;
         double off = 0;
         for (int i = 0; i < BLOCKS(20); i++) {
             beat_block(&b, NULL, 1, 120);
-            lfo_block_all(two, set, 2, &b, how == 2 && i == 700, out);
+            lfo_block_all(two, set, 2, &b, restart, i == 700, out);
             double by = two[1].phase - two[0].phase;
             if (by < 0) by += 1;
             if (i > 710 && fabs(by - 0.25) > off) off = fabs(by - 0.25);
         }
         check(off < 1e-4, how == 0 ? "90 degrees apart, by Hz" : how == 1 ? "90 degrees apart, by the clock" : "90 degrees apart, from a trigger", off);
+    }
+    // Square's Width and Probability, as triggers see them: each cycle a pulse, at every width and speed
+    static const struct { int width, hz100, chance; } sq[] = {{50, 200, 100}, {1, 3000, 100}, {99, 3000, 100}, {10, 100, 100}, {25, 1000, 30}, {99, 3000, 30}, {50, 1000, 0}};
+    for (int i = 0; i < 7; i++) {
+        lfo_t q = {0};
+        lfo_defaults(&d);
+        d.shape = LFO_SQUARE;
+        d.width = sq[i].width;
+        d.hz100 = sq[i].hz100;
+        d.chance = sq[i].chance;
+        int ups = 0, high = 0;
+        const int blocks = BLOCKS(200);
+        bool was = false;
+        for (int k = 0; k < blocks; k++) {
+            lfo_block(&q, &d, &b, false);
+            ups += q.raw > 0 && !was;
+            was = q.raw > 0;
+            high += was;
+        }
+        const double cycles = 2.0 * sq[i].hz100, share = ups / cycles, on = (double)high / blocks, want = 0.0001 * sq[i].width * sq[i].chance;
+        snprintf(what, sizeof(what), "Square %.0f Hz, Width %d, Probability %d: %d pulses of %.0f, high %.1f %%", sq[i].hz100 * 0.01, sq[i].width, sq[i].chance, ups, cycles, 100 * on);
+        check(fabs(share - 0.01 * sq[i].chance) < (sq[i].chance % 100 ? 0.04 : 0.006) && fabs(on - want) < 0.045, what, share);
+    }
+    // a cycle that rests: a sine stays in its middle, Random keeps its value
+    for (int shape = LFO_SINE; shape <= LFO_RANDOM; shape += LFO_RANDOM) {
+        lfo_t q = {0};
+        lfo_defaults(&d);
+        d.shape = shape;
+        d.hz100 = 500;
+        d.chance = 40;
+        int rests = 0, bad_rest = 0, changes = 0;
+        float held = 0;
+        for (int k = 0; k < BLOCKS(200); k++) {
+            const float before = q.phase;
+            lfo_block(&q, &d, &b, false);
+            if (k && q.phase < before - 0.5f) {
+                rests += q.rests;
+                changes += q.raw != held;
+                bad_rest += q.rests && q.raw != (shape == LFO_SINE ? 0.0f : held);
+            }
+            held = q.raw;
+        }
+        check(bad_rest == 0 && rests > 540 && rests < 660, shape == LFO_SINE ? "Probability 40: a sine rests at 0 in 6 of 10 cycles" : "Probability 40: Random keeps its value", rests);
     }
     // the speeds the encoder goes through: round, and the same down as up
     int bad = 0, n = 0;

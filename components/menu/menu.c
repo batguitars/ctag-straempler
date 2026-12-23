@@ -2645,12 +2645,12 @@ static const uint8_t v0_order[] = {
     MTX_V0_VOLUME, MTX_V0_PAN, MTX_V0_PITCH, MTX_V0_PB_SPEED, MTX_V0_DIST_DRIVE, MTX_V0_DLY_SEND,
     MTX_V0_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V0_FILTER_Q, MTX_V0_FLT_MORPH, MTX_V0_FLT_VOCT,
     MTX_V0_ADSR_ATTACK, MTX_V0_ADSR_DECAY, MTX_V0_ADSR_SUSTAIN, MTX_V0_ADSR_RELEASE,
-    MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE};
+    MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE, MTX_V0_TRIGGER};
 static const uint8_t v1_order[] = {
     MTX_V1_VOLUME, MTX_V1_PAN, MTX_V1_PITCH, MTX_V1_PB_SPEED, MTX_V1_DIST_DRIVE, MTX_V1_DLY_SEND,
     MTX_V1_FILTER_BASE, MTX_V1_FILTER_WIDTH, MTX_V1_FILTER_Q, MTX_V1_FLT_MORPH, MTX_V1_FLT_VOCT,
     MTX_V1_ADSR_ATTACK, MTX_V1_ADSR_DECAY, MTX_V1_ADSR_SUSTAIN, MTX_V1_ADSR_RELEASE,
-    MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE};
+    MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE, MTX_V1_TRIGGER};
 static const struct { const char *name; uint8_t first, last; const uint8_t *order; uint8_t n_order; } dst_groups[] = {
     {"None", MTX_NONE, MTX_NONE, NULL, 0},
     {"Voice 1", 0, 0, v0_order, sizeof(v0_order)},
@@ -2750,6 +2750,7 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
         if(d != row->dst){
             send_matrix_row(matrix_pos_v, row->dst, 0);     // lets go of the old one
             row->dst = d;
+            if((d == MTX_V0_TRIGGER || d == MTX_V1_TRIGGER) && row->amt == 0) row->amt = 100;     // (at 0 it does nothing)
             send_matrix_row(matrix_pos_v, row->dst, row->amt);
         }
         list = 0;
@@ -3270,7 +3271,11 @@ static int lfos_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-enum { LFO_ROW_SHAPE, LFO_ROW_RANGE, LFO_ROW_BY, LFO_ROW_SPEED, LFO_ROW_PHASE, LFO_ROW_RESTART, LFO_ROW_MOVES };
+enum { LFO_ROW_SHAPE, LFO_ROW_WIDTH, LFO_ROW_RANGE, LFO_ROW_BY, LFO_ROW_SPEED, LFO_ROW_PHASE, LFO_ROW_CHANCE, LFO_ROW_RESTART, LFO_ROW_MOVES };
+
+static void lfoDimRows(const lfo_data_t *d){
+    menuTFTSetDimRows(lfo_menus, 1u << LFO_ROW_MOVES | (d->shape == LFO_SQUARE ? 0 : 1u << LFO_ROW_WIDTH));
+}
 
 static void lfoPrint(int row){          // or PRINT_ALL
     const lfo_data_t *d = &effectData.lfo[lfo_at];
@@ -3280,6 +3285,8 @@ static void lfoPrint(int row){          // or PRINT_ALL
         if(row != PRINT_ALL && row != i) continue;
         switch(i){
             case LFO_ROW_SHAPE: snprintf(s, sizeof(s), "%s", lfo_shape_name(d->shape)); break;
+            case LFO_ROW_WIDTH: snprintf(s, sizeof(s), "%d %%", d->width); break;
+            case LFO_ROW_CHANCE: snprintf(s, sizeof(s), "%d %%", d->chance); break;
             case LFO_ROW_RANGE: snprintf(s, sizeof(s), "%s", d->unipolar ? "Unipolar (+)" : "Bipolar (-/+)"); break;
             case LFO_ROW_BY: snprintf(s, sizeof(s), "%s", d->clocked ? "Clock (Tempo)" : "Hz"); break;
             case LFO_ROW_SPEED: {
@@ -3312,7 +3319,7 @@ static int lfo_def_handler(int it_id, int event, void* event_data){
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            menuTFTSetDimRows(lfo_menus, 1u << LFO_ROW_MOVES);
+            lfoDimRows(d);
             menuTFTPrintMenu(lfo_menus, &n_lfo_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
             lfoPrint(PRINT_ALL);
@@ -3326,7 +3333,26 @@ static int lfo_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             switch(menu_pos){
-                case LFO_ROW_SHAPE: d->shape = (d->shape + dir + LFO_SHAPES) % LFO_SHAPES; break;
+                case LFO_ROW_SHAPE: {
+                    const bool square = d->shape == LFO_SQUARE;
+                    d->shape = (d->shape + dir + LFO_SHAPES) % LFO_SHAPES;
+                    if(square != (d->shape == LFO_SQUARE)){     // Width: dim or not
+                        lfoDimRows(d);
+                        menuTFTPrintMenu(lfo_menus, &n_lfo_menus);
+                        menuTFTSelectMenuItem(&menu_pos, selected, lfo_menus, &n_lfo_menus);
+                        lfoPrint(PRINT_ALL);
+                        menuTFTPrintPageTitle(source_name(CV_JACKS + lfo_at, s, sizeof(s)));
+                    }
+                    break;
+                }
+                case LFO_ROW_WIDTH:
+                case LFO_ROW_CHANCE: {
+                    const bool w = menu_pos == LFO_ROW_WIDTH;
+                    const int v = (w ? d->width : d->chance) + dir * encoderSteps(SID_LFO_PERCENT);
+                    if(w) d->width = v < 1 ? 1 : v > 99 ? 99 : v;
+                    else d->chance = v < 0 ? 0 : v > 100 ? 100 : v;
+                    break;
+                }
                 case LFO_ROW_RANGE: d->unipolar = !d->unipolar; break;
                 case LFO_ROW_BY: d->clocked = !d->clocked; lfoPrint(LFO_ROW_SPEED); break;
                 case LFO_ROW_SPEED:             // clockwise: faster, by either
@@ -5186,7 +5212,7 @@ cJSON* buildPreset(const char* name){
     for(int k = 0; k < LFOS; k++){
         const lfo_data_t *d = &effectData.lfo[k];
         const struct { const char *key; int v; } lk[] = {{"shape", d->shape}, {"unipolar", d->unipolar}, {"clocked", d->clocked},
-            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"restart", d->restart}};
+            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"width", d->width}, {"probability", d->chance}, {"restart", d->restart}};
         cJSON *o = cJSON_CreateObject();
         for(size_t i = 0; i < sizeof(lk) / sizeof(lk[0]); i++)
             cJSON_AddItemToObject(o, lk[i].key, cJSON_CreateString(itoa(lk[i].v, buf, 10)));
@@ -5386,6 +5412,8 @@ void loadParams(cJSON* preset){
         d->hz100 = presetInt(cJSON_GetObjectItemCaseSensitive(o, "hz100"), LFO_HZ_MIN, LFO_HZ_MAX, d->hz100);
         d->div = presetInt(cJSON_GetObjectItemCaseSensitive(o, "div"), 0, LFO_DIVS - 1, d->div);
         d->phase = presetInt(cJSON_GetObjectItemCaseSensitive(o, "phase"), 0, 360 - LFO_PHASE_DEG, 0) / LFO_PHASE_DEG;
+        d->width = presetInt(cJSON_GetObjectItemCaseSensitive(o, "width"), 1, 99, d->width);
+        d->chance = presetInt(cJSON_GetObjectItemCaseSensitive(o, "probability"), 0, 100, d->chance);
         d->restart = presetInt(cJSON_GetObjectItemCaseSensitive(o, "restart"), 0, 2, d->restart);
     }
 

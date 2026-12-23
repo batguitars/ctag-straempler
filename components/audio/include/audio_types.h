@@ -99,6 +99,8 @@ typedef enum{
     MTX_V1_WORM_Z,
     MTX_V1_WORM_SPEED,
     MTX_CLOCK,              // the tempo's clock (Play > Tempo): the CV as it is, without the amount
+    MTX_V0_TRIGGER,         // starts the voice as its trigger input does
+    MTX_V1_TRIGGER,
     MTX_COUNT
 } matrix_param_t;
 

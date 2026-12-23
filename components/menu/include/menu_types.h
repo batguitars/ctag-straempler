@@ -112,6 +112,7 @@ typedef enum{
     SID_TEMPO,              // Play > Tempo > BPM
     SID_LFO_HZ,             // Play > LFOs > Speed
     SID_LFO_PHASE,
+    SID_LFO_PERCENT,        // Width, Probability
     SID_DELAY_SENDS,        // Effects > Delay: V1, V2 and In Send
     SID_SOURCE,             // Voice > Source: its rows in order (the Macro Osc's)
     SID_MO_MODEL,

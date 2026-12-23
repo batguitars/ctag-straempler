@@ -1888,8 +1888,12 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     stays within 0.05 % of a cycle at /4 (unit test).
   - An LFO goes up and down from a setting where a CV starts at 0 or cuts down (`row_is_lfo`). Volume,
     Pan and Delay Send now glide through a block, for the CVs too.
-  - Checks: ctest 8/8 (`lfo` is new), CI phase 52 (new) and 10, 18, 22, 24, 35, 51 ok; the full CI is still to come.
-  - IRAM: 2577 bytes free in build-test (3101 before). Still to measure on the module: the audio
+  - The user's additions, the same day: Width (Square), Probability (that a cycle comes at all; the user
+    wants Amount kept beside it) and the destinations V1 and V2 Trigger (`MTX_V0_TRIGGER`, the last numbers):
+    the voice's trigger is held while source times amount is above 0.2 (`trigs_block`), beside its input. It takes the
+    LFO without its glide. An LFO that triggers a voice is restarted by the trigger inputs only.
+  - Checks: ctest 8/8 (`lfo` is new), CI phases 52 and 53 (new) and 10, 18, 22, 24, 35, 51 ok; the full CI is still to come.
+  - IRAM: 2513 bytes free in build-test (3101 before). Still to measure on the module: the audio
     task's time. Not done: two LFOs on one destination (each destination has one source, as before).
 
 - **Crackles on the module (2026-12-22, 23:45): the Attack setting, no fault (the user).** Voice 1:

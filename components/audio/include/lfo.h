@@ -25,6 +25,8 @@ typedef struct {                        // the menu's settings; no gaps: compare
     uint8_t restart;                    // 0: runs freely, 1 and 2: that trigger begins its cycle
     uint8_t div;
     uint8_t phase;                      // where in its cycle it begins, in steps of LFO_PHASE_DEG
+    uint8_t width;                      // Square's: high for 1 to 99 % of the cycle
+    uint8_t chance;                     // 0 to 100 %: that a cycle comes; else it rests (Random: keeps its value)
     uint16_t hz100;
 } lfo_data_t;
 
@@ -33,15 +35,18 @@ typedef struct {
     float offs;                         // by the clock: where a trigger restarted it
     float phase;                        // in the cycle, as last played (with the setting's)
     float out;                          // -1 to 1
+    float raw;                          // as out, without its glide: for triggers, which it would blur
     float held;                         // Random's
+    bool high;                          // Square's last block
+    bool rests;                         // this cycle does not come
     uint32_t seed;
 } lfo_t;
 
 void lfo_defaults(lfo_data_t *d);
 float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart);
-// all of them; trigs: bit 0 and 1, the triggers since the last block. Those by Hz with the same speed
-// and Restart run together (else their Phase would say nothing about one another)
-void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, unsigned trigs, float *out);
+// all of them. restart: for each, the bit of trigs that begins its cycle again, 0: none. Those by Hz with
+// the same speed and restart run together (else their Phase would say nothing about one another)
+void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, float *out);
 const char *lfo_shape_name(int shape);
 const char *lfo_div_name(int div);      // "x4", "/16"
 float lfo_div_beats(int div);           // a cycle's length

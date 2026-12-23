@@ -84,6 +84,7 @@ static audio_b_t audio_buffers[6];
 static voice_t voice[2];
 static fifo_t voice_fifos[2];
 static matrix_row_t matrix[MTX_SOURCES];
+static bool matrix_inverted[MTX_SOURCES];       // a negative amount (matrix_cvs)
 static int8_t dst_row[MTX_COUNT];       // the row (source) that moves a destination, -1: none (route_rows)
 static int8_t lfo_pitch_row[2];         // an LFO on a voice's Pitch, which is also always Pitch CV's
 static ui_param_holder_t ui_params[2];
@@ -501,7 +502,25 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
 // 2048 for 0, so that what moves around a CV's middle takes both alike; what a CV moves from
 // 0 up (or cuts down) adds an LFO to its setting (row_is_lfo, lfo_value)
 static lfo_t lfos[LFOS];
-static uint8_t lfo_restart;             // the voices' triggers since the last block
+static uint8_t lfo_restart;             // since the last block: bit 0, 1 the voices' triggers, 2, 3 their inputs'
+static uint8_t matrix_trig;             // bit 0, 1: the matrix holds the voice's trigger
+
+// V1 and V2 Trigger: high while the source times the amount is above about 1 V (a fifth of an LFO's
+// height). An LFO counts without its glide, in which a short pulse got lost
+static void trigs_block(const uint16_t *cv)
+{
+    for (int vid = 0; vid < 2; vid++)
+    {
+        const int row = dst_row[MTX_V0_TRIGGER + vid];
+        float x = 0.0f;
+        if (row >= 0)
+            x = matrix[row].amt * (matrix_inverted[row] ? -1.0f : 1.0f) *
+                (row >= CV_JACKS ? lfos[row - CV_JACKS].raw : (cv[row] - 2048.0f) * (1.0f / 2047.0f));
+        if (x > 0.2f) matrix_trig |= 1 << vid;
+        else if (x < 0.1f) matrix_trig &= ~(1 << vid);
+    }
+}
+
 static bool lfo_unipolar[LFOS];
 
 static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
@@ -509,12 +528,22 @@ static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t
     const uint8_t trig = lfo_restart;
     lfo_restart = 0;
     float out[LFOS];
-    lfo_block_all(lfos, set, LFOS, &beats, trig, out);
+    uint8_t restart[LFOS];
+    for (int k = 0; k < LFOS; k++)
+    {
+        // one that triggers a voice begins again by the input alone: two could go on setting off one another
+        const int dst = matrix[CV_JACKS + k].dst;
+        const bool triggers = dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER;
+        if (lfos[k].seed == 0) lfos[k].seed = ((uint32_t)esp_timer_get_time() + k) * 2654435761u | 1;   // not all the same chances
+        restart[k] = set[k].restart ? 1 << (set[k].restart - 1 + (triggers ? 2 : 0)) : 0;
+    }
+    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, out);
     for (int k = 0; k < LFOS; k++)
     {
         lfo_unipolar[k] = set[k].unipolar;
         cv_now[CV_JACKS + k] = cv[CV_JACKS + k] = 2048.5f + 2047.0f * out[k];
     }
+    trigs_block(cv);
 }
 
 static inline bool row_is_lfo(int row) { return row >= CV_JACKS; }
@@ -790,7 +819,6 @@ static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
 
 // A negative amount: every destination gets the CV turned round, with the amount as a
 // positive one. 2048 (no modulation where a CV goes both ways) stays 2048.
-static bool matrix_inverted[MTX_SOURCES];
 
 // which row moves what: looked up, not searched, so that more sources cost nothing here
 static void route_rows(void)
@@ -1881,9 +1909,14 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         // poll trig button 
         trigVal[vid] = TH_TRIG_LEVEL(vid, gpio_get_level(trigPin[vid]));
         const bool held = trigVal[vid] == 0;
-        if (held && !trig_held[vid]) trig_presses[vid]++;
+        if (held && !trig_held[vid])
+        {
+            trig_presses[vid]++;
+            lfo_restart |= 4 << vid;
+        }
         trig_held[vid] = held;
         if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
+        if (matrix_trig >> vid & 1) trigVal[vid] = 0;
         if (game_wanted) {      // the game's buttons: no events, and none from one still held at its end
             trigPreVal[vid] = trigVal[vid];
             eventPreVal[vid] = EV_TRG_NONE;     // (Latch: the next press starts)
