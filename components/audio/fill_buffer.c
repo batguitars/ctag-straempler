@@ -229,7 +229,8 @@ static void load_first(audio_b_t *b, audio_f_t *file, const sound_start_t *s)
 bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached){
     xSemaphoreTake(*mutex, portMAX_DELAY);
     const sound_start_t s = sound_start(playback_engine);
-    const bool ready = (cached && !s.backward) || holds_start(first_buffer, &s);
+    // (cached: the pointer is on the slice's start; held says what the voice's own buffer has)
+    const bool ready = cached ? !s.backward : holds_start(first_buffer, &s);
     // a very short loop: less in the first buffer than the card may need for the second, a
     // gap just after the attack. The second buffer starts it as well
     const uint32_t len = ready && !(s.loops && s.len < SD_BUF_SZ / 4) ? s.len : 0;

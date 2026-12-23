@@ -373,7 +373,7 @@ static void adc_task(void *arg)
     for (;;) {
         uint16_t v[SIM_CV_CHANNELS];
         for (int i = 0; i < SIM_CV_CHANNELS; i++) v[i] = (uint16_t)cv[i];
-        xQueueSend(q, v, 0);
+        xQueueOverwrite(q, v);
         usleep(1000);
     }
 }

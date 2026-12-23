@@ -26,7 +26,7 @@
 #define CONFIG_FATFS_TIMEOUT_MS 10000
 #endif
 #ifndef CONFIG_FATFS_FS_LOCK
-#define CONFIG_FATFS_FS_LOCK 5   /* as on the module: no writing to a file that is open */
+#define CONFIG_FATFS_FS_LOCK 10   /* as on the module: no writing to a file that is open */
 #endif
 #ifndef CONFIG_FATFS_PER_FILE_CACHE
 #define CONFIG_FATFS_PER_FILE_CACHE 1

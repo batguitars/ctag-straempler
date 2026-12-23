@@ -246,6 +246,13 @@ endif()
 target_link_libraries(lfo-test PRIVATE m)
 add_test(NAME lfo COMMAND lfo-test)
 
+# the reverb switched on again
+add_executable(reverb-test tests/reverb_test.cc ${FW}/components/macro_osc/reverb.cc
+    ${FW}/components/macro_osc/third_party/stmlib/dsp/units.cc)
+target_include_directories(reverb-test PRIVATE tests/stubs ${FW}/components/macro_osc/include ${FW}/components/macro_osc/third_party)
+target_link_libraries(reverb-test PRIVATE m)
+add_test(NAME reverb COMMAND reverb-test)
+
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)
 set(AU ${FW}/components/audio)

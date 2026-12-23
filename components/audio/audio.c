@@ -2704,7 +2704,9 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
             ESP_LOGE("AUDIO", "Couldn't create mutex for buffer position counter");
     }
 
-    control_queue = xQueueCreate(10, sizeof(uint16_t) * 8);
+    // 1, overwritten: with more waiting, the ULP a little faster than the blocks kept it full and
+    // every CV that many blocks late
+    control_queue = xQueueCreate(1, sizeof(uint16_t) * 8);
     initSpiPer(control_queue);
     // (init_i2s in the audio task: its interrupt on core 1)
     for (int v = 0; v < 2; v++) {       // the live waveform's capture (see scope_push)

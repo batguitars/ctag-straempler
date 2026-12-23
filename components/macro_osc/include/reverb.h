@@ -15,7 +15,7 @@ typedef struct {
 } reverb_params_t;
 
 bool reverb_init(void);     // its 32 KB buffer in PSRAM; false: no memory
-void reverb_clear(void);    // silence (before it is turned on again)
+void reverb_clear(void);    // silence (before it is turned on again); done by the next 16 reverb_process
 // frames of the stereo send (interleaved) in, the wet signal added to out (interleaved)
 void reverb_process(const float *send, float *out, int frames, const reverb_params_t *p);
 

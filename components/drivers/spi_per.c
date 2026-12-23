@@ -91,7 +91,7 @@ static void IRAM_ATTR ulp_isr(void* arg)
     // end swap
     data[7] = (uint16_t)adc[7 + offs];
     
-    xQueueSendFromISR( adcDataQueue, data, NULL );
+    xQueueOverwriteFromISR( adcDataQueue, data, NULL );    // (a queue of 1: always the newest)
     /* hardware debugging 
     gpio_set_level(SPI_TFT_MISO_PIN, 0);
     */

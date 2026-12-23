@@ -163,7 +163,7 @@ void playViewInit(QueueHandle_t ui_queue)
     pv[0].pos = pv[1].pos = -1;
     pv_lock = xSemaphoreCreateMutex();
     // below the UI (11) and the voices' readers (22): it reads a whole RAW once per sound
-    xTaskCreatePinnedToCore(pv_task, "playview", 5120, NULL, 3, &pv_task_h, 0);
+    xTaskCreatePinnedToCore(pv_task, "playview", 3584, NULL, 3, &pv_task_h, 0);
 }
 
 void playViewRefresh(void)
