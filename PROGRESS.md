@@ -43,13 +43,16 @@ section.
   Tempo: BPM (20 to 300), Tap, Clock (Internal, CV 3 to 8), Pulses a Beat (1, 2, 4, 24). Delay > Note: Off
   (Time in ms) or 1/32 to 1/2 with dotted and triplets; too long for the delay's 1.5 s: halved. BPM and
   Note are in the preset (`tempo_bpm`, `delay_note`; older presets: 120, Off), the clock in CONFIG.JSN
-  (`clock_cv`, `clock_pulses`). `tempo.c`: the clock is looked at once a block, its tempo the mean over up
-  to 2 s; another tempo or a restart needs two alike distances, so a missed pulse changes nothing;
+  (`clock_cv`, `clock_pulses`). `tempo.c`: the clock is looked at once a block, its tempo known after three
+  pulses, then measured over the last 8 to 16 s (within 0.05 BPM in the unit test); another tempo or a
+  restart needs two alike distances, so a missed pulse changes nothing;
   stopped, the last tempo stays. No CV Matrix destinations, so no clash with the WORM's numbers. ctest
   `tempo` ok (21 to 295 BPM); CI phase 51.
   Its full CI: 780 ok, 4 failed (two in phase 25, which ran twice): a test step that counted the old rows
   of the Delay page, and a shift of a negative number in the Pan's text, older than this. Both
   corrected, phases 22 to 26 again, all ok; the QEMU boot test comes with the merge. To do on the module: 1 ms pulses, a real sequencer.
+  **Tried on the module by the user (2026-12-23):** a clock registers at each of CV 3 to 8, but read 0.1 to 0.4
+  BPM off: the first value was kept until another was 0.3 % away. Corrected, as above; not on the module yet.
 - **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
   names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
   once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels

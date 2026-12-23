@@ -32,7 +32,9 @@ int tempo_note_played(int note, float bpm, float max_ms)
 
 #define CLOCK_RISE (2048 + 410)         // a pulse begins above about 1 V
 #define CLOCK_FALL (2048 + 205)         // and is over below about 0.5 V
-#define CLOCK_SPAN 2756                 // the mean is taken over the pulses of up to 2 s
+#define CLOCK_SPAN 2756                 // a tempo is noticed over the pulses of up to 2 s
+#define CLOCK_LONG 11025                // and measured over the last 8 to 16 s
+#define CLOCK_EDGE 2.0f                 // a distance is this many blocks off at the most (seen once a block; jitter)
 #define CLOCK_LOST 4410                 // the first pulse forgotten after 3.2 s without a second
 
 void clock_in_reset(clock_in_t *c)
@@ -63,12 +65,30 @@ void clock_in_block(clock_in_t *c, uint16_t cv, int pulses)
     if (c->n > 1 && fabsf(since - mean) > 2.5f + 0.12f * mean) c->n = 1;
     c->head = (c->head + 1) % CLOCK_RING;
     c->at[c->head] = c->now;
+    c->count++;
     if (c->n < CLOCK_RING) c->n++;
     while (c->n > 3 && c->now - pulse_at(c, c->n - 1) > CLOCK_SPAN) c->n--;
     if (c->n < 3) return;                               // two alike distances: a missed pulse changes nothing
-    const float bpm = 60000.0f * (c->n - 1) / ((c->now - pulse_at(c, c->n - 1)) * CLOCK_BLOCK_MS * (pulses > 0 ? pulses : 1));
+    // the last pulses (up to 2 s) and all since from (up to 16 s). They differ: another tempo, measured anew
+    const uint32_t first = pulse_at(c, c->n - 1);
+    const float span = c->now - first, dist = span / (c->n - 1);
+    float len = c->now - c->from.at;
+    if (!c->running || c->n == 3 || fabsf(len / (c->count - c->from.count) - dist) > 2.0f * CLOCK_EDGE * (1.0f / span + 1.0f / len) * dist) {
+        c->from.at = first;
+        c->from.count = c->count - (c->n - 1);
+        c->mid = c->from;
+    } else if (c->now - c->mid.at >= CLOCK_LONG) {
+        c->from = c->mid;
+        c->mid.at = c->now;
+        c->mid.count = c->count;
+    }
+    len = c->now - c->from.at;
+    const float bpm = 60000.0f * (c->count - c->from.count) / (len * CLOCK_BLOCK_MS * (pulses > 0 ? pulses : 1));
     if (bpm < TEMPO_MIN * 0.98f || bpm > TEMPO_MAX * 1.02f) return;
     c->running = true;
-    // small differences are the reading's: the Delay's Time stays still
-    if (fabsf(bpm - c->bpm) > 0.003f * c->bpm) c->bpm = bpm;
+    // a new value only if it is another tempo, or clearly more exact: the Delay's Time stays still
+    const float err = CLOCK_EDGE / len;
+    if (c->bpm > 0.0f && fabsf(bpm - c->bpm) <= (err + c->err) * c->bpm && err > 0.6f * c->err) return;
+    c->bpm = bpm;
+    c->err = err;
 }

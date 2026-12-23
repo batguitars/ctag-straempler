@@ -22,6 +22,9 @@ typedef struct {
     uint32_t now;                   // blocks
     uint32_t at[CLOCK_RING];        // when the last pulses came
     int head, n;                    // the newest's place, how many
+    uint32_t count;                 // pulses so far
+    struct { uint32_t at, count; } from, mid;   // the long mean's first pulse, and its next one
+    float err;                      // how far off bpm may be (a part of it)
     bool high;                      // the input's level
     bool running;                   // pulses come (bpm keeps the last tempo when they stop)
     float bpm;                      // 0: none known yet
