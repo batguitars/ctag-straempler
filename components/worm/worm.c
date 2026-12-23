@@ -386,21 +386,39 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
 
     const float speed = p->speed > m->max_speed ? m->max_speed : p->speed > 0.0f ? p->speed : 0.0f;
     const float step = speed * m->ratio * (WORM_RATE / OUT_RATE);
+    // (its state in registers for the block: it is in PSRAM)
+    int16_t (*const sample)(void) = m->sample;
+    const float gain = m->gain;
+    const bool hear = mode < COMPOST;
+    float at = phase, off = offset;
+    int y0 = last[0], y1 = last[1];
     for (int i = 0; i < frames; i++)
     {
-        const int16_t y = between(last, phase);
+        float f = y0 + (y1 - y0) * at;
+        if (f > LIMIT) f = LIMIT;
+        else if (f < -LIMIT) f = -LIMIT;
+        const int y = (int)f;
         // its offset taken out (it would click with the envelope), the mode's gain, and what
         // is above 0.75 rounded off below 1
         const float v = y * (1.0f / 32768.0f);
-        offset += (v - offset) * 0.0007f;
-        const float w = (v - offset) * m->gain, a = fabsf(w), over = (a - 0.75f) * 4.0f;
-        out[i] = a <= 0.75f ? w : copysignf(0.75f + 0.25f * over / (1.0f + over), w);
-        if (mode < COMPOST) heard[heard_at++ % HEARD] = y;
-        for (phase += step; phase >= 1.0f; phase -= 1.0f)
+        off += (v - off) * 0.0007f;
+        const float w = (v - off) * gain, a = fabsf(w);
+        if (a <= 0.75f) out[i] = w;
+        else
+        {
+            const float over = (a - 0.75f) * 4.0f;
+            out[i] = copysignf(0.75f + 0.25f * over / (1.0f + over), w);
+        }
+        if (hear) heard[heard_at++ % HEARD] = y;
+        for (at += step; at >= 1.0f; at -= 1.0f)
         {
             worm_controls();         // (some cores change them)
-            last[0] = last[1];
-            last[1] = m->sample();
+            y0 = y1;
+            y1 = sample();
         }
     }
+    phase = at;
+    offset = off;
+    last[0] = y0;
+    last[1] = y1;
 }

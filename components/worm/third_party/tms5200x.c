@@ -473,16 +473,30 @@ static INT16 clip_analog(INT16 cliptemp)
      output, this makes almost no difference in the computation.
 
 **********************************************************************************************/
-static INT32 matrix_multiply(INT32 a, INT32 b)
+// straempler: the wraps to 10 and 15 bits as sign extensions (an instruction each), they were loops
+static inline INT32 matrix_multiply(INT32 a, INT32 b)
 {
-	INT32 result;
-	while (a>511) { a-=1024; }
-	while (a<-512) { a+=1024; }
-	while (b>16383) { b-=32768; }
-	while (b<-16384) { b+=32768; }
-	result = ((a*b)>>9)|1;//&(~1);
-	return result;
+	a = (INT32)((UINT32)a << 22) >> 22;
+	b = (INT32)((UINT32)b << 17) >> 17;
+	return ((a*b)>>9)|1;
 }
+
+// straempler: 20 steps of the noise's shift register (13 bits count): it is linear, so the steps of
+// its low 7 bits XOR those of its high 6
+static const UINT16 rng20[128] = {
+	0, 29039, 37809, 58078, 10082, 22029, 46291, 50620, 16299, 20164, 44058, 56693, 6345, 27046, 35704, 64023,
+	3640, 32599, 40329, 60646, 10586, 22581, 47851, 52100, 12691, 16636, 41506, 54093, 5873, 26526, 34112, 62511,
+	7281, 27934, 36800, 65199, 15123, 19068, 43170, 55757, 9178, 21173, 45163, 49412, 1208, 30167, 38665, 58982,
+	4681, 25382, 33272, 61591, 13611, 17476, 42650, 55285, 11746, 23693, 48723, 53052, 2688, 31727, 39217, 59486,
+	14562, 18829, 43859, 55868, 8064, 28399, 35889, 64862, 1865, 30246, 38136, 58775, 8235, 20804, 45978, 49909,
+	14042, 18357, 42347, 54276, 4536, 24791, 33289, 62310, 2417, 30750, 39616, 60335, 11795, 24444, 48546, 52429,
+	9363, 22012, 46882, 50765, 1009, 29342, 36928, 57647, 6968, 27223, 34953, 63974, 15450, 19765, 45035, 56964,
+	10923, 23492, 47386, 51317, 3529, 31910, 40568, 61207, 5376, 25711, 34481, 63454, 12898, 17165, 41427, 53436};
+static const UINT16 rng20h[64] = {
+	0, 29125, 58251, 37454, 50966, 46803, 9373, 21848, 36397, 65512, 28070, 7267, 18747, 14590, 43696, 56181,
+	7259, 28062, 65488, 36373, 56141, 43656, 14534, 18691, 37494, 58291, 29181, 56, 21856, 9381, 46827, 50990,
+	14519, 18802, 56124, 43769, 65441, 36452, 7210, 28143, 46746, 51039, 21777, 9428, 29068, 73, 37383, 58306,
+	9452, 21801, 51047, 46754, 58362, 37439, 113, 29108, 43713, 56068, 18762, 14479, 28119, 7186, 36444, 65433};
 
 /**********************************************************************************************
 
@@ -516,29 +530,18 @@ INT32 lattice_filter()
 	m_x[0] = ep; // feed the last section of the top of the lattice directly to the bottom of the lattice
 	*/
 
-		m_u[10] = matrix_multiply(m_previous_energy, (m_excitation_data<<6));  //Y(11)
-		m_u[9] = m_u[10] - matrix_multiply(m_current_k[9], m_x[9]);
-		m_u[8] = m_u[9] - matrix_multiply(m_current_k[8], m_x[8]);
-		m_u[7] = m_u[8] - matrix_multiply(m_current_k[7], m_x[7]);
-		m_u[6] = m_u[7] - matrix_multiply(m_current_k[6], m_x[6]);
-		m_u[5] = m_u[6] - matrix_multiply(m_current_k[5], m_x[5]);
-		m_u[4] = m_u[5] - matrix_multiply(m_current_k[4], m_x[4]);
-		m_u[3] = m_u[4] - matrix_multiply(m_current_k[3], m_x[3]);
-		m_u[2] = m_u[3] - matrix_multiply(m_current_k[2], m_x[2]);
-		m_u[1] = m_u[2] - matrix_multiply(m_current_k[1], m_x[1]);
-		m_u[0] = m_u[1] - matrix_multiply(m_current_k[0], m_x[0]);
-		m_x[9] = m_x[8] + matrix_multiply(m_current_k[8], m_u[8]);
-		m_x[8] = m_x[7] + matrix_multiply(m_current_k[7], m_u[7]);
-		m_x[7] = m_x[6] + matrix_multiply(m_current_k[6], m_u[6]);
-		m_x[6] = m_x[5] + matrix_multiply(m_current_k[5], m_u[5]);
-		m_x[5] = m_x[4] + matrix_multiply(m_current_k[4], m_u[4]);
-		m_x[4] = m_x[3] + matrix_multiply(m_current_k[3], m_u[3]);
-		m_x[3] = m_x[2] + matrix_multiply(m_current_k[2], m_u[2]);
-		m_x[2] = m_x[1] + matrix_multiply(m_current_k[1], m_u[1]);
-		m_x[1] = m_x[0] + matrix_multiply(m_current_k[0], m_u[0]);
-		m_x[0] = m_u[0];
+		// straempler: as a loop, the running value in a register
+		INT32 u = matrix_multiply(m_previous_energy, (m_excitation_data<<6));  //Y(11)
+		u -= matrix_multiply(m_current_k[9], m_x[9]);
+		for (int i = 8; i >= 0; i--)
+		{
+			const INT32 k = m_current_k[i], x = m_x[i];
+			u -= matrix_multiply(k, x);
+			m_x[i+1] = x + matrix_multiply(k, u);
+		}
+		m_x[0] = u;
 		m_previous_energy = m_current_energy;
-		return m_u[0];
+		return u;
 }
 
 
@@ -632,6 +635,7 @@ void parse_frame_bend_5200()
 	// if this is a repeat frame, just do nothing, it will reuse the old coefficients
 	if (rep_flag)
 		return;
+	const int unvoiced = m_new_frame_pitch_idx == 0; // straempler: as recorded, or a pitch bent to 0 loses its place in the data
 	m_new_frame_pitch_idx*=2.0f*(1.0f-exy[1]);
 	if (m_coeff->pitch_bits==5 && m_new_frame_pitch_idx>31) m_new_frame_pitch_idx=31;
 	if  (m_new_frame_pitch_idx>63) m_new_frame_pitch_idx=63; // fixed bug as was energy_idx???
@@ -655,7 +659,7 @@ void parse_frame_bend_5200()
 		if (m_new_frame_k_idx[3]>15) m_new_frame_k_idx[3]=15;
 
 	// if the pitch index was zero, we only need 4 K's...
-	if (m_new_frame_pitch_idx == 0)
+	if (unvoiced)
 	{
 		return;
 	}
@@ -939,15 +943,7 @@ int16_t process(u8 *ending)
 		}
 
 		// Update LFSR *20* times every sample (once per T cycle), like patent shows
-	for (i=0; i<20; i++)
-	{
-		bitout = ((m_RNG >> 12) & 1) ^
-				((m_RNG >>  3) & 1) ^
-				((m_RNG >>  2) & 1) ^
-				((m_RNG >>  0) & 1);
-		m_RNG <<= 1;
-		m_RNG |= bitout;
-	}
+	m_RNG = rng20[m_RNG & 127] ^ rng20h[(m_RNG >> 7) & 63]; // straempler: from tables
 	/////////////////////////////
 
 		this_sample = lattice_filter(); /* execute lattice filter */
@@ -1121,15 +1117,7 @@ int16_t process_k_tabled5100(u8 *ending)
 		}
 
 		// Update LFSR *20* times every sample (once per T cycle), like patent shows
-	for (i=0; i<20; i++)
-	{
-		bitout = ((m_RNG >> 12) & 1) ^
-				((m_RNG >>  3) & 1) ^
-				((m_RNG >>  2) & 1) ^
-				((m_RNG >>  0) & 1);
-		m_RNG <<= 1;
-		m_RNG |= bitout;
-	}
+	m_RNG = rng20[m_RNG & 127] ^ rng20h[(m_RNG >> 7) & 63]; // straempler: from tables
 	/////////////////////////////
 
 		this_sample = lattice_filter(); /* execute lattice filter */
@@ -1276,15 +1264,7 @@ int16_t process_pitchk_tabled5100(u8 *ending) // for 5100 we have 32+168 in exy=
 		}
 
 		// Update LFSR *20* times every sample (once per T cycle), like patent shows
-	for (i=0; i<20; i++)
-	{
-		bitout = ((m_RNG >> 12) & 1) ^
-				((m_RNG >>  3) & 1) ^
-				((m_RNG >>  2) & 1) ^
-				((m_RNG >>  0) & 1);
-		m_RNG <<= 1;
-		m_RNG |= bitout;
-	}
+	m_RNG = rng20[m_RNG & 127] ^ rng20h[(m_RNG >> 7) & 63]; // straempler: from tables
 	/////////////////////////////
 
 		this_sample = lattice_filter(); /* execute lattice filter */
@@ -1418,15 +1398,7 @@ int16_t process_pitch_tabled5100(u8 *ending)  // also stripped down
 		}
 
 		// Update LFSR *20* times every sample (once per T cycle), like patent shows
-	for (i=0; i<20; i++)
-	{
-		bitout = ((m_RNG >> 12) & 1) ^
-				((m_RNG >>  3) & 1) ^
-				((m_RNG >>  2) & 1) ^
-				((m_RNG >>  0) & 1);
-		m_RNG <<= 1;
-		m_RNG |= bitout;
-	}
+	m_RNG = rng20[m_RNG & 127] ^ rng20h[(m_RNG >> 7) & 63]; // straempler: from tables
 	/////////////////////////////
 
 		this_sample = lattice_filter(); /* execute lattice filter */
@@ -1639,15 +1611,7 @@ int16_t processbend5100(u8 *ending)
 		}
 
 		// Update LFSR *20* times every sample (once per T cycle), like patent shows
-	for (i=0; i<20; i++)
-	{
-		bitout = ((m_RNG >> 12) & 1) ^
-				((m_RNG >>  3) & 1) ^
-				((m_RNG >>  2) & 1) ^
-				((m_RNG >>  0) & 1);
-		m_RNG <<= 1;
-		m_RNG |= bitout;
-	}
+	m_RNG = rng20[m_RNG & 127] ^ rng20h[(m_RNG >> 7) & 63]; // straempler: from tables
 	/////////////////////////////
 
 		this_sample = lattice_filter(); /* execute lattice filter */

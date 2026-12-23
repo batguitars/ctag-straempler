@@ -42,7 +42,9 @@ static atomic_int ready;            // the cores are set up
 #define ROOM_US 480
 #define WINDOW 96               // blocks
 static float speed_cap[WORM_MODES];
-static uint32_t window_us, window_n, mean_us;
+static uint32_t window_us, window_n;
+static uint32_t mean_us = UINT32_MAX;   // of window_mode's last window; UINT32_MAX: none yet
+static bool held;                       // that mode was held to its cap since the last trigger
 static int window_mode = -1;
 
 static void hold_speed(worm_params_t *p, bool trigger)
@@ -50,18 +52,29 @@ static void hold_speed(worm_params_t *p, bool trigger)
     float *cap = &speed_cap[p->mode];
     const float max = worm_max_speed(p->mode);
     if (*cap == 0.0f) *cap = max;
-    if (trigger && mean_us < ROOM_US) *cap *= 1.1f;
+    if (p->mode != window_mode)             // (another mode's time says nothing of this one's)
+    {
+        window_mode = p->mode;
+        window_us = window_n = 0;
+        mean_us = UINT32_MAX;
+        held = false;
+    }
+    // (room at a slower speed, one asked for, says nothing either)
+    if (trigger)
+    {
+        if (held && mean_us < ROOM_US) *cap *= 1.1f;
+        held = false;
+    }
     if (*cap > max) *cap = max;
-    if (p->speed > *cap) p->speed = *cap;
+    if (p->speed > *cap)
+    {
+        p->speed = *cap;
+        held = true;
+    }
 }
 
 static void time_block(const worm_params_t *p, uint32_t us)
 {
-    if (p->mode != window_mode)
-    {
-        window_mode = p->mode;
-        window_us = window_n = 0;
-    }
     window_us += us;
     if (++window_n < WINDOW) return;
     mean_us = window_us / WINDOW;
@@ -96,7 +109,7 @@ static void render_task(void *arg)
 bool worm_start_task(int core, int priority)
 {
     if (task) return true;
-    if (xTaskCreatePinnedToCore(render_task, "worm", 6144, NULL, priority, &task, core) == pdPASS) return true;
+    if (xTaskCreatePinnedToCore(render_task, "worm", 4096, NULL, priority, &task, core) == pdPASS) return true;
     task = NULL;
     ESP_LOGE("WORM", "no memory for its task");
     return false;

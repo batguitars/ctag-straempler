@@ -45,5 +45,14 @@ Marked "straempler" in the files:
   (digitalker.c) and SAM's end marker read before they were set.
 - Each mode has a gain (they differed by 16 dB) and a highest speed (measured on the module,
   PROGRESS.md); the bend values go back to the middle when the mode changes.
+- Speech data: 26 words had no stop frame and were read past their end; eight 0xFF bytes added.
+  `parse_frame_bend_5200` (modes 11-13) takes "unvoiced" from the recorded pitch: a pitch bent to
+  0 made it lose its place in the data.
+- Faster, 2026-12-23 (instructions, QEMU): Digitalker 109 to 20 us a block (32 ticks a sample as
+  run lengths), Votrax 101 to 32 (biquads; its sound differs by -30 dB at worst, Filter), NVP 75 to
+  31 (no packed struct, own noise), TMS 5200 bends 62 to 18 and Speak & Spell 32 to 21 (the noise
+  register's 20 steps from tables), Rsynth halved (filters worked out when they change).
+  `filter_math.h`: exp and cos for filter coefficients. Compared with the version before on all
+  modes: 40 bit-identical, the rest -49 dB or better, but for Votrax Filter and NVP's new noise.
 - nvp.c: a fade's filters are worked out every 16 samples, not each one (`FADE_STEP`): it took more
   time than there is.

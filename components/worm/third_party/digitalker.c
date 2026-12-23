@@ -876,34 +876,44 @@ int16_t digitalk_get_sample_sing(){
   modus=1;
   int16_t sample=0; static int pp; // straempler: was not set
 
-  for (u8 xx=0;xx<32;xx++){
+  for (int left=32;left>0;){ // straempler: runs of equal steps at once, not one by one
 
 	if(m_zero_count == 0 && m_dac_index == 128)
 	  digitalker_step();
 
 	if(m_zero_count) {
+	  const int run = m_zero_count < left ? m_zero_count : left;
 	  sample = 0;
-	  m_zero_count -= 1;
+	  m_zero_count -= run;
+	  left -= run;
 	}
 	else if(m_dac_index != 128) {
 	    short v = m_dac[m_dac_index];
 
 	    u8 val=_selx*131.0f;
 	    MAXED(val,127);
-	    if (pp>=(64.0f*logpitch[val]))
+	    const float until=(64.0f*logpitch[val]);
+	    if (pp>=until)
 	      {
 		pp=0;
 		m_dac_index++;
+		left--;
 	      }
 	    else {
+	      int run=(int)until; // the steps to the next: pp reaches until
+	      if (run<until) run++;
+	      run-=pp;
+	      if (run>left) run=left;
 	      sample=v;
-	      pp++;
+	      pp+=run;
+	      left-=run;
 	      //	      return sample;
 	    }
 	}
 	else {
 	  digitalk_newsay();
 	  sample=0;
+	  left--;
 	}
   }
 	return sample;
@@ -914,34 +924,44 @@ int16_t digitalk_get_sample(){
   modus=0;
   int16_t sample=0; static int pp; // straempler: was not set
 
-  for (u8 xx=0;xx<32;xx++){
+  for (int left=32;left>0;){ // straempler: runs of equal steps at once, not one by one
 
 	if(m_zero_count == 0 && m_dac_index == 128)
 	  digitalker_step();
 
 	if(m_zero_count) {
+	  const int run = m_zero_count < left ? m_zero_count : left;
 	  sample = 0;
-	  m_zero_count -= 1;
+	  m_zero_count -= run;
+	  left -= run;
 	}
 	else if(m_dac_index != 128) {
 	    short v = m_dac[m_dac_index];
 
 	    u8 val=_selx*131.0f;
 	    MAXED(val,127);
-	    if (pp>=(m_pitch*logpitch[val]))
+	    const float until=(m_pitch*logpitch[val]);
+	    if (pp>=until)
 	      {
 		pp=0;
 		m_dac_index++;
+		left--;
 	      }
 	    else {
+	      int run=(int)until; // the steps to the next: pp reaches until
+	      if (run<until) run++;
+	      run-=pp;
+	      if (run>left) run=left;
 	      sample=v;
-	      pp++;
+	      pp+=run;
+	      left-=run;
 	      //	      return sample;
 	    }
 	} // !=128
 	else {
 	  digitalk_newsay();
 	  sample=0;
+	  left--;
 	}
   }
 	return sample;
@@ -952,31 +972,41 @@ int16_t digitalk_get_sample_bendpitchvals(){
   modus=0; // no changes - no mode anyways
   int16_t sample=0; static int pp; // straempler: was not set
 
-  for (u8 xx=0;xx<32;xx++){
+  for (int left=32;left>0;){ // straempler: runs of equal steps at once, not one by one
 
 	if(m_zero_count == 0 && m_dac_index == 128)
 	  //	  digitalker_step();
 	  digitalker_step_bendp();
 	if(m_zero_count) {
+	  const int run = m_zero_count < left ? m_zero_count : left;
 	  sample = 0;
-	  m_zero_count -= 1;
+	  m_zero_count -= run;
+	  left -= run;
 	}
 	else if(m_dac_index != 128) {
 	    short v = m_dac[m_dac_index];
-	    if (pp>=m_pitch)
+	    const float until=m_pitch;
+	    if (pp>=until)
 	      {
 		pp=0;
 		m_dac_index++;
+		left--;
 	      }
 	    else {
+	      int run=(int)until; // the steps to the next: pp reaches until
+	      if (run<until) run++;
+	      run-=pp;
+	      if (run>left) run=left;
 	      sample=v;
-	      pp++;
+	      pp+=run;
+	      left-=run;
 	      //	      return sample;
 	    }
 	}
 	else {
 	  digitalk_newsay();
 	  sample=0;
+	  left--;
 	}
   }
 	return sample;

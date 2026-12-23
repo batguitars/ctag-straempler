@@ -24,12 +24,14 @@
 #include <config.h>
 #include <useconfig.h>
 #include <stdio.h>
+#include <string.h>
 #define __USE_ISOC99 1		/* For fpclassify() etc. */
 #include <math.h>
 #ifndef PI
 #define PI            3.1415927
 #endif
 #include "rsynth.h"
+#include "../filter_math.h"
 
 #define SYNC_CASCADE
 
@@ -121,10 +123,10 @@ set_pole_fbw(long sr, float f, float bw, resonator_ptr rp, char *name,
 	    bw = f - low;
 	}
 	arg = minus_pi_t * bw;
-	r = expf(arg);		/* Let r  =  exp(-pi bw t) */
+	r = filter_exp(arg);		/* Let r  =  exp(-pi bw t) */
 	rp->c = -(r * r);	/* Let c  =  -r**2 */
 	arg = two_pi_t * f;
-	rp->b = r * cosf(arg) * 2.0f;	/* Let b = r * 2*cos(2 pi f t) */
+	rp->b = r * filter_cos(arg) * 2.0f;	/* Let b = r * 2*cos(2 pi f t) */
 	rp->a = 1.0f - rp->b - rp->c;	/* Let a = 1.0 - b - c */
     }
     else {
@@ -208,10 +210,17 @@ DBtoLIN(float dB)
     return 0.0f;
 }
 
+// straempler: the filters are worked out when the frame's values change, not at each sample
+static float ep_done[nEparm];
+static int frame_done, cascade_done;
+static float rgl_done = -1.0f;
+
 static void
 set_cascade(rsynth_t * rsynth)
 {
     long sr = rsynth->sr;
+    if (cascade_done) return;
+    cascade_done = 1;
     /* Set coeficients of nasal resonator and zero antiresonator */
     set_pole_fbw(sr, rsynth->speaker->FNPhz, rsynth->speaker->BNhz,
 		 RES(rnpc), 1);
@@ -258,7 +267,8 @@ pitch_sync(rsynth_t * rsynth)
 	   of plosives etc. - high frequencies are much reduced
 	   but try and keep some 2nd harmonic by setting cuttoff to twice f0.
 	 */
-	set_pole_fbw(rsynth->sr, 0L, (long) (2.0f * F0Hz), RES(rgl), 1);
+	if (F0Hz != rgl_done) set_pole_fbw(rsynth->sr, 0L, (long) (2.0f * F0Hz), RES(rgl), 1);
+	rgl_done = F0Hz;
 
 
 	/* Holmes also says that when glotis is open BW of formants
@@ -313,6 +323,10 @@ static float gen_voice(rsynth_t * rsynth, float noise)
 	if (PVT(nper) >= PVT(T0)) {
 	    PVT(nper) = 0;
 	    pitch_sync(rsynth);
+	}
+	if (i < 3) {	// straempler: only the last of the four is used
+	    PVT(nper)++;
+	    continue;
 	}
 	alpha = (float) PVT(nper) / PVT(T0);
 	if (alpha <= 1.0f / 3.0f) {
@@ -455,7 +469,12 @@ rsynth_filter(rsynth_t * rsynth, float voice, float noise)
 int16_t rsynth_frame_single(rsynth_t * rsynth, float F0Hz, float *frame){
 
   rsynth->ep = frame;
-  setup_frame(rsynth);
+  if (!frame_done || memcmp(ep_done, frame, sizeof(ep_done)) != 0) {
+    memcpy(ep_done, frame, sizeof(ep_done));
+    frame_done = 1;
+    cascade_done = 0;
+    setup_frame(rsynth);
+  }
   PVT(F0Hz) = F0Hz;
 
   float noise = gen_noise(rsynth);

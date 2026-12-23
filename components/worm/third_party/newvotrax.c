@@ -594,6 +594,51 @@ void chip_updateTTS()
 #endif
 
 
+// straempler: analog_calc written out. The filters come normalized (b[0] = 1) and without the zero
+// and pole at half the sample rate that the bilinear transform puts into both halves of each; the
+// F1 filter was commented out in the WORM and the F2 noise filter passes its input: not computed.
+typedef struct { float a0, a1, a2, b1, b2, x1, x2, y1, y2; } biquad_t;
+static biquad_t q_f2, q_f3, q_f4, q_n;
+static float q_fx_a, q_fx_b, q_fx_y;
+static float amp_voice, amp_noise, amp_noise2, amp_noise3;	// of the committed volumes
+
+static void set_biquad(biquad_t *q, const float *a, const float *b)	// a, b: build_standard_filter's
+{
+	const float d = 1.0f / b[0];
+	q->a0 = a[0] * d;
+	q->a1 = (a[1] - a[0]) * d;
+	q->a2 = a[3] * d;
+	q->b1 = (b[1] - b[0]) * d;
+	q->b2 = b[3] * d;
+}
+
+static inline float run_biquad(biquad_t *q, float x)
+{
+	const float y = x * q->a0 + q->x1 * q->a1 + q->x2 * q->a2 - q->y1 * q->b1 - q->y2 * q->b2;
+	q->x2 = q->x1;
+	q->x1 = x;
+	q->y2 = q->y1;
+	q->y1 = y;
+	return y;
+}
+
+u32 analog_calc()
+{
+	// the pitch wave, its volume, the F2 filter
+	const float v = run_biquad(&q_f2, m_pitch >= (9 << 2) ? 0.0f : s_glottal_wave[m_pitch >> 2] * amp_voice);
+	// the noise, its volume, the noise shaper
+	const float n = run_biquad(&q_n, (m_pitch & 0x40) && m_cur_noise ? amp_noise : -amp_noise);
+	// both through F3; the second noise insertion; F4
+	float vn = run_biquad(&q_f3, v + n * amp_noise2);
+	vn = run_biquad(&q_f4, vn + n * amp_noise3);
+	// the final low-pass (the glottal closure before it was a factor of 1, m_cur_closure being 0 or 1)
+	q_fx_y = vn * q_fx_a - q_fx_y * q_fx_b;
+	int32_t avl=(int)(q_fx_y*16000.0f);
+	if (avl>32000) avl=32000;
+	else if (avl<-32000) avl=-32000;
+	return avl;
+}
+
 void filters_commit(bool force)
 {
   u32 capsf1[4]={ 2546, 4973, 9861, 19724 };
@@ -604,18 +649,13 @@ void filters_commit(bool force)
 	m_filt_fa = m_cur_fa >> 4;
 	m_filt_fc = m_cur_fc >> 4;
 	m_filt_va = m_cur_va >> 4;
+	amp_voice = m_filt_va * (1.0f / 15.0f);
+	amp_noise = m_filt_fa * (10000.0f / 15.0f);
+	amp_noise2 = m_filt_fc * (1.0f / 15.0f);
+	amp_noise3 = (5.0f + (15 ^ m_filt_fc)) * (1.0f / 20.0f);
 	
 	if(force || m_filt_f1 != m_cur_f1 >> 4) {
-	  //	  printf("filtercommit\n");
-		m_filt_f1 = m_cur_f1 >> 4;
-
-		build_standard_filter(m_f1_a, m_f1_b,
-							  11247,
-							  11797,
-							  949,
-							  52067,
-				      2280 + bits_to_caps(m_filt_f1, capsf1, 4),
-							  166272);
+		m_filt_f1 = m_cur_f1 >> 4;	// straempler: the pitch's; its filter is not used
 	}
 
 	if(force || m_filt_f2 != m_cur_f2 >> 3 || m_filt_f2q != m_cur_f2q >> 4) {
@@ -630,12 +670,7 @@ void filters_commit(bool force)
 				      2352+ bits_to_caps(m_filt_f2, capsf2,5),
 							  34270);
 
-		build_injection_filter(m_f2n_a, m_f2n_b,
-							   29154,
-				       829+ bits_to_caps(m_filt_f2q, capsf2q,4),
-							   38180,
-				       2352+ bits_to_caps(m_filt_f2, capsf2,5),
-							   34270);
+		set_biquad(&q_f2, m_f2v_a, m_f2v_b);
 	}
 
 	if(force || m_filt_f3 != m_cur_f3 >> 4) {
@@ -647,6 +682,7 @@ void filters_commit(bool force)
 							  18828,
 				      8480+ bits_to_caps(m_filt_f3, capsf3, 4 ),
 							  50019);
+		set_biquad(&q_f3, m_f3_a, m_f3_b);
 	}
 
 	if(force) {
@@ -668,83 +704,12 @@ void filters_commit(bool force)
 								  8450,
 								  9523,
 								  14083);
+		set_biquad(&q_f4, m_f4_a, m_f4_b);
+		q_fx_a = 1.0f / m_fx_b[0];
+		q_fx_b = m_fx_b[1] / m_fx_b[0];
+		q_n = (biquad_t){.a0 = m_fn_a[0] / m_fn_b[0], .a2 = m_fn_a[2] / m_fn_b[0],
+		                 .b1 = m_fn_b[1] / m_fn_b[0], .b2 = m_fn_b[2] / m_fn_b[0]};
 	}
-}
-
-u32 analog_calc()
-{
-	// Voice-only path.
-	// 1. Pick up the pitch wave
-
-	myfloat v = m_pitch >= (9 << 2) ? 0 : s_glottal_wave[m_pitch >> 2];
-	//int avvl=(int)(v*50000.0f);
-	//	return avvl;
-
-	// 2. Multiply by the initial amplifier.  It's linear on the die,
-	// even if it's not in the patent.
-	v = v * m_filt_va / 15.0f;
-	shift_hist(v, m_voice_1, 4);
-
-	// 3. Apply the f1 filter
-	//v = apply_filter(m_voice_1, m_voice_2, m_f1_a, m_f1_b, 4,4);
-	shift_hist(v, m_voice_2, 4);
-
-	// 4. Apply the f2 filter, voice half
-	v = apply_filter(m_voice_2, m_voice_3, m_f2v_a, m_f2v_b,4,4);
-	shift_hist(v, m_voice_3, 4);
-
-	// Noise-only path
-	// 5. Pick up the noise pitch.  Amplitude is linear.  Base
-	// intensity should be checked w.r.t the voice.
-	myfloat n = 10000.0f * ((m_pitch & 0x40 ? m_cur_noise : false) ? 1 : -1); // was 10000
-	n = n * m_filt_fa / 15.0f;
-	//	printf("n %f, ", n);
-	shift_hist(n, m_noise_1, 3);
-
-	// 6. Apply the noise shaper
-	n = apply_filter(m_noise_1, m_noise_2, m_fn_a, m_fn_b, 3,3);
-	shift_hist(n, m_noise_2, 3);
-
-	// 7. Scale with the f2 noise input
-	myfloat n2 = n * m_filt_fc / 15.0f;
-	shift_hist(n2, m_noise_3, 2);
-
-	// 8. Apply the f2 filter, noise half,
-	n2 = apply_filter(m_noise_3, m_noise_4, m_f2n_a, m_f2n_b, 2,2);
-	shift_hist(n2, m_noise_4, 2);
-
-	// Mixed path
-	// 9. Add the f2 voice and f2 noise outputs
-	//	myfloat vn = v;
-	myfloat vn = v+n2;
-	shift_hist(vn, m_vn_1, 4);
-
-	// 10. Apply the f3 filter
-	vn = apply_filter(m_vn_1, m_vn_2, m_f3_a, m_f3_b,4,4); // was removed - reverted
-	shift_hist(vn, m_vn_2, 4);
-
-	// 11. Second noise insertion
-	vn += n * (5.0f + (15^m_filt_fc))/20.0f;
-	shift_hist(vn, m_vn_3, 4);
-
-	// 12. Apply the f4 filter
-	vn = apply_filter(m_vn_3, m_vn_4, m_f4_a, m_f4_b,4,4); // was removed - reverted
- 	shift_hist(vn, m_vn_4, 4);
-
-	// 13. Apply the glottal closure amplitude, also linear
-	vn = vn * (7 ^ (m_cur_closure >> 2)) / 7.0f;
-	shift_hist(vn, m_vn_5, 2);
-
-	// 13. Apply the final fixed filter
-	vn = apply_filter(m_vn_5, m_vn_6, m_fx_a, m_fx_b,1,2); // fx_a is array of 1 fx_b is 2 but...
-	shift_hist(vn, m_vn_6, 2);  // 2 is length of array
-		//	printf("VNNNNNN::: %d\n",(int)(vn*50.0f));
-	//	return vn*50000;
-	int32_t avl=(int)(vn*16000.0f);
-	if (avl>32000) avl=32000;
-	else if (avl<-32000) avl=-32000;
-	//	printf("xx %d %f,", avl, vn);
-	return avl;
 }
 
 /*

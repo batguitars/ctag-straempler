@@ -576,7 +576,8 @@ def worm_phase(sim):
         {"mode": str(mode), "x": "50", "y": "50", "z": "50", "speed": str(speed)}, **kw))
     none = [{"amount": "0", "destination": "0"} for _ in range(8)]
     presets = [("PLAIN", voice, voice), ("BOTH", worm(4), worm(5)), ("NVP", worm(60, 100), voice),
-               ("SECOND", voice, worm(24, x="10", y="20", z="30"))]
+               ("SECOND", voice, worm(24, x="10", y="20", z="30")),
+               ("BEND", worm(11, 100, x="30", y="0", z="0"), voice)]
     with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
         json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [a, b], "modMatrixParameters": none}}
                             for n, a, b in presets]}, f)
@@ -640,6 +641,12 @@ def worm_phase(sim):
     r.do(f"{V2} fwd:1 press fwd:3 press idle {BACK} tab:preset idle press idle fwd:1 idle press idle fwd:3 idle press idle fwd:1 press idle")     # Save, over SECOND
     load(0)
     saved = load(3)[1].get("engine"), worm_of(1, ON.format(2))
+    # S&S Bend with the pitch bent to nothing, six words: it lost its place and read past its data
+    # (the simulator's sanitizers stop it there)
+    load(4)
+    r.do(f"{V1} fwd:4 press idle")
+    bent = [loudest(("fwd:20 " if z else "") + "gate:1=off wait:40 gate:1=on wait:700") for z in range(6)]
+    bent_at = worm_of(0, f"gate:1=off press idle {BACK}")
     r.finish()
     check(first.get("engine") == "WORM" and first.get("panel_macro") == "Speak&Spell",
           f"Source WORM: the voice plays it, the play screen names the mode ({first.get('engine')}, {first.get('panel_macro')!r})")
@@ -650,6 +657,8 @@ def worm_phase(sim):
     quiet = [m + 1 for m, p in enumerate(peaks) if p < 300]
     check(modes == list(range(64)) and not quiet, f"all 64 modes sound when struck (quiet: {quiet or 'none'}; modes {modes == list(range(64))}, peaks {peaks})")
     check(x == 1, f"X turned up: 1.0 ({x})")
+    check(all(bent) and bent_at.get("mode") == 11 and bent_at.get("y") == 0 and bent_at.get("z") == 1,
+          f"S&S Bend with its pitch bent to nothing keeps to its data (peaks {bent}, {bent_at})")
     check(abs((normal or 0) - 1) < 0.01 and abs((up or 0) - 2) < 0.02, f"Pitch +12: twice the speed ({normal}, {up})")
     check(nvp[0] == "WORM" and abs((nvp[1] or 0) - 2) < 0.01, f"NVP at 400 % is held to what the module can render ({nvp})")
     check(both == ["WORM", "Sampler"], f"a preset with it on both voices: the first has it ({both})")

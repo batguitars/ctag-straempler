@@ -27,6 +27,7 @@ Based on klsyn-88, found at http://linguistics.berkeley.edu/phonlab/resources/
 #endif
 #include "resources.h"
 #include "nvp_vocab.h"
+#include "filter_math.h"
 
 
 static u16 count=0;
@@ -116,7 +117,7 @@ float calculateValueAtFadePosition(float oldVal, float newVal, float curFadeRati
 
 typedef float speechPlayer_frameParam_t;
 
-typedef struct  __attribute__((packed)) values  {
+typedef struct values  { // straempler: not packed (all floats): each was read byte by byte
   //typedef struct  values  {
 	float voicePitch; //  fundermental frequency of voice (phonation) in hz
 	float vibratoPitchOffset; // pitch is offset up or down in fraction of a semitone
@@ -151,7 +152,9 @@ static float lastValueOne= 0.0f;
 static float lastValueTwo= 0.0f;
 
 float getNextNOISE(float* lastValue) {
-  *lastValue=((float)rand()/RAND_MAX)+0.75f* *lastValue;
+  static uint32_t seed=5; // straempler: rand() took a tenth of the time
+  seed=seed*1664525u+1013904223u;
+  *lastValue=(int32_t)(seed>>1)*(1.0f/2147483648.0f)+0.75f* *lastValue;
   return *lastValue;
 };
 
@@ -159,7 +162,8 @@ static float lastCyclePosOne=0.0f;
 static float lastCyclePosTwo=0.0f;
 
 float getNextFREQ(float* lastCyclePos, float frequency) {
-  float cyclePos=fmodf((frequency/sampleRRate)+*lastCyclePos,1);
+  float cyclePos=(frequency/sampleRRate)+*lastCyclePos;
+  if (cyclePos>=1.0f || cyclePos<0.0f) cyclePos=fmodf(cyclePos,1); // straempler: most samples do without
   *lastCyclePos=cyclePos;
   return cyclePos;
 };
@@ -167,7 +171,8 @@ float getNextFREQ(float* lastCyclePos, float frequency) {
 static bool glottisOpen;
 
 float getNextVOICE(const speechPlayer_frame_t* frame) {
-  float vibrato=(sinf(getNextFREQ(&lastCyclePosOne,frame->vibratoSpeed)*PITWO)*0.06f*frame->vibratoPitchOffset)+1.0f; // but we need diff instances of getNExtFREQ - DONE
+  float cycle=getNextFREQ(&lastCyclePosOne,frame->vibratoSpeed);
+  float vibrato=frame->vibratoPitchOffset==0.0f ? 1.0f : (sinf(cycle*PITWO)*0.06f*frame->vibratoPitchOffset)+1.0f; // but we need diff instances of getNExtFREQ - DONE
   float voice=getNextFREQ(&lastCyclePosTwo,frame->voicePitch*vibrato);
   float aspiration=getNextNOISE(&lastValueOne)*0.2f; // again noise instancesDONE
   float turbulence=aspiration*frame->voiceTurbulenceAmplitude;
@@ -207,9 +212,9 @@ void setParamsRES(reson *res, float frequency, float bandwidth) {
 		if(!res->setOnce||(frequency!=res->frequency)||(bandwidth!=res->bandwidth)) {
 			res->frequency=frequency;
 			res->bandwidth=bandwidth;
-			float r=expf(-M_PI/sampleRRate*bandwidth);
+			float r=filter_exp(-M_PI/sampleRRate*bandwidth);
 			res->c=-(r*r);
-			res->b=r*cosf(PITWO/sampleRRate*-frequency)*2.0f;
+			res->b=r*filter_cos(PITWO/sampleRRate*-frequency)*2.0f;
 			res->a=1.0f-res->b-res->c;
 			if(res->anti&&frequency!=0) {
 				res->a=1.0f/res->a;
@@ -220,37 +225,54 @@ void setParamsRES(reson *res, float frequency, float bandwidth) {
 		res->setOnce=true;
 };
 
-float resonateRES(reson *res, float in, float frequency, float bandwidth) {
-  setParamsRES(res,frequency,bandwidth);
+static inline float resonateRES(reson *res, float in) { // straempler: its parameters are set by setFilters
   float out=res->a*in+res->b*res->p1+res->c*res->p2;
 		res->p2=res->p1;
-		res->p1=res->anti?in:out;
+		res->p1=out; // (none is an anti-resonator: init_nvp)
 		return out;
 };
 
+// straempler: when the frame's values change (each did it at every sample)
+static void setFilters(const speechPlayer_frame_t* frame) {
+  setParamsRES(&rN0,frame->cfN0,frame->cbN0);
+  setParamsRES(&rNP,frame->cfNP,frame->cbNP);
+  setParamsRES(&r1,frame->cf1,frame->cb1);
+  setParamsRES(&r2,frame->cf2,frame->cb2);
+  setParamsRES(&r3,frame->cf3,frame->cb3);
+  setParamsRES(&r4,frame->cf4,frame->cb4);
+  setParamsRES(&r5,frame->cf5,frame->cb5);
+  setParamsRES(&r6,frame->cf6,frame->cb6);
+  setParamsRES(&rr1,frame->pf1,frame->pb1);
+  setParamsRES(&rr2,frame->pf2,frame->pb2);
+  setParamsRES(&rr3,frame->pf3,frame->pb3);
+  setParamsRES(&rr4,frame->pf4,frame->pb4);
+  setParamsRES(&rr5,frame->pf5,frame->pb5);
+  setParamsRES(&rr6,frame->pf6,frame->pb6);
+}
+
 	float getNextCASC(const speechPlayer_frame_t* frame, float input) {
 		input/=2.0f;
-		float n0Output=resonateRES(&rN0,input,frame->cfN0,frame->cbN0);
+		float n0Output=resonateRES(&rN0,input);
 		float output;
-		output=calculateValueAtFadePosition(input,resonateRES(&rNP,n0Output,frame->cfNP,frame->cbNP),frame->caNP);
-		output=resonateRES(&r6,output,frame->cf6,frame->cb6);
-		output=resonateRES(&r5,output,frame->cf5,frame->cb5);
-		output=resonateRES(&r4,output,frame->cf4,frame->cb4);
-		output=resonateRES(&r3,output,frame->cf3,frame->cb3);
-		output=resonateRES(&r2,output,frame->cf2,frame->cb2);
-		output=resonateRES(&r1,output,frame->cf1,frame->cb1);
+		output=calculateValueAtFadePosition(input,resonateRES(&rNP,n0Output),frame->caNP);
+		output=resonateRES(&r6,output);
+		output=resonateRES(&r5,output);
+		output=resonateRES(&r4,output);
+		output=resonateRES(&r3,output);
+		output=resonateRES(&r2,output);
+		output=resonateRES(&r1,output);
 		return output;
 	};
 
 	float getNextPARALLEL(const speechPlayer_frame_t* frame, float input) {
 		input/=2.0f;
 		float output=0.0f;
-		output+=(resonateRES(&rr1,input,frame->pf1,frame->pb1)-input)*frame->pa1;
-		output+=(resonateRES(&rr2,input,frame->pf2,frame->pb2)-input)*frame->pa2;
-		output+=(resonateRES(&rr3,input,frame->pf3,frame->pb3)-input)*frame->pa3;
-		output+=(resonateRES(&rr4,input,frame->pf4,frame->pb4)-input)*frame->pa4;
-		output+=(resonateRES(&rr5,input,frame->pf5,frame->pb5)-input)*frame->pa5;
-		output+=(resonateRES(&rr6,input,frame->pf6,frame->pb6)-input)*frame->pa6;
+		output+=(resonateRES(&rr1,input)-input)*frame->pa1;
+		output+=(resonateRES(&rr2,input)-input)*frame->pa2;
+		output+=(resonateRES(&rr3,input)-input)*frame->pa3;
+		output+=(resonateRES(&rr4,input)-input)*frame->pa4;
+		output+=(resonateRES(&rr5,input)-input)*frame->pa5;
+		output+=(resonateRES(&rr6,input)-input)*frame->pa6;
 		return calculateValueAtFadePosition(output,input,frame->parallelBypass);
 };
 
@@ -279,6 +301,7 @@ void init_nvp(void){
   INITRES(&rr4,0);
   INITRES(&rr5,0);
   INITRES(&rr6,0);
+  setFilters(&tempframe);
 
   //change_nvpparams(const speechPlayer_frame_t* frame, float glotty,float prefgain,float vpoffset,float vspeed,float vpitch,float outgain,float envpitch, float voiceamp, float turby);
 
@@ -482,7 +505,7 @@ int16_t nvp_get_sample(){
     float curFadeRatio=(float)count/(this_interpol);
     for(j=0;j<speechPlayer_frame_numParams;++j) {
       ((float*)&tempframe)[j]=calculateValueAtFadePosition(((float*)&oldframer)[j],((float*)&framer)[j],curFadeRatio); 
-    }
+    } setFilters(&tempframe);
     }
 
   //  &tempframe=&framer;
@@ -527,7 +550,7 @@ int16_t nvp_get_sample_vocab(){
   //    float curFadeRatio=(float)count/(this_frame_length);
       for(j=0;j<speechPlayer_frame_numParams;++j) {
 	((float*)&tempframe)[j]=calculateValueAtFadePosition(((float*)&oldframer)[j],((float*)&framer)[j],curFadeRatio);
-    }
+    } setFilters(&tempframe);
     }
    
 
@@ -564,7 +587,7 @@ int16_t nvp_get_sample_vocab_sing(){
     float curFadeRatio=(float)count/(this_interpol);
     for(j=0;j<speechPlayer_frame_numParams;++j) {
       ((float*)&tempframe)[j]=calculateValueAtFadePosition(((float*)&oldframer)[j],((float*)&framer)[j],curFadeRatio); 
-    }
+    } setFilters(&tempframe);
     }
     int16_t vale=1024.0f*(1.0f-_selx);
       tempframe.voicePitch=256.0f*logspeed[vale]; 
