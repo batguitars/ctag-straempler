@@ -11,16 +11,16 @@ section.
 | `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
 | `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
 | `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
-| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | up to `b6df588` (`master` was fast-forwarded to it there); all since then is local only |
+| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | yes; `master` fast-forwarded to it at `284026d` (2026-12-23) |
 | `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
 | `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), step 1 of the plan below; worktree `~/ctag-straempler-worm` | no |
 | `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `synth-engines`, see Now | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
-| `master` | **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
+| `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
 ## Now (2026-12-22, late evening)
 
-- **`synth-engines` has everything (local, not pushed):** the MP3 fixes, the slot saving fix,
+- **`synth-engines` has everything:** the MP3 fixes, the slot saving fix,
   Settings > Long Press (0.25 to 1 s), the CI in groups with the four missing checks, and from
   `game-extras` (01cb76f) the saucer and best score and four sampler fixes. Merged on `mp3-work`
   (cb6586b). **Full CI (ci21): 696 ok, no failures, all 45 phases, 25 minutes**; ctest 6 of 6;
@@ -32,7 +32,12 @@ section.
   Internal RAM 36.9 KB free; at the least 9.9 KB, while decoding with three web requests at once.
   To do: the user listens to the sampler fixes.
 - A check script seemed to hang the module: it had read the IP address before WiFi was up.
-- **Pushing, when the user asks:** the display library's submodule first, then `synth-engines`.
+- **Pushed (2026-12-22, 23:27, the user's request):** the display library (3ee85a7), then
+  `synth-engines` (2c4b9b4). GitHub: the simulator's tests passed (697 ok), the QEMU boot test
+  failed: QEMU does not know `recip0.s` (distortion.c). The QEMU build divides now, nothing changes
+  on the module. Both passed for 284026d (sim, qemu), and **`master` was fast-forwarded to it
+  on 2026-12-23, 00:30**; GitHub builds a draft release from it (not published).
+  Before a push: also run `qemu_boot_test.py` here (a minute; the full CI does not include it).
 
 ## On the module
 
@@ -1718,6 +1723,15 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **Crackles on the module (2026-12-22, 23:45): the Attack setting, no fault (the user).** Voice 1:
+  String Machine, Warm at Drive 288, Attack very short; gone with a longer Attack. The envelope
+  comes before the distortion, so a 1 ms attack at a high Drive is a much sharper edge. The load
+  was fine: 33 s of playing, no late or over-budget block, no underrun; output at half level.
+  Seen in the code meanwhile, not heard and not tested, nothing changed:
+  - The delay and reverb sends do not get a retrigger's fade (`process_next_audio_block`: `ds`,
+    `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
+  - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
 
 ### Code review of 2026-12-22: problems 1 to 8 (branch `review-fixes`)
 

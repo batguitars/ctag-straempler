@@ -1,4 +1,5 @@
 // The distortion types. All take the voice's signal (+-1 is full scale) times the drive.
+#include "sdkconfig.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -36,7 +37,7 @@ IRAM_ATTR float dist_gain(float step)
 // Elsewhere (the simulator) the division.
 static inline __attribute__((always_inline)) float recip(float d)
 {
-#if defined(__XTENSA__) && XCHAL_HAVE_FP_RECIP
+#if defined(__XTENSA__) && XCHAL_HAVE_FP_RECIP && !CONFIG_STRAEMPLER_QEMU    // (QEMU does not know it)
     float r;
     __asm__("recip0.s %0, %1" : "=f"(r) : "f"(d));
     const float e = 1.0f - d * r;
