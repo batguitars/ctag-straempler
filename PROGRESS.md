@@ -23,6 +23,12 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
+- **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed, **not on the
+  module: ask first**). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
+  the check (it counted 50 ms windows partly filled as full ones; the notes were 125.1 ms, as before the merge). It now adds up
+  the windows' squared RMS: passed twice. IRAM: 2085 bytes free. An existing build folder needs `CONFIG_FATFS_FS_LOCK=10` in its sdkconfig.
+  After the flash, to look at: `heap` (about 10 KB more by calculation) and `tasks` after a web search, an upload and some
+  minutes on the Play screen (httpd 8 KB, playview 3.5 KB).
 - **`synth-engines`** (local, not pushed): the merge below, moved up at the user's yes, and since then the
   clock's correction and its jack in the CV Matrix (c5585b3). The full CI ran on c91e793, since then ctest
   and phases 24, 25, 35 and 51. `worm-voice` can be fast-forwarded to it. Before a push: the full CI and the QEMU boot test.
@@ -1948,7 +1954,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     in the same place Compost replays 10 ms of the last 0.7 s, and that can be a pause between words. The
     WORM's code alone (unchanged since c9cc90d), struck at varying times: 64 quiet 349 times of 3000; 63 1 of 300 with a
     memory in use, 0 of 3000 with a new one. The check now strikes
-    Compost again when it is quiet (not run yet: it waits for the other session's CI).
+    Compost again when it is quiet (passed in the full CI on c15ae58).
 - **LFOs (the user, 2026-12-23): on the module with two since 21:32 (c9cc90d; the user: "all works well"), with
   four since 22:38 (fb3a397).** Play > LFOs (`LFOS` in `lfo.h`), as
   sources of the CV Matrix after the 8 CVs (`MTX_SOURCES`); Shape, bipolar or unipolar, Hz or a

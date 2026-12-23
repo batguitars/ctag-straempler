@@ -642,6 +642,11 @@ def worm_phase(sim):
     peaks, modes = [], []
     for m in range(64):
         peaks.append(loudest(("fwd:1 " if m else "") + "gate:1=off wait:40 gate:1=on"))
+        # Compost replays 10 ms of what was spoken, which can be a pause between words: struck again
+        # (Frzn: a strike lets it listen, the next one holds that)
+        for _ in range(8 if m >= 62 else 0):
+            if peaks[-1] >= 300: break
+            peaks[-1] = loudest("gate:1=off wait:40 gate:1=on")
         modes.append(worm_of(0, "").get("mode"))
     r.do(f"gate:1=off press idle fwd:1 press fwd:100 press idle {BACK}")
     x = worm_of(0, ON.format(1)).get("x")
@@ -1388,8 +1393,9 @@ def lfo_trigger_phase(sim):
     def notes_of(ms):
         """voice 1's notes with nothing at its trigger input, and the part of the time it sounds"""
         res = r.do(f"rec:{ms} audio")
-        w = [x[1] / full[0] > 0.3 for x in (res.audio[-1][2] if res and res.audio else [])]
-        return sum(b and not a for a, b in zip(w, w[1:])), round(sum(w) / max(len(w), 1), 2)
+        level = [x[1] / full[0] for x in (res.audio[-1][2] if res and res.audio else [])]
+        w = [x > 0.3 for x in level]        # (RMS of 50 ms: its square is the part of them that sounds)
+        return sum(b and not a for a, b in zip(w, w[1:])), round(sum(x * x for x in level) / max(len(level), 1), 2)
     load(1)
     trig = notes_of(4000)
     load(2)
