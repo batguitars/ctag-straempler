@@ -23,9 +23,9 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
-- **`synth-engines` = `worm-voice`** (215125c and these notes; local, not pushed): the merge below, with
-  the clock's correction; moved up at the user's yes. Its full CI ran on c91e793; since then only the clock's
-  measuring changed (ctest, phases 35 and 51). Before a push: the full CI and the QEMU boot test.
+- **`synth-engines`** (local, not pushed): the merge below, moved up at the user's yes, and since then the
+  clock's correction and its jack in the CV Matrix (c5585b3). The full CI ran on c91e793, since then ctest
+  and phases 24, 25, 35 and 51. `worm-voice` can be fast-forwarded to it. Before a push: the full CI and the QEMU boot test.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
@@ -66,7 +66,8 @@ section.
   **Tried on the module by the user (2026-12-23):** a clock registers at each of CV 3 to 8, but read 0.1 to 0.4
   BPM off: the first value was kept until another was 0.3 % away. Corrected, as above; on the module
   since about 18:50 (215125c), to be compared with the clock again.
-  **The clock's jack is in the CV Matrix now (the user's request, 2026-12-23; not on the module yet):**
+  **The clock's jack is in the CV Matrix now (the user's request, 2026-12-23; on the module since
+  19:04, c5585b3, not tried by the user yet):**
   destination Tempo Clock (group Tempo, `MTX_CLOCK`, the last number), without an amount; so it is in the
   preset. The Tempo page only shows it. `clock_cv` in CONFIG.JSN is gone, `clock_pulses` stays. ctest,
   CI phases 24, 25 and 51 ok; IRAM 3101 free.
