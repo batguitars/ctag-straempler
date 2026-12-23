@@ -383,7 +383,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rec, "then_slot", rc->then_slot);
     }
 
-    {   /* Effects > Tempo, and the Delay's Time by it */
+    {   /* Play > Tempo, and the Delay's Time by it */
         const effect_data_t *fx = menuEffectSettings();
         int clock;
         const float bpm = audioTempo(&clock);

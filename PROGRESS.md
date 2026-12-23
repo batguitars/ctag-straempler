@@ -23,9 +23,9 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
-- **`synth-engines` = `worm-voice`** (215125c and these notes; local, not pushed): the merge below, with
-  the clock's correction; moved up at the user's yes. Its full CI ran on c91e793; since then only the clock's
-  measuring changed (ctest, phases 35 and 51). Before a push: the full CI and the QEMU boot test.
+- **`synth-engines`** (local, not pushed): the merge below, moved up at the user's yes, and since then the
+  clock's correction and its jack in the CV Matrix (c5585b3). The full CI ran on c91e793, since then ctest
+  and phases 24, 25, 35 and 51. `worm-voice` can be fast-forwarded to it. Before a push: the full CI and the QEMU boot test.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
@@ -65,8 +65,8 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
-- **Tempo (2026-12-23, the user's request; not on a module yet):** Play > Effects >
-  Tempo: BPM (20 to 300), Tap, the clock (CV 3 to 8), Pulses a Beat (1, 2, 4, 24). Delay > Note: Off
+- **Tempo (2026-12-23, the user's request; on the module):** Play > Tempo
+  (first under Effects; moved at the user's request, it is no effect): BPM (20 to 300), Tap, the clock (CV 3 to 8), Pulses a Beat (1, 2, 4, 24). Delay > Note: Off
   (Time in ms) or 1/32 to 1/2 with dotted and triplets; too long for the delay's 1.5 s: halved. BPM and
   Note are in the preset (`tempo_bpm`, `delay_note`; older presets: 120, Off), Pulses a Beat in CONFIG.JSN
   (`clock_pulses`). `tempo.c`: the clock is looked at once a block, its tempo known after three
@@ -80,10 +80,12 @@ section.
   **Tried on the module by the user (2026-12-23):** a clock registers at each of CV 3 to 8, but read 0.1 to 0.4
   BPM off: the first value was kept until another was 0.3 % away. Corrected, as above; on the module
   since about 18:50 (215125c), to be compared with the clock again.
-  **The clock's jack is in the CV Matrix now (the user's request, 2026-12-23; not on the module yet):**
+  **The clock's jack is in the CV Matrix now (the user's request, 2026-12-23; on the module since
+  19:04, c5585b3; the user: "it works well"):**
   destination Tempo Clock (group Tempo, `MTX_CLOCK`, the last number), without an amount; so it is in the
   preset. The Tempo page only shows it. `clock_cv` in CONFIG.JSN is gone, `clock_pulses` stays. ctest,
-  CI phases 24, 25 and 51 ok; IRAM 3101 free.
+  CI phases 24, 25 and 51 ok; IRAM 3101 free. The page's own row under Play (after Effects) is not on the
+  module yet; CI phases 22, 24 to 27, 31 and 51 ok.
 - **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
   names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
   once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels
@@ -1881,6 +1883,12 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+
+- **HIGH PRIORITY to do (the user, 2026-12-23): an LFO.** Not designed yet. To decide with the user: how
+  many, the shapes, free in Hz or in note values of the tempo (Play > Tempo, so a clock at a jack drives it
+  too), a restart by a voice's trigger. Its place would be the CV Matrix, as sources beside CV 1 to 8
+  (`matrix_row_t` has one row for each CV now, and presets store eight rows). New destinations at the end,
+  after `MTX_CLOCK`. Measure the audio task's time and the IRAM (3.1 KB free).
 
 - **Crackles on the module (2026-12-22, 23:45): the Attack setting, no fault (the user).** Voice 1:
   String Machine, Warm at Drive 288, Attack very short; gone with a longer Attack. The envelope

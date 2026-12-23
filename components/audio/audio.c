@@ -458,7 +458,7 @@ IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 
 void audioCVSwap67(bool on) { cv_swap67 = on; }
 
-// ---- the tempo (Effects > Tempo): the menu's, or a clock's at a CV jack
+// ---- the tempo (Play > Tempo): the menu's, or a clock's at a CV jack
 static volatile uint8_t clock_cv, clock_pulses = 4;     // the CV Matrix's row for it (0: none), and a beat's pulses
 static clock_in_t clock_in;             // the audio task's
 static volatile float tempo_now = TEMPO_DEFAULT;

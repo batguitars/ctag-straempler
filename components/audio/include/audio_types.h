@@ -97,7 +97,7 @@ typedef enum{
     MTX_V1_WORM_Y,
     MTX_V1_WORM_Z,
     MTX_V1_WORM_SPEED,
-    MTX_CLOCK,              // the tempo's clock (Effects > Tempo): the CV as it is, without the amount
+    MTX_CLOCK,              // the tempo's clock (Play > Tempo): the CV as it is, without the amount
     MTX_COUNT
 } matrix_param_t;
 
@@ -312,7 +312,7 @@ typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
     reverb_data_t reverb;
-    uint16_t tempo_bpm;     // Effects > Tempo; a clock at a CV jack goes before it
+    uint16_t tempo_bpm;     // Play > Tempo; a clock at a CV jack goes before it
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)

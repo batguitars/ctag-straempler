@@ -182,7 +182,7 @@ void storeSwapCV67(cJSON *settings, bool on){
         cJSON_AddItemToObject(settings, "swap_cv67", v);
 }
 
-// Effects > Tempo > Pulses a Beat: settings.clock_pulses in CONFIG.JSN (the clock's jack is in the CV Matrix)
+// Play > Tempo > Pulses a Beat: settings.clock_pulses in CONFIG.JSN (the clock's jack is in the CV Matrix)
 void initClock(int *pulses){
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     const cJSON *p = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "clock_pulses");
