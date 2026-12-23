@@ -1,6 +1,7 @@
 #include "menu_config.h"
 #include "display.h"
 #include "ui_events.h"
+#include "cv_cal.h"
 #include "string.h"
 #include "fileio.h"
 #include "esp_log.h"
@@ -162,6 +163,23 @@ void storeLongPress(cJSON *settings, int idx){
     cJSON *ms = cJSON_CreateNumber(long_press_times[idx]);
     if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "long_press", ms))
         cJSON_AddItemToObject(settings, "long_press", ms);
+}
+
+// Settings > Swap CV 6/7, for Antumbra's version of the module (settings.swap_cv67 in
+// CONFIG.JSN, off when missing)
+bool initSwapCV67(void){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    bool on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "swap_cv67"));
+    cJSON_Delete(root);
+    audioCVSwap67(on);
+    return on;
+}
+
+void storeSwapCV67(cJSON *settings, bool on){
+    if(settings == NULL) return;
+    cJSON *v = cJSON_CreateBool(on);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "swap_cv67", v))
+        cJSON_AddItemToObject(settings, "swap_cv67", v);
 }
 
 // Settings > Preview (settings.preview in CONFIG.JSN, off when missing)

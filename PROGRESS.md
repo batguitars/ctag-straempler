@@ -18,26 +18,33 @@ section.
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
-## Now (2026-12-22, late evening)
+## Now (2026-12-23, 00:50)
 
-- **`synth-engines` has everything:** the MP3 fixes, the slot saving fix,
-  Settings > Long Press (0.25 to 1 s), the CI in groups with the four missing checks, and from
-  `game-extras` (01cb76f) the saucer and best score and four sampler fixes. Merged on `mp3-work`
-  (cb6586b). **Full CI (ci21): 696 ok, no failures, all 45 phases, 25 minutes**; ctest 6 of 6;
-  after it only the 0.25 s step (9cf777c; phase 21 again: 19 ok).
-- **On the module since 23:14:** 9cf777c, test build 0x1b4530, IRAM about 5.3 KB free. Checked:
-  preset 8, both slots, WiFi and the web page; a normal, tagged and damaged MP3 decode in 1.5 s
-  each, a file without sound is reported as failed; 12 of 12 slot changes stored while two
-  others kept asking; Long Press at 0.4 and 0.25 s. No late or over-budget audio blocks.
-  Internal RAM 36.9 KB free; at the least 9.9 KB, while decoding with three web requests at once.
-  To do: the user listens to the sampler fixes.
-- A check script seemed to hang the module: it had read the IP address before WiFi was up.
-- **Pushed (2026-12-22, 23:27, the user's request):** the display library (3ee85a7), then
-  `synth-engines` (2c4b9b4). GitHub: the simulator's tests passed (697 ok), the QEMU boot test
-  failed: QEMU does not know `recip0.s` (distortion.c). The QEMU build divides now, nothing changes
-  on the module. Both passed for 284026d (sim, qemu), and **`master` was fast-forwarded to it
-  on 2026-12-23, 00:30**; GitHub builds a draft release from it (not published).
-  Before a push: also run `qemu_boot_test.py` here (a minute; the full CI does not include it).
+- **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
+  00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
+  module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
+- **`synth-engines`:** 284026d plus notes only (not pushed yet). In it since `b6df588`: see the
+  release's notes. Last full CI: here ci21, 696 ok (cb6586b); on GitHub 697 ok (284026d), 25 minutes.
+- **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
+  partition table. The user decided to keep all 64 modes, also in public builds; the other session
+  reminds them of the licences (one part is GPL version 2 only) once before a push or release.
+- **On the module:** the `worm-voice` build (a2c02e1's notes: checked and heard). Before it, from
+  2026-12-22, 23:14: 9cf777c, checked: MP3s, 12 of 12 slot changes, Long Press; the user heard no
+  ticks in the sampler. Internal RAM at the least 9.9 KB free (a decode with three web requests).
+- **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
+  minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
+  know `recip0.s` (distortion.c; that build divides now).
+- **Settings > Swap CV 6/7 (2026-12-23, the user's request; not on a module yet):** for the Antumbra
+  version, whose CV 6 and 7 come out the other way round. `ulp_isr` (spi_per.c) already crosses the
+  two for the CTAG board's layout; the setting undoes that, in the audio task (`audioCVSwap67`), so
+  for the matrix, its bars and all modulation. Off by default; `settings.swap_cv67` in CONFIG.JSN.
+  CI phase 18. To do: somebody with an Antumbra module tries it.
+- **Next, nothing decided:** the two notes on clicks (Open issues: the sends without a retrigger's
+  fade, the Delay's Time); Start Play renders at C4; a smoother live dot on the filter's graph.
+
+- **`worm-voice` has Swap CV 6/7 too** (ca5fc22 merged, 2026-12-23). Full CI on the merge (full4): 723
+  ok, 1 failed: phase 5a's list of the settings that leaving Settings may store lacked `swap_cv67`.
+  Added; 5a passes. Test firmware 0x2b8140. Not on the module.
 
 ## worm-voice: review and optimisations (2026-12-23, module disconnected: **not on the module yet**)
 
@@ -78,6 +85,8 @@ QEMU counting instructions, the same figure each time; the module takes 2 to 2.5
 
 ## On the module
 
+(What is on it now: see Now.)
+
 **2026-12-22, about 21:40: the merged test build `e36788b`** (0x1b2570, IRAM about 5 KB free):
 `synth-engines` (1495acc), the game, the click and button timing and the review's fixes. Full CI
 before it, in 7 groups, two at a time (27 minutes): 643 ok, no failures; ctest 5 of 5. On the
@@ -86,7 +95,7 @@ a second (3.7 ms each), in and out, the preset unchanged; the voices sound after
 19 over-budget audio blocks, none more in 20 s of a sequencer playing; no card read errors;
 internal RAM 37.9 KB free (21.3 KB at the least).
 
-**State at the end of the session (2026-12-21, late):**
+**State at the end of the session of 2026-12-21, late (history):**
 - **On the module:** the test build with the distortion fixes (0x1ae480): Warm's even-part
   high-pass, the reset on a retrigger and the crossfade on switching. The user confirmed
   the pops are gone (while playing, and when switching type or Keep Level). Preset 8;

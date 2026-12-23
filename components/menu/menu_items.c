@@ -98,5 +98,5 @@ const int n_more_menus = sizeof(more_menus) / sizeof(more_menus[0]);
 const char* slot_menus[] = {"Freesound", "User"};
 const int n_slot_menus = sizeof(slot_menus) / sizeof(slot_menus[0]);
 
-const char* settings_menus[] = {"SSID", "Password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview"};
+const char* settings_menus[] = {"SSID", "Password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview", "Swap CV 6/7"};
 const int n_settings_menus = sizeof(settings_menus) / sizeof(settings_menus[0]);

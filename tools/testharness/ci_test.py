@@ -1184,7 +1184,7 @@ def main():
     want = json.loads(json.dumps(before))
     want["settings"]["apikey"] = FAKE.key
     for c in (want, after):                     # leaving Settings also stores these
-        for k in ("timezone", "screensaver", "long_press", "preview"):
+        for k in ("timezone", "screensaver", "long_press", "preview", "swap_cv67"):
             c["settings"].pop(k, None)
     check(after == want, "and is in CONFIG.JSN, the rest unchanged")
     # a slot's file browser holds it too, and writes it when a sound is chosen
@@ -2126,6 +2126,46 @@ def main():
     check(code_fw == 200 and found_fw and lv[0] > 0 and lv[1] > 2 * lv[0],
           f"CV 3 on V2 Flt Width changes voice 2's filtered level ({lv[0]} -> {lv[1]}; it followed V1 Flt Width "
           f"before, so stayed the same)")
+
+    # Settings > Swap CV 6/7 (Antumbra's version): off, CV 6 sets voice 1's volume; on, CV 7
+    # does, at once and after a restart
+    r = Run(sim, img, "18-swap-cv")
+    r.do("wait:2500 idle")
+    choose_for_slot(r, 1, "user", "fw_tone")
+
+    def volume_from():
+        """which of the two inputs opens voice 1's volume, routed from CV 6"""
+        lv = []
+        for c in ("cv:6=4095 cv:7=0", "cv:6=0 cv:7=4095"):
+            res = r.do(f"tab:main {c} gate:1=on wait:400 rec:300 audio gate:1=off wait:200")
+            rows = res.audio[0][2] if res and res.audio else []
+            lv.append(sorted(x[1] for x in rows)[len(rows) // 2] if rows else 0)
+        return "CV 6" if lv[0] > 4 * lv[1] else "CV 7" if lv[1] > 4 * lv[0] else str(lv)
+
+    def turn_swap():
+        res = r.do("tab:more idle state")
+        for _ in range(6):
+            res = r.do("press idle state")
+            if res and res.states and res.states[-1].get("menu_name") == "settings":
+                break
+            r.do("long idle fwd:1")
+        r.do("fwd:7 press fwd:1 press long idle long idle")
+    matrix_set(r, 6, "Voice 1", "V1 Volume", 100)
+    swapped = [volume_from()]
+    turn_swap()
+    swapped.append(volume_from())
+    r.finish()
+    r = Run(sim, img, "18-swap-cv-2")
+    r.do("wait:2500 idle")
+    matrix_set(r, 6, "Voice 1", "V1 Volume", 100)
+    swapped.append(volume_from())
+    turn_swap()
+    swapped.append(volume_from())
+    r.do("cv:6=off cv:7=off")
+    r.finish()
+    stored = json.load(open(find(export(sim, img, "card-18"), "CONFIG.JSN")))["settings"].get("swap_cv67")
+    check(swapped == ["CV 6", "CV 7", "CV 7", "CV 6"] and stored is False,
+          f"Settings > Swap CV 6/7: off, on, on after a restart, off again ({swapped}, stored {stored})")
 
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
     r = Run(sim, img, "19-macro-osc")

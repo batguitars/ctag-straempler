@@ -24,6 +24,8 @@ void applyLongPress(int idx);          // used from the next press on
 int initLongPress(void);               // loads it from CONFIG.JSN and applies it
 void storeLongPress(cJSON *settings, int idx);
 int longPressMs(void);                 // held this long, the encoder's press is a long one
+bool initSwapCV67(void);               // Swap CV 6/7: loads it from CONFIG.JSN and applies it
+void storeSwapCV67(cJSON *settings, bool on);
 bool initPreview(void);
 void storePreview(cJSON *settings, bool on);
 

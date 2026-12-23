@@ -102,6 +102,7 @@ typedef enum{
     SID_TIMEZONE,
     SID_SCREENSAVER,
     SID_LONG_PRESS,
+    SID_SWAP_CV67,
     SID_SOURCE,             // Voice > Source: its rows in order (the Macro Osc's)
     SID_MO_MODEL,
     SID_MO_HARMONICS,
