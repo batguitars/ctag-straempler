@@ -9,6 +9,8 @@ int playViewReady(int vid);                 // the voice's waveform is there to 
 #define PLAYVIEW_NAME_SZ 64
 // the voice's sound for the screen: a file's name, a Freesound sound's title ("" not known yet)
 void playViewName(int vid, char *name, size_t size);
+// the same for the file the voice has now (just chosen; may read the card)
+void playViewNameNow(int vid, char *name, size_t size);
 // UI task only (they draw):
 void playViewDraw(int vid);                 // the voice's panel, waveform and playhead
 void playViewPlayhead(int vid, int pos);    // the playhead to pos (0-300; -1: where it was)

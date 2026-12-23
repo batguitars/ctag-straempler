@@ -462,7 +462,7 @@ def game_mute_phase(sim):
     r.do("wait:2500 idle")
     # both voices on the Macro Osc (voice 1 in Latch), Reverb on; the voices alone, then External In too
     r.do("tab:play idle press idle fwd:7 press fwd:1 press fwd:1 press idle press fwd:1 press idle")
-    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle")
+    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle")
     r.do("tab:play idle fwd:2 press idle fwd:2 press idle press fwd:1 press idle")
     r.do("tab:main gate:1=on wait:100 gate:1=off gate:2=on wait:300 rec:300 audio state")
     r.do("gate:2=off tab:play idle fwd:2 press idle fwd:1 press idle press fwd:1 press idle")
@@ -905,6 +905,73 @@ def refused_save_phase(sim):
     check(got == ["settings", "settings", "more"] and r.logged("CONFIG.JSN NOT updated"), f"Settings left: they are not saved, said before More ({got})")
     got = [last("mv:/CONFIG.JSN.NEW=/BLOCK press idle").get("menu_name"), last("long idle").get("menu_name")]
     check(got == ["settings", "more"] and r.logged("CONFIG.JSN written"), f"and with room again: saved ({got})")
+    r.finish()
+
+
+def voice_sound_phase(sim):
+    """a voice's sound chosen on its own page (its own card)"""
+    print("== 50: Voice > Sound: the lists opened from the voice's page and back to it")
+    d, img = os.path.join(OUT, "card-50"), os.path.join(OUT, "50.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="ONE", bank="DEFAULT")
+    for i in (0, 1):
+        cfg["slots"][i].update(name="AAA", file="/USR/AAA.RAW")
+    json.dump(cfg, open(path, "w"))
+    os.makedirs(os.path.join(d, "BANKS"), exist_ok=True)
+    os.makedirs(os.path.join(d, "USR"), exist_ok=True)
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_decay": "10", "adsr_sustain": "100", "adsr_release": "5", "play_state_loop_end": "800"}
+    bank = [{"presetName": "ONE", "paramData": {"voiceParameters": [voice, voice]}}]
+    json.dump({"bank": bank}, open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w"))
+    for n, hz in (("AAA", 441), ("BBB", 1764)):
+        open(os.path.join(d, "USR", n + ".RAW"), "wb").write(tone_raw(hz, 2))
+        json.dump({"id": n}, open(os.path.join(d, "USR", n + ".JSN"), "w"))
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "50-voice-sound", no_wifi=True)
+
+    def at(cmd):
+        """the page, the list's entry, the slots' sounds, after cmd"""
+        st = ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+        return st.get("menu_name"), (st.get("browser") or {}).get("name"), [x.get("name") for x in st.get("slots", [])], st
+
+    def note(v):
+        res = r.do(f"rec:400 gate:{v}=350 audio wait:150")
+        w = sorted(x[4] for x in (res.audio[-1][2] if res and res.audio else [])[1:7])
+        return w[len(w) // 2] if w else 0
+    r.do("wait:1500 idle")
+    was = note(1)
+    kind, first, chosen = (at("tab:play idle press idle fwd:8 press idle"), at("press wait:500"), at("fwd:1 press wait:500"))
+    now = note(1)
+    check(kind[0] == "slot_typeselect" and first[:2] == ("slot_user", "AAA"),
+          f"Voice 1 > Sound: Freesound or My sounds, then the list on its sound ({kind[0]}, {first[:2]})")
+    check(chosen[0] == "voice" and chosen[2] == ["BBB", "AAA"] and abs(was - 441) < 40 and abs(now - 1764) < 110,
+          f"one chosen: back on the voice's page, and played at once ({chosen[0]}, {chosen[2]}, {was} -> {now} Hz)")
+    left = [at("press idle")[0], at("long idle")[0], at("press idle")[0], at("press wait:500")[0]]
+    gone = at("bwd:1 long idle")
+    check(left == ["slot_typeselect", "voice", "slot_typeselect", "slot_user"] and gone[0] == "voice" and gone[2] == ["BBB", "AAA"],
+          f"left by a long press: the page again, the sound as it was ({left}, {gone[0]}, {gone[2]})")
+
+    # voice 2 on the Macro Osc: a sound chosen on its page is heard
+    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle long idle")
+    osc = at("")[3].get("voices", [{}, {}])[1].get("engine")
+    st = at("bwd:1 press idle press wait:500 fwd:1 press wait:500")
+    eng = st[3].get("voices", [{}, {}])[1].get("engine")
+    hz = note(2)
+    check(osc == "Macro Osc" and eng == "Sampler" and st[0] == "voice" and st[2] == ["BBB", "BBB"] and abs(hz - 1764) < 110,
+          f"a Macro Osc voice plays the sound chosen on its page ({osc} -> {eng}, {st[2]}, {hz} Hz)")
+
+    # a Freesound sound, decoded first; then Sound opens on Freesound
+    lst = at("tab:play idle press idle fwd:8 press idle bwd:1 press wait:800")
+    r.do("press wait:300")
+    back = wait_menu(r, "voice", 30)
+    st = at("wait:300")
+    again = at("press idle press wait:800")
+    check(lst[0] == "slot_filebrowser" and back and st[2][0] == lst[1] and again[:2] == ("slot_filebrowser", lst[1]),
+          f"a Freesound sound, decoded, then the voice's page; Sound opens on it again ({lst[:2]}, {st[2]}, {again[:2]})")
+    tab = [at("long idle tab:slot idle press idle")[0], at("long idle")[0]]
+    check(tab == ["slot_typeselect", "slot"], f"from the Sound tab the lists go back to the Sound page ({tab})")
     r.finish()
 
 
@@ -2222,7 +2289,7 @@ def main():
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
     # voice 2: Filter Active on, Band-pass, Width 0.1 octave (around 1 kHz: the 2 kHz tone is
     # cut); CV 3: V2 Flt Width, 100 %
-    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle fwd:1 press fwd:2 press idle "
+    r.do("tab:play idle fwd:1 press idle fwd:10 press idle press fwd:1 press idle fwd:1 press fwd:2 press idle "
          "fwd:3 press bwd:9 press idle long idle long idle long idle")
     matrix_set(r, 3, "Voice 2", "V2 Flt Width", 100)
     r.do("gate:2=on wait:500")
@@ -2285,7 +2352,7 @@ def main():
     # each menu visit releases the gate first: a sounding Macro Osc voice redraws its live
     # waveform on the play screen, so "idle" (the screen still for 300 ms) waits till it stops
     REL = "gate:1=off"
-    MO = REL + " tab:play idle press idle fwd:8 press idle"   # Voice 1 > Source
+    MO = REL + " tab:play idle press idle fwd:9 press idle"   # Voice 1 > Source
     BACK = "long idle long idle long idle"
     VOCT = REL + " tab:play idle press idle fwd:3 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
     PCV_OFF = REL + " tab:play idle press idle fwd:3 press bwd:2 press idle " + BACK
@@ -2442,7 +2509,7 @@ def main():
     load_now(r, f"{PRESET} press idle press idle")
     loaded = macro(0, f"tab:main cv:3={at(3)} {ON.format(1)}")[0].get("model")
     # voice 1's own (the last destination): voice 0's model stays the menu's
-    r.do(f"gate:1=off tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press {BACK}")
+    r.do(f"gate:1=off tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press {BACK}")
     matrix_set(r, 3, "Voice 2: Macro Osc", "V2 Model")
     v1 = macro(1, f"cv:3={at(3)} {ON.format(2)}")
     v0 = macro(0, ON.format(1))[0].get("model")
@@ -2481,7 +2548,7 @@ def main():
              menu_after("tab:preset idle press fwd:2 press wait:700")]                  # Presets: New
 
     # on the Voice page's Filter row: a press opens the page, a long press goes back to Play
-    holds = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
+    holds = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (300, 480)]
 
     def held(v):
         """voice v still sounds long after a short trigger: Latch"""
@@ -2516,7 +2583,7 @@ def main():
 
     def one_second():
         """held 0.7 s and 1.2 s on the Filter row; and a page's list, which need not wait a second"""
-        names = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (700, 1200)]
+        names = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (700, 1200)]
         res = r.do("tab:preset idle press:100 wait:350 shot wait:900 shot")
         lists = [sh[1].rgb[320 * 45 * 3:] for sh in res.shots] if res else []
         return names + [len(lists) == 2 and lists[0] == lists[1] and any(lists[0])]
@@ -2531,10 +2598,10 @@ def main():
     # the shortest, 0.25 s
     r.do("tab:main")
     quarter = set_long("bwd:6")
-    brief = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (150, 350)]
+    brief = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (150, 350)]
     r.do("tab:main")
     back = set_long("fwd:2")
-    again = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
+    again = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (300, 480)]
     r.finish()
     stored = json.load(open(find(export(sim, img, "card-21"), "CONFIG.JSN")))["settings"].get("long_press")
     check(first == 400 and turned == 1000 and slow == [["filter", "play", True]] * 2,
@@ -2562,7 +2629,7 @@ def main():
 
     TITLE = (262, 22, 320, 38)                      # the right of the first row
     titles = {}
-    for page, row in (("voice", 0), ("macro_osc", 8), ("filter", 9), ("adsr", 10), ("distortion", 11), ("playmode", 12)):
+    for page, row in (("voice", 0), ("macro_osc", 9), ("filter", 10), ("adsr", 11), ("distortion", 12), ("playmode", 13)):
         for v in (0, 1):
             go = "tab:play idle " + (f"fwd:{v} " if v else "") + "press idle"
             if row:
@@ -2810,7 +2877,7 @@ def main():
     r = Run(sim, img, "24-matrix-press")
     r.do("wait:2500 idle")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
     MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press idle"           # CV 3's destination: the groups
     r.do("cv:3=4095")
     matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Harmonics", 100)
@@ -2988,7 +3055,7 @@ def main():
     r = Run(sim, img, "27-wifi")
     r.do("wait:2500 idle")
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")        # voice 1: Macro Osc
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")        # voice 1: Macro Osc
     matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Timbre", -50)
 
     def timbre(cmd):
@@ -2997,7 +3064,7 @@ def main():
     set_to = timbre("")
     r.do(f"gate:1=off {PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")  # Save over the first
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")
     no_cv = timbre("")
     load_now(r, f"gate:1=off {PRE} press idle press idle wait:1200")                        # Load
     loaded = timbre("")
@@ -3070,7 +3137,7 @@ def main():
         return sum(x[1] for x in rows) / len(rows) / 32768 if rows else 0.0
 
     def set_row(row, turn):
-        return f"{PAGE} fwd:11 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle long idle {BACK}"
+        return f"{PAGE} fwd:12 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle long idle {BACK}"
     def curve(gain):                                            # Soft's loudness, calculated
         ys = []
         for k in range(1000):
@@ -3298,7 +3365,7 @@ def main():
     st = last("tab:play idle fwd:1 press idle")
     macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
     vdim = count(screen("idle"), DIM) > 0
-    mdim = count(screen("fwd:8 press idle"), DIM) > 0
+    mdim = count(screen("fwd:9 press idle"), DIM) > 0
     r.do("long idle long idle long idle")
     check(vdim == macro and mdim == (not macro),
           f"voice 2 ({'Macro Osc' if macro else 'sample'}): rows without effect dimmed "
@@ -3311,6 +3378,9 @@ def main():
     # a page keeps its row while the menus stay in its tab; the main menu forgets it
     at3 = cursor_row(screen("tab:play idle press idle fwd:3 idle"))
     kept = cursor_row(screen("long idle press idle"))
+    low = screen("bwd:4 idle")                                  # from row 3 round to the last row, Play Mode
+    ys = [y for y in range(24, 240) if low and near(px(low, 2, y), CYAN)]
+    check(len(ys) == 15 and ys[-1] < 239, f"the Voice page's last row is whole on the screen ({ys[:1]} to {ys[-1:]})")
     forgot = cursor_row(screen("tab:main idle tab:play idle press idle"))
     r.do("long idle long idle")
     check(at3 is not None and kept == at3 and forgot is not None and forgot < at3,
@@ -3438,7 +3508,7 @@ def main():
 
     # voice 1 plays the Macro Osc (its low-pass gate: each strike pings it)
     if ((last("").get("voices") or [{}])[0]).get("engine") != "Macro Osc":
-        r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press long idle long idle long idle")
+        r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press long idle long idle long idle")
     eng = ((last("").get("voices") or [{}])[0]).get("engine")
     # its volume up (the preset loaded by now may have it at 0)
     vol = ((last("tab:play idle press idle press ffwd:40 press long idle long idle long idle")
@@ -3490,7 +3560,7 @@ def main():
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset
 
     def dist_row(row, turn):
-        return (f"tab:play idle press idle fwd:11 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle "
+        return (f"tab:play idle press idle fwd:12 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle "
                 "long idle long idle long idle")
     # Crush; Drive step 191: 4.00, so Snap holds every value 4 samples (11.025 kHz); Bits 4 (the
     # tone's peak, 0.24, in steps of 1/8: five values)
@@ -3613,7 +3683,7 @@ def main():
     web("POST", "/api/slots?slot=1&kind=user&name=ci_flt")
     RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
     r.do(RESET)
-    FILT = "tab:play idle press idle fwd:9 press idle"         # Voice 1 > Filter, row 0
+    FILT = "tab:play idle press idle fwd:10 press idle"         # Voice 1 > Filter, row 0
     BACK = "long idle long idle long idle"
 
     def level():
@@ -3694,6 +3764,7 @@ def main():
     note_phase(sim)
     direction_phase(sim)
     refused_save_phase(sim)
+    voice_sound_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

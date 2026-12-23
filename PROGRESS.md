@@ -17,26 +17,49 @@ section.
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
-## Now (2026-12-23, 00:50)
+## Now (2026-12-23, 16:30)
 
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
-- **`synth-engines`:** 284026d plus notes only (not pushed yet). In it since `b6df588`: see the
-  release's notes. Last full CI: here ci21, 696 ok (cb6586b); on GitHub 697 ok (284026d), 25 minutes.
+- **`synth-engines`** (not pushed; on no module): on top of 284026d the menus for musicians, Swap CV
+  6/7, the Live page, the code review's fixes (099df6e and the next), Delay Send, and Voice > Sound.
+  In the works, below: the tempo, to be committed when its full CI has passed.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
 - **On the module:** the `worm-voice` build (a2c02e1's notes: checked and heard). Before it, from
   2026-12-22, 23:14: 9cf777c, checked: MP3s, 12 of 12 slot changes, Long Press; the user heard no
   ticks in the sampler. Internal RAM at the least 9.9 KB free (a decode with three web requests).
+- **Next (the user's yes, 2026-12-23):** when the tempo is committed, `synth-engines` and `worm-voice`
+  (e4e7396) are merged on a branch and in a worktree of their own; the other session looks it over and
+  fast-forwards `worm-voice` to it. A dry run gave five small conflicts. Then full CI, QEMU boot test,
+  the IRAM left (`worm-voice` had about 3.4 KB). Then flashed when the module is connected again: say so
+  before the MAC check already (it restarts the module), look for unsaved settings, only the app.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
+- **Tempo (2026-12-23, the user's request; not committed yet, its full CI to come):** Play > Effects >
+  Tempo: BPM (20 to 300), Tap, Clock (Internal, CV 3 to 8), Pulses a Beat (1, 2, 4, 24). Delay > Note: Off
+  (Time in ms) or 1/32 to 1/2 with dotted and triplets; too long for the delay's 1.5 s: halved. BPM and
+  Note are in the preset (`tempo_bpm`, `delay_note`; older presets: 120, Off), the clock in CONFIG.JSN
+  (`clock_cv`, `clock_pulses`). `tempo.c`: the clock is looked at once a block, its tempo the mean over up
+  to 2 s; another tempo or a restart needs two alike distances, so a missed pulse changes nothing;
+  stopped, the last tempo stays. No CV Matrix destinations, so no clash with the WORM's numbers. ctest
+  `tempo` ok (21 to 295 BPM); CI phase 51 ok. To do on the module: 1 ms pulses, a real sequencer.
+- **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
+  names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
+  once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels
+  apart (`voice_row_y`). The page's rows from Source on are one further down. CI phase 50. The full CI
+  with it, the four bugs and Delay Send: 765 ok, 3 failed. Two were steps of phase 22 that counted the
+  old rows; one, in phase 35, a stall of the computer (the simulator's output stood for 0.5 s). Both
+  phases again after the correction, all ok.
+- **Four small bugs and Delay Send (2026-12-23; not on a module yet):** Open issues, "Code review of
+  2026-12-23", done 8 to 12. CI phases 49 and 35.
 - **Review of all the code, bugs and savings (2026-12-23, the user's request; not on a module yet):**
   three sets of changes made, the rest listed under Open issues ("Code review of 2026-12-23").
-  CI phase 48. Tested in the simulator: the full CI (745 ok, 0 failed, 48 phases), ctest 6 of 6, the QEMU
-  boot test; the test build compiles. Nothing of it has been heard or measured on the module.
+  099df6e, CI phase 48. Tested in the simulator: the full CI (745 ok, 0 failed, 48 phases), ctest 6 of 6,
+  the QEMU boot test; the test build compiles. Nothing of it has been heard or measured on the module.
 - **The Live page, step 3 (2026-12-23, the user's request; not on a module yet):** the main screen
   held opens it (its last line says so); held again it goes back. The preset, and for each voice
   Volume, Cutoff, Delay and Reverb Send with a bar (grey: the filter or effect is off). On the
@@ -69,7 +92,8 @@ section.
   for the matrix, its bars and all modulation. Off by default; `settings.swap_cv67` in CONFIG.JSN.
   CI phase 18. To do: somebody with an Antumbra module tries it.
 - **Next, nothing decided:** the two notes on clicks (Open issues: the sends without a retrigger's
-  fade, the Delay's Time); Start Play renders at C4; a smoother live dot on the filter's graph.
+  fade, the Delay's Time); CV destinations for the reverb and the sends (after the merge: `worm-voice`
+  adds destinations too, and presets store their numbers); Start Play renders at C4; a smoother live dot on the filter's graph.
 
 ## On the module
 
@@ -1731,25 +1755,32 @@ the fix. "Read": from the code only.
    manipulation task and with the file locked for one read at a time (`fill_slice_cache`). Until they
    are there a slice starts a card read later. How much shorter a preset's loading gets: not measured.
 
+Then, the same day (CI phases 49 and 35):
+
+8. **"Saved" though the card write failed.** `writeJSONObject`, `savePresetConfig` and `initBank` say
+   whether they wrote. Settings, a preset's loading, a new bank, the markers and the calibration tell
+   the user; a Freesound download the card has no room for fails and is removed. Only in the log: the
+   description beside a recording, an upload or a copy (the sound itself is there).
+9. **Sounds in more than about 127 pieces on the card were read wrongly.** `fast_seek_on`: without
+   room in the table they are read without it, slower. Tested with one in 302 pieces.
+10. **Preset > New and Banks > New given up** (Cancel, long press) free their memory; `validateConfig` and
+    `savePresetConfig` too.
+11. **A sound loaded while a CV moves its Start or loop points** no longer keeps the old points:
+    `modulatePlaymodeParameters` starts from the settings each block. No test of its own.
+12. **Delay Send was squared** (50 % sent 25 %); now it is what it says, at the user's request. Without a
+    CV on it echoes are louder below 100 % (50 %: twice, 6 dB); 0 and 100 %, and presets with a CV on it,
+    are as before. An old preset's sound: the square of its value (70 % becomes 49 %).
+
 **To do on the module:** the free internal RAM (`heap`), the pause when a preset loads, playing with 512-byte
 sectors at speed 4 on both voices, a voice switched to Slice mode while it plays.
 
 **Open, bugs:**
 
-- **Delay Send is squared** (tried: 50 % sends 25 %, 10 % sends 1 %); the other sends are linear. A fix
-  makes the delay louder in existing presets: the user's choice, left alone.
-- Delay feedback has no limit in its loop: 100 % from the menu, 110 % with a CV, can grow without end (read).
+- Delay feedback has no limit in its loop (100 % from the menu, 110 % with a CV, can grow without end): **stays
+  so, the user's choice** ("feedback is ok in eurorack"). Not a bug.
 - The CVs may be up to 10 blocks (7 ms) late: `control_queue` holds 10 readings, the audio task takes one
   a block, and the ULP's clock differs from chip to chip. A queue of 1, overwritten, would cure it.
   To measure first (read).
-- "Saved" though the card write failed: `writeJSONObject` returns nothing (markers, `savePresetConfig`,
-  Settings, the recorder's settings), `cv_cal_save` checks only that the file is there; a Freesound
-  download ignores the last `f_close` (read).
-- Files in more than about 127 fragments: the fast-seek table does not fit, `cltbl` stays set and later
-  seeks read past its end (`open_voice_file`, `fb_read`). To do: `cltbl = NULL` when it fails (read).
-- Preset > New, then Cancel or a long press: the bank's JSON (PSRAM) is not freed; Banks > New: its list
-  (read; a measurement in the simulator was too noisy to show it).
-- A sound loaded while a CV moves its Start or loop points: rarely the old points stay (read).
 - Smaller (read): switching Delay or Reverb off cuts the tail at once; `CONFIG_FATFS_FS_LOCK=5` may be
   few; the timers' callbacks wait without end on a full UI queue.
 

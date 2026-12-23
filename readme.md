@@ -94,7 +94,7 @@ Hold the button on the main screen to open it; hold it again to go back. It has 
 - **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
 
 ## The Voice page and the sends
-Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
+Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
 - The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).
 - **Trigger**: **Hold** plays while the trigger is high, **On/off** starts with one trigger and stops with the next.
 

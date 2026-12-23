@@ -356,7 +356,12 @@ void menuTFTPrintAbout(int page, bool full){
 // The Voice page: its values, then (from row VOICE_FIRST_SUB) the pages it opens, below a
 // line in a gap of VOICE_SUB_GAP pixels (a whole row until the Macro Osc row, 2026-12)
 #define VOICE_FIRST_SUB 8
-#define VOICE_SUB_GAP 8
+#define VOICE_SUB_GAP 6
+
+// the top of row i: a pixel closer than on the other pages, so that the 14 rows fit
+static int voice_row_y(int i){
+    return (TFT_getfontheight() + 2) * i + (i >= VOICE_FIRST_SUB ? VOICE_SUB_GAP : 0);
+}
 
 void menuTFTPrintVoiceMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
@@ -364,16 +369,13 @@ void menuTFTPrintVoiceMenu(){
     _bg = TFT_BLACK;
     menu_clear(_bg);
     int i;
-    const int row_h = TFT_getfontheight() + 3;
     _cur_row = 0;
     _fg = TFT_LIGHTGREY;
     for(i=0; i<n_voice_menus; i++){
-        int gap = 0;
-        if(i >= VOICE_FIRST_SUB) gap = VOICE_SUB_GAP;
         if(i == VOICE_FIRST_SUB)
-            TFT_drawFastHLine(2, row_h * i + VOICE_SUB_GAP / 2, _width - 2, TFT_WHITE);
+            TFT_drawFastHLine(2, voice_row_y(i) - VOICE_SUB_GAP / 2 + 1, _width - 2, TFT_WHITE);
         _fg = dimmed(voice_menus, i) ? dim_colour : TFT_LIGHTGREY;
-        TFT_print((char *)voice_menus[i], x, 3 + row_h * _cur_row + gap);
+        TFT_print((char *)voice_menus[i], x, 3 + voice_row_y(i));
         _cur_row++;
     }
     _fg = TFT_LIGHTGREY;
@@ -711,12 +713,11 @@ void menuTFTSelectMainMenu(int active, int select){
 }
 
 void menuTFTSelectVoiceMenu(int active, int select){
-    int h = 0, y = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 0;
-    h = TFT_getfontheight();
+    const int h = TFT_getfontheight();
     for(int i=0;i<n_voice_menus;i++){
         _bg = TFT_BLACK;
         if(i==active){
@@ -726,9 +727,7 @@ void menuTFTSelectVoiceMenu(int active, int select){
                 _bg = TFT_CYAN;
             }
         }
-        TFT_drawRect(2, y, TFT_getStringWidth((char*)voice_menus[i]) + 4, h + 3 , _bg);
-        y += h + 3;
-        if(i == VOICE_FIRST_SUB - 1) y += VOICE_SUB_GAP;
+        TFT_drawRect(2, voice_row_y(i) + 1, TFT_getStringWidth((char*)voice_menus[i]) + 4, h + 2, _bg);
     }
 }
 
@@ -935,13 +934,17 @@ static void speed_text(char *buf, size_t n, int speed){
 }
 
 // a row's value; the title at the right of row 0 stays
-static void value_row(int row, const char *text){
+static void value_at(int row, int y, const char *text){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    const int x = _width / 2, y = 3 + (TFT_getfontheight() + 3) * row;
+    const int x = _width / 2;
     TFT_fillRect(x, y, row ? _width - x : 64, TFT_getfontheight(), _bg);
     TFT_print((char *)text, x, y);
+}
+
+static void value_row(int row, const char *text){
+    value_at(row, 3 + (TFT_getfontheight() + 3) * row, text);
 }
 
 static void pan_text(char *buf, size_t n, int pan){      // Q2.14
@@ -975,8 +978,23 @@ void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_dat
             case SID_REVERB_SEND: send_text(tmp, sizeof(tmp), fx->reverb.send[vid], "Reverb", fx->reverb.is_active); break;
             default: snprintf(tmp, sizeof(tmp), "%s", trig_items[data->trig_mode_latch ? 1 : 0]);
         }
-        value_row(i, tmp);
+        value_at(i, 3 + voice_row_y(i), tmp);
     }
+}
+
+// the Voice page's first two rows below the line: the sound's name, and what the voice plays
+void menuTFTPrintVoiceSound(int vid, int source){
+    char name[PLAYVIEW_NAME_SZ + 2];        // (fit_text)
+    playViewNameNow(vid, name, PLAYVIEW_NAME_SZ);
+    const int x = _width / 2, h = TFT_getfontheight(), y = 3 + voice_row_y(VOICE_FIRST_SUB), y2 = 3 + voice_row_y(VOICE_FIRST_SUB + 1);
+    TFT_setclipwin(0, h + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    TFT_fillRect(x, y, _width - x, y2 + h - y, _bg);
+    fit_text(name, _width - x - 4);
+    _fg = dimmed(voice_menus, VOICE_FIRST_SUB) ? dim_colour : TFT_LIGHTGREY;
+    TFT_print(name[0] ? name : "(none)", x, y);
+    _fg = TFT_LIGHTGREY;
+    TFT_print((char *)source_items[source < VOICE_SOURCES ? source : 0], x, y2);
 }
 
 void menuTFTPrintADSRValues(adsr_data_t* data, int r){
