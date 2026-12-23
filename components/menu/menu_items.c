@@ -78,6 +78,7 @@ const char* matrix_parameter_items[] = {
     "V1 Flt Morph", "V1 Flt V/oct", "V2 Flt Morph", "V2 Flt V/oct",
     "V1 WORM Mode", "V1 WORM X", "V1 WORM Y", "V1 WORM Z", "V1 WORM Speed",
     "V2 WORM Mode", "V2 WORM X", "V2 WORM Y", "V2 WORM Z", "V2 WORM Speed",
+    "Tempo Clock",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);

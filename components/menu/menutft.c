@@ -1499,7 +1499,7 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
         if(i < 2){                  // CV 1 and 2: Pitch CV's, set in Voice > Pitch CV
             snprintf(tmp, sizeof(tmp), "in Voice");
             _fg = dim_colour;
-        }else if(matrix[i].dst == MTX_NONE){
+        }else if(matrix[i].dst == MTX_NONE || matrix[i].dst == MTX_CLOCK){
             snprintf(tmp, sizeof(tmp), "---");
         }else{
             snprintf(tmp, sizeof(tmp), "%d %%", matrix[i].amt);

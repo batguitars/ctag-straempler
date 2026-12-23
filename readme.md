@@ -96,7 +96,7 @@ Hold the button on the main screen to open it; hold it again to go back. It has 
 ## The Voice page and the sends
 Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
 - The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).
-- **Tempo** (Play > Effects > Tempo): **BPM** (20 to 300), or press **Tap** in time. With **Clock** on CV 3 to 8 the tempo follows the pulses at that input instead (0 to 5 V; a pulse begins above about 1 V); **Pulses a Beat** says how many a quarter note has (1, 2, 4 or 24). The page shows the tempo and whether the clock runs; when it stops, its last tempo stays. The BPM belongs to the preset, the clock's input and pulses to the module. An input used as the clock needs no row in the CV Matrix.
+- **Tempo** (Play > Effects > Tempo): **BPM** (20 to 300), or press **Tap** in time. With a CV on **Tempo Clock** in the CV Matrix (Destination > Tempo) the tempo follows the pulses at that input instead (0 to 5 V; a pulse begins above about 1 V; the amount plays no part); **Pulses a Beat** says how many a quarter note has (1, 2, 4 or 24). The page shows the tempo, the clock's input and whether it runs; when it stops, its last tempo stays. The BPM and the clock's input belong to the preset, the pulses to the module.
 - **Delay > Note** sets the delay's time in note values, from 1/32 to 1/2 with dotted notes and triplets; Off: **Time** in ms, as before. The delay holds 1.5 s: a note that would last longer is halved until it fits, and the page says which one plays (`1/2 (as 1/4)`).
 - **Trigger**: **Hold** plays while the trigger is high, **On/off** starts with one trigger and stops with the next.
 
@@ -145,7 +145,7 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 
 ## CV Matrix
 Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its CV live as a bar, which also helps to find the right cable. Press on a row, then turn to **Amount** or **Destination** and press:
-- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
 - A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 

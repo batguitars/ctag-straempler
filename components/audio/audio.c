@@ -459,16 +459,12 @@ IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 void audioCVSwap67(bool on) { cv_swap67 = on; }
 
 // ---- the tempo (Effects > Tempo): the menu's, or a clock's at a CV jack
-static volatile uint8_t clock_cv, clock_pulses = 4;
+static volatile uint8_t clock_cv, clock_pulses = 4;     // the CV Matrix's row for it (0: none), and a beat's pulses
 static clock_in_t clock_in;             // the audio task's
 static volatile float tempo_now = TEMPO_DEFAULT;
 static volatile bool clock_runs;
 
-void audioClockSet(int cv, int pulses)
-{
-    clock_pulses = pulses;
-    clock_cv = cv >= 1 && cv <= 8 ? cv : 0;
-}
+void audioClockPulses(int pulses) { clock_pulses = pulses; }
 
 float audioTempo(int *clock)
 {
@@ -485,7 +481,10 @@ static __attribute__((noinline)) void tempo_use(int menu_bpm)
 static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
 {
     static uint8_t had_cv, had_pulses;
-    const uint8_t in = clock_cv, pulses = clock_pulses;
+    const uint8_t pulses = clock_pulses;
+    uint8_t in = 0;
+    for (int i = 0; i < 8; i++) if (matrix[i].dst == MTX_CLOCK) in = i + 1;
+    clock_cv = in;
     if (in != had_cv || pulses != had_pulses) clock_in_reset(&clock_in);
     had_cv = in;
     had_pulses = pulses;

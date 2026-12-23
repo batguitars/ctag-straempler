@@ -97,6 +97,7 @@ typedef enum{
     MTX_V1_WORM_Y,
     MTX_V1_WORM_Z,
     MTX_V1_WORM_SPEED,
+    MTX_CLOCK,              // the tempo's clock (Effects > Tempo): the CV as it is, without the amount
     MTX_COUNT
 } matrix_param_t;
 

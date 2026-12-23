@@ -2660,6 +2660,7 @@ static const struct { const char *name; uint8_t first, last; const uint8_t *orde
     {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, NULL, 0},
     {"Voice 2: WORM", MTX_V1_WORM_MODE, MTX_V1_WORM_SPEED, NULL, 0},
     {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, NULL, 0},
+    {"Tempo", MTX_CLOCK, MTX_CLOCK, NULL, 0},
 };
 #define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))
 
@@ -3088,23 +3089,30 @@ static int delay_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-// Effects > Tempo: BPM and Tap (in the preset), and the clock at a CV jack (the module's, in CONFIG.JSN)
-static int clock_cv, clock_pulses = 4;
+// Effects > Tempo: BPM and Tap (in the preset); a clock at a CV jack: its jack in the CV Matrix (this
+// page only says it), its pulses the module's (CONFIG.JSN)
+static int clock_pulses = 4;
+
+static int clock_jack(void){            // 3 to 8, 0: none
+    for(int i = 2; i < 8; i++) if(matrix[i].dst == MTX_CLOCK) return i + 1;
+    return 0;
+}
 
 static void tempoDim(void){
-    menuTFTSetDimRows(tempo_menus, clock_cv ? 3u : 1u << 3);
+    menuTFTSetDimRows(tempo_menus, clock_jack() ? 7u : 3u << 2);
 }
 
 static void tempoPrint(int row){        // row, PRINT_ALL, or -1: what changed of the tempo and the clock
     static char shown[4][32];
     char s[4][32];
     int clock;
+    const int clock_cv = clock_jack();
     const float bpm = audioTempo(&clock);
     if(clock_cv) snprintf(s[0], sizeof(s[0]), "%.1f", bpm);
     else snprintf(s[0], sizeof(s[0]), "%d", effectData.tempo_bpm);
     snprintf(s[1], sizeof(s[1]), "Press in time");
     if(clock_cv) snprintf(s[2], sizeof(s[2]), "CV %d (%s)", clock_cv, clock == 1 ? "running" : "no clock");
-    else snprintf(s[2], sizeof(s[2]), "Internal");
+    else snprintf(s[2], sizeof(s[2]), "set in CV Matrix");
     snprintf(s[3], sizeof(s[3]), "%d", clock_pulses);
     for(int i = 0; i < n_tempo_menus; i++){
         if(row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
@@ -3136,7 +3144,7 @@ static void tempo_tap(void){
 static int tempo_def_handler(int it_id, int event, void* event_data){
     static const uint8_t pulse_items[] = {1, 2, 4, 24};
     static int menu_pos = 0, selected = 0;
-    static bool changed, told;      // the clock, not saved yet; the card refused it
+    static bool changed, told;      // Pulses a Beat, not saved yet; the card refused it
     const int dir = event == EV_FWD ? 1 : -1;
 
     switch(event){
@@ -3161,31 +3169,26 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
             }
             if(menu_pos == 0){
                 tempo_set(effectData.tempo_bpm + dir * encoderSteps(SID_TEMPO));
-                if(clock_cv == 0) tempoPrint(0);
+                if(clock_jack() == 0) tempoPrint(0);
                 break;
             }
-            if(menu_pos == 2){          // Internal, CV 3 to 8
-                const int c = (clock_cv ? clock_cv - 2 : 0) + dir;
-                if(c < 0 || c > 6) break;
-                clock_cv = c ? c + 2 : 0;
-            }else{
+            {
                 int k = 0;
                 while(k < 3 && pulse_items[k] != clock_pulses) k++;
                 if(k + dir < 0 || k + dir > 3) break;
                 clock_pulses = pulse_items[k + dir];
             }
             changed = true;
-            audioClockSet(clock_cv, clock_pulses);
-            tempoDim();
-            for(int i = 0; i < n_tempo_menus; i++) menuTFTPrintRowLabel(tempo_menus, i);
-            tempoPrint(PRINT_ALL);
+            audioClockPulses(clock_pulses);
+            tempoPrint(3);
             break;
         case EV_SHORT_PRESS:
             if(menu_pos == 1){
                 tempo_tap();
-                if(clock_cv == 0) tempoPrint(0);
+                if(clock_jack() == 0) tempoPrint(0);
                 break;
             }
+            if(menu_pos == 2) break;    // (set in the CV Matrix)
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
             break;
@@ -3195,9 +3198,9 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
                 break;
             }
-            if(changed && !storeClock(clock_cv, clock_pulses) && !told){
+            if(changed && !storeClock(clock_pulses) && !told){
                 told = true;            // (used until the module is switched off; the next one leaves)
-                menuTFTPrintLine(n_tempo_menus + 1, "Clock not saved: the card cannot be written", 1);
+                menuTFTPrintLine(n_tempo_menus + 1, "Pulses not saved: the card cannot be written", 1);
                 break;
             }
             changed = told;             // (tried again when the page is left the next time)
@@ -5315,8 +5318,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     lp_index = initLongPress();
     preview_on = initPreview();
     swap_cv67 = initSwapCV67();
-    initClock(&clock_cv, &clock_pulses);
-    audioClockSet(clock_cv, clock_pulses);
+    initClock(&clock_pulses);
+    audioClockPulses(clock_pulses);
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus

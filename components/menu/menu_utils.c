@@ -544,7 +544,7 @@ void decPlaymodeValue(play_state_data_t* data, int index, QueueHandle_t mode_han
 // one step (dir 1 or -1) of a row's amount. Negative: the CV turned round; not for CV 1 and
 // 2, which are Pitch CV's.
 void stepItemAmount(matrix_ui_row_t* matrix, int source, int dir){
-    if(matrix[source].dst == MTX_NONE) return;
+    if(matrix[source].dst == MTX_NONE || matrix[source].dst == MTX_CLOCK) return;     // (a clock has no amount)
     const int low = source < 2 ? 0 : -100, v = matrix[source].amt + dir;
     matrix[source].amt = v > 100 ? 100 : v < low ? low : v;
 }

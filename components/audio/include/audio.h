@@ -27,7 +27,7 @@ void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *star
 // the file voice vid plays (FatFS path, e.g. "/RAW/865371.RAW") and its size in bytes; -1 if none
 int audioVoiceFile(int vid, char *path, size_t size, uint32_t *fsize);
 // the clock's jack (3 to 8; 0: none, the tempo is the menu's) and its pulses a beat
-void audioClockSet(int cv, int pulses);
+void audioClockPulses(int pulses);
 // the tempo in use; clock: 1 the jack's clock runs, 0 it does not (its last tempo, or the
 // menu's before it ever came), -1 there is none
 float audioTempo(int *clock);

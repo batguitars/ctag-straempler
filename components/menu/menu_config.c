@@ -182,25 +182,20 @@ void storeSwapCV67(cJSON *settings, bool on){
         cJSON_AddItemToObject(settings, "swap_cv67", v);
 }
 
-// Effects > Tempo's clock: settings.clock_cv in CONFIG.JSN (3 to 8; else none, the tempo is the
-// menu's) and settings.clock_pulses (a beat)
-void initClock(int *cv, int *pulses){
+// Effects > Tempo > Pulses a Beat: settings.clock_pulses in CONFIG.JSN (the clock's jack is in the CV Matrix)
+void initClock(int *pulses){
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    const cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-    const cJSON *c = cJSON_GetObjectItemCaseSensitive(settings, "clock_cv"), *p = cJSON_GetObjectItemCaseSensitive(settings, "clock_pulses");
-    *cv = cJSON_IsNumber(c) && c->valueint >= 3 && c->valueint <= 8 ? c->valueint : 0;
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "clock_pulses");
     *pulses = cJSON_IsNumber(p) && (p->valueint == 1 || p->valueint == 2 || p->valueint == 24) ? p->valueint : 4;
     cJSON_Delete(root);
 }
 
-bool storeClock(int cv, int pulses){         // false: not saved
+bool storeClock(int pulses){                // false: not saved
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-    const struct { const char *key; int v; } kv[] = {{"clock_cv", cv}, {"clock_pulses", pulses}};
-    for(int i = 0; i < 2 && settings != NULL; i++){
-        cJSON_DeleteItemFromObjectCaseSensitive(settings, kv[i].key);
-        cJSON_AddNumberToObject(settings, kv[i].key, kv[i].v);
-    }
+    cJSON_DeleteItemFromObjectCaseSensitive(settings, "clock_cv");      // (its place for a day)
+    cJSON_DeleteItemFromObjectCaseSensitive(settings, "clock_pulses");
+    if(settings != NULL) cJSON_AddNumberToObject(settings, "clock_pulses", pulses);
     const bool ok = settings != NULL && writeJSONObject("/sdcard/CONFIG.JSN", root);
     cJSON_Delete(root);
     return ok;

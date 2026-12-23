@@ -1197,13 +1197,15 @@ def tempo_phase(sim):
           f"tapped: {t4.get('menu_bpm')} BPM (by the clock about {taps:.0f})")
 
     # a clock at CV 4, one pulse a beat, a little over 400 ms apart
-    t5 = tempo(f"{BACK} {TEMPO} fwd:2 press fwd:2 press idle fwd:1 press bwd:2 press idle")
+    r.do(BACK)
+    routed = matrix_set(r, 4, "Tempo", "Tempo Clock")
+    t5 = tempo(f"{TEMPO} fwd:2 press fwd:1 press bwd:2 press idle")      # (a press on Clock does nothing), Pulses a Beat 1
     t6 = tempo("cv:4=4095 wait:50 cv:4=2048 wait:350 " * 10)
     r.do("cv:4=2048")
     t7 = tempo("wait:3500")
     r.do(BACK)
     e3 = echo_ms()
-    check(t5.get("clock") == 0 and t5.get("bpm") == t4.get("menu_bpm"), f"no pulse yet: the menu's tempo ({t5})")
+    check(routed and t5.get("clock") == 0 and t5.get("bpm") == t4.get("menu_bpm"), f"no pulse yet: the menu's tempo ({t5})")
     check(t6.get("clock") == 1 and 120 <= t6.get("bpm", 0) <= 152, f"a clock at CV 4 is followed ({t6})")
     check(t7.get("clock") == 0 and abs(t7.get("bpm", 0) - t6.get("bpm", 0)) < 3 and e3 is not None
           and abs(e3 - 60000 / t7["bpm"]) <= 55, f"stopped: its last tempo stays, in the Delay too ({t7}, {e3} ms)")
@@ -1215,11 +1217,14 @@ def tempo_phase(sim):
     t9 = tempo("wait:1500 idle")
     load_now(r, "tab:preset idle press idle press idle fwd:2 idle press wait:500")
     t10 = tempo("tab:main idle")
+    t11 = tempo("cv:4=4095 wait:50 cv:4=2048 wait:350 " * 6)
     r.finish()
     check(t8.get("menu_bpm") == 90 and t8.get("delay_note") == "1/8 dotted", f"a preset brings its BPM and Note ({t8})")
-    check(t9.get("menu_bpm") == 90 and t9.get("clock") == 0,
-          f"after a restart: the preset's BPM, the clock's jack kept ({t9})")
-    check(t10.get("menu_bpm") == t4.get("menu_bpm") and t10.get("delay_note") == "1/4", f"and what was saved ({t10})")
+    check(t8.get("clock") == -1 and t9.get("menu_bpm") == 90 and t9.get("clock") == -1,
+          f"after a restart: the preset's BPM; it has no clock ({t9})")
+    check(t10.get("menu_bpm") == t4.get("menu_bpm") and t10.get("delay_note") == "1/4" and t10.get("clock") == 0,
+          f"and what was saved, the clock's jack too ({t10})")
+    check(t11.get("clock") == 1 and 120 <= t11.get("bpm", 0) <= 152, f"followed again: Pulses a Beat was kept ({t11})")
 
 
 def broken_card_phase(sim):
