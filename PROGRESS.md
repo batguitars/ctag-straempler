@@ -1966,7 +1966,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ### Second code review of 2026-12-23, after the merge (afb2ea1)
 
-**Fixed on branch `review-fixes-2`** (the user's yes; the full CI and the module: to do): bugs 1 to 3, `control_queue`
+**Fixed on branch `review-fixes-2`** (f56c3e6, the user's yes; full CI 837 ok, 0 failed; not yet on the module): bugs 1 to 3, `control_queue`
 (1, overwritten), `reverb_clear` (a sixteenth a block: the reverb starts 11.6 ms after it is switched on), `FS_LOCK` 10,
 and of the internal RAM the timer tasks, the web server's and `playview`'s stacks: about 10 KB by calculation. ctest
 `sampler` (backward slices: fails on the old code) and `reverb` (new); CI phase 5 breaks a second download off.
