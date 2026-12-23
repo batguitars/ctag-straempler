@@ -2778,7 +2778,10 @@ def main():
           f"Soft at Drive 1, 5, 20 and 100 as calculated ({[round(x, 3) for x in soft]}, {[round(x, 3) for x in want]})")
     kept = rms_at(set_row(2, "fwd:1"))
     check(off < kept < 0.45 < soft[3], f"Keep Level takes the loudness back ({kept:.3f}, off {off:.3f}, without {soft[3]:.3f})")
-    rest = [rms_at(set_row(0, "fwd:1")) for _ in range(3)]
+    # (Crush at full Drive takes 441 samples a second of the 440 Hz tone: a beat of 1 Hz, silent for
+    # 0.17 s twice in it. 0.4 s of it could be nearly all silence, when the recording began at
+    # another moment than usual: a whole beat)
+    rest = [rms_at(set_row(0, "fwd:1"), ms) for ms in (400, 400, 1100)]
     check(all(0.1 < x < 0.5 for x in rest), f"Warm, Fold and Crush sound ({[round(x, 3) for x in rest]})")
     # Keep Level: at Drive 5 each type at its own calculated loudness (the firmware's table)
     r.do(set_row(0, "bwd:1") + " " + set_row(1, "bwd:155"))        # (Fold first: Crush's Drive turns the other way)
