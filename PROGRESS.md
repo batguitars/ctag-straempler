@@ -23,9 +23,9 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
-- **`synth-engines`** (not pushed; on no module): on top of 284026d the menus for musicians, Swap CV
-  6/7, the Live page, the code review's fixes (099df6e and the next), Delay Send, Voice > Sound and the
-  tempo.
+- **`synth-engines` = `worm-voice`** (215125c and these notes; local, not pushed): the merge below, with
+  the clock's correction; moved up at the user's yes. Its full CI ran on c91e793; since then only the clock's
+  measuring changed (ctest, phases 35 and 51). Before a push: the full CI and the QEMU boot test.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
@@ -64,7 +64,9 @@ section.
   of the Delay page, and a shift of a negative number in the Pan's text, older than this. Both
   corrected, phases 22 to 26 again, all ok; the QEMU boot test comes with the merge. To do on the module: 1 ms pulses, a real sequencer.
   **Tried on the module by the user (2026-12-23):** a clock registers at each of CV 3 to 8, but read 0.1 to 0.4
-  BPM off: the first value was kept until another was 0.3 % away. Corrected, as above; not on the module yet.
+  BPM off: the first value was kept until another was 0.3 % away. Corrected, as above; on the module
+  since 18:55 (215125c), to be compared with the clock again. The Clock row is saved when the page is left: a
+  restart with the page open forgot it.
 - **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
   names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
   once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels
