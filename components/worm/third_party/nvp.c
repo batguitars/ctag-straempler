@@ -340,6 +340,9 @@ void nvp_init(){
 }
 
 static u8 changed=0;
+// straempler: a fade's step every 16 samples (1 ms) and at its end, not each one: every step works out
+// all 14 resonators, which took more than the time there is
+#define FADE_STEP ((count & 15)==0 || count==this_interpol-1)
 
 void nvp_newsay(){
   u8 oldframe=0;
@@ -475,7 +478,7 @@ int16_t nvp_get_sample(){
     //        memcpy(&tempframe, &framer, sizeof(speechPlayer_frame_t)); // old frame for interpol TESTING no interpol
   }// new frame - we also need to take care of pitch and pitch interpol
 
-      if (count<this_interpol && changed){
+      if (count<this_interpol && changed && FADE_STEP){
     float curFadeRatio=(float)count/(this_interpol);
     for(j=0;j<speechPlayer_frame_numParams;++j) {
       ((float*)&tempframe)[j]=calculateValueAtFadePosition(((float*)&oldframer)[j],((float*)&framer)[j],curFadeRatio); 
@@ -519,7 +522,7 @@ int16_t nvp_get_sample_vocab(){
   }// new frame - we also need to take care of pitch and pitch interpol
 
    
-   if (count<this_interpol && changed){
+   if (count<this_interpol && changed && FADE_STEP){
       float curFadeRatio=(float)count/(this_interpol);
   //    float curFadeRatio=(float)count/(this_frame_length);
       for(j=0;j<speechPlayer_frame_numParams;++j) {
@@ -557,7 +560,7 @@ int16_t nvp_get_sample_vocab_sing(){
     count=0;
     //    memcpy(&tempframe, &framer, sizeof(speechPlayer_frame_t)); // old frame for interpol TESTING no interpol
   }// new frame - we also need to take care of pitch and pitch interpol
-  if (count<this_interpol && changed){
+  if (count<this_interpol && changed && FADE_STEP){
     float curFadeRatio=(float)count/(this_interpol);
     for(j=0;j<speechPlayer_frame_numParams;++j) {
       ((float*)&tempframe)[j]=calculateValueAtFadePosition(((float*)&oldframer)[j],((float*)&framer)[j],curFadeRatio); 

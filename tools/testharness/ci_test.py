@@ -651,7 +651,7 @@ def worm_phase(sim):
     check(modes == list(range(64)) and not quiet, f"all 64 modes sound when struck (quiet: {quiet or 'none'}; modes {modes == list(range(64))}, peaks {peaks})")
     check(x == 1, f"X turned up: 1.0 ({x})")
     check(abs((normal or 0) - 1) < 0.01 and abs((up or 0) - 2) < 0.02, f"Pitch +12: twice the speed ({normal}, {up})")
-    check(nvp[0] == "WORM" and abs((nvp[1] or 0) - 1.2) < 0.01, f"NVP at 400 % is held to what the module can render ({nvp})")
+    check(nvp[0] == "WORM" and abs((nvp[1] or 0) - 2) < 0.01, f"NVP at 400 % is held to what the module can render ({nvp})")
     check(both == ["WORM", "Sampler"], f"a preset with it on both voices: the first has it ({both})")
     check([v.get("engine") for v in second] == ["Sampler", "WORM"] and second[1].get("panel_macro") == "Intelli Bank 1",
           f"a preset moves it to voice 2 ({[v.get('engine') for v in second]}, {second[1].get('panel_macro')!r})")

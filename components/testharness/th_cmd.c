@@ -447,8 +447,8 @@ int th_exec(const char *cmd, const char *val)
         // as mostats, of the WORM's render task
         worm_stats_t w;
         worm_stats(&w, val && strcmp(val, "reset") == 0);
-        th_reply("wormstats started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u stack_free=%u",
-                 worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.stack_free);
+        th_reply("wormstats started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u",
+                 worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free);
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');

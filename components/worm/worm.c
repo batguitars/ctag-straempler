@@ -203,9 +203,9 @@ static const worm_mode_t modes[WORM_MODES] = {
     {"Klatt Words", 0, 1.0f, klatt_get_sample_vocab, klatt_newsay_vocab, 0, 0, 1.9f, 4},
     {"Klatt Wd Sing", 0, 1.0f, klatt_get_sample_vocab_sing, klatt_newsay_vocab, 0, 0, 1.8f, 4},
     {"Klatt Raw", 38, 0.5f, simpleklatt_get_sample, simpleklatt_newsay, 2, 0, 6.0f, 4},
-    {"NVP Phoneme", 0, 0.5f, nvp_get_sample, nvp_newsay, 0, 0, 1.3f, 1.2f},
-    {"NVP Words", 0, 0.5f, nvp_get_sample_vocab, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 1.2f},
-    {"NVP Sing", 0, 0.5f, nvp_get_sample_vocab_sing, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 1.2f},
+    {"NVP Phoneme", 0, 0.5f, nvp_get_sample, nvp_newsay, 0, 0, 1.3f, 2},
+    {"NVP Words", 0, 0.5f, nvp_get_sample_vocab, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 2},
+    {"NVP Sing", 0, 0.5f, nvp_get_sample_vocab_sing, nvp_newsay_vocab_trigger, 0, 0, 1.2f, 2},
     {"Compost", 0, 1.0f, compost_sample, compost_trigger, 0, 0, 1.3f, 4},
     {"Compost Frzn", 0, 1.0f, compost_sample, compost_trigger_frozen, 0, 0, 1.3f, 4},
 };

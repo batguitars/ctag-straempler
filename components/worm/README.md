@@ -45,3 +45,5 @@ Marked "straempler" in the files:
   (digitalker.c) and SAM's end marker read before they were set.
 - Each mode has a gain (they differed by 16 dB) and a highest speed (measured on the module,
   PROGRESS.md); the bend values go back to the middle when the mode changes.
+- nvp.c: a fade's filters are worked out every 16 samples, not each one (`FADE_STEP`): it took more
+  time than there is.

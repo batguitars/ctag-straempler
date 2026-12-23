@@ -1324,7 +1324,7 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
    - SAM works a phrase out at its trigger: about 1.5 ms once, so blocks must be rendered ahead, as
      the Macro Osc's (5 blocks, 3.6 ms).
    - No late audio blocks during it (nothing was playing).
-2. **The voice source (built 2026-12-22, not flashed yet):** Voice > **Source** (the row was "Macro
+2. **The voice source (built 2026-12-22; on the module and checked 2026-12-23):** Voice > **Source** (the row was "Macro
    Osc") turns Sample, Macro Osc, WORM. One voice at a time: Source stops before it when the other
    voice has it ("WORM: V2"); a preset with it on both gives it to voice 1.
    - The page: Mode, X, Y, Z (named by what they do in the mode, from the WORM's modetable.org),
@@ -1337,8 +1337,19 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
    - Found by measuring loudness: modes 11-21 were all but silent (functions without a `return`),
      fixed; a gain for each mode (they differed by 16 dB); limits of Speed as in step 1.
    - CI phase 44 (all 64 modes, the matrix, speed, presets, the page).
-   - **To check on the module:** late blocks and the free stack (`wormstats`), the internal RAM left
-     with the task running, NVP with the Macro Osc on the other voice (a lower limit then?).
+   - **On the module (both voices sounding: Macro Osc on 1, WORM on 2):**
+     - The first build froze the menus: with a heavy mode at top speed its task took all of core 0.
+       Next to a sounding voice a mode takes up to 1.5 times its time in `wormbench`. Now the task
+       times itself (means of 70 ms) and holds the speed, for each mode, to what leaves the core
+       a fifth of its time; `wormstats` shows the speed it plays at.
+     - NVP worked out 14 resonators for every sample of a fade: now every 1 ms (31 to 36 dB below the
+       signal is the difference). It plays at 100 % next to the Macro Osc, and up to about 1.8 to 2.
+     - At 100 % all 64 modes play without late blocks, bar one or two when a mode starts; Rsynth (50)
+       at 95 %. At higher speeds a few blocks are late the first time, until the speed is found.
+     - Memory: 28 KB internal free with the task running (17.9 KB at the least since the start); of
+       its 6 KB stack 4.4 KB were never used.
+     - 712 CI checks passed on the first build; phase 44 run again on the final code.
+     - Still open: the user's listening test.
 3. Typed text for the text modes; the editor for the bend and raw modes.
 4. Perhaps a second WORM voice.
 

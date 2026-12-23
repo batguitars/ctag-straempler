@@ -32,6 +32,43 @@ static volatile uint32_t sum_us, max_us;    // the render task's
 static TaskHandle_t task;
 static atomic_int ready;            // the cores are set up
 
+// What a mode costs depends on its phrase, on the other voice (the Macro Osc renders on this
+// core, above this task) and on the memory the cores share: up to 1.5 times what it takes alone.
+// So the task times itself, the Macro Osc's time in it included, and holds the speed to what
+// leaves the core a fifth of its time (the menus would stand still). By the mean of 70 ms: some
+// modes' costs come in short bursts, which the blocks ahead ride out. Down at once; up again at
+// triggers only, so that a note does not drift.
+#define BUSY_US 580             // of a block's 725
+#define ROOM_US 480
+#define WINDOW 96               // blocks
+static float speed_cap[WORM_MODES];
+static uint32_t window_us, window_n, mean_us;
+static int window_mode = -1;
+
+static void hold_speed(worm_params_t *p, bool trigger)
+{
+    float *cap = &speed_cap[p->mode];
+    const float max = worm_max_speed(p->mode);
+    if (*cap == 0.0f) *cap = max;
+    if (trigger && mean_us < ROOM_US) *cap *= 1.1f;
+    if (*cap > max) *cap = max;
+    if (p->speed > *cap) p->speed = *cap;
+}
+
+static void time_block(const worm_params_t *p, uint32_t us)
+{
+    if (p->mode != window_mode)
+    {
+        window_mode = p->mode;
+        window_us = window_n = 0;
+    }
+    window_us += us;
+    if (++window_n < WINDOW) return;
+    mean_us = window_us / WINDOW;
+    window_us = window_n = 0;
+    if (mean_us > BUSY_US && p->speed > 0.25f) speed_cap[p->mode] = p->speed * 0.95f * BUSY_US / mean_us;
+}
+
 static void render_task(void *arg)
 {
     (void)arg;
@@ -44,8 +81,10 @@ static void render_task(void *arg)
         {
             slot_t *s = &slot[next];
             const int64_t t0 = esp_timer_get_time();
+            hold_speed(&s->p, s->trigger);
             worm_render(&s->p, s->trigger, s->out, BLOCK);
             const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+            time_block(&s->p, us);
             sum_us += us;
             if (us > max_us) max_us = us;
             atomic_store_explicit(&s->state, DONE, memory_order_release);
@@ -126,7 +165,10 @@ void worm_stats(worm_stats_t *s, bool reset)
     s->max_us = max_us;
     s->avg_us = renders ? (float)sum_us / renders : 0.0f;
     s->stack_free = 0;
+    s->speed = params.speed;
 #ifndef STRAEMPLER_SIM
+    const float cap = speed_cap[params.mode];
+    if (cap > 0.0f && s->speed > cap) s->speed = cap;
     if (task) s->stack_free = uxTaskGetStackHighWaterMark(task);
 #endif
     if (reset) renders = lates = late_run_max = sum_us = max_us = 0;

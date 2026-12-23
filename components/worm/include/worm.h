@@ -38,6 +38,7 @@ int worm_late_run(void);                            // late blocks in a row
 typedef struct {
     unsigned renders, lates, late_run_max, max_us;
     float avg_us;
+    float speed;                // what it plays at now: held to what the core has time for
     unsigned stack_free;        // the render task's, at the least (bytes)
 } worm_stats_t;
 void worm_stats(worm_stats_t *s, bool reset);
