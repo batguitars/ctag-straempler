@@ -54,6 +54,13 @@ void menuTFTPrintNameListInfo(const char *title, const char *const *names, int c
 void menuTFTPrintPageTitle(const char *title);
 void menuTFTPrintValueAt(int row, const char *text);   // a page's value at row  // the same for Delay and External In
 void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at the right of its first row
+// the Live page: a preset line, and a column of cells (label, value, bar) for each voice.
+// frame: 0 none, 1 the cursor, 2 selected; full: 0 to 1000; all: the label too
+void menuTFTLiveClear(void);
+void menuTFTLivePreset(const char *text, const char *right, int frame, bool alert);
+void menuTFTLiveVoice(int vid, const char *sound);
+void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all);
+void menuTFTCutoffText(int cutoff, char *t, size_t n);
 void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked

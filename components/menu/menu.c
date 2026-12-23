@@ -284,6 +284,9 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectMainMenu(main_tab, 1);
             return menu_states[main_tab];
             break;
+        case EV_LONG_PRESS:
+            if(main_shown) return M_LIVE;
+            break;
         case EV_UPDATE_V0_POS:
             menuTFTUpdatePlayState(0, (int) event_data);
             break;
@@ -3436,22 +3439,216 @@ static bool changes_to_lose(void){
 
 static bool load_sounds(const cJSON *preset, int *missing, char *name, size_t name_sz);
 
-// a preset of current_bank: its sounds, then its settings; a sound that is missing is said
-static void load_preset(cJSON *preset){
+// a preset of current_bank: its sounds, then its settings. false: a sound is missing or was not
+// stored; load_said and load_how tell
+static char load_said[48];
+static const char *load_how;
+
+static bool load_preset(cJSON *preset){
     int missing;
-    char name[24], text[48];
+    char name[24];
     const bool stored = load_sounds(preset, &missing, name, sizeof(name));
     loadParams(preset);
     savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
-    fb_state = stored && !missing ? MS_SUCCESS : MS_ERROR;
+    if(stored && !missing) return true;
+    snprintf(load_said, sizeof(load_said), !stored ? "Its sounds are not loaded" :
+             missing == 3 ? "Its two sounds are not on the card" : "Not on the card: %s", name);
+    load_how = !stored ? "The card cannot be written" : missing == 3 ? "The voices keep theirs" :
+               missing == 1 ? "Voice 1 keeps its sound" : "Voice 2 keeps its sound";
+    return false;
+}
+
+// the same from the Presets and Banks pages
+static void load_preset_page(cJSON *preset){
+    const bool ok = load_preset(preset);
+    fb_state = ok ? MS_SUCCESS : MS_ERROR;
     setTimerTopmenuFeedback(250, ui_ev_queue);
     if(_ms->active_item->id == M_PRESET_P) print_current_preset();
-    if(!stored) ask_tell("Its sounds are not loaded", "The card cannot be written");
-    else if(missing == 3) ask_tell("Its two sounds are not on the card", "The voices keep theirs");
-    else if(missing){
-        snprintf(text, sizeof(text), "Not on the card: %s", name);
-        ask_tell(text, missing == 1 ? "Voice 1 keeps its sound" : "Voice 2 keeps its sound");
+    if(!ok) ask_tell(load_said, load_how);
+}
+
+// ---- Live: the main screen, held ----
+// The preset, and for each voice Volume, Cutoff, Delay and Reverb Send with a bar. Turning goes
+// through them, a press selects one, turning changes it. The preset: turning only chooses, a
+// press loads it (a second one, when changes are not saved) and stays there for the next.
+enum { LIVE_VOLUME, LIVE_CUTOFF, LIVE_DELAY, LIVE_REVERB, LIVE_ROWS };
+#define LIVE_ITEMS (1 + 2 * LIVE_ROWS)
+static struct { int pos, at; bool selected, sure, star; names_t names; } live;
+
+static int live_frame_of(int pos){
+    return pos != live.pos ? 0 : live.selected ? 2 : 1;
+}
+
+static void live_preset_show(const char *say){
+    char text[64], right[24] = "";
+    live.star = menuPresetUnsaved();
+    const bool choosing = live.pos == 0 && live.selected && live.names.count > 0;
+    const char *name = choosing ? live.names.items[live.at] : current_preset_name;
+    if(say != NULL) snprintf(text, sizeof(text), "%s", say);
+    else snprintf(text, sizeof(text), "Preset: %s%s", name, strcmp(name, current_preset_name) == 0 && live.star ? "*" : "");
+    if(choosing && say == NULL) snprintf(right, sizeof(right), "%d of %d", live.at + 1, live.names.count);
+    menuTFTLivePreset(text, right, live_frame_of(0), say != NULL);
+    TH_BROWSER(say != NULL ? say : name, choosing ? live.at : 0, live.names.count);
+}
+
+static void live_cell(int pos, bool all){
+    const int v = (pos - 1) / LIVE_ROWS, row = (pos - 1) % LIVE_ROWS;
+    const param_data_t *d = &data[v];
+    const char *label;
+    char value[16];
+    int full;
+    bool off = false;
+    switch(row){
+        case LIVE_VOLUME:
+            label = "Volume";
+            snprintf(value, sizeof(value), "%d %%", d->volume);
+            full = d->volume * 5;
+            break;
+        case LIVE_CUTOFF:
+            off = !d->filter.is_active;
+            label = off ? "Filter off" : "Cutoff";
+            menuTFTCutoffText(d->filter.cutoff, value, sizeof(value));
+            full = d->filter.cutoff * 1000 / 511;
+            break;
+        case LIVE_DELAY:
+            off = !effectData.delay.is_active;
+            label = off ? "Delay off" : "Delay";
+            snprintf(value, sizeof(value), "%d %%", d->delay_send);
+            full = d->delay_send * 10;
+            break;
+        default:
+            off = !effectData.reverb.is_active;
+            label = off ? "Reverb off" : "Reverb";
+            snprintf(value, sizeof(value), "%d %%", effectData.reverb.send[v]);
+            full = effectData.reverb.send[v] * 10;
     }
+    menuTFTLiveCell(v, row, label, value, full, off, live_frame_of(pos), all);
+}
+
+static void live_draw(const char *say){
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    for(int v = 0; v < 2; v++){
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(cfg, "slots"), v), "name");
+        menuTFTLiveVoice(v, data[v].macro.source == VOICE_SOURCE_MACRO_OSC ? "Macro Osc" : cJSON_IsString(name) ? name->valuestring : "");
+    }
+    cJSON_Delete(cfg);
+    for(int i = 1; i < LIVE_ITEMS; i++) live_cell(i, true);
+    live_preset_show(say);
+}
+
+static void live_item(int pos){         // its frame has changed
+    if(pos == 0) live_preset_show(NULL);
+    else live_cell(pos, false);
+}
+
+static void live_turn(int dir){
+    const int v = (live.pos - 1) / LIVE_ROWS;
+    int steps;
+    switch((live.pos - 1) % LIVE_ROWS){
+        case LIVE_VOLUME:
+            for(steps = encoderSteps(SID_VOLUME); steps > 0; steps--)
+                (dir > 0 ? incParamValue : decParamValue)(&data[v], SID_VOLUME, v, v ? &pbs_state_v1 : &pbs_state_v0, matrix,
+                                                         v ? playbackspeed_state_queue_v1 : playbackspeed_state_queue_v0);
+            break;
+        case LIVE_CUTOFF:
+            for(steps = encoderSteps(SID_BASE); steps > 0; steps--) (dir > 0 ? incFilterValue : decFilterValue)(&data[v].filter, SID_BASE);
+            break;
+        case LIVE_DELAY:
+            turn_percent(&data[v].delay_send, dir * encoderSteps(SID_DELAY_SEND));
+            break;
+        default:
+            turn_percent(&effectData.reverb.send[v], dir * encoderSteps(SID_REVERB_SEND));
+            xQueueOverwrite(eff_queue, &effectData);
+    }
+    xQueueOverwrite(v ? v1_queue : v0_queue, (void*) &data[v]);
+    live_cell(live.pos, false);
+    if(menuPresetUnsaved() != live.star) live_preset_show(NULL);
+}
+
+// the bank's presets by name, on the one in use; NULL, or why there is none to choose
+static const char *live_presets_read(void){
+    namesFree(&live.names);
+    live.at = 0;
+    live.sure = false;
+    cJSON *root = getBankRoot(current_bank);
+    cJSON *bank = cJSON_GetObjectItemCaseSensitive(root, "bank");
+    for(int i = 0; i < cJSON_GetArraySize(bank); i++){
+        const char *name = getPresetNameAtIndex(bank, &i);
+        namesAdd(&live.names, name ? name : "");
+        if(name && strcmp(name, current_preset_name) == 0) live.at = i;
+    }
+    const char *why = root == NULL ? "The bank cannot be read" : live.names.count == 0 ? "No presets in this bank" : NULL;
+    cJSON_Delete(root);
+    return why;
+}
+
+static void live_load(void){
+    char ask_again[48];
+    if(!live.sure && changes_to_lose()){
+        live.sure = true;
+        snprintf(ask_again, sizeof(ask_again), "Not saved! Press to load %s", live.names.items[live.at]);
+        live_preset_show(ask_again);
+        return;
+    }
+    live.sure = false;
+    // (read again: only the names are kept while the page is open)
+    cJSON *root = getBankRoot(current_bank);
+    cJSON *preset = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "bank"), live.at);
+    const bool there = preset != NULL, ok = there && load_preset(preset);
+    cJSON_Delete(root);
+    live_draw(!there ? "The bank cannot be read" : ok ? NULL : load_said);
+}
+
+static int live_def_handler(int it_id, int event, void* event_data){
+    switch(event){
+        case EV_ENTERED_MENU:
+            live.selected = live.sure = false;
+            menuTFTLiveClear();
+            live_draw(NULL);
+            break;
+        case EV_FWD:
+        case EV_BWD: {
+            const int dir = event == EV_FWD ? 1 : -1;
+            if(!live.selected){
+                const int was = live.pos;
+                live.pos = (live.pos + dir + LIVE_ITEMS) % LIVE_ITEMS;
+                live_item(was);
+                live_item(live.pos);
+            }else if(live.pos == 0){
+                live.sure = false;
+                live.at = (live.at + dir + live.names.count) % live.names.count;
+                live_preset_show(NULL);
+            }else live_turn(dir);
+            break;
+        }
+        case EV_SHORT_PRESS:
+            if(live.pos == 0){
+                if(live.selected){
+                    live_load();
+                    break;
+                }
+                const char *why = live_presets_read();
+                live.selected = why == NULL;
+                live_preset_show(why);
+                break;
+            }
+            live.selected = !live.selected;
+            live_item(live.pos);
+            break;
+        case EV_LONG_PRESS:
+            if(live.selected){       // one step back: release the value first
+                live.selected = live.sure = false;
+                live_item(live.pos);
+                break;
+            }
+            namesFree(&live.names);
+            TH_BROWSER("", 0, 0);
+            menuTFTFlushMenuDataRect();
+            return M_MAIN;
+        default:
+            break;
+    }
+    return 0;
 }
 
 static int presets_menu_def_handler(int it_id, int event, void* event_data){
@@ -3567,7 +3764,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                     break;
                                 }
                                 if(confirmed) menuTFTSelectPreset(&list_pos, bank, selected);
-                                load_preset(cJSON_GetArrayItem(bank, list_pos));
+                                load_preset_page(cJSON_GetArrayItem(bank, list_pos));
                                 break;
                             case M_PRESET_DELETE:
                                 //Delete preset from bank
@@ -3767,7 +3964,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                         menuTFTPrintCurrentPresetSettings("Current bank: ", current_bank);
                         // (in CONFIG at once: it was only on leaving Preset with a long press; left
                         // otherwise, a restart came back on the old bank, or one since deleted)
-                        load_preset(preset);
+                        load_preset_page(preset);
                         cJSON_Delete(root);
                         break;
                     case M_PRESET_BANK_DELETE: ;
@@ -3963,6 +4160,7 @@ static void slot_changed(void){
     assignAudioFiles();
     const int id = _ms->active_item->id;
     if(id == M_SLOT) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    if(id == M_LIVE) live_draw(NULL);
 }
 
 int menuEditSound(const edit_sound_t *e){
@@ -3995,6 +4193,7 @@ int menuEditSound(const edit_sound_t *e){
     if(r != 0) return EDIT_FAILED;
     // the pages that list or name sounds
     if(id == M_SLOT || id == M_SLOT_USER || id == M_REC_FILES) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    if(id == M_LIVE) live_draw(NULL);
     return EDIT_DONE;
 }
 
@@ -4703,6 +4902,9 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_SETTINGS_WIFI, settings_wifi_def_handler);
             menusys_new_item(_ms, M_SETTINGS_INPUT);
             menusys_item_set_default_cb(_ms, M_SETTINGS_INPUT, settings_input_def_handler);
+
+    menusys_new_item(_ms, M_LIVE);
+    menusys_item_set_default_cb(_ms, M_LIVE, live_def_handler);
 
     menusys_all_set_ev_cb(_ms, EV_TIMER_REPEATING_SLOW, timer_handler);
     menusys_set_active_item(_ms, M_MAIN);

@@ -1636,7 +1636,8 @@ def main():
     r = Run(sim, img, "12-buttons")
     r.do("wait:2500 idle")
     steps = [                       # (buttons, the menu expected after them)
-        ("long idle", "main"),                          # the top: nothing to step back to
+        ("long idle", "live"),                          # the top: held, the Live page
+        ("long idle", "main"),
         ("press idle", "play"),                         # a short press opens the tab
         ("press idle", "voice"),
         ("bwd:1 press idle", "playmode"),               # (the last row)
@@ -2493,6 +2494,71 @@ def main():
     check(reset_q == "", f"after a Reset, Load does not ask ({reset_q!r})")
     check(rev.get("send_v2") == 4 and dly == "3", f"the sends on the Voice and Delay pages ({rev}, {dly})")
     check(attack == "2", f"after a Reset the attack is fast ({attack} ms)")
+
+    print("== 47: the main screen held: the Live page: values, choosing and loading presets")
+    r = Run(sim, img, "47-live")
+    r.do("wait:2500 idle")
+    PRE = "tab:preset idle press idle"
+    for n, f in (("lv_one", 440), ("lv_two", 880)):
+        web("PUT", "/drop_sample", tone_raw(f, 1), {"Name": n})
+
+    def last(cmd):
+        res = r.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def shown(st):
+        b = st.get("browser") or {}
+        return b.get("name"), b.get("index"), b.get("count")
+
+    def slots(st):
+        return [x.get("name") for x in st.get("slots") or []]
+    r.do(f"{PRE} bwd:1 press idle fwd:1 press idle wait:800 tab:main idle")         # Reset
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_one")
+    web_json("POST", "/api/slots?slot=2&kind=user&name=lv_two")
+    r.do(f"{PRE} fwd:2 press idle type:l1 key:save idle")            # New: "l1"
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_two")
+    r.do(f"{PRE} fwd:2 press idle type:l2 key:save idle")            # New: "l2", the last in the bank
+    r.do("tab:main idle long idle")
+    opened = last(f"shot:{OUT}/47-live.png")
+    # the values, from the preset's row on: voice 1's four, then voice 2's
+    turned = last("fwd:1 press bwd:5 press fwd:1 press bwd:3 press fwd:1 press fwd:4 press fwd:1 press fwd:6 press "
+                  "fwd:1 press bwd:9 press fwd:3 press fwd:2 press idle")
+    r.do(f"shot:{OUT}/47-turned.png")
+    vs = turned.get("voice_settings") or [{}, {}]
+    rev = turned.get("reverb") or {}
+    # the preset: turning only chooses; a press: not saved, said; another: loaded, still there for the next
+    chosen = last("fwd:1 press idle bwd:1 idle")
+    said = last("press idle")
+    r.do(f"shot:{OUT}/47-not-saved.png")
+    turned_away = last("fwd:1 bwd:1 idle")                                          # turned: asked again
+    said2 = last("press idle")
+    loaded = last("press idle wait:800")
+    following = last("fwd:1 press idle wait:800")                                   # nothing to lose: at once
+    r.do("long idle")
+    released = last("").get("menu_name")
+    left = last("long idle").get("menu_name")
+    web_json("DELETE", "/api/sounds?name=lv_one")                                   # (no voice has it now)
+    missing = last("long idle press idle bwd:1 press idle wait:800")
+    r.do(f"{PRE} bwd:1 press idle fwd:1 press idle wait:800")                       # Reset, the first preset:
+    r.do(f"{PRE} press idle press idle wait:800")                                   # as before this phase
+    r.finish()
+    check(opened.get("menu_name") == "live" and shown(opened)[0] == "l2", f"held, the main screen opens Live ({opened.get('menu_name')}, {shown(opened)})")
+    check([v.get("volume") for v in vs] == [95, 91] and vs[0].get("filter", {}).get("cutoff") != vs[1].get("filter", {}).get("cutoff")
+          and (rev.get("send_v1"), rev.get("send_v2")) == (6, 2) and turned.get("unsaved") is True,
+          f"its rows set volume, cutoff and the sends ({[v.get('volume') for v in vs]}, {rev})")
+    check(shown(chosen)[0] == "l1" and chosen.get("preset_now") == "l2" and shown(chosen)[1] == shown(chosen)[2] - 2,
+          f"turning only chooses a preset ({shown(chosen)}, in use {chosen.get('preset_now')})")
+    check(shown(said)[0] == shown(said2)[0] == "Not saved! Press to load l1" and said.get("preset_now") == "l2"
+          and shown(turned_away)[0] == "l1" and turned_away.get("preset_now") == "l2",
+          f"changes not saved: said first, turning takes it back ({shown(said)}, {shown(turned_away)})")
+    check(loaded.get("preset_now") == "l1" and slots(loaded) == ["lv_one", "lv_two"] and loaded.get("unsaved") is False
+          and (loaded.get("voice_settings") or [{}])[0].get("volume") == 100,
+          f"the second press loads it, with its sounds ({loaded.get('preset_now')}, {slots(loaded)})")
+    check(following.get("preset_now") == "l2" and slots(following) == ["lv_two", "lv_two"],
+          f"the next one: a turn and a press ({following.get('preset_now')}, {slots(following)})")
+    check((released, left) == ("live", "main"), f"held: the row is released, then back to the main screen ({released}, {left})")
+    check(shown(missing)[0] == "Not on the card: lv_one" and slots(missing) == ["lv_two", "lv_two"] and missing.get("preset_now") == "l1",
+          f"a missing sound is said ({shown(missing)}, {slots(missing)})")
 
     print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
     r = Run(sim, img, "24-matrix-press")

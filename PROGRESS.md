@@ -33,6 +33,13 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
+- **The Live page, step 3 (2026-12-23, the user's request; not on a module yet):** the main screen
+  held opens it (its last line says so); held again it goes back. The preset, and for each voice
+  Volume, Cutoff, Delay and Reverb Send with a bar (grey: the filter or effect is off). On the
+  preset, turning only chooses, a press loads (its sounds too) and stays there for the next; with
+  changes not saved, the line says so and a second press loads. `live_def_handler` in menu.c, the
+  drawing in menutft.c. CI phase 47; full CI 727 ok, ctest 6 of 6, IRAM 5341 free. Not run on this
+  commit: the QEMU boot test (passed on da37c89 merged into worm-voice).
 - **The menus for musicians, steps 1 and 2 (2026-12-23, the user's request; not on a module yet):**
   - Voice page: Volume first, **Reverb Send** under Delay Send, Trigger (Hold, On/off; was Trig Type:
     Gate, Latch) last above the line; then Source (was Macro Osc), Filter, Envelope, Distortion, Play

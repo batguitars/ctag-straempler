@@ -1122,16 +1122,17 @@ int filterShapeSid(const filter_data_t *d){
     return d->type == VF_BP || d->type == VF_NOTCH ? SID_WIDTH : d->type == VF_MORPH ? SID_FLT_MORPH : SID_FLT_SLOPE;
 }
 
+void menuTFTCutoffText(int cutoff, char *t, size_t n){
+    const float hz = poti_vals[cutoff < 512 ? cutoff : 511];
+    if(hz < 1000.0f) snprintf(t, n, "%.0f Hz", hz);
+    else snprintf(t, n, "%.2f kHz", hz / 1000.0f);
+}
+
 static void filter_text(const filter_data_t *d, int sid, char *t, size_t n){
     switch(sid){
         case SID_FILTER_ACTIVE: snprintf(t, n, "%s", toggle_items[d->is_active]); break;
         case SID_FLT_TYPE: snprintf(t, n, "%s", filter_type_items[d->type < VF_TYPES ? d->type : 0]); break;
-        case SID_BASE: {
-            const float hz = poti_vals[d->cutoff < 512 ? d->cutoff : 511];
-            if(hz < 1000.0f) snprintf(t, n, "%.0f Hz", hz);
-            else snprintf(t, n, "%.2f kHz", hz / 1000.0f);
-            break;
-        }
+        case SID_BASE: menuTFTCutoffText(d->cutoff, t, n); break;
         case SID_Q: snprintf(t, n, d->res >= 100 ? "%d %% (sings)" : "%d %%", d->res); break;
         case SID_FLT_SLOPE: snprintf(t, n, "%s", d->slope24 ? "24 dB/oct" : "12 dB/oct"); break;
         case SID_WIDTH: snprintf(t, n, "%.1f oct", d->width / 10.0f); break;
@@ -1802,8 +1803,81 @@ void menuTFTPrintPlayPreset(const char *name, int unsaved){
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
     TFT_print(s, 10, y);
+    _fg = TFT_DARKGREY;
+    TFT_print("Hold: Live", _width - 10 - TFT_getStringWidth("Hold: Live"), y);
     _fg = TFT_WHITE;
     TFT_restoreClipWin();
+}
+
+// ---- the Live page (menu.c: live_def_handler) ----
+#define LIVE_CELL_W 154
+#define LIVE_CELL_H 40
+#define LIVE_BAR_W (LIVE_CELL_W - 12)
+#define LIVE_VALUE_W 68
+
+static void live_area(void){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+}
+
+static color_t live_frame(int frame){
+    return frame == 2 ? TFT_RED : frame == 1 ? TFT_CYAN : TFT_BLACK;
+}
+
+// text cut to w pixels
+static void live_fit(char *s, int w){
+    for(size_t n = strlen(s); n > 0 && TFT_getStringWidth(s) > w; ) s[--n] = 0;
+}
+
+void menuTFTLiveClear(void){
+    live_area();
+    menu_clear(_bg);
+}
+
+void menuTFTLivePreset(const char *text, const char *right, int frame, bool alert){
+    char s[64];
+    live_area();
+    TFT_fillRect(3, 3, _width - 8, 18, TFT_BLACK);
+    const int rw = right[0] ? TFT_getStringWidth((char *)right) + 10 : 0;
+    snprintf(s, sizeof(s), "%s", text);
+    live_fit(s, _width - 20 - rw);
+    _fg = alert ? TFT_RED : TFT_WHITE;
+    TFT_print(s, 8, 5);
+    _fg = TFT_DARKGREY;
+    if(rw) TFT_print((char *)right, _width - rw, 5);
+    _fg = TFT_LIGHTGREY;
+    TFT_drawRect(2, 2, _width - 5, 20, live_frame(frame));
+}
+
+void menuTFTLiveVoice(int vid, const char *sound){
+    char s[80];
+    const int x = vid ? 163 : 2;
+    live_area();
+    TFT_fillRect(x, 28, LIVE_CELL_W, TFT_getfontheight(), TFT_BLACK);
+    snprintf(s, sizeof(s), "%d  %s", vid + 1, sound);
+    live_fit(s, LIVE_CELL_W - 8);
+    _fg = TFT_WHITE;
+    TFT_print(s, x + 6, 28);
+    _fg = TFT_LIGHTGREY;
+}
+
+void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all){
+    const int x = vid ? 163 : 2, y = 46 + row * (LIVE_CELL_H + 3), h = TFT_getfontheight();
+    live_area();
+    if(all){
+        TFT_fillRect(x + 6, y + 5, LIVE_BAR_W - LIVE_VALUE_W, h, TFT_BLACK);
+        _fg = off ? dim_colour : TFT_LIGHTGREY;
+        TFT_print((char *)label, x + 6, y + 5);
+    }
+    TFT_fillRect(x + 6 + LIVE_BAR_W - LIVE_VALUE_W, y + 5, LIVE_VALUE_W, h, TFT_BLACK);
+    _fg = off ? dim_colour : TFT_WHITE;
+    TFT_print((char *)value, x + 6 + LIVE_BAR_W - TFT_getStringWidth((char *)value), y + 5);
+    _fg = TFT_LIGHTGREY;
+    // (the bar's two parts, each once: nothing flashes)
+    const int len = (full < 0 ? 0 : full > 1000 ? 1000 : full) * LIVE_BAR_W / 1000;
+    if(len) TFT_fillRect(x + 6, y + 24, len, 8, off ? dim_colour : TFT_CYAN);
+    if(len < LIVE_BAR_W) TFT_fillRect(x + 6 + len, y + 24, LIVE_BAR_W - len, 8, (color_t){ 40, 40, 40 });
+    TFT_drawRect(x, y, LIVE_CELL_W, LIVE_CELL_H, live_frame(frame));
 }
 
 void menuTFTPrintCurrentPresetSettings(char* title, char* data){
