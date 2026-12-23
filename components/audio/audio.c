@@ -17,6 +17,7 @@
 #include "audio_utils.h"
 #include "ui_events.h"
 #include "delay.h"
+#include "tempo.h"
 #include "reverb.h"
 #include "fast_math.h"
 #include "vfilter.h"
@@ -452,6 +453,42 @@ IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 }
 
 void audioCVSwap67(bool on) { cv_swap67 = on; }
+
+// ---- the tempo (Effects > Tempo): the menu's, or a clock's at a CV jack
+static volatile uint8_t clock_cv, clock_pulses = 4;
+static clock_in_t clock_in;             // the audio task's
+static volatile float tempo_now = TEMPO_DEFAULT;
+static volatile bool clock_runs;
+
+void audioClockSet(int cv, int pulses)
+{
+    clock_pulses = pulses;
+    clock_cv = cv >= 1 && cv <= 8 ? cv : 0;
+}
+
+float audioTempo(int *clock)
+{
+    if (clock) *clock = clock_cv ? clock_runs : -1;
+    return tempo_now;
+}
+
+// (noinline: once a block, so they need not take IRAM within audio_task)
+static __attribute__((noinline)) void tempo_use(int menu_bpm)
+{
+    tempo_now = clock_cv && clock_in.bpm > 0.0f ? clock_in.bpm : menu_bpm;
+}
+
+static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
+{
+    static uint8_t had_cv, had_pulses;
+    const uint8_t in = clock_cv, pulses = clock_pulses;
+    if (in != had_cv || pulses != had_pulses) clock_in_reset(&clock_in);
+    had_cv = in;
+    had_pulses = pulses;
+    if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
+    clock_runs = in && clock_in.running;
+    tempo_use(menu_bpm);
+}
 
 uint16_t audioCVReading(int ch) { return ch >= 0 && ch < 8 ? cv_now[ch] : 0; }
 
@@ -1031,9 +1068,10 @@ IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
     }
 }
 
-IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData)
+// follow: cfg may have changed since the last block (the tempo's), gone to smoothly as with a CV
+IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData, bool follow)
 {
-    bool isModulated = false;
+    bool isModulated = follow;
     for (size_t i = 2; i < 8; i++) // first two are for pitch cv
     {
         switch (matrix[i].dst)
@@ -1093,6 +1131,12 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
     {
         delay_set_params_smooth(delay, cfg);
     }
+}
+
+static __attribute__((noinline)) float delay_note_ms(int note)
+{
+    const float bpm = tempo_now;
+    return tempo_note_ms(tempo_note_played(note, bpm, DELAY_MAX_LENGTH_MS), bpm);
 }
 
 // ---- the sampler: the voice's sound from its file on the card (the only engine so far)
@@ -1919,6 +1963,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     if (!reverb_init()) ESP_LOGE("AUDIO", "reverb: no memory for its buffer");
     reverb_params_t revCfg = {0.5f, 0.665f, 0.86f, 0.63f, 0.2f};
     bool reverb_was_on = false, delay_was_on = false;
+    int delay_note = 0;         // the Delay's Time in notes of the tempo (0: in ms)
     float rev_in_send = 0.0f;
     // external in data
     ext_in_cfg_t extInCfg;
@@ -1941,6 +1986,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         memcpy(cv, cvData, sizeof(cv));
         if (cv_swap67) { cv[5] = cvData[6]; cv[6] = cvData[5]; }
         cv_take(cv);
+        tempo_block(cv, effectData.tempo_bpm);
         matrix_cvs(ctrlData, cv);
         for (int vid = 0; vid < 2; vid++) update_direction(vid, ctrlData);
 
@@ -2077,12 +2123,15 @@ static IRAM_ATTR void audio_task(void *pvParams)
         {
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
-            delayCfg.msLength = (float)effectData.delay.time;
+            tempo_use(effectData.tempo_bpm);
+            const bool in_notes = delay_was_on && delay_note && effectData.delay.note;  // goes there smoothly, below
+            delay_note = effectData.delay.note;
+            delayCfg.msLength = delay_note ? delay_note_ms(delay_note) : (float)effectData.delay.time;
             delayCfg.feedback = effectData.delay.feedback * 0.01f;
             delayCfg.pan = FixedToFloat_7(effectData.delay.pan);
             delayCfg.volume = effectData.delay.volume * 0.01f;
             delayCfg.mode = effectData.delay.mode;
-            delay_set_params(&delay, delayCfg);
+            if (!in_notes) delay_set_params(&delay, delayCfg);
             if (effectData.delay.is_active && !delay_was_on) delay_restart(&delay);   // no old echoes
             delay_was_on = effectData.delay.is_active;
             // external in
@@ -2104,7 +2153,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
         TH_PART(TH_P_MISC, th_m0);
         // process delay modulation from matrix
         th_p0 = TH_PART_T();
-        modulateDlyParameters(&delay, delayCfg, ctrlData);
+        if (delay_note) delayCfg.msLength = delay_note_ms(delay_note);
+        modulateDlyParameters(&delay, delayCfg, ctrlData, delay_note != 0);
 
         // process delay
         if (effectData.delay.is_active)

@@ -21,6 +21,7 @@
 #include "audio.h"
 #include "menutft.h"
 #include "menu_playview.h"
+#include "tempo.h"
 #include "menu_utils.h"
 #include "menu_types.h"
 #include "audio_luts.h"
@@ -2693,7 +2694,7 @@ static int reverb_def_handler(int it_id, int event, void* event_data){
 }
 
 static int effects_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB};
+    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB, M_TEMPO};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0; 
     
@@ -2724,6 +2725,12 @@ static int effects_def_handler(int it_id, int event, void* event_data){
             break;
     }
     return 0;
+}
+
+// the Delay page's grey rows
+static void delayDim(void){
+    const delay_data_t *d = &effectData.delay;
+    menuTFTSetDimRows(delay_menus, !d->is_active ? ~1u : d->note ? 1u << 2 : 0);     // in notes: Time shows the ms
 }
 
 // an effect that is off: every row but its switch grey
@@ -2788,20 +2795,22 @@ static uint8_t *delay_send_of(int i){
 
 static void delayPrint(int row){        // row, or PRINT_ALL
     const int sends[3] = {*delay_send_of(0), *delay_send_of(1), *delay_send_of(2)};
-    menuTFTPrintDelayValues(&effectData.delay, sends, row);
+    menuTFTPrintDelayValues(&effectData.delay, audioTempo(NULL), sends, row);
 }
 
 static int delay_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME,
+    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_NOTE, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME,
                               SID_DELAY_SENDS, SID_DELAY_SENDS, SID_DELAY_SENDS};
     delay_data_t* delay = &effectData.delay;
     static int menu_pos = 0;
     static int selected = 0;
+    static float shown_bpm;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            effectDim(delay_menus, delay->is_active);
+            shown_bpm = audioTempo(NULL);
+            delayDim();
             menuTFTPrintMenu(delay_menus, &n_delay_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             delayPrint(PRINT_ALL);
@@ -2816,18 +2825,33 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }
             const int steps = encoderSteps(menu_items[menu_pos]);
             if(menu_items[menu_pos] == SID_DELAY_SENDS){
-                const int i = menu_pos - 6;
+                const int i = menu_pos - 7;
                 turn_percent(delay_send_of(i), event == EV_FWD ? steps : -steps);
                 if(i < 2) xQueueOverwrite(i ? v1_queue : v0_queue, (void*) &data[i]);
-            }else for(int k = steps; k > 0; k--) (event == EV_FWD ? incDelayValue : decDelayValue)(delay, menu_items[menu_pos]);
+            }else if(menu_items[menu_pos] == SID_DELAY_NOTE){
+                const int n = delay->note + (event == EV_FWD ? 1 : -1);
+                if(n < 0 || n >= TEMPO_NOTES) break;
+                delay->note = n;
+                delayDim();
+                menuTFTPrintRowLabel(delay_menus, 2);
+                delayPrint(2);
+            }else if(menu_items[menu_pos] == SID_DELAY_TIME && delay->note) break;      // (Note says it)
+            else for(int k = steps; k > 0; k--) (event == EV_FWD ? incDelayValue : decDelayValue)(delay, menu_items[menu_pos]);
             if(menu_pos == 0){       // on or off: the other rows' colour
-                effectDim(delay_menus, delay->is_active);
+                delayDim();
                 for(int i = 1; i < n_delay_menus; i++) menuTFTPrintRowLabel(delay_menus, i);
             }
             delayPrint(menu_pos);
             xQueueOverwrite(eff_queue, &effectData);
             break;
         }
+        case EV_TIMER_REPEATING_FAST:           // a clock's tempo changed: Time's ms
+            if(delay->note && audioTempo(NULL) != shown_bpm){
+                shown_bpm = audioTempo(NULL);
+                delayPrint(2);
+                delayPrint(3);
+            }
+            break;
         case EV_SHORT_PRESS:
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
@@ -2838,6 +2862,126 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
                 break;
             }
+            return M_EFFECTS;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// Effects > Tempo: BPM and Tap (in the preset), and the clock at a CV jack (the module's, in CONFIG.JSN)
+static int clock_cv, clock_pulses = 4;
+
+static void tempoDim(void){
+    menuTFTSetDimRows(tempo_menus, clock_cv ? 3u : 1u << 3);
+}
+
+static void tempoPrint(int row){        // row, PRINT_ALL, or -1: what changed of the tempo and the clock
+    static char shown[4][32];
+    char s[4][32];
+    int clock;
+    const float bpm = audioTempo(&clock);
+    if(clock_cv) snprintf(s[0], sizeof(s[0]), "%.1f", bpm);
+    else snprintf(s[0], sizeof(s[0]), "%d", effectData.tempo_bpm);
+    snprintf(s[1], sizeof(s[1]), "Press in time");
+    if(clock_cv) snprintf(s[2], sizeof(s[2]), "CV %d (%s)", clock_cv, clock == 1 ? "running" : "no clock");
+    else snprintf(s[2], sizeof(s[2]), "Internal");
+    snprintf(s[3], sizeof(s[3]), "%d", clock_pulses);
+    for(int i = 0; i < n_tempo_menus; i++){
+        if(row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
+        strcpy(shown[i], s[i]);
+        menuTFTPrintRowValue(i, s[i]);
+    }
+}
+
+static void tempo_set(int bpm){
+    effectData.tempo_bpm = bpm < TEMPO_MIN ? TEMPO_MIN : bpm > TEMPO_MAX ? TEMPO_MAX : bpm;
+    xQueueOverwrite(eff_queue, &effectData);
+}
+
+// a press on Tap: the mean of the last (up to 8) presses' distances, from the second one on
+static void tempo_tap(void){
+    static int64_t at[9];
+    static int n;
+    const int64_t now = esp_timer_get_time();
+    if(n > 0 && now - at[n - 1] > 60000000 / TEMPO_MIN) n = 0;      // a new start
+    if(n > 1){          // so far from the others that it is another tempo
+        const int64_t mean = (at[n - 1] - at[0]) / (n - 1), d = now - at[n - 1];
+        if(d > mean * 3 / 2 || d < mean * 2 / 3){ at[0] = at[n - 1]; n = 1; }
+    }
+    if(n == 9){ memmove(at, at + 1, 8 * sizeof(at[0])); n = 8; }
+    at[n++] = now;
+    if(n > 1) tempo_set((int)((60000000LL * (n - 1) + (now - at[0]) / 2) / (now - at[0])));
+}
+
+static int tempo_def_handler(int it_id, int event, void* event_data){
+    static const uint8_t pulse_items[] = {1, 2, 4, 24};
+    static int menu_pos = 0, selected = 0;
+    static bool changed, told;      // the clock, not saved yet; the card refused it
+    const int dir = event == EV_FWD ? 1 : -1;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            told = false;
+            tempoDim();
+            menuTFTPrintMenu(tempo_menus, &n_tempo_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+            tempoPrint(PRINT_ALL);
+            menuTFTPrintPageTitle("Tempo");
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            tempoPrint(-1);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + dir + n_tempo_menus) % n_tempo_menus;
+                menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+                break;
+            }
+            if(menu_pos == 0){
+                tempo_set(effectData.tempo_bpm + dir * encoderSteps(SID_TEMPO));
+                if(clock_cv == 0) tempoPrint(0);
+                break;
+            }
+            if(menu_pos == 2){          // Internal, CV 3 to 8
+                const int c = (clock_cv ? clock_cv - 2 : 0) + dir;
+                if(c < 0 || c > 6) break;
+                clock_cv = c ? c + 2 : 0;
+            }else{
+                int k = 0;
+                while(k < 3 && pulse_items[k] != clock_pulses) k++;
+                if(k + dir < 0 || k + dir > 3) break;
+                clock_pulses = pulse_items[k + dir];
+            }
+            changed = true;
+            audioClockSet(clock_cv, clock_pulses);
+            tempoDim();
+            for(int i = 0; i < n_tempo_menus; i++) menuTFTPrintRowLabel(tempo_menus, i);
+            tempoPrint(PRINT_ALL);
+            break;
+        case EV_SHORT_PRESS:
+            if(menu_pos == 1){
+                tempo_tap();
+                if(clock_cv == 0) tempoPrint(0);
+                break;
+            }
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+                break;
+            }
+            if(changed && !storeClock(clock_cv, clock_pulses) && !told){
+                told = true;            // (used until the module is switched off; the next one leaves)
+                menuTFTPrintLine(n_tempo_menus + 1, "Clock not saved: the card cannot be written", 1);
+                break;
+            }
+            changed = told;             // (tried again when the page is left the next time)
             return M_EFFECTS;
         default:
             break;
@@ -4379,6 +4523,8 @@ void initParams(){
     effectData.delay.is_active = 0;         //0 = OFF, 1 = ON
     effectData.delay.mode = 0;
     effectData.delay.time = 250; // 0 - 1000ms
+    effectData.delay.note = TEMPO_NOTE_OFF;
+    effectData.tempo_bpm = TEMPO_DEFAULT;
     effectData.delay.pan = 64;  // center
     effectData.delay.feedback = 32;    // percent
     effectData.delay.volume = 50;      // percent
@@ -4560,6 +4706,8 @@ cJSON* buildPreset(const char* name){
     cJSON_AddItemToObject(efx, "delay_is_active", val);
     val = cJSON_CreateString (itoa(effectData.delay.time, buf, 10));
     cJSON_AddItemToObject(efx, "delay_time", val);
+    cJSON_AddItemToObject(efx, "delay_note", cJSON_CreateString(itoa(effectData.delay.note, buf, 10)));
+    cJSON_AddItemToObject(efx, "tempo_bpm", cJSON_CreateString(itoa(effectData.tempo_bpm, buf, 10)));
     val = cJSON_CreateString (itoa(effectData.delay.pan, buf, 10));
     cJSON_AddItemToObject(efx, "delay_pan", val);
     val = cJSON_CreateString (itoa(effectData.delay.mode, buf, 10));
@@ -4740,6 +4888,8 @@ void loadParams(cJSON* preset){
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");
     effectData.delay.is_active = macroJsonInt(paramObject, "delay_is_active", 1, 0);
     effectData.delay.time = macroJsonInt(paramObject, "delay_time", 1500, 250);
+    effectData.delay.note = macroJsonInt(paramObject, "delay_note", TEMPO_NOTES - 1, TEMPO_NOTE_OFF);
+    effectData.tempo_bpm = presetInt(cJSON_GetObjectItemCaseSensitive(paramObject, "tempo_bpm"), TEMPO_MIN, TEMPO_MAX, TEMPO_DEFAULT);
     effectData.delay.pan = macroJsonInt(paramObject, "delay_pan", 128, 64);
     effectData.delay.mode = macroJsonInt(paramObject, "delay_mode", 1, 0);
     effectData.delay.feedback = macroJsonInt(paramObject, "delay_feedback", 100, 32);
@@ -4867,6 +5017,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     lp_index = initLongPress();
     preview_on = initPreview();
     swap_cv67 = initSwapCV67();
+    initClock(&clock_cv, &clock_pulses);
+    audioClockSet(clock_cv, clock_pulses);
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus
@@ -4898,6 +5050,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_EXTERNAL_IN, extin_def_handler);
             menusys_new_item(_ms, M_REVERB);
             menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
+            menusys_new_item(_ms, M_TEMPO);
+            menusys_item_set_default_cb(_ms, M_TEMPO, tempo_def_handler);
 
     menusys_new_item(_ms, M_SLOT);
     menusys_item_set_default_cb(_ms, M_SLOT, bank_def_handler);

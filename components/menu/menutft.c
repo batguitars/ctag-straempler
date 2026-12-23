@@ -48,6 +48,7 @@ static void menu_clear(color_t c){
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "menu_playview.h"
+#include "tempo.h"
 #include <math.h>
 #include "qrcodegen.h"
 #include "vfilter.h"
@@ -947,6 +948,8 @@ static void value_row(int row, const char *text){
     value_at(row, 3 + (TFT_getfontheight() + 3) * row, text);
 }
 
+void menuTFTPrintRowValue(int row, const char *text){ value_row(row, text); }
+
 static void pan_text(char *buf, size_t n, int pan){      // Q2.14
     pan >>= SCALE_8;
     if(pan == 0) snprintf(buf, n, "C");
@@ -1467,18 +1470,23 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
 }
 
 // Effects > Delay: one value (r: its row), or PRINT_ALL
-void menuTFTPrintDelayValues(const delay_data_t* data, const int *sends, int r){
-    char tmp[24];
+void menuTFTPrintDelayValues(const delay_data_t* data, float bpm, const int *sends, int r){
+    char tmp[32];
+    const int played = tempo_note_played(data->note, bpm, 1500.0f);     // (the longest Time)
     for(int i = 0; i < n_delay_menus; i++){
         if(r != PRINT_ALL && r != i) continue;
         switch(i){
             case 0: snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active ? 1 : 0]); break;
             case 1: snprintf(tmp, sizeof(tmp), "%s", delay_mode_items[data->mode]); break;
-            case 2: snprintf(tmp, sizeof(tmp), "%d ms", data->time); break;
-            case 3: pan_text(tmp, sizeof(tmp), (data->pan - 64) << SCALE_8); break;
-            case 4: snprintf(tmp, sizeof(tmp), "%d %%", data->feedback); break;
-            case 5: snprintf(tmp, sizeof(tmp), "%d %%", data->volume); break;
-            default: snprintf(tmp, sizeof(tmp), "%d %%", sends[i - 6]);
+            case 2: snprintf(tmp, sizeof(tmp), "%d ms", data->note ? (int)(tempo_note_ms(played, bpm) + 0.5f) : data->time); break;
+            case 3:
+                if(played == data->note) snprintf(tmp, sizeof(tmp), "%s", tempo_note_name(data->note));
+                else snprintf(tmp, sizeof(tmp), "%s (as %s)", tempo_note_name(data->note), tempo_note_name(played));
+                break;
+            case 4: pan_text(tmp, sizeof(tmp), (data->pan - 64) * (1 << SCALE_8)); break;
+            case 5: snprintf(tmp, sizeof(tmp), "%d %%", data->feedback); break;
+            case 6: snprintf(tmp, sizeof(tmp), "%d %%", data->volume); break;
+            default: snprintf(tmp, sizeof(tmp), "%d %%", sends[i - 7]);
         }
         value_row(i, tmp);
     }

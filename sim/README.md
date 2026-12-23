@@ -165,7 +165,8 @@ pull request and runs, with the sanitizers on:
 - `ctest --test-dir sim/build`: unit tests (`sim/tests/`): the sample rate
   converter, the sampler's loops, their turns and the envelope, saving a file with the power cut
   at every step and while another task reads it, the MP3 decoder (tags, damage, cut or empty
-  files, a full card), the asteroids game's rules and its sounds
+  files, a full card), the clock at a CV jack and the note values, the asteroids game's rules and
+  its sounds
 - `tools/testharness/ci_par.py`, which runs `ci_test.py`: boots the simulator on a card made from
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact

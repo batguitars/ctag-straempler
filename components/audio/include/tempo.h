@@ -1,0 +1,31 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+// The tempo (Effects > Tempo): the Delay's Time in note values, and a clock at a CV jack.
+
+#define TEMPO_MIN 20
+#define TEMPO_MAX 300
+#define TEMPO_DEFAULT 120
+
+// note values, shortest first; 0: off (the Delay's Time in ms). Saved in presets: add at the end only
+enum { TEMPO_NOTE_OFF = 0, TEMPO_NOTES = 12 };
+const char *tempo_note_name(int note);
+// The note played for one that would last longer than max_ms: half of it, or half of that
+int tempo_note_played(int note, float bpm, float max_ms);
+float tempo_note_ms(int note, float bpm);
+
+// ---- a clock, looked at once per block of the audio task
+#define CLOCK_BLOCK_MS (32 * 1000.0f / 44100.0f)
+#define CLOCK_RING 64
+typedef struct {
+    uint32_t now;                   // blocks
+    uint32_t at[CLOCK_RING];        // when the last pulses came
+    int head, n;                    // the newest's place, how many
+    bool high;                      // the input's level
+    bool running;                   // pulses come (bpm keeps the last tempo when they stop)
+    float bpm;                      // 0: none known yet
+} clock_in_t;
+void clock_in_reset(clock_in_t *c);
+// cv: the jack's reading (0 V 2048, about 410 a volt); pulses: how many a beat has
+void clock_in_block(clock_in_t *c, uint16_t cv, int pulses);

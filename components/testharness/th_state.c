@@ -26,6 +26,7 @@
 #include "menu_cvcal.h"
 #include "preview.h"
 #include "game.h"
+#include "tempo.h"
 
 extern menusys_t *_ms;   /* menu.c */
 
@@ -38,9 +39,9 @@ static const char *const menu_names[] = {
     "preset_p", "preset_b", "preset_load", "preset_store", "preset_new", "preset_reset",
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
-    "settings_wifi", "game", "live",
+    "settings_wifi", "game", "live", "tempo",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_LIVE - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_TEMPO - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -119,7 +120,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_LIVE ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_TEMPO ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON *vs = cJSON_AddArrayToObject(root, "voice_settings");    /* as the menus hold them */
     for (int v = 0; v < 2; v++) {
@@ -368,6 +369,18 @@ char *th_state_json(void)
         cJSON_AddStringToObject(rec, "start", (unsigned)rc->start < REC_START_COUNT ? starts[rc->start] : "?");
         cJSON_AddNumberToObject(rec, "max_s", rc->max_s);
         cJSON_AddNumberToObject(rec, "then_slot", rc->then_slot);
+    }
+
+    {   /* Effects > Tempo, and the Delay's Time by it */
+        const effect_data_t *fx = menuEffectSettings();
+        int clock;
+        const float bpm = audioTempo(&clock);
+        cJSON *o = cJSON_AddObjectToObject(root, "tempo");
+        cJSON_AddNumberToObject(o, "menu_bpm", fx->tempo_bpm);
+        cJSON_AddNumberToObject(o, "bpm", bpm);
+        cJSON_AddNumberToObject(o, "clock", clock);     /* 1 running, 0 not, -1 internal */
+        cJSON_AddStringToObject(o, "delay_note", tempo_note_name(fx->delay.note));
+        cJSON_AddNumberToObject(o, "delay_ms", fx->delay.time);
     }
 
     {   /* Effects > Reverb */

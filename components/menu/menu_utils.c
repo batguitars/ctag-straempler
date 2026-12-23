@@ -21,6 +21,7 @@ static int encoderFastStep(int sid){
         case SID_PAN: case SID_EXTIN_PAN: return 4;     // 256
         case SID_MTX_AMOUNT: return 4;          // 200
         case SID_DELAY_PAN: return 2;           // 128
+        case SID_TEMPO: return 4;               // 280
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
         case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_REVERB_SEND: case SID_DELAY_SENDS: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:

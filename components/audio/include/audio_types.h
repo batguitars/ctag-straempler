@@ -270,6 +270,7 @@ typedef struct{
     uint8_t volume;       
     uint8_t pan;          
     uint8_t mode;         //enum
+    uint8_t note;         // 0: time in ms, else a note value (tempo.h)
 } delay_data_t;
 
 typedef struct{
@@ -300,6 +301,7 @@ typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
     reverb_data_t reverb;
+    uint16_t tempo_bpm;     // Effects > Tempo; a clock at a CV jack goes before it
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)

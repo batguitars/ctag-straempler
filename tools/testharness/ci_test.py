@@ -975,6 +975,92 @@ def voice_sound_phase(sim):
     r.finish()
 
 
+def tempo_phase(sim):
+    """the tempo: BPM, tapped, from a clock at a CV jack; the Delay in notes (its own card)"""
+    print("== 51: Effects > Tempo: BPM, Tap, a clock at CV 4; the Delay's Time in notes; presets")
+    d, img = os.path.join(OUT, "card-51"), os.path.join(OUT, "51.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="ONE", bank="DEFAULT")
+    cfg["slots"][0].update(name="AAA", file="/USR/AAA.RAW")
+    json.dump(cfg, open(path, "w"))
+    os.makedirs(os.path.join(d, "BANKS"), exist_ok=True)
+    os.makedirs(os.path.join(d, "USR"), exist_ok=True)
+    open(os.path.join(d, "USR", "AAA.RAW"), "wb").write(tone_raw(441, 2))
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_decay": "10", "adsr_sustain": "100", "adsr_release": "5",
+             "play_state_loop_end": "800", "delay_send": "100"}
+    echo = {"delay_is_active": "1", "delay_time": "300", "delay_feedback": "0", "delay_volume": "100"}
+    bank = [{"presetName": n, "paramData": {"voiceParameters": [voice, voice], "effectsParameters": dict(echo, **more)}}
+            for n, more in (("ONE", {}), ("TWO", {"delay_note": "8", "tempo_bpm": "90"}))]
+    json.dump({"bank": bank}, open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w"))
+    compare.make_card(sim, d, img)
+    r = Run(sim, img, "51-tempo", no_wifi=True)
+    BACK = "long idle long idle long idle"
+    TEMPO, DELAY = "tab:play idle fwd:2 press idle bwd:1 press idle", "tab:play idle fwd:2 press idle press idle"
+
+    def tempo(cmd):
+        st = ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+        return dict(st.get("tempo") or {}, page=st.get("menu_name"))
+
+    def echo_ms():
+        """when the echo of a 100 ms note begins, to 50 ms"""
+        res = r.do("wait:1500 rec:1500 gate:1=100 audio")
+        w = [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+        first = next((i for i, v in enumerate(w) if v > 1000), None)
+        return None if first is None else next(((i - first) * 50 for i in range(first + 3, len(w)) if w[i] > 1000), None)
+    r.do("wait:1500 idle")
+    t0, e0 = tempo(""), echo_ms()
+    check(t0.get("menu_bpm") == 120 and t0.get("clock") == -1 and t0.get("delay_note") == "Off" and e0 in (250, 300, 350),
+          f"an older preset: 120 BPM, the Delay's Time in ms as it was ({t0}, echo after {e0} ms)")
+    t1 = tempo(f"{TEMPO} press fwd:5 press idle")
+    r.do(BACK)
+    t2 = tempo(f"{DELAY} fwd:3 press fwd:9 press idle")
+    r.do(BACK)
+    e1 = echo_ms()
+    r.do(f"{TEMPO} press bwd:65 press idle {BACK}")
+    t3, e2 = tempo(""), echo_ms()
+    check(t1.get("page") == "tempo" and t1.get("menu_bpm") == 125 and t2.get("delay_note") == "1/4" and e1 in (450, 500),
+          f"125 BPM, Note 1/4: echoes after 480 ms ({t1}, {t2.get('delay_note')}, {e1} ms)")
+    check(isinstance(t3.get("menu_bpm"), int) and t3["menu_bpm"] < 125 and e2 is not None
+          and abs(e2 - 60000 / t3["menu_bpm"]) <= 55, f"slower: later by the same ({t3.get('menu_bpm')} BPM, {e2} ms)")
+    # Tap: 9 presses, the time between them from the module's own clock (a press takes a while itself)
+    up = lambda st: (st.get("info") or {}).get("uptime_ms", 0)
+    r.do(f"{TEMPO} fwd:1")
+    res = r.do("press state wait:200 " + "press wait:200 " * 7 + "press state")
+    sts = res.states if res else []
+    taps = 60000 * 8 / max(up(sts[-1]) - up(sts[0]), 1) if len(sts) == 2 else 0
+    t4 = tempo("")
+    check(t4.get("page") == "tempo" and abs(t4.get("menu_bpm", 0) - taps) < 0.08 * taps,
+          f"tapped: {t4.get('menu_bpm')} BPM (by the clock about {taps:.0f})")
+
+    # a clock at CV 4, one pulse a beat, a little over 400 ms apart
+    t5 = tempo(f"{BACK} {TEMPO} fwd:2 press fwd:2 press idle fwd:1 press bwd:2 press idle")
+    t6 = tempo("cv:4=4095 wait:50 cv:4=2048 wait:350 " * 10)
+    r.do("cv:4=2048")
+    t7 = tempo("wait:3500")
+    r.do(BACK)
+    e3 = echo_ms()
+    check(t5.get("clock") == 0 and t5.get("bpm") == t4.get("menu_bpm"), f"no pulse yet: the menu's tempo ({t5})")
+    check(t6.get("clock") == 1 and 120 <= t6.get("bpm", 0) <= 152, f"a clock at CV 4 is followed ({t6})")
+    check(t7.get("clock") == 0 and abs(t7.get("bpm", 0) - t6.get("bpm", 0)) < 3 and e3 is not None
+          and abs(e3 - 60000 / t7["bpm"]) <= 55, f"stopped: its last tempo stays, in the Delay too ({t7}, {e3} ms)")
+    r.do("tab:preset idle press idle fwd:2 press idle type:three key:save wait:500 long idle long idle")
+    load_now(r, "tab:preset idle press idle press idle fwd:1 idle press wait:500")
+    t8 = tempo("tab:main idle")
+    r.finish()
+    r = Run(sim, img, "51-again", no_wifi=True)
+    t9 = tempo("wait:1500 idle")
+    load_now(r, "tab:preset idle press idle press idle fwd:2 idle press wait:500")
+    t10 = tempo("tab:main idle")
+    r.finish()
+    check(t8.get("menu_bpm") == 90 and t8.get("delay_note") == "1/8 dotted", f"a preset brings its BPM and Note ({t8})")
+    check(t9.get("menu_bpm") == 90 and t9.get("clock") == 0,
+          f"after a restart: the preset's BPM, the clock's jack kept ({t9})")
+    check(t10.get("menu_bpm") == t4.get("menu_bpm") and t10.get("delay_note") == "1/4", f"and what was saved ({t10})")
+
+
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -2780,7 +2866,7 @@ def main():
     r.do("tab:play idle fwd:1 press idle fwd:6 press fwd:4 press idle")            # Voice 2 > Reverb Send
     r.do(f"shot:{OUT}/46-voice.png")
     rev = (last("").get("reverb") or {})
-    r.do("tab:play idle fwd:2 press idle press idle fwd:7 press fwd:3 press idle")  # Effects > Delay > V2 Send
+    r.do("tab:play idle fwd:2 press idle press idle fwd:8 press fwd:3 press idle")  # Effects > Delay > V2 Send
     r.do(f"shot:{OUT}/46-delay.png")
     r.do(f"{PRE} fwd:2 press idle type:s3 key:save idle")            # New: "s3", read from the card below
     # (the phases after this one start as before: Reset, the first preset loaded)
@@ -2937,8 +3023,8 @@ def main():
     seen = {}
     for what, there, back in (
             ("voice", VOL.format("bwd:2"), VOL.format("fwd:2")),
-            ("delay", "tab:play idle bwd:2 press idle press idle fwd:4 press fwd:1 press idle",
-                      "tab:play idle bwd:2 press idle press idle fwd:4 press bwd:1 press idle"),
+            ("delay", "tab:play idle bwd:2 press idle press idle fwd:5 press fwd:1 press idle",
+                      "tab:play idle bwd:2 press idle press idle fwd:5 press bwd:1 press idle"),
             ("matrix", "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:1 press idle press idle",
                        "tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle bwd:1 press idle")):
         seen[what] = (preset_now(there)[1], preset_now(back)[1])
@@ -3765,6 +3851,7 @@ def main():
     direction_phase(sim)
     refused_save_phase(sim)
     voice_sound_phase(sim)
+    tempo_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

@@ -17,14 +17,14 @@ section.
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
-## Now (2026-12-23, 16:30)
+## Now (2026-12-23, 17:20)
 
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
 - **`synth-engines`** (not pushed; on no module): on top of 284026d the menus for musicians, Swap CV
-  6/7, the Live page, the code review's fixes (099df6e and the next), Delay Send, and Voice > Sound.
-  In the works, below: the tempo, to be committed when its full CI has passed.
+  6/7, the Live page, the code review's fixes (099df6e and the next), Delay Send, Voice > Sound and the
+  tempo.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
@@ -39,14 +39,17 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
-- **Tempo (2026-12-23, the user's request; not committed yet, its full CI to come):** Play > Effects >
+- **Tempo (2026-12-23, the user's request; not on a module yet):** Play > Effects >
   Tempo: BPM (20 to 300), Tap, Clock (Internal, CV 3 to 8), Pulses a Beat (1, 2, 4, 24). Delay > Note: Off
   (Time in ms) or 1/32 to 1/2 with dotted and triplets; too long for the delay's 1.5 s: halved. BPM and
   Note are in the preset (`tempo_bpm`, `delay_note`; older presets: 120, Off), the clock in CONFIG.JSN
   (`clock_cv`, `clock_pulses`). `tempo.c`: the clock is looked at once a block, its tempo the mean over up
   to 2 s; another tempo or a restart needs two alike distances, so a missed pulse changes nothing;
   stopped, the last tempo stays. No CV Matrix destinations, so no clash with the WORM's numbers. ctest
-  `tempo` ok (21 to 295 BPM); CI phase 51 ok. To do on the module: 1 ms pulses, a real sequencer.
+  `tempo` ok (21 to 295 BPM); CI phase 51.
+  Its full CI: 780 ok, 4 failed (two in phase 25, which ran twice): a test step that counted the old rows
+  of the Delay page, and a shift of a negative number in the Pan's text, older than this. Both
+  corrected, phases 22 to 26 again, all ok; the QEMU boot test comes with the merge. To do on the module: 1 ms pulses, a real sequencer.
 - **Voice > Sound (2026-12-23, the user's request; not on a module yet):** the first row below the line
   names the voice's sample; a press opens Freesound or My sounds, on its sound; the chosen one plays at
   once, and a Macro Osc voice changes to it. The Source row shows its value. 14 rows fit only 15 pixels
@@ -54,6 +57,8 @@ section.
   with it, the four bugs and Delay Send: 765 ok, 3 failed. Two were steps of phase 22 that counted the
   old rows; one, in phase 35, a stall of the computer (the simulator's output stood for 0.5 s). Both
   phases again after the correction, all ok.
+- **The CI's groups (2026-12-23):** the longest split (19 to 21, 22 to 24), phase 25 once, not twice. Two at
+  a time still take about 29 minutes; three (`--jobs 3`, calculated: 20) are tried with the merge's run.
 - **Four small bugs and Delay Send (2026-12-23; not on a module yet):** Open issues, "Code review of
   2026-12-23", done 8 to 12. CI phases 49 and 35.
 - **Review of all the code, bugs and savings (2026-12-23, the user's request; not on a module yet):**
