@@ -2118,11 +2118,13 @@ void tms_newsay_specific5100(){
 
 ///// get_samples
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t tms_get_sample_allphon(){
   modus=9; // length and pitch
   int16_t sample; u8 ending=0;
   sample=  process(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_allphon();
   }
   return sample;
@@ -2132,7 +2134,7 @@ int16_t tms_get_sample_allphon_sing(){
   modus=10; // abs pitch and length
   int16_t sample; u8 ending=0;
   sample=  process(&ending);// 
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_allphon();
   }
   return sample;
@@ -2143,7 +2145,7 @@ int16_t tms_get_sample(){
   int16_t sample; u8 ending=0;
   modus=1;
   sample=  process(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay();
   }
   return sample;
@@ -2153,7 +2155,7 @@ int16_t tms_get_sample_sing(){
   int16_t sample; u8 ending=0;
   modus=2;
   sample=  process(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay();
   }
   return sample;
@@ -2163,7 +2165,7 @@ int16_t tms_get_sample_lowbit(){
   modus=1;
   int16_t sample; u8 ending=0;
   sample=  process(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_lowbit();
   }
   return sample;
@@ -2174,6 +2176,7 @@ int16_t tms_get_sample_TTS(){
   int16_t sample; u8 ending=0;
   sample=  process(&ending);
   if (ending==1){
+    if (TTSindex==0 || TTSindex>=TTSlength) worm_said();
     tms_newsay_TTS();
   }
   return sample;
@@ -2183,7 +2186,7 @@ int16_t tms_get_sample_bendlength(){
   modus=4; // no pitch
   int16_t sample; u8 ending=0;
   sample=  process(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay();
   }
   return sample;
@@ -2220,7 +2223,7 @@ int16_t tms_get_sample_bend5100(u8 fix){
   m_coeff=&T0280B_0281A_coeff;
   int16_t sample; u8 ending=0;
   sample=processbend5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix);
   }
   return sample;
@@ -2235,7 +2238,7 @@ int16_t tms_get_sample_bend5200(u8 fix){
   m_coeff=&T0285_2501E_coeff;
   int16_t sample; u8 ending=0;
   sample=processbend5100(&ending); // combined
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix); 
   }
   return sample;
@@ -2255,7 +2258,7 @@ int16_t tms_get_sample_5100pitchtable(u8 fix){
   m_coeff=&T0280B_0281A_coeff;
   int16_t sample; u8 ending=0;
   sample= process_pitch_tabled5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix); 
   }
   return sample;
@@ -2270,7 +2273,7 @@ int16_t tms_get_sample_5200pitchtable(u8 fix){
   m_coeff=&T0285_2501E_coeff;
   int16_t sample; u8 ending=0;
   sample= process_pitch_tabled5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix);
   }
   return sample;
@@ -2290,7 +2293,7 @@ int16_t tms_get_sample_5100ktable(u8 fix){
   m_coeff=&T0280B_0281A_coeff;
   int16_t sample; u8 ending=0;
   sample= process_k_tabled5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix); 
   }
   return sample;
@@ -2305,7 +2308,7 @@ int16_t tms_get_sample_5200ktable(u8 fix){
   m_coeff=&T0285_2501E_coeff; //5200
   int16_t sample; u8 ending=0;
   sample= process_k_tabled5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix);
   }
   return sample;
@@ -2320,7 +2323,7 @@ int16_t tms_get_sample_5100kandpitchtable(u8 fix){
   m_coeff=&T0280B_0281A_coeff; // 5100
   int16_t sample; u8 ending=0;
   sample= process_pitchk_tabled5100(&ending);
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix); 
   }
   return sample;
@@ -2335,7 +2338,7 @@ int16_t tms_get_sample_5200kandpitchtable(u8 fix){
   m_coeff=&T0285_2501E_coeff; // 5200
   int16_t sample; u8 ending=0;
   sample= process_pitchk_tabled5100(&ending); // now we recognise pitchbits 
-  if (ending==1){
+  if (ending==1){ worm_said();
     tms_newsay_specific(fix); 
   }
   return sample;

@@ -238,6 +238,10 @@ void stepMacroValue(macro_osc_data_t* data, int index, int dir){
 }
 
 void stepWormValue(worm_data_t* data, int index, int dir){
+    if(index == SID_WORM_ONCE){
+        data->once = !data->once;
+        return;
+    }
     uint8_t *v = index == SID_WORM_MODE ? &data->mode : index == SID_WORM_X ? &data->x : index == SID_WORM_Y ? &data->y :
                  index == SID_WORM_Z ? &data->z : index == SID_WORM_SPEED ? &data->speed : NULL;
     if(!v) return;

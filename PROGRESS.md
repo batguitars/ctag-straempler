@@ -50,7 +50,16 @@ section.
     8 blocks, 102 in turns of 4, 348 in turns of 1 (Klatt; the PSRAM): the task has to render a voice 8 blocks
     at a time. So: no mode is to be disabled; those seven stop at speed 2 while both voices are WORM.
   - Next, if wanted: two voices in `worm_voice.c`; the top speed of 2 with its message; menu and presets.
-- **The module runs be2a03c** (branch `worm-two`) since 2026-12-23, about 20:20; to be heard by the user. On 04a52cc: "The
+- **The module runs the build with Play: Loop / Once** (branch `worm-two`) since 2026-12-23, about 20:45, flashed at the
+  user's word before phase 44 had ended; it starts, both voices WORMs, preset 1 loaded. **The user: "works well. Sounds great"** (asked to try Once and the
+  retrigger click). Phase 44 since then: 31 ok, 0 failed, the page seen; the full CI on this code is still to come. The user asked why a
+  short trigger with a long Release says a word again: the cores never stop. New row Play on the WORM's page (preset key
+  `once`, matrix: none): Once says the phrase one time a trigger, then a 6 ms fade and silence (nothing is rendered).
+  The cores tell (`worm_said`) where they start again. Always Loop: modes 8, 9, 10, 28, 35, 59, 63, 64 (no end, or their
+  trigger does not start them). Desktop, 56 modes x 12 settings: sample for sample as Loop up to the end, then zero
+  (one Votrax Wow setting is longer than the 29 s tried). ctest `worm-once` (new) and `worm`: no fault.
+  Found by it: Digitalker's last ten words were silent for ever and one garbled (the second list read as 8 KB of 12).
+- **Before it be2a03c**, about 20:20 (three late blocks in 315,000, over_blocks stayed at 5). On 04a52cc: "The
   click is still on voice 1 when you retrigger", at the start of the word, every time if soon after the first trigger,
   whether voice 2 plays or not. Recorded in the simulator (`recsave:PATH`, new): 18 ms of ringing before the word: what the
   last sound left in the core's filters (43 of 62 modes, up to 0.8 of full level; some said another word). Now

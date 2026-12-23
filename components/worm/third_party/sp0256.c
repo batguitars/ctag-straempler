@@ -1186,6 +1186,8 @@ void micro()
 }
 
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t sp0256_get_sample1219(void){
   static int16_t output; 
   modus=3;
@@ -1193,6 +1195,7 @@ int16_t sp0256_get_sample1219(void){
 lpc12_update(&m_filt, &output);
    
    if (m_halted==1 && m_filt.rpt <= 0)     {
+     worm_said();
      sp0256_newsay1219();
    }
    return output;
@@ -1238,6 +1241,7 @@ int16_t sp0256_get_sample(void){
   if (m_halted==1)     {
   //  if (really==1){
   //    really=0;
+	worm_said();
 	sp0256_newsay();
    }
    return output;
@@ -1250,6 +1254,7 @@ int16_t sp0256_get_sample_sing(void){
   lpc12_update(&m_filt, &output);
   
   if (m_halted==1 && m_filt.rpt <= 0)     {
+    worm_said();
     sp0256_newsay();
    }
   
@@ -1320,6 +1325,7 @@ inline void sp0256_newsay(void){
 
 void sp0256_newsayTTS(void){// called at end of phoneme
    u8 dada;
+   if (TTSindex==0 || TTSindex>=TTSlength) worm_said();
    //   m_halted=1;
    m_lrq=0; m_halted=1; m_filt.rpt=0;
    m_page     = 0x1000 << 3; //32768 =0x8000
@@ -1371,6 +1377,7 @@ void sp0256_newsayvocabbankone(u8 reset){// called at end of phoneme
    m_page     = 0x1000 << 3; //32768 =0x8000
    m_romm=m_romAL2;   
    if (reset==1 || *(vocab_sp0256_bankone[whichone]+vocabindex)==255 ){ // safer so reset==1  never evaluates past end of array
+     if (reset!=1) worm_said();
      vocabindex=0;
      whichone=_selz*92.0f; // split vocab into banks - on this one we need 0-150 values 
      MAXED(whichone,87);
@@ -1394,6 +1401,7 @@ void sp0256_newsayvocabbanktwo(u8 reset){// called at end of phoneme
    m_page     = 0x1000 << 3; //32768 =0x8000
    m_romm=m_romAL2;   
    if (reset==1 || *(vocab_sp0256_banktwo[whichone]+vocabindex)==255){
+     if (reset!=1) worm_said();
      vocabindex=0;
      whichone=_selz*94.0f; // this is a different bank so we have 94
      MAXED(whichone,89);

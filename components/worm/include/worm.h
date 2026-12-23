@@ -13,6 +13,7 @@ typedef struct {
     int mode;           // 0 .. WORM_MODES-1
     float x, y, z;      // 0..1: what they do depends on the mode
     float speed;        // 1: as recorded; 0.125 to 4 on the WORM (pitch and time together)
+    bool once;          // the phrase one time, then silence until a trigger; false: again and again
     uint32_t extras;    // worm_extras_set's: which text and values go with them
 } worm_params_t;
 
@@ -38,6 +39,8 @@ void worm_take(int vid, const worm_extras_t *e);     // (the renderer's, between
 void worm_init(void);
 // frames of sound at 44.1 kHz, -1..1; trigger: from the start of the phrase or phoneme
 void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames);
+bool worm_silent(int vid);               // it has said it (once): costs next to nothing
+bool worm_plays_once(int mode);          // false: it has no end, `once` changes nothing
 const char *worm_mode_name(int mode);
 const char *worm_knob(int mode, int k);  // what X, Y, Z (k 0..2) do in it, "": nothing
 float worm_max_speed(int mode, bool two);    // the fastest it plays, and with both voices WORMs

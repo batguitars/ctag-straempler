@@ -128,7 +128,8 @@ typedef enum{
     SID_WORM_Y,
     SID_WORM_Z,
     SID_WORM_SPEED,
-    SID_WORM_TEXT           // (or its values: what the mode has)
+    SID_WORM_TEXT,          // (or its values: what the mode has)
+    SID_WORM_ONCE           // Play: Loop or Once
 } submenu_ids_t;
 
 typedef enum{

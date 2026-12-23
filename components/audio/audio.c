@@ -1505,7 +1505,7 @@ static void worm_update(int vid, bool struck)
         worm_mode_off[vid] = (int)lroundf(mod * (WORM_MODES - 1));
     const int mode = w->mode + worm_mode_off[vid];
     worm_params_t p = {.mode = mode < 0 ? 0 : mode >= WORM_MODES ? WORM_MODES - 1 : mode,
-                       .extras = w->extras};
+                       .once = w->once, .extras = w->extras};
     p.x = macro_value(vid, MTX_V0_WORM_X, w->x);
     p.y = macro_value(vid, MTX_V0_WORM_Y, w->y);
     p.z = macro_value(vid, MTX_V0_WORM_Z, w->z);

@@ -234,6 +234,8 @@ elm_single[5]=0; // always
     nextelement=1;
 }
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t klatt_get_sample_single(){
   //  static short samplenumber=0;
   static u8 newframe=0;
@@ -245,7 +247,7 @@ int16_t klatt_get_sample_single(){
   static u8 dur,first=0;
   static slope_t startyy[nEparm];
   static slope_t end[nEparm];
-  if (i>2 && nextelement==1){   // we just have one element
+  if (i>2 && nextelement==1){ worm_said();   // we just have one element
     klatt_newsay_single();
   }
 
@@ -418,7 +420,7 @@ int16_t klatt_get_sample_single_sing(){
   static u8 dur,first=0;
   static slope_t startyy[nEparm];
   static slope_t end[nEparm];
-  if (i>2 && nextelement==1){   // we just have one element
+  if (i>2 && nextelement==1){ worm_said();   // we just have one element
     klatt_newsay_single();
   }
 
@@ -639,7 +641,7 @@ int16_t klatt_get_sample(){
   test_elm[xaxis*3]=phoneme_prob_remap[val]; // 64 phonemes
   test_elm[(xaxis*3)+1]=((_sely)*32.0f)+1; // length say max 32
 
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     klatt_newsay();
   }
 
@@ -841,7 +843,7 @@ int16_t klatt_get_sample_vocab(){
   static u8 dur;
   static slope_t startyy[nEparm];
   static slope_t end[nEparm];
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     klatt_newsay_vocab();
   }
 
@@ -1010,7 +1012,7 @@ int16_t klatt_get_sample_vocab_sing(){
   static u8 dur;
   static slope_t startyy[nEparm];
   static slope_t end[nEparm];
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     klatt_newsay_vocab();
   }
 

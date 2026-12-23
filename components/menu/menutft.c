@@ -1097,11 +1097,13 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
 void menuTFTPrintWormValues(const param_data_t* data, int r, bool two){
     const worm_data_t *w = &data->worm;
     char tmp[24];
-    for(int row = 0; row < n_worm_menus - 1; row++){     // (the last: menuTFTPrintValueFit)
+    for(int row = 0; row < n_worm_menus; row++){
         const int sid = row == 0 ? SID_SOURCE : SID_WORM_MODE + row - 1;
+        if(sid == SID_WORM_TEXT) continue;      // (menuTFTPrintValueFit)
         if(r != PRINT_ALL && r != sid) continue;
         switch(sid){
             case SID_SOURCE: snprintf(tmp, sizeof(tmp), "%s", source_items[VOICE_SOURCE_WORM]); break;
+            case SID_WORM_ONCE: snprintf(tmp, sizeof(tmp), "%s", worm_play_items[w->once && worm_plays_once(w->mode)]); break;
             case SID_WORM_MODE: snprintf(tmp, sizeof(tmp), "%s", worm_mode_name(w->mode)); break;
             case SID_WORM_SPEED: {      // in octaves too: what a volt of Pitch CV moves
                 const int steps = w->speed - WORM_SPEED_NORMAL, c = abs(steps) * 5;

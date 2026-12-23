@@ -33,7 +33,7 @@
 
 float ampl;
 extern float _selx, _sely, _selz;
-extern u8 test_elm_rsynthy[106]; // as is just phon code and length... with lat stop
+extern u8 test_elm_rsynthy[108]; // straempler: was 106, the last two are read // as is just phon code and length... with lat stop
 
 #define MAXED(var, max) \
   if (var > (max)) {	\
@@ -272,6 +272,8 @@ void rsynth_newsay_elm()
 }
 
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t rsynth_get_sample(){
 
   static short samplenumber=0;
@@ -286,7 +288,7 @@ int16_t rsynth_get_sample(){
   static slope_t end[nEparm];
   static unsigned t=0;
   
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     rsynth_newsay();
   }
 
@@ -408,7 +410,7 @@ int16_t rsynth_get_sample_sing(){
   static slope_t end[nEparm];
   static unsigned t=0;
   
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     rsynth_newsay();
   }
 
@@ -530,7 +532,7 @@ int16_t rsynth_get_sample_single(){
   static slope_t end[nEparm];
   static unsigned t=0;
 
-  if (i>1 && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>1 && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     rsynth_newsay_single(0);
   }
 
@@ -650,7 +652,7 @@ int16_t rsynth_get_sample_elm(){
   test_elm_rsynthy[(xaxis*2)+1]=(_sely*33.0f)+2; // length say max 32 - long to short left to right
 
   
-  if (i>nelm && nextelement==1){   // NEW utterance which means we hit nelm=0 in our cycling:
+  if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     rsynth_newsay_elm();
   }
 

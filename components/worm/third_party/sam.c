@@ -534,6 +534,8 @@ void sam_newsay_phonsing(void){
 
 //6-larger selected vocab on selz (say 128) with speed AND pitch on x/y - modus=3
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 u8 sam_get_sample_xy(int16_t* newsample){
   static int16_t lastsample=0;
   int16_t swopsample;
@@ -541,7 +543,7 @@ u8 sam_get_sample_xy(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=3; // x AND y
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_xy();
   }
   *newsample=lastsample;
@@ -557,7 +559,7 @@ u8 sam_get_sample_bend(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=16; // bends frequencies
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_xy();
   }
 
@@ -577,7 +579,7 @@ u8 sam_get_sample_param(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=8; // selx mode
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_param();
   }
 
@@ -601,7 +603,7 @@ u8 sam_get_sample_phon(int16_t* newsample){ //TESTING new own exy solution
 
   modus=1; // was 32 but now we want z
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_phon();
   }
 
@@ -624,7 +626,7 @@ u8 sam_get_sample_phons(int16_t* newsample){
   exy[xaxis]=_selz;
 
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
    sam_newsay_phon();
   }
 
@@ -647,7 +649,7 @@ u8 sam_get_sample_phonsing(int16_t* newsample){ // why is modus 0?-fix to 128 fo
   exy[xaxis]=_selz;
 
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
 	sam_newsay_phonsing();
   }
 
@@ -746,7 +748,7 @@ u8 sam_get_sample_banks0(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=1;
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_banks0();
   }
 
@@ -763,7 +765,7 @@ u8 sam_get_sample_banks1(int16_t* newsample){ // same newsay only change is modu
   int32_t oldbufferpos=bufferpos;
   modus=4; // speed on selx
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_banks0();
   }
 
@@ -780,7 +782,7 @@ u8 sam_get_sample_TTS(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=1; // pitch on selx
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_TTS();
   }
 
@@ -797,7 +799,7 @@ u8 sam_get_sample_TTSs(int16_t* newsample){
   int32_t oldbufferpos=bufferpos;
   modus=4; // speed on selx
   rendersamsample(&swopsample, &ending);      // we need ended back if we want to new_say on end
-  if (ending) {
+  if (ending) { worm_said();
     sam_newsay_TTS();
   }
 

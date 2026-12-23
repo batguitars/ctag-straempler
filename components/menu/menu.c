@@ -1904,6 +1904,7 @@ static void wormRows(int vid){
     const int m = data[vid].worm.mode;
     worm_menus[6] = worm_values(m) ? "Values" : "Text";
     if(!worm_values(m) && !worm_speaks_text(m)) dim |= 1u << 6;
+    if(!worm_plays_once(m)) dim |= 1u << 7;     // (it has no end: Loop)
     menuTFTSetDimRows(worm_menus, dim);
 }
 
@@ -2086,8 +2087,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                             wormPrintValues(vid, SID_WORM_MODE + row - 1);
                         }
                         menuTFTPrintRowLabel(rows, 6);
+                        menuTFTPrintRowLabel(rows, 7);
                         wormPrintExtras(vid);
                         wormPrintValues(vid, SID_WORM_SPEED);   // (its top speed)
+                        wormPrintValues(vid, SID_WORM_ONCE);
                     }
                     wormPrintValues(vid, sid);
                 }else{
@@ -4689,6 +4692,7 @@ static void wormDefaults(int vid){
     w->mode = 0;
     w->x = w->y = w->z = 50;
     w->speed = WORM_SPEED_NORMAL;
+    w->once = 0;
     memset(&worm_extras[vid], 0, sizeof(worm_extras[vid]));
     strcpy(worm_extras[vid].text, WORM_TEXT_DEFAULT);
     worm_extras[vid].mode = WORM_NO_VALUES;
@@ -4808,6 +4812,7 @@ static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
 // its text, and the values if any were edited: a string, two hex digits each
 void menuWormJson(int vid, cJSON *o){
     const worm_extras_t *e = &worm_extras[vid ? 1 : 0];
+    cJSON_AddItemToObject(o, "once", cJSON_CreateString(data[vid ? 1 : 0].worm.once ? "1" : "0"));
     cJSON_AddItemToObject(o, "text", cJSON_CreateString(e->text));
     const int n = worm_values(e->mode);
     if(!n) return;
@@ -4879,6 +4884,7 @@ static void wormFromJson(const cJSON *voice, int vid){
     w->y = macroJsonInt(o, "y", 100, w->y);
     w->z = macroJsonInt(o, "z", 100, w->z);
     w->speed = macroJsonInt(o, "speed", 100, w->speed);
+    w->once = macroJsonInt(o, "once", 1, w->once);
     worm_extras_t *e = &worm_extras[vid];
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, "text");
     if(cJSON_IsString(v)) wormSetText(vid, v->valuestring);

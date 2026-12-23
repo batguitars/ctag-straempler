@@ -134,6 +134,7 @@ static void compost_trigger(void);
 static void compost_trigger_frozen(void);
 static void own_cores(int m);
 static __attribute__((noinline)) void worm_render_now(int vid, const worm_params_t *p, bool trigger, float *out, int frames);
+static __attribute__((noinline)) bool worm_silent_now(void);
 
 typedef struct {
     const char *name;
@@ -217,6 +218,7 @@ static const worm_mode_t modes[WORM_MODES] = {
 #define WORM_RATE 32000.0f
 #define OUT_RATE 44100.0f
 #define LIMIT 32000
+#define END_FADE 256             // frames (5.8 ms)
 #define COMPOST (WORM_MODES - 2)
 
 // what the cores read: X, Y and Z, reversed as the module's knobs were, and the bend values
@@ -233,6 +235,8 @@ static int mode = -1;
 static float phase;             // between the last two samples of the core, 0..1
 static int16_t last[2];
 static float offset;            // of what plays (the cores' levels are not centred)
+static bool said, ended;        // the core starts its phrase again; Play: Once: fades, then silent until a trigger
+static int fade;                // frames left of that
 static bool frozen;             // xy 1: the values stand still
 static worm_extras_t extras;
 static float xy_at[2];          // xy modes: X and Y set a value when they are moved, not over
@@ -254,6 +258,8 @@ void worm_controls(void)
     _sely = ctl[1];
     _selz = ctl[2];
 }
+
+void worm_said(void) { said = true; }       // (the cores call it)
 
 static inline int16_t between(const int16_t *x, float at)
 {
@@ -348,6 +354,13 @@ static int value_at(int m, float reversed)
 {
     const int i = (int)(reversed * (modes[m].extent + 4.0f));
     return modes[m].extent - (i > modes[m].extent ? modes[m].extent : i);
+}
+
+// Not where nothing ends (S&S Raw, Votrax Raw, Klatt Raw), a trigger does not start it again
+// (Intelli Bend, Votrax Raw) or it is no phrase (Compost)
+bool worm_plays_once(int m)
+{
+    return m >= 0 && m < COMPOST && modes[m].xy != 1 && !(m >= 7 && m <= 9) && m != 58;
 }
 
 int worm_value_at(int m, float x) { return worm_values(m) ? value_at(m, 1.0f - x) : 0; }
@@ -460,6 +473,12 @@ void worm_init(void)
     worm_two_init();
 }
 
+bool worm_silent(int vid)
+{
+    worm_be(vid);
+    return worm_silent_now();
+}
+
 void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames)
 {
     worm_be(vid);           // (not in worm_render_now: it changes this file's variables)
@@ -483,6 +502,7 @@ static void from_start(const worm_mode_t *m)
     // (the level it rests at is not heard either)
     worm_controls();
     last[0] = last[1] = m->sample();
+    said = ended = false;
     offset = last[0] * (1.0f / 32768.0f);
 }
 
@@ -525,6 +545,14 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
 
     const float speed = p->speed > m->max_speed ? m->max_speed : p->speed > 0.0f ? p->speed : 0.0f;
     const float step = speed * m->ratio * (WORM_RATE / OUT_RATE);
+    const bool once = p->once && worm_plays_once(mode);
+    if (!once) ended = false;
+    if (!ended) said = false;
+    if (ended && fade <= 0)
+    {
+        memset(out, 0, frames * sizeof(*out));
+        return;
+    }
     // (its state in registers for the block: it is in PSRAM)
     int16_t (*const sample)(void) = m->sample;
     const float gain = m->gain;
@@ -548,12 +576,29 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
             const float over = (a - 0.75f) * 4.0f;
             out[i] = copysignf(0.75f + 0.25f * over / (1.0f + over), w);
         }
+        if (ended)
+        {
+            const float g = fade * (1.0f / END_FADE);
+            out[i] *= g * g * (3.0f - 2.0f * g);
+            if (--fade <= 0)
+            {
+                memset(out + i, 0, (frames - i) * sizeof(*out));
+                break;
+            }
+        }
         if (hear) heard[heard_at++ % HEARD] = y;
         for (at += step; at >= 1.0f; at -= 1.0f)
         {
-            worm_controls();         // (some cores change them)
             y0 = y1;
+            if (ended) continue;
+            worm_controls();         // (some cores change them)
             y1 = sample();
+            if (once && said)
+            {
+                ended = true;        // (a phoneme ends at full level: it is held and faded out;
+                fade = END_FADE;     // that sample is the next round's, which may start with a burst)
+                y1 = y0;
+            }
         }
     }
     phase = at;
@@ -561,3 +606,5 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
     last[0] = y0;
     last[1] = y1;
 }
+
+static bool worm_silent_now(void) { return ended && fade <= 0; }

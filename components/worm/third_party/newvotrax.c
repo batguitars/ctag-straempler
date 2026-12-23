@@ -1353,6 +1353,8 @@ void votrax_newsay_sing(){
 //(16*(m_rom_duration*4+1)*4*9+2)/32; 
 }
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t votrax_get_sample(){ 
   modus=0;
   uint16_t sample; u8 x;
@@ -1362,6 +1364,7 @@ int16_t votrax_get_sample(){
   sample=analog_calc();
   if (m_sample_count>=lenny){
     //    sample_count=0;
+    worm_said();
     votrax_newsay();
   }
   return sample;
@@ -1376,6 +1379,7 @@ int16_t votrax_get_sample_sing(){
   sample=analog_calc();
   if (m_sample_count>=lenny){
     //    sample_count=0;
+    worm_said();
     votrax_newsay_sing();
   }
   return sample;
@@ -1406,6 +1410,7 @@ void votrax_newsay_bend(u8 reset){
   static u8 vocabindex=0, whichone=0;
   it=*(vocablist_gorf[whichone]+vocabindex);
   if (it==255  || reset==1){
+    if (reset!=1) worm_said();
     vocabindex=0;
     whichone=_selz*118.0f; 
     MAXED(whichone,114);
@@ -1453,6 +1458,7 @@ void votrax_newsaygorf(u8 reset){
      u8 it;
      it=*(vocablist_gorf[whichone]+vocabindex);
      if (it==255 || reset==1){
+     if (reset!=1) worm_said();
      vocabindex=0;
      whichone=_selz*118.0f; 
      MAXED(whichone,114);
@@ -1480,6 +1486,7 @@ void votrax_newsaywow(u8 reset){
      u8 it;
      it=*(vocablist_wow[whichone]+vocabindex);
    if (it==255 || reset==1){
+     if (reset!=1) worm_said();
      vocabindex=0;
      whichone=_selz*82.0f; 
      MAXED(whichone,78);
@@ -1511,6 +1518,7 @@ void votrax_newsaywow_bendfilter(u8 reset){
      u8 it;
      it=*(vocablist_wow[whichone]+vocabindex);
    if (it==255 || reset==1){
+     if (reset!=1) worm_said();
      vocabindex=0;
      whichone=_selz*82.0f; 
      MAXED(whichone,78);
@@ -1626,6 +1634,7 @@ int16_t votrax_get_sampleTTS(){
   // hit end and then newsay
   if (m_sample_count>=lenny){
     //    sample_count=0;
+    if (TTSindex==0 || TTSindex>=TTSlength) worm_said();
     votrax_newsayTTS();
   }
   return sample;

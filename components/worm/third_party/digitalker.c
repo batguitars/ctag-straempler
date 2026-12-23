@@ -873,6 +873,8 @@ int16_t digitalk_get_sample_arg(int val){ // BREAK DOWN TO SINGLE SAMpLES - is d
 
 #ifndef LAP
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 int16_t digitalk_get_sample_sing(){ 
   modus=1;
   int16_t sample=0; static int pp; // straempler: was not set
@@ -912,6 +914,7 @@ int16_t digitalk_get_sample_sing(){
 	    }
 	}
 	else {
+	  worm_said();
 	  digitalk_newsay();
 	  sample=0;
 	  left--;
@@ -960,6 +963,7 @@ int16_t digitalk_get_sample(){
 	    }
 	} // !=128
 	else {
+	  worm_said();
 	  digitalk_newsay();
 	  sample=0;
 	  left--;
@@ -1005,6 +1009,7 @@ int16_t digitalk_get_sample_bendpitchvals(){
 	    }
 	}
 	else {
+	  worm_said();
 	  digitalk_newsay();
 	  sample=0;
 	  left--;

@@ -65,5 +65,9 @@ Marked "straempler" in the files:
   with no pause in it hung SAM (`InsertBreath`). Intelli Text lost the phoneme after each AH and
   said an old one. SAM Text ended at its first breath (2.3 s) or full stop; it goes on now
   (`sam_retriggerTTS`: from the start).
+- `worm_said()` (worm.c) is called where a core has come to the end of its phrase and starts it again: Play:
+  Once stops there. In the Text modes and the word lists that is the last phoneme, not each one.
+- digitalker.c: the second word list was read as 8 KB, not 12 (a line outside its `if`): its last ten
+  words were silent for ever, one was garbled.
 - nvp.c: a fade's filters are worked out every 16 samples, not each one (`FADE_STEP`): it took more
   time than there is.

@@ -156,7 +156,7 @@ static void render_slots(int vid, int n, bool two)
         hold_speed(vid, &s->p, s->trigger, two);
         worm_render(vid, &s->p, s->trigger, s->out, BLOCK);
         const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
-        time_block(vid, &s->p, us, two);
+        if (!worm_silent(vid)) time_block(vid, &s->p, us, two);     // (silence says nothing of its cost)
         v->sum_us += us;
         if (us > v->max_us) v->max_us = us;
         atomic_store_explicit(&s->state, DONE, memory_order_release);

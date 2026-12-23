@@ -224,7 +224,7 @@ endif()
 target_link_libraries(tempo-test PRIVATE m)
 add_test(NAME tempo COMMAND tempo-test)
 
-# the WORM's cores: a word struck again while it sounds
+# the WORM's cores: a word struck again while it sounds; Play: Once
 add_executable(worm-test tests/worm_test.c)
 target_include_directories(worm-test PRIVATE ${WORM}/include)
 target_compile_options(worm-test PRIVATE -Wall -Wextra -O1)
@@ -233,6 +233,7 @@ if(SIM_SANITIZE)
     target_link_options(worm-test PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME worm COMMAND worm-test)
+add_test(NAME worm-once COMMAND worm-test once)
 
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)

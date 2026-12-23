@@ -398,6 +398,8 @@ void nvp_newsay(){
 
 static u8 counter=0;
 
+void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
+
 void nvp_newsay_vocab(){ // note that this cycles thru vocab frame by frame
   u8 nextframe;
   u8 value;
@@ -406,6 +408,7 @@ void nvp_newsay_vocab(){ // note that this cycles thru vocab frame by frame
   nextframe=ourvocab[counter].phon;
 
   if (nextframe==255) { // end of frame!
+    worm_said();
     value=_selz*131.0f;
     MAXED(value,127);
     value=127-value;
@@ -496,6 +499,7 @@ int16_t nvp_get_sample(){
   // is this a new frame?
     //    memcpy(&oldframer, &framer, sizeof(speechPlayer_frame_t)); // old frame for interpol
     //oldframer=framer;
+    worm_said();
     nvp_newsay();
     //    count=0;
     //        memcpy(&tempframe, &framer, sizeof(speechPlayer_frame_t)); // old frame for interpol TESTING no interpol

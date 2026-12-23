@@ -592,7 +592,8 @@ def worm_phase(sim):
                ("BEND", worm(11, 100, x="30", y="0", z="0"), voice),
                ("WORDS", dict(worm(38, text="'" * 20), pitch_cv_active="2"), voice),
                ("RAW", worm(7, x="100", values_mode="7", values="00" + "3c" * 10), voice),
-               ("ROW0", worm(4), voice), ("HEAVY", worm(53, 100), worm(53, 100))]
+               ("ROW0", worm(4), voice), ("HEAVY", worm(53, 100), worm(53, 100)),
+               ("ONCE", worm(43, once="1"), worm(43))]
     speed_row = none[:2] + [{"amount": "0", "destination": "4"}] + none[3:]         # CV 3 to V1 Speed, 0 %
     with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
         json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [a, b], "modMatrixParameters": speed_row if n == "ROW0" else none}}
@@ -703,8 +704,22 @@ def worm_phase(sim):
     load(7)
     row0 = [worm_of(0, f"cv:3={cv} {ON.format(1)}").get("speed") for cv in (0, 1200, 4095)]
     r.do("cv:3=off gate:1=off")
-    r.do(f"{V1} fwd:1 press fwd:51 press fwd:5 press idle shot:{OUT}/44-values-39.png long idle fwd:2 press bwd:13 press fwd:5 press idle shot:{OUT}/44-values-240.png long idle {BACK}")
+    r.do(f"{V1} fwd:1 press fwd:51 press fwd:5 press idle shot:{OUT}/44-values-39.png long idle fwd:3 press bwd:13 press fwd:5 press idle shot:{OUT}/44-values-240.png long idle {BACK}")
+    # Play: a word once a trigger, and silent while the gate stays on; the other voice's goes on;
+    # from the page: Loop, then a mode without an end
+    load(9)
+    once = [loudest(ON.format(1)), loudest("wait:3000"), loudest(ON.format(1)),
+            loudest(f"gate:1=off wait:300 {ON.format(2)} wait:3000")]
+    PLAY = f"gate:1=off gate:2=off {V1} fwd:7"
+    r.do(f"{PLAY} idle shot:{OUT}/44-play-once.png press fwd:1 press idle shot:{OUT}/44-play-loop.png {BACK}")
+    once.append(loudest(f"{ON.format(1)} wait:3000"))
+    was = worm_of(0, "").get("once")
+    r.do(f"{PLAY} press fwd:1 press idle fwd:2 press bwd:50 fwd:7 press idle shot:{OUT}/44-play-raw.png {BACK}")
+    once.append(loudest(f"{ON.format(1)} wait:3000"))
+    now = worm_of(0, "")
     r.finish()
+    check(once[0] > 300 and once[1] < 30 and once[2] > 300 and min(once[3:]) > 300 and was == "0" and now.get("once") == "1" and now.get("mode") == 7,
+          f"Play: Once: a word a trigger; Loop and a mode without an end go on ({once}, {was!r}, {now.get('once')!r}, mode {now.get('mode')})")
     check(by_cv == [1, 0.5, 2, 4], f"Pitch CV: normal speed at 0 V (what no cable reads on the module), an octave a volt ({by_cv})")
     check(all(abs((v or 0) - 1) < 0.001 for v in row0), f"a CV on the voice's Speed at 0 % changes nothing ({row0})")
     check(live[0][1] and any(live[0][1]) and live[0][1] == live[1][0] and live[0][0] != live[1][0], "the Live page says WORM for the voice that has it")
