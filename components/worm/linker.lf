@@ -1,5 +1,76 @@
-# The cores' state (8 KB, and Compost's 64 KB) in PSRAM: the internal RAM is short.
+# The cores' state (8 KB, and Compost's 128 KB) in PSRAM: the internal RAM is short.
+# Each file's with a mark at both ends: worm_two.c exchanges it between two voices.
+[scheme:worm_state]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+    data -> dram0_data
+
 [mapping:worm]
 archive: libworm.a
 entries:
     * (extram_bss)
+    worm (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_worm_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_worm_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_worm_data)
+    tms5200x (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_tms5200x_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_tms5200x_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_tms5200x_data)
+    sp0256 (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sp0256_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sp0256_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_sp0256_data)
+    sp0256bend (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sp0256bend_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sp0256bend_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_sp0256bend_data)
+    newvotrax (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_newvotrax_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_newvotrax_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_newvotrax_data)
+    sam (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sam_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_sam_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_sam_data)
+    render (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_render_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_render_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_render_data)
+    digitalker (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_digitalker_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_digitalker_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_digitalker_data)
+    elements (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_elements_data)
+    holmes (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_holmes_data)
+    opsynth (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_opsynth_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_opsynth_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_opsynth_data)
+    nsynth (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_nsynth_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_nsynth_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_nsynth_data)
+    def_pars (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_def_pars_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_def_pars_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_def_pars_data)
+    parwave (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_parwave_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_parwave_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_parwave_data)
+    simpleklatt (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_simpleklatt_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_simpleklatt_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_simpleklatt_data)
+    nvp (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_nvp_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_nvp_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_nvp_data)

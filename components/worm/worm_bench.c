@@ -8,6 +8,7 @@
 #include "esp_cpu.h"
 #include "sdkconfig.h"
 #include "worm.h"
+#include "worm_two.h"
 
 void th_reply(const char *fmt, ...);
 
@@ -15,6 +16,7 @@ typedef struct {
     int blocks, only;
     float speed;
     SemaphoreHandle_t done;
+    int other, turn;
 } bench_t;
 
 static int by_time(const void *a, const void *b)
@@ -45,7 +47,7 @@ static void bench_task(void *arg)
             p.y = fmodf(0.31f * k + 0.1f, 1.0f);
             p.z = fmodf(0.173f * k + 0.05f, 1.0f);
             const uint32_t c = esp_cpu_get_cycle_count();
-            worm_render(&p, i % 100 == 0, out, 32);
+            worm_render(0, &p, i % 100 == 0, out, 32);
             t[i] = esp_cpu_get_cycle_count() - c;
             sum += t[i];
             for (int j = 0; j < 32; j++) if (fabsf(out[j]) > peak) peak = fabsf(out[j]);
@@ -60,6 +62,65 @@ static void bench_task(void *arg)
     heap_caps_free(t);
     xSemaphoreGive(b->done);
     vTaskDelete(NULL);
+}
+
+// Two voices: mode and other (-1: the same mode, the most to exchange) in turns of some blocks.
+// Core 0's time a block for both, of 725 us, and what of it the exchanges take.
+static void pair_task(void *arg)
+{
+    bench_t *b = arg;
+    const float us = 1.0f / CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+    const int turns = b->blocks / b->turn;
+    uint32_t *t = heap_caps_malloc(turns * sizeof(*t), MALLOC_CAP_SPIRAM);
+    float out[32];
+    worm_init();
+    for (int m = 0; t && m < WORM_MODES; m++)
+    {
+        if (b->only >= 0 && m != b->only) continue;
+        const int mode[2] = {m, b->other < 0 ? m : b->other};
+        double sum = 0, swaps = 0;
+        for (int i = 0; i < turns; i++)
+        {
+            t[i] = 0;
+            for (int v = 0; v < 2; v++)
+            {
+                worm_params_t p = {.mode = mode[v], .speed = b->speed, .x = 0.5f};
+                const uint32_t c = esp_cpu_get_cycle_count();
+                for (int k = 0; k < b->turn; k++)
+                {
+                    const int n = i * b->turn + k + v * 37, phrase = n / 400;
+                    p.y = fmodf(0.31f * phrase + 0.1f, 1.0f);
+                    p.z = fmodf(0.173f * phrase + 0.05f, 1.0f);
+                    worm_render(v, &p, n % 400 == 0, out, 32);
+                }
+                t[i] += esp_cpu_get_cycle_count() - c;
+            }
+            sum += t[i];
+            // the exchanges alone: there and back again, as often as in a turn
+            const uint32_t c = esp_cpu_get_cycle_count();
+            worm_two_there_and_back(m);
+            swaps += esp_cpu_get_cycle_count() - c;
+            if (i % 4 == 3) vTaskDelay(1);
+        }
+        qsort(t, turns, sizeof(*t), by_time);
+        const float each = us / b->turn;
+        th_reply("wormpair %2d+%-2d turn=%d avg_us=%.1f p99_us=%.1f max_us=%.1f swap_us=%.1f", mode[0] + 1, mode[1] + 1, b->turn,
+                 sum / turns * each, t[turns * 99 / 100] * each, t[turns - 1] * each, swaps / turns * each);
+        vTaskDelay(1);
+    }
+    heap_caps_free(t);
+    xSemaphoreGive(b->done);
+    vTaskDelete(NULL);
+}
+
+void worm_bench_pair(int blocks, float speed, int only, int other, int turn)
+{
+    bench_t b = {.blocks = blocks < 100 ? 100 : blocks > 20000 ? 20000 : blocks, .only = only, .other = other,
+                 .turn = turn < 1 ? 1 : turn > 16 ? 16 : turn, .speed = speed, .done = xSemaphoreCreateBinary()};
+    if (xTaskCreatePinnedToCore(pair_task, "wormpair", 8192, &b, 21, NULL, 0) != pdPASS)
+        th_reply("err wormpair: no memory");
+    else xSemaphoreTake(b.done, portMAX_DELAY);
+    vSemaphoreDelete(b.done);
 }
 
 void worm_bench(int blocks, float speed, int only)

@@ -100,7 +100,7 @@ set_source_files_properties(${MO_SRCS} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra
 set(WORM ${FW}/components/worm)
 set(WT ${WORM}/third_party)
 file(GLOB WORM_THIRD_PARTY ${WT}/*.c ${WT}/english2phoneme/*.c ${WT}/rsynth_2005/*.c ${WT}/rsynth-2.0-port/*.c)
-set(WORM_SRCS ${WORM}/worm.c ${WORM}/worm_voice.c)
+set(WORM_SRCS ${WORM}/worm.c ${WORM}/worm_two.c ${WORM}/worm_voice.c)
 # (a library: its headers, audio.h and others, must not hide the firmware's)
 add_library(worm STATIC ${WORM_THIRD_PARTY} ${WORM_SRCS})
 target_include_directories(worm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${GEN} ${WORM}/include ${WT} ${WT}/rsynth-2.0-port ${WT}/LPC
@@ -117,7 +117,7 @@ if(SIM_SANITIZE)    # chips' arithmetic on purpose, and packed tables
 endif()
 
 add_executable(straempler-sim ${SIM_SRCS} ${FW_SRCS} ${IDF_SRCS} ${MO_THIRD_PARTY} ${MO_SRCS})
-target_link_libraries(straempler-sim PRIVATE worm)
+target_link_libraries(straempler-sim PRIVATE worm -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/worm_state.ld)
 set_property(SOURCE ${MO_THIRD_PARTY} ${MO_SRCS} APPEND PROPERTY COMPILE_DEFINITIONS TEST)
 add_dependencies(straempler-sim sdkconfig_gen)
 set_property(TARGET straempler-sim PROPERTY C_STANDARD 11)

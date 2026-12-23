@@ -34,11 +34,11 @@ bool worm_speaks_text(int mode);
 int worm_values(int mode);          // how many values it has, 0: none
 int worm_value_at(int mode, float x);   // the one that X (0..1) chooses
 void worm_value_name(int mode, int i, char *s, int size);
-void worm_take(const worm_extras_t *e);     // (the renderer's, between two worm_render)
+void worm_take(int vid, const worm_extras_t *e);     // (the renderer's, between two worm_render)
 
 void worm_init(void);
 // frames of sound at 44.1 kHz, -1..1; trigger: from the start of the phrase or phoneme
-void worm_render(const worm_params_t *p, bool trigger, float *out, int frames);
+void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames);
 const char *worm_mode_name(int mode);
 const char *worm_knob(int mode, int k);  // what X, Y, Z (k 0..2) do in it, "": nothing
 float worm_max_speed(int mode);          // the fastest it plays: any faster is held to this
@@ -70,6 +70,7 @@ void worm_stats(worm_stats_t *s, bool reset);
 // Test builds (`wormbench` harness command): the time of each mode on the module, on core 0,
 // `blocks` blocks of 32 frames at `speed`; only mode `only` if >= 0
 void worm_bench(int blocks, float speed, int only);
+void worm_bench_pair(int blocks, float speed, int only, int other, int turn);  // two voices
 
 #ifdef __cplusplus
 }

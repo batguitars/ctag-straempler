@@ -29,6 +29,20 @@ section.
 - **`worm-voice`** (the other session's branch, not pushed): a new voice source, WORM, with its own
   partition table. The user decided to keep all 64 modes, also in public builds; the other session
   reminds them of the licences (one part is GPL version 2 only) once before a push or release.
+- **Trial: two WORM voices (branch `worm-two`, 2026-12-23, the user's yes; not on a module, nothing flashed):**
+  the cores keep their state in statics; `worm_two.c` exchanges a family's state (16 KB for all, marked by
+  `linker.lf`, in the simulator by `sim/worm_state.ld`) when the other voice used it last. `worm_render` and
+  `worm_take` have the voice's number; `worm_voice.c` still plays one voice, and the menu still allows one.
+  - Desktop: all 4096 pairs of modes sound sample for sample as each alone (without the exchange 482 of 484
+    pairs differ); one voice as before in all 64 modes; 441 pairs with the sanitizers clean.
+  - QEMU (`wormbench:800,100,0,0,4`: both voices the same mode, turns of 4 blocks; us a block of 725 for both,
+    exchange included): speed 1: 37 to 132 (Klatt), speed 2: 48 to 215 (Klatt); the exchange 7 to 31 of it. The
+    module takes 2 to 2.5 times as long: about 330 and 540 at the most. QEMU does not count the PSRAM's
+    waiting: to be measured on the module.
+  - Phase 44: 29 ok (the first run, beside two other simulators: Compost Frzn too quiet, 294 of 300. The code
+    before does it too, 322 in a desktop sweep: it repeats a short piece, now and then a pause: the check's limit
+    is a matter of luck). QEMU boot test ok; firmware builds.
+  - Next, if wanted: measure on the module; two voices in `worm_voice.c`; the menu's limits (top speeds, and modes greyed with a reason).
 - **On the module since 2026-12-23, 17:52:** the merge c91e793 (test build; only the app flashed).
   **The user tried it: "all is good and works as expected"** (asked to try: Votrax Filter and NVP by ear, 0 V,
   Text and Values, Delay Send, Live, Tempo).

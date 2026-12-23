@@ -3,6 +3,7 @@
 // audio.c and samplerate.c do around the speech cores in third_party/, without the STM32.
 // The mode table is audio.c's; Compost is written after it.
 #include "worm.h"
+#include "worm_two.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -131,6 +132,8 @@ void worm_controls(void);
 static int16_t compost_sample(void);
 static void compost_trigger(void);
 static void compost_trigger_frozen(void);
+static void own_cores(int m);
+static __attribute__((noinline)) void worm_render_now(int vid, const worm_params_t *p, bool trigger, float *out, int frames);
 
 typedef struct {
     const char *name;
@@ -236,9 +239,9 @@ static float xy_at[2];          // xy modes: X and Y set a value when they are m
 static bool xy_pending;         // an edited one; pending: once without that
 
 // Compost: plays between two places in what was spoken before
-#define HEARD 32768
+#define HEARD WORM_HEARD
 #define SHORTEST 320
-static int16_t heard[HEARD];
+static int16_t *heard;          // the voice's
 static unsigned heard_at, compost_at;
 static bool compost_writes;
 static int compost_mode = -1;
@@ -271,6 +274,7 @@ static int16_t compost_sample(void)
         const int m = compost_choice();
         worm_controls();
         _selz = 0.5f;
+        own_cores(m);
         if (m != compost_mode) modes[compost_mode = m].newsay();
         heard[heard_at++ % HEARD] = between(compost_last, compost_phase);
         for (compost_phase += modes[m].ratio; compost_phase >= 1.0f; compost_phase -= 1.0f)
@@ -387,7 +391,7 @@ void worm_value_name(int m, int i, char *s, int size)
 
 static float value_of(int percent) { return percent == WORM_VALUE_DEFAULT ? 0.4f : 1.0f - percent * 0.01f; }
 
-void worm_take(const worm_extras_t *e)
+static __attribute__((noinline)) void worm_take_now(const worm_extras_t *e)
 {
     const bool all = e->load != extras.load || e->mode != extras.mode;
     if (strcmp(e->text, extras.text) != 0) snprintf(TTSinarray, sizeof(TTSinarray), "%s", e->text);
@@ -407,8 +411,28 @@ float worm_max_speed(int m) { return m >= 0 && m < WORM_MODES ? modes[m].max_spe
 
 const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].name : ""; }
 
+static void own_cores(int m)
+{
+    if (m >= COMPOST) return;
+    static const uint8_t last_of[] = {20, 27, 35, 45, 48, 58, 61};      // each family's last mode
+    int f = 0;
+    while (m > last_of[f]) f++;
+    worm_own(WORM_FAMILY_tms + f);
+}
+
+// (the bench's: what two voices of this mode exchange, there and back; Compost's core is not fixed)
+void worm_two_there_and_back(int m)
+{
+    for (int v = 0; v < 2; v++)
+    {
+        worm_be(v);
+        own_cores(m);
+    }
+}
+
 void worm_init(void)
 {
+    heard = worm_heard[0];
     extras = (worm_extras_t){.text = WORM_TEXT_DEFAULT, .mode = WORM_NO_VALUES};
     worm_controls();
     for (int i = 0; i < WORM_VALUES; i++) exy[i] = 0.4f;
@@ -425,9 +449,22 @@ void worm_init(void)
     parwave_init(klatt_global);
     rsynth_init(8000, 10.0f);
     mode = -1;
+    worm_two_init();
 }
 
-void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
+void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames)
+{
+    worm_be(vid);           // (not in worm_render_now: it changes this file's variables)
+    worm_render_now(vid, p, trigger, out, frames);
+}
+
+void worm_take(int vid, const worm_extras_t *e)
+{
+    worm_be(vid);
+    worm_take_now(e);
+}
+
+static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float *out, int frames)
 {
     const float in[3] = {p->x, p->y, p->z};
     for (int i = 0; i < 3; i++)
@@ -436,6 +473,8 @@ void worm_render(const worm_params_t *p, bool trigger, float *out, int frames)
     const bool changed = p->mode != mode;
     mode = p->mode < 0 ? 0 : p->mode >= WORM_MODES ? WORM_MODES - 1 : p->mode;
     const worm_mode_t *m = &modes[mode];
+    heard = worm_heard[vid];
+    own_cores(mode);
     if (changed)
     {
         frozen = false;

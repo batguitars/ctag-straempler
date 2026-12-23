@@ -1,7 +1,7 @@
 # The WORM's speech cores (README.md) as a voice engine
 set(tp ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 file(GLOB worm_srcs ${tp}/*.c ${tp}/english2phoneme/*.c ${tp}/rsynth_2005/*.c ${tp}/rsynth-2.0-port/*.c)
-set(srcs ${worm_srcs} worm.c worm_voice.c)
+set(srcs ${worm_srcs} worm.c worm_two.c worm_voice.c)
 if(CONFIG_STRAEMPLER_TEST_HARNESS)
     list(APPEND srcs worm_bench.c)
 endif()

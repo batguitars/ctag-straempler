@@ -434,13 +434,15 @@ int th_exec(const char *cmd, const char *val)
         macro_osc_bench(val ? atoi(val) : 1000, val && strchr(val, 'p') != NULL);
 #endif
     } else if (strcmp(cmd, "wormbench") == 0) {
-        // the WORM modes' time on this CPU (val: blocks per mode[,speed in percent[,mode]])
+        // the WORM modes' time on this CPU (val: blocks per mode[,speed in percent[,mode (0: all)
+        // [,the other voice's mode (0: the same)[,blocks a turn]]]]: with a fourth, two voices)
 #ifdef STRAEMPLER_SIM
         th_reply("err wormbench: on the module only");
 #else
-        int blocks = 1000, speed = 100, only = 0;
-        if (val) sscanf(val, "%d,%d,%d", &blocks, &speed, &only);
+        int blocks = 1000, speed = 100, only = 0, other = -1, turn = 4;
+        if (val) sscanf(val, "%d,%d,%d,%d,%d", &blocks, &speed, &only, &other, &turn);
         if (worm_started()) th_reply("err wormbench: a voice has played the WORM (start the module again)");
+        else if (other >= 0) worm_bench_pair(blocks, speed * 0.01f, only - 1, other - 1, turn);
         else worm_bench(blocks, speed * 0.01f, only - 1);
 #endif
     } else if (strcmp(cmd, "wormstats") == 0) {

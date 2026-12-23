@@ -108,7 +108,7 @@ static void take_extras(uint32_t id)
     for (int v = 0; v < 2 && id != have; v++)
         if (mail_id[v] == id)
         {
-            worm_take(&mail[v]);
+            worm_take(0, &mail[v]);
             have = id;
         }
     atomic_flag_clear(&mail_busy);
@@ -128,7 +128,7 @@ static void render_task(void *arg)
             const int64_t t0 = esp_timer_get_time();
             take_extras(s->p.extras);
             hold_speed(&s->p, s->trigger);
-            worm_render(&s->p, s->trigger, s->out, BLOCK);
+            worm_render(0, &s->p, s->trigger, s->out, BLOCK);
             const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
             time_block(&s->p, us);
             sum_us += us;
@@ -162,7 +162,7 @@ bool worm_voice_render(float *out, int frames)
         atomic_store(&ready, 1);
     }
     take_extras(params.extras);
-    worm_render(&params, triggered, out, frames);
+    worm_render(0, &params, triggered, out, frames);
     triggered = false;
     return true;
 #endif
