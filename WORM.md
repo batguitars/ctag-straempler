@@ -2,8 +2,8 @@
 
 ## Pitch CV and speed
 
-The WORM has no notes: Pitch, Pitch CV and Playback Speed set how fast it speaks (pitch and time
-together), times its own Speed setting. With V/oct at 100 % a volt is an octave, and **0 V is normal
+The WORM has no notes: Pitch, Pitch CV and the voice's Speed set how fast it speaks (pitch and time
+together), times its own Speed (on the Source page). With V/oct at 100 % a volt is an octave, and **0 V is normal
 speed** (since 2026-12-23, the user's decision; before, +2 V was, as it is for a sample).
 
 | Pitch CV | Speed 100 % | Speed 400 % |

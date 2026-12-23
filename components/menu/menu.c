@@ -97,6 +97,31 @@ static bool slot_put(cJSON *cfg, int slot, bool fs, const char *id){
     return true;
 }
 
+// The voices' sounds by a number made from their files' names (0: none known): the ones in the
+// slots now, and the ones of the preset in use (for its *)
+static uint32_t slot_sound[2], saved_sound[2];
+
+static uint32_t hash_more(uint32_t h, const void *p, size_t n){     // FNV-1a
+    for(const uint8_t *b = p; n--; b++) h = (h ^ *b) * 16777619u;
+    return h;
+}
+
+static uint32_t sound_hash(const char *file){       // (the card's names have no case)
+    uint32_t h = 2166136261u;
+    for(; *file; file++){
+        const uint8_t c = *file >= 'a' && *file <= 'z' ? *file - 32 : *file;
+        h = hash_more(h, &c, 1);
+    }
+    return h ? h : 1;
+}
+
+static void slot_sounds_read(const cJSON *cfg){
+    for(int i = 0; i < 2; i++){
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(cfg, "slots"), i), "file");
+        slot_sound[i] = cJSON_IsString(f) ? sound_hash(f->valuestring) : 0;
+    }
+}
+
 // the same on the card; false if it did not get there
 static bool slot_store(int slot, bool fs, const char *id){
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
@@ -106,6 +131,7 @@ static bool slot_store(int slot, bool fs, const char *id){
         ok = text != NULL && writeJSONFile("/sdcard/CONFIG.JSN", text);
         free(text);
     }
+    if(ok) slot_sounds_read(cfg);
     cJSON_Delete(cfg);
     if(ok && cfg_open != NULL) slot_put(cfg_open, slot, fs, id);
     return ok;
@@ -135,10 +161,21 @@ static void settings_saved(void){
     memcpy(saved_settings.data, data, sizeof(data));
     memcpy(&saved_settings.effects, &effectData, sizeof(effectData));
     memcpy(saved_settings.matrix, matrix, sizeof(matrix));
+    memcpy(saved_sound, slot_sound, sizeof(saved_sound));
 }
 
+// a number for all that a preset holds, as it is now
+static uint32_t settings_hash(void){
+    uint32_t h = hash_more(2166136261u, data, sizeof(data));
+    h = hash_more(h, &effectData, sizeof(effectData));
+    h = hash_more(h, matrix, sizeof(matrix));
+    return hash_more(h, slot_sound, sizeof(slot_sound));
+}
+static uint32_t reset_hash;     // right after a Reset: nothing to lose, Load does not ask
+
 int menuPresetUnsaved(void){
-    return memcmp(saved_settings.data, data, sizeof(data)) != 0 ||
+    return memcmp(saved_sound, slot_sound, sizeof(slot_sound)) != 0 ||
+           memcmp(saved_settings.data, data, sizeof(data)) != 0 ||
            memcmp(&saved_settings.effects, &effectData, sizeof(effectData)) != 0 ||
            memcmp(saved_settings.matrix, matrix, sizeof(matrix)) != 0;
 }
@@ -273,7 +310,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
 static rec_cfg_t rec_cfg;
 static const char *const rec_start_labels[] = {"Press", "Gate 1", "Gate 2", "Threshold", "Play"};
 static const char *const rec_source_labels[] = {"Input", "Output", "Voice 1", "Voice 2", "Voice 1 raw", "Voice 2 raw"};
-static const char *const rec_then_labels[] = {"Nothing", "Slot 1", "Slot 2"};
+static const char *const rec_then_labels[] = {"Nothing", "Voice 1", "Voice 2"};
 enum { REC_ROW_RECORD, REC_ROW_SOURCE, REC_ROW_START, REC_ROW_THRESHOLD, REC_ROW_FORMAT, REC_ROW_MAXLEN, REC_ROW_THEN,
        REC_ROW_MONITOR, REC_ROW_EDIT };
 
@@ -651,7 +688,7 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
             int fs = ids.items[sel][0] == 'F', r;
             if(fs && mp3NeedsConversion(id)){
                 // decoded before sample rate conversion existed: its RAW plays at the wrong speed
-                menuTFTPrintLine(0, "Choose it for a slot first", 1);
+                menuTFTPrintLine(0, "Choose it for a voice first", 1);
                 break;
             }
             if(fs){
@@ -981,7 +1018,32 @@ static int slotHolding(const char *name){
     return found;
 }
 
-// renames a USR sound; a slot holding it follows. 0, -2 name taken, -1 failed
+static list_t *read_banks(void);
+
+// the presets of all banks that hold a renamed sound follow it
+static void presets_rename_sound(const char *old_path, const char *new_path, const char *name){
+    list_t *banks = read_banks();
+    for(list_item_t *b = banks->head; b != NULL; b = b->next){
+        cJSON *root = getBankRoot(b->value), *preset, *sound;
+        bool changed = false;
+        cJSON_ArrayForEach(preset, cJSON_GetObjectItemCaseSensitive(root, "bank")){
+            cJSON_ArrayForEach(sound, cJSON_GetObjectItemCaseSensitive(preset, "sounds")){
+                const cJSON *f = cJSON_GetObjectItemCaseSensitive(sound, "file");
+                if(!cJSON_IsString(f) || strcasecmp(f->valuestring, old_path) != 0) continue;
+                cJSON_ReplaceItemInObjectCaseSensitive(sound, "file", cJSON_CreateString(new_path));
+                cJSON_ReplaceItemInObjectCaseSensitive(sound, "name", cJSON_CreateString(name));
+                changed = true;
+            }
+        }
+        if(changed && !saveBank(root, b->value, NO_ACTION)) ESP_LOGE("PRESET", "Bank %s not written: its presets keep the old name", (char *)b->value);
+        cJSON_Delete(root);
+    }
+    list_free(banks);
+    const uint32_t was = sound_hash(old_path);
+    for(int i = 0; i < 2; i++) if(saved_sound[i] == was) saved_sound[i] = sound_hash(new_path);
+}
+
+// renames a USR sound; a slot and the presets holding it follow. 0, -2 name taken, -1 failed
 static int renameSound(const char *from, const char *to){
     char old_path[96], new_path[96];
     snprintf(old_path, sizeof(old_path), "/USR/%s.RAW", from);
@@ -1003,8 +1065,12 @@ static int renameSound(const char *from, const char *to){
             }
             i++;
         }
-        if(changed) writeJSONObject("/sdcard/CONFIG.JSN", cfg);
+        if(changed){
+            writeJSONObject("/sdcard/CONFIG.JSN", cfg);
+            slot_sounds_read(cfg);
+        }
         cJSON_Delete(cfg);
+        presets_rename_sound(old_path, new_path, to);
     }
     assignAudioFiles();                 // the slots' files, under their new name
     return r;
@@ -1717,7 +1783,7 @@ static int browse_def_handler(int it_id, int event, void* event_data){
                 // so for a few seconds, or until the encoder is used, then the main menu
                 menuTFTFlushMenuDataRect();
                 menuTFTPrintLine(0, "No WiFi", 1);
-                menuTFTPrintLine(1, "Sample needs a network connection", 0);
+                menuTFTPrintLine(1, "Get needs a network connection", 0);
                 browse_nowifi_until = esp_timer_get_time() + 2500 * 1000LL;
                 break;
             }
@@ -1792,6 +1858,12 @@ static void apply_trig_type(int vid){
     else disableTrigModeLatch(vid);
 }
 
+// a value of 0 to 100, turned by n steps
+static void turn_percent(uint8_t *v, int n){
+    const int w = *v + n;
+    *v = w < 0 ? 0 : w > 100 ? 100 : w;
+}
+
 // a voice's rows with no effect: Play Mode for a Macro Osc or WORM voice; on its Source page,
 // everything but Source for a sample voice
 static void voiceDim(int vid){
@@ -1834,8 +1906,8 @@ static void macroDim(int vid){
 }
 
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DISTORTION, M_FILTER, M_ADSR, M_PLAYMODE, M_MACRO_OSC};
-    const int menu_items[] = {SID_TRIG_TYPE, SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND};
+    const int menu_states[] = {M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION, M_PLAYMODE};
+    const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
     const int all_items = items + states;
@@ -1850,81 +1922,42 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             voiceDim(vid);
             menuTFTPrintVoiceMenu();
             menuTFTSelectVoiceMenu(menu_pos,selected);
-            menuTFTPrintVoiceValues(&data[vid], PRINT_ALL);
+            menuTFTPrintVoiceValues(&data[vid], vid, &effectData, PRINT_ALL);
             menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
-           if(!selected){
-                menu_pos++;
-                if(menu_pos >= all_items) menu_pos = 0;
-                menuTFTSelectVoiceMenu(menu_pos,selected);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--){
-                    if(vid)
-                        incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
-                    else
-                        incParamValue(&data[vid], menu_items[menu_pos], vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
-                }
-                menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-
-                // at once, as every value (the page may be left by a long press)
-                if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
-
-                //Push new matrix event when pitch cv active changed
-                if(menu_pos == SID_PITCH_CV_ACTIVE){
-                        if(vid) matrix_event.changed_param = MTX_V1_PITCH;
-                        else matrix_event.changed_param = MTX_V0_PITCH;
-
-                        matrix_event.source = vid;
-                        matrix_event.amount = matrix[vid].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-                }
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
-            }
-            break;
-        case EV_BWD:
+        case EV_BWD: {
             if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = all_items - 1;
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : all_items - 1)) % all_items;
                 menuTFTSelectVoiceMenu(menu_pos,selected);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--){
-                    if(vid)
-                        decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v1, matrix, playbackspeed_state_queue_v1);
-                    else
-                        decParamValue(&data[vid], menu_items[menu_pos],vid, &pbs_state_v0, matrix, playbackspeed_state_queue_v0);
-                }
-                menuTFTPrintVoiceValues(&data[vid],menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-
-                // at once, as every value (the page may be left by a long press)
-                if(menu_pos == SID_TRIG_TYPE) apply_trig_type(vid);
-
-                //Push new matrix event when pitch cv active changed
-                if(menu_pos == SID_PITCH_CV_ACTIVE){
-                        if(vid) matrix_event.changed_param = MTX_V1_PITCH;
-                        else matrix_event.changed_param = MTX_V0_PITCH;
-
-                        matrix_event.source = vid;
-                        matrix_event.amount = matrix[vid].amt;
-                        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-                }
-
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
-
+                break;
             }
+            const int sid = menu_items[menu_pos], steps = encoderSteps(sid);
+            if(sid == SID_REVERB_SEND){         // (the reverb's, not the voice's: Effects > Reverb shows it too)
+                turn_percent(&effectData.reverb.send[vid], event == EV_FWD ? steps : -steps);
+                menuTFTPrintVoiceValues(&data[vid], vid, &effectData, sid);
+                xQueueOverwrite(eff_queue, &effectData);
+                break;
+            }
+            for(int k = steps; k > 0; k--)
+                (event == EV_FWD ? incParamValue : decParamValue)(&data[vid], sid, vid, vid ? &pbs_state_v1 : &pbs_state_v0, matrix,
+                                                                 vid ? playbackspeed_state_queue_v1 : playbackspeed_state_queue_v0);
+            menuTFTPrintVoiceValues(&data[vid], vid, &effectData, sid);
+
+            // at once, as every value (the page may be left by a long press)
+            if(sid == SID_TRIG_TYPE) apply_trig_type(vid);
+
+            //Push new matrix event when pitch cv active changed
+            if(sid == SID_PITCH_CV_ACTIVE){
+                matrix_event.changed_param = vid ? MTX_V1_PITCH : MTX_V0_PITCH;
+                matrix_event.source = vid;
+                matrix_event.amount = matrix[vid].amt;
+                xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
+            }
+            //Push data into queue
+            xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             break;
+        }
         case EV_SHORT_PRESS:
             if(!selected){
                 if(menu_pos >= items){
@@ -2788,7 +2821,7 @@ static void reverbPrint(int row){        // row, or PRINT_ALL
     for(int i = 0; i < n_reverb_menus; i++){
         if(row != PRINT_ALL && row != i) continue;
         char tmp[16];
-        if(i == 0) snprintf(tmp, sizeof(tmp), "%s", r->is_active ? "ON" : "OFF");
+        if(i == 0) snprintf(tmp, sizeof(tmp), "%s", toggle_items[r->is_active ? 1 : 0]);
         else snprintf(tmp, sizeof(tmp), "%d %%", *reverb_value(r, i));
         menuTFTPrintValueAt(i, tmp);
     }
@@ -2823,10 +2856,7 @@ static int reverb_def_handler(int it_id, int event, void* event_data){
                 reverbDim();
                 for(int i = 1; i < n_reverb_menus; i++) menuTFTPrintRowLabel(reverb_menus, i);
             }else{
-                uint8_t *v = reverb_value(r, menu_pos);
-                const int n = encoderSteps(SID_REVERB) * (event == EV_FWD ? 1 : -1);
-                const int w = *v + n;
-                *v = w < 0 ? 0 : w > 100 ? 100 : w;
+                turn_percent(reverb_value(r, menu_pos), encoderSteps(SID_REVERB) * (event == EV_FWD ? 1 : -1));
             }
             reverbPrint(menu_pos);
             if(menu_pos == 0) menuTFTPrintPageTitle("Reverb");     // row 0's redraw cleared it
@@ -2883,57 +2913,47 @@ static int effects_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// an effect that is off: every row but its switch grey
+static void effectDim(const char **items, bool on){
+    menuTFTSetDimRows(items, on ? 0 : ~1u);
+}
+
 static int extin_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_EXTIN_ACTIVE, SID_EXTIN_VOLUME, SID_EXTIN_PAN, SID_EXTIN_DELAY_SEND};
-    const int items = sizeof(menu_items)/sizeof(int);
-    static int menu_pos = 0; 
-    static int selected = 0;
+    const int menu_items[] = {SID_EXTIN_ACTIVE, SID_EXTIN_VOLUME, SID_EXTIN_PAN, SID_EXTIN_DELAY_SEND, SID_REVERB_SEND};
     ext_in_data_t* extin = &effectData.extInData;
+    static int menu_pos = 0;
+    static int selected = 0;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            effectDim(externel_in_menus, extin->is_active);
             menuTFTPrintMenu(externel_in_menus, &n_externel_in_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
-            menuTFTPrintExtInValues(extin, PRINT_ALL);
+            menuTFTPrintExtInValues(&effectData, PRINT_ALL);
             menuTFTPrintPageTitle("External In");
             break;
         case EV_FWD:
+        case EV_BWD: {
             if(!selected){
-                menu_pos++;
-                if(menu_pos >= items) menu_pos = 0;
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : n_externel_in_menus - 1)) % n_externel_in_menus;
                 menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    incExtInValue(extin, menu_items[menu_pos]);
-                menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintPageTitle("External In");
-                xQueueOverwrite(eff_queue, &effectData);
-                
+                break;
             }
-            break;
-        case EV_BWD:
-            if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = items - 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    decExtInValue(extin, menu_items[menu_pos]);
-                menuTFTPrintExtInValues(extin, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintPageTitle("External In");
-                xQueueOverwrite(eff_queue, &effectData);
+            const int steps = encoderSteps(menu_items[menu_pos]);
+            if(menu_items[menu_pos] == SID_REVERB_SEND) turn_percent(&effectData.reverb.in_send, event == EV_FWD ? steps : -steps);
+            else for(int k = steps; k > 0; k--) (event == EV_FWD ? incExtInValue : decExtInValue)(extin, menu_items[menu_pos]);
+            if(menu_pos == 0){       // on or off: the other rows' colour
+                effectDim(externel_in_menus, extin->is_active);
+                for(int i = 1; i < n_externel_in_menus; i++) menuTFTPrintRowLabel(externel_in_menus, i);
             }
+            menuTFTPrintExtInValues(&effectData, menu_pos);
+            xQueueOverwrite(eff_queue, &effectData);
             break;
+        }
         case EV_SHORT_PRESS:
-            if(!selected){
-                selected = 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
-            }else{
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
-            }
-            
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, externel_in_menus, &n_externel_in_menus);
             break;
         case EV_LONG_PRESS:
             if(selected){       // one step back: release the value first
@@ -2942,67 +2962,62 @@ static int extin_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             return M_EFFECTS;
-            break;
         default:
             break;
     }
-
     return 0;
+}
 
+// the sends into the delay, as its page shows them: V1, V2, In
+static uint8_t *delay_send_of(int i){
+    return i < 2 ? &data[i].delay_send : &effectData.extInData.delay_send;
+}
+
+static void delayPrint(int row){        // row, or PRINT_ALL
+    const int sends[3] = {*delay_send_of(0), *delay_send_of(1), *delay_send_of(2)};
+    menuTFTPrintDelayValues(&effectData.delay, sends, row);
 }
 
 static int delay_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME};
-    const int items = sizeof(menu_items)/sizeof(int);
-    static int menu_pos = 0; 
-    static int selected = 0;
+    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME,
+                              SID_DELAY_SENDS, SID_DELAY_SENDS, SID_DELAY_SENDS};
     delay_data_t* delay = &effectData.delay;
+    static int menu_pos = 0;
+    static int selected = 0;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            effectDim(delay_menus, delay->is_active);
             menuTFTPrintMenu(delay_menus, &n_delay_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
-            menuTFTPrintDelayValues(delay, PRINT_ALL);
+            delayPrint(PRINT_ALL);
             menuTFTPrintPageTitle("Delay");
             break;
         case EV_FWD:
+        case EV_BWD: {
             if(!selected){
-                menu_pos++;
-                if(menu_pos >= items) menu_pos = 0;
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : n_delay_menus - 1)) % n_delay_menus;
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    incDelayValue(delay, menu_items[menu_pos]);
-                menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
-                xQueueOverwrite(eff_queue, &effectData);
-                
+                break;
             }
-
-            break;
-        case EV_BWD:
-            if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = items - 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
-            }else{
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    decDelayValue(delay, menu_items[menu_pos]);
-                menuTFTPrintDelayValues(delay, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintPageTitle("Delay");
-                xQueueOverwrite(eff_queue, &effectData);
+            const int steps = encoderSteps(menu_items[menu_pos]);
+            if(menu_items[menu_pos] == SID_DELAY_SENDS){
+                const int i = menu_pos - 6;
+                turn_percent(delay_send_of(i), event == EV_FWD ? steps : -steps);
+                if(i < 2) xQueueOverwrite(i ? v1_queue : v0_queue, (void*) &data[i]);
+            }else for(int k = steps; k > 0; k--) (event == EV_FWD ? incDelayValue : decDelayValue)(delay, menu_items[menu_pos]);
+            if(menu_pos == 0){       // on or off: the other rows' colour
+                effectDim(delay_menus, delay->is_active);
+                for(int i = 1; i < n_delay_menus; i++) menuTFTPrintRowLabel(delay_menus, i);
             }
+            delayPrint(menu_pos);
+            xQueueOverwrite(eff_queue, &effectData);
             break;
+        }
         case EV_SHORT_PRESS:
-            if(!selected){
-                selected = 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
-            }else{
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
-            }
-            
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             break;
         case EV_LONG_PRESS:
             if(selected){       // one step back: release the value first
@@ -3011,13 +3026,10 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             return M_EFFECTS;
-            break;
         default:
             break;
     }
-
     return 0;
-
 }
 
 static int bank_def_handler(int it_id, int event, void* event_data){
@@ -3106,7 +3118,7 @@ static const char *licence_name(const char *url){
 static void slot_list_show(void){
     char title[56], path[96], more[3][128] = {"", "", ""};
     const char *id = sl.ids.items[sl.sel];
-    snprintf(title, sizeof(title), "Slot %d, sound %d of %d", sl.slot + 1, sl.sel + 1, sl.ids.count);
+    snprintf(title, sizeof(title), "Voice %d, sound %d of %d", sl.slot + 1, sl.sel + 1, sl.ids.count);
     snprintf(path, sizeof(path), sl.fs ? "/sdcard/POOL/%s.JSN" : "/sdcard/usr/%s.JSN", id);
     cJSON *info = readJSONFileAsCJSON(path);
     // who, how long, licence
@@ -3167,7 +3179,7 @@ static int slot_list_handler(bool fs, int event){
             sl_preview_sel = -1;
             slot_list_load(fs);
             if(sl.ids.count == 0){
-                if(fs) menuTFTPrintMessage("No Freesound sounds yet", "Find some: main menu > Sample,", "or the module's web page");
+                if(fs) menuTFTPrintMessage("No Freesound sounds yet", "Find some: main menu > Get,", "or the module's web page");
                 else menuTFTPrintMessage("No sounds of your own yet", "Record one: main menu > Rec,", "or upload one on the web page");
                 TH_BROWSER("", 0, 0);
                 break;
@@ -3410,7 +3422,7 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
             ESP_LOGI("Menu", "Got Freesound MP3 complete!");
             isBusy = false;
             // stays up until a press, so the result isn't missed
-            menuTFTPrintMessage("Saved to the sound pool.", "Use it under Slot > Freesound.", "Press to continue");
+            menuTFTPrintMessage("Saved to the sound pool.", "Use it under Sound > Freesound.", "Press to continue");
             break;
         case EV_FREESND_NOT_FOUND: {
             freesound_dl_status_t st;
@@ -3636,6 +3648,31 @@ static int ask_event(int event){
     }
 }
 
+// changes that loading a preset would lose: not right after a Reset, which was confirmed
+static bool changes_to_lose(void){
+    return menuPresetUnsaved() && settings_hash() != reset_hash;
+}
+
+static bool load_sounds(const cJSON *preset, int *missing, char *name, size_t name_sz);
+
+// a preset of current_bank: its sounds, then its settings; a sound that is missing is said
+static void load_preset(cJSON *preset){
+    int missing;
+    char name[24], text[48];
+    const bool stored = load_sounds(preset, &missing, name, sizeof(name));
+    loadParams(preset);
+    savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
+    fb_state = stored && !missing ? MS_SUCCESS : MS_ERROR;
+    setTimerTopmenuFeedback(250, ui_ev_queue);
+    if(_ms->active_item->id == M_PRESET_P) print_current_preset();
+    if(!stored) ask_tell("Its sounds are not loaded", "The card cannot be written");
+    else if(missing == 3) ask_tell("Its two sounds are not on the card", "The voices keep theirs");
+    else if(missing){
+        snprintf(text, sizeof(text), "Not on the card: %s", name);
+        ask_tell(text, missing == 1 ? "Voice 1 keeps its sound" : "Voice 2 keeps its sound");
+    }
+}
+
 static int presets_menu_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_PRESET_LOAD, M_PRESET_STORE, M_PRESET_NEW, M_PRESET_DELETE, M_PRESET_RESET};
     const int states = sizeof(menu_states)/sizeof(int);
@@ -3724,6 +3761,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                     current_fb_pos = menu_state_current;
                     //Reset current settings
                     initParams();
+                    reset_hash = settings_hash();
                     print_current_preset();     // its * : no longer what the preset holds
                     //Display feedback
                     fb_state = MS_SUCCESS;
@@ -3743,13 +3781,12 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                         switch (menu_states[menu_state_current])
                         {
                             case M_PRESET_LOAD:
-                                //Load preset from bank
-                                loadParams(cJSON_GetArrayItem(bank, list_pos));
-                                savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
-                                //Display feedback
-                                fb_state = MS_SUCCESS;
-                                setTimerTopmenuFeedback(250, ui_ev_queue);
-                                print_current_preset();  
+                                if(!confirmed && changes_to_lose()){
+                                    ask("Not saved! Load", getPresetNameAtIndex(bank, &list_pos), "load it");
+                                    break;
+                                }
+                                if(confirmed) menuTFTSelectPreset(&list_pos, bank, selected);
+                                load_preset(cJSON_GetArrayItem(bank, list_pos));
                                 break;
                             case M_PRESET_DELETE:
                                 //Delete preset from bank
@@ -3939,15 +3976,18 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                             setTimerTopmenuFeedback(250, ui_ev_queue);
                             break;
                         }
+                        if(!confirmed && changes_to_lose()){
+                            cJSON_Delete(root);
+                            ask("Not saved! Load bank", bname, "load it");
+                            break;
+                        }
                         snprintf(current_bank, sizeof(current_bank), "%s", bname);
-                        loadParams(preset);
-                        // in CONFIG now (it was only on leaving Preset with a long press: left
-                        // otherwise, a restart came back on the old bank, or one since deleted)
-                        savePresetConfig(current_preset_name, current_bank);
-                        fb_state = MS_SUCCESS;
-                        cJSON_Delete(root);
-                        setTimerTopmenuFeedback(250, ui_ev_queue); 
+                        if(confirmed) bank_select(&list_pos, file_list, selected);
                         menuTFTPrintCurrentPresetSettings("Current bank: ", current_bank);
+                        // (in CONFIG at once: it was only on leaving Preset with a long press; left
+                        // otherwise, a restart came back on the old bank, or one since deleted)
+                        load_preset(preset);
+                        cJSON_Delete(root);
                         break;
                     case M_PRESET_BANK_DELETE: ;
                         //Delete preset from bank
@@ -4149,6 +4189,8 @@ int menuEditSound(const edit_sound_t *e){
     const int id = _ms->active_item->id;
     // these show or use a sound of their own
     if(id == M_WAVE || id == M_REC_RENAME || id == M_REC_COPY || id == M_REC_KIT) return EDIT_BUSY;
+    // these hold a bank, which a new name changes on the card
+    if(e->to[0] && (id == M_PRESET_P || id == M_PRESET_NEW)) return EDIT_BUSY;
     snprintf(path, sizeof(path), "/sdcard/usr/%s.RAW", e->name);
     struct stat st;
     if(stat(path, &st) != 0) return EDIT_NO_SOUND;
@@ -4288,11 +4330,11 @@ void initParams(){
         data[i].dist_snap = false;
         data[i].delay_send = 0;
         filterDefaults(&data[i].filter);
-        data[i].adsr.attack = msLut[112];
+        data[i].adsr.attack = msLut[1];     // fast: a drum keeps its hit (260 ms until 2026-12-23)
         data[i].adsr.decay = msLut[138];
         data[i].adsr.sustain = 100;         //Q1.7; 0 = 0; 128 = 1.0; INCR: 0.0078125
         data[i].adsr.release = msLut[192];
-        envelopeIndex[i][0] = 112;
+        envelopeIndex[i][0] = 1;
         envelopeIndex[i][1] = 138;
         envelopeIndex[i][2] = 192;
         data[i].play_state.mode = SINGLE;     // 0 = SINGLE, 1 = LOOP, 2 = PIPO
@@ -4589,7 +4631,56 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(matrixObject, "destination", val);  
         cJSON_AddItemToArray(modMatrixArray, matrixObject);
     }
+
+    // the voices' sounds, as in CONFIG.JSN's slots (firmware before 2026-12-23 ignores them)
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *sounds = cJSON_DetachItemFromObjectCaseSensitive(cfg, "slots");
+    cJSON_Delete(cfg);
+    if(cJSON_IsArray(sounds)) cJSON_AddItemToObject(preset, "sounds", sounds);
+    else cJSON_Delete(sounds);
     return preset;
+}
+
+static const char *preset_sound(const cJSON *preset, int i){       // its file, NULL: none (an older preset)
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(preset, "sounds"), i), "file");
+    return cJSON_IsString(f) && f->valuestring[0] ? f->valuestring : NULL;
+}
+
+// a preset's sounds into the slots, those that differ. A sound that is not on the card (or an
+// MP3 still to be decoded) leaves the voice its sound: missing gets its bit and name its name
+static bool load_sounds(const cJSON *preset, int *missing, char *name, size_t name_sz){
+    *missing = 0;
+    if(preset_sound(preset, 0) == NULL && preset_sound(preset, 1) == NULL) return true;
+    cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    bool changed = false, ok = cfg != NULL;
+    for(int i = 0; i < 2 && ok; i++){
+        const char *file = preset_sound(preset, i);
+        if(file == NULL || sound_hash(file) == slot_sound[i]) continue;
+        const bool fs = strncasecmp(file, "/RAW/", 5) == 0;
+        const size_t n = strlen(file);
+        char id[USR_NAME_MAX + 1] = "", path[96];
+        if((fs || strncasecmp(file, "/USR/", 5) == 0) && n > 9 && n - 9 < sizeof(id)) snprintf(id, sizeof(id), "%.*s", (int)(n - 9), file + 5);
+        snprintf(path, sizeof(path), "/sdcard%s", file);
+        if(id[0] == 0 || !fileExists(path) || (fs && mp3NeedsConversion(id))){
+            ESP_LOGW("PRESET", "Voice %d: %s is not there", i, file);
+            *missing |= 1 << i;
+            snprintf(name, name_sz, "%s", id[0] ? id : file);
+            continue;
+        }
+        if(slot_put(cfg, i, fs, id)) changed = true;
+        if(cfg_open != NULL) slot_put(cfg_open, i, fs, id);
+    }
+    if(changed){
+        char *text = cJSON_Print(cfg);
+        ok = text != NULL && writeJSONFile("/sdcard/CONFIG.JSN", text);
+        free(text);
+        if(ok){
+            slot_sounds_read(cfg);
+            assignAudioFiles();         // (opens only those that changed)
+        }
+    }
+    cJSON_Delete(cfg);
+    return ok;
 }
 
 void loadParams(cJSON* preset){
@@ -4738,6 +4829,8 @@ void loadParams(cJSON* preset){
     }
 
     settings_saved();
+    // (at the start the slots keep what they had: another sound than the preset's shows as unsaved)
+    for(int i = 0; i < 2; i++) if(preset_sound(preset, i) != NULL) saved_sound[i] = sound_hash(preset_sound(preset, i));
     //ESP_LOGI("UI", "Successfully loaded preset data");
 }
 
@@ -4798,6 +4891,11 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     for(int i = 0; i < 2; i++){
         macroDefaults(&data[i].macro);
         wormDefaults(i);
+    }
+    {
+        cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+        slot_sounds_read(cfg);
+        cJSON_Delete(cfg);
     }
     settings_saved();       // the defaults, when there is no preset to load
     initParamsFromPreset(current_preset_name, current_bank);

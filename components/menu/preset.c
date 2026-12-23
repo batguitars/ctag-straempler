@@ -65,7 +65,7 @@ void initBank(char* fileName){
         val = cJSON_CreateString (itoa(0, buf, 10));
         cJSON_AddItemToObject(paramObject, "filter_is_active", val);
         // (the filter's other settings: their defaults when loaded)
-        val = cJSON_CreateString (itoa(msLut[112], buf, 10));
+        val = cJSON_CreateString (itoa(msLut[1], buf, 10));
         cJSON_AddItemToObject(paramObject, "adsr_attack", val);
         val = cJSON_CreateString (itoa(msLut[138], buf, 10));
         cJSON_AddItemToObject(paramObject, "adsr_decay", val);
@@ -76,7 +76,7 @@ void initBank(char* fileName){
 
         cJSON *arr = cJSON_CreateArray();
         cJSON_AddItemToObject(paramObject, "envelope_indices", arr);
-        val = cJSON_CreateString (itoa(112, buf, 10));
+        val = cJSON_CreateString (itoa(1, buf, 10));
         cJSON_AddItemToArray(arr, val);
         val = cJSON_CreateString (itoa(138, buf, 10));
         cJSON_AddItemToArray(arr, val);

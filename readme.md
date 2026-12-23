@@ -32,7 +32,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - 2 voice eurorack sample streaming module.
 - Streaming of large sound files from SD-card (limited by FAT32 2GB).
 - Internet connection to [freesound.org](https://freesound.org), allows to download files through freesound.org api onto SD-card of module.
-- One ADSR per voice to control sample amplitude.
+- One envelope (ADSR) per voice to control sample amplitude.
 - A filter per voice (Voice > Filter), a state-variable filter after Mutable Instruments' stmlib: **Low-pass** or **High-pass** (12 or 24 dB/oct), **Band-pass** and **Notch** (Width in octaves), or **Morph** (Low-pass through Band-pass to High-pass). Cutoff 20 Hz to 18 kHz, Resonance up to self-oscillation (at 100 % it sings at the cutoff), Track (the cutoff follows the voice's pitch). Its response is drawn under the rows, with a dot at the cutoff the CVs and Track set now. CV Matrix: Flt Cutoff (+-5 octaves), Flt Width, Flt Res, Flt Morph and Flt V/oct (the cutoff follows a CV at 1 V per octave). Presets from before 2026-12 load with the filter's defaults (Low-pass, 1 kHz).
 - Arbitrary playback speed adjustment (+/- 100%). 
 - Pitching +/- 12 halftones, samples can be played e.g. using external gate / CV keyboard: pitch CV in semitones or continuous 1 V/octave, with a calibration of the CV inputs on the module (see [Pitch CV and calibration](#pitch-cv-and-calibration)).
@@ -88,6 +88,16 @@ The bars beside the clock show the WiFi signal (all grey: not connected).
 
 Where the module asks for text (the WiFi name and password, the API key, preset and bank names, Rename, the Freesound search) it shows a keyboard: the characters in groups (**abc**, **ABC**, **123** and symbols, as far as the input allows them) and the buttons **Cancel**, **Delete** and **Save** under them. Turn to a character and press to type it; press a group's button to show its characters. The keyboard goes round: one click back from the first character is Save. Holding the button cancels, as Cancel does.
 
+## The Voice page and the sends
+Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
+- The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).
+- **Trigger**: **Hold** plays while the trigger is high, **On/off** starts with one trigger and stops with the next.
+
+## Presets
+Preset > Presets loads and saves everything on the Play pages and, since December 2026, **the two voices' sounds** (by name; the sounds themselves stay in their folders). A preset saved before that leaves the voices the sounds they have; save it again to add them. If a preset's sound is no longer on the card, the module says which one, and the voice keeps its sound. Renaming a sound on the module or the web page changes its name in the presets too.
+
+A `*` after the preset's name means something has changed since it was loaded or saved. **Load** then asks first: turn to **Yes, load it** to go on without the changes. After switching on, the voices have the sounds they had last.
+
 ## Pitch CV and calibration
 CV 1 sets the pitch of Voice 1, CV 2 that of Voice 2. Choose how under Play > Voice 1 (or 2) > Pitch CV:
 - **OFF**: the CV does not change the pitch.
@@ -106,13 +116,13 @@ Every module's CV inputs are a little off (resistor tolerances), typically by 1-
 The module rejects a measurement that does not fit (a jack not unplugged, a note not held steadily, an input clipped, a scale more than 10 % from the expected one) and says why; a long press leaves without saving. The calibration is stored on the SD card as `CVCAL.JSN`, loaded at every start, and independent of the presets. More > Calibrate CV > Reset to the defaults removes it. Calibrated, a module tracked C1 to C3 within 2 cents (the input's resolution is about 2 cents a step).
 
 ## Recording and slicing
-**Rec** records to the SD card's User folder as `REC_0001`, `REC_0002` and so on; nothing is overwritten, and a recording appears under Slot > User once it is finished. The Rec screen shows a level meter of the source. Its settings:
+**Rec** records to the SD card's User folder as `REC_0001`, `REC_0002` and so on; nothing is overwritten, and a recording appears under Sound > My sounds once it is finished. The Rec screen shows a level meter of the source. Its settings:
 - **Record**: press to start (or, with a gate or threshold start, to arm), press again to stop or cancel. A recording goes on when you leave the screen; the top bar shows it.
 - **Source**: **Input** (the stereo input jacks), **Output** (the module's own mix, for resampling), **Voice 1** or **Voice 2** (that voice alone, as it goes into the mix: with its envelope, volume, distortion, filters and pan, without the delay), or **Voice 1 raw** / **Voice 2 raw** (the voice's sound before all of those: a Macro Osc voice's bare oscillator, a sample as it plays).
 - **Start**: **Press**, **Gate 1** or **Gate 2** (records while the gate is high), **Threshold** (starts when the source gets louder than the Threshold setting, in dB), or **Play** (the press plays the source voice, holding its gate for the whole recording, and records it from the note's first sample: a Macro Osc note rendered into a sample; with Source Output both voices play).
 - **Format**: **Stereo** or **Mono**.
 - **Max length**: 5 s to 300 s; the recording stops there (with Start Play, the note's length).
-- **Then**: **Nothing**, **Slot 1** or **Slot 2**: the finished recording goes into that slot at once, wherever the menus are.
+- **Then**: **Nothing**, **Voice 1** or **Voice 2**: that voice plays the finished recording at once, wherever the menus are.
 - **Monitor**: hear the input on the outputs while the Rec screen is open (Source Input only; grey otherwise).
 - **Edit**: the sound editor (below).
 
@@ -135,11 +145,11 @@ CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 
 On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 are the other way round: turn on **More > Settings > Swap CV 6/7** (off by default).
 
-## Choosing a sound for a slot
-Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
+## Choosing a sound for a voice
+Sound > Voice 1/2 > Freesound or My sounds lists the sounds; a press gives the framed one to the voice. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the voice keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
 
 ## Macro Osc
-Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **Osc Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
 
 ## WORM
 The third choice of Play > Voice 1/2 > Source is the **WORM**: 64 modes of old speech synthesizers (Speak & Spell, Intellivision, Votrax, SAM, Digitalker, Rsynth, Klatt, NVP), from Martin Howse's ERD/WORM. One voice at a time can play it: while one has it, the other's Source stops before it and names the voice that has it.
@@ -147,16 +157,16 @@ The third choice of Play > Voice 1/2 > Source is the **WORM**: 64 modes of old s
 - **X**, **Y**, **Z**: what they do depends on the mode, and the page says it, e.g. *X Pitch*, *Y Length*, *Z Phrase*. In the Raw and Bend modes X picks one of the synthesizer's inner values (*Number*) and Y sets it, so many can be moved one after another.
 - **Values** (the last row in the Raw and Bend modes) shows all of those inner values as bars: turn to choose one, press and turn to change it, and the last place puts them all back. Presets keep them (not what X and Y have moved since).
 - **Text** (the last row in the Text modes): what the synthesizer speaks, up to 32 characters. The next trigger starts it. Presets keep it.
-- **Speed**: pitch and time together, 13 % to 400 %; 100 % is as recorded. The voice's Pitch, Pitch CV and Playback Speed change it too, as they do a sample's, but its normal speed is at **0 V**, not +2 V: with nothing in the CV jack it speaks as recorded. Speed moves that point, and shows it in octaves (one for each volt): at *25 % (-2 oct)* the WORM follows the same CV as a sample, with room for four octaves upwards. The heavier modes stop earlier, at what the module can work out in time: NVP, Digitalker and Rsynth at 200 %, most Votrax modes at 300 %, and somewhat below that while the other voice plays the Macro Osc.
+- **Speed**: pitch and time together, 13 % to 400 %; 100 % is as recorded. The Voice page's Pitch, Pitch CV and Speed change it too, as they do a sample's, but its normal speed is at **0 V**, not +2 V: with nothing in the CV jack it speaks as recorded. Speed moves that point, and shows it in octaves (one for each volt): at *25 % (-2 oct)* the WORM follows the same CV as a sample, with room for four octaves upwards. The heavier modes stop earlier, at what the module can work out in time: NVP, Digitalker and Rsynth at 200 %, most Votrax modes at 300 %, and somewhat below that while the other voice plays the Macro Osc.
 
 A trigger starts the phrase or phoneme again; it goes on speaking as long as the envelope lets it be heard. In the CV Matrix, **V1/V2 WORM Mode**, **X**, **Y**, **Z** and **Speed** work as the Macro Osc's settings do; Mode is taken at each trigger. The two **Compost** modes play back pieces of what the WORM has said before.
 
 ## Uploading sounds and kits
-The web page's address is shown under Get > User and More > About; turn on to About's third page for a QR code that opens it on a phone. The page shows the firmware, the card's free space and the network at its top, and has a ▶ player for each of your sounds and each Freesound result (Freesound's previews play from freesound.org). The Freesound API key and the boot logo are under **Setup**, at the bottom. It follows the browser's dark mode.
+The web page's address is shown under Get > Upload and More > About; turn on to About's third page for a QR code that opens it on a phone. The page shows the firmware, the card's free space and the network at its top, and has a ▶ player for each of your sounds and each Freesound result (Freesound's previews play from freesound.org). The Freesound API key and the boot logo are under **Setup**, at the bottom. It follows the browser's dark mode.
 
-The module's web page uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Put an uploaded sound in a slot with the page's **Slot 1** and **Slot 2** buttons (after the upload, or in the list under Your sounds; the voice plays it at once), or on the module under Slot > User. A sound downloaded from Freesound gets the same buttons. Your sounds can be **renamed** and **deleted** in that list too: a renamed sound stays in its slot, a sound that is in a slot cannot be deleted, and neither works while a sound is open in the module's waveform editor.
+The module's web page uploads sounds into the SD card's User folder; any audio file the browser can play (WAV, MP3, FLAC, OGG, ...) is converted to the module's format before it is sent, and a WAV file's cue markers become slices. Choose several files (2 to 16) to upload a **kit**: they are joined, in the order of their names, into one sound with a slice at each joint, so in Slice play mode slice 1 is the first file, slice 2 the second, and so on. Give an uploaded sound to a voice with the page's **Voice 1** and **Voice 2** buttons (after the upload, or in the list under Your sounds; the voice plays it at once), or on the module under Sound > My sounds. A sound downloaded from Freesound gets the same buttons. Your sounds can be **renamed** and **deleted** in that list too: a renamed sound stays with its voice, a sound that a voice has now cannot be deleted, and neither works while a sound is open in the module's waveform editor.
 
-The module needs your WiFi for this: More > Settings > SSID lists the networks it finds; choose yours and enter its password. The change applies when you leave Settings.
+The module needs your WiFi for this: More > Settings > WiFi name lists the networks it finds; choose yours and enter its password. The change applies when you leave Settings.
 
 To search Freesound, the module needs an API key of your own (free, from [freesound.org/apiv2/apply](https://freesound.org/apiv2/apply)): paste it under **Setup > Freesound API key** on the web page, or enter it with the encoder under More > Settings.
 

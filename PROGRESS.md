@@ -34,6 +34,25 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
+- **The menus for musicians, steps 1 and 2 (2026-12-23, the user's request; not on a module yet):**
+  - Voice page: Volume first, **Reverb Send** under Delay Send, Trigger (Hold, On/off; was Trig Type:
+    Gate, Latch) last above the line; then Source (was Macro Osc), Filter, Envelope, Distortion, Play
+    Mode. External In has a Reverb Send, the Delay page V1, V2 and In Send. A send whose effect is
+    off says "(Delay off)"; Delay and External In are grey while off, as Reverb was.
+  - Names: the Slot tab is Sound, its slots Voice 1/2, User is My sounds (Get > User: Upload), SSID is
+    WiFi name; On and Off are written alike; the web page and readme.md follow. "slot" stays in the
+    code, the files and the web calls.
+  - After a Reset and in a new bank the attack is 2 ms (was 260). The release stays 2 s: with Hold, a
+    short trigger would cut a one-shot off. Presets without a value for it keep the old default.
+  - A preset holds the two sounds (`sounds`: CONFIG.JSN's `slots`), loaded before its settings; one
+    that is missing is said and the voice keeps its own. Older presets leave the sounds alone. At the
+    start the slots keep what they had. Another sound counts as unsaved (`*`). Renaming a sound
+    changes it in all banks (refused from the web page while Presets is open on the module).
+  - Load (a preset or a bank) asks when changes are not saved, but not right after a Reset.
+  - CI phase 46. To do on the module: the gap while a preset's sounds load, with the other voice playing.
+  - Tested in the simulator: the full CI once (705 ok; the 12 that failed were steps in phases 12, 14
+    and 29 that counted the old rows), those phases again after the correction, all ok; ctest 6 of 6; the
+    test build compiles (IRAM 5341 free). Not run: the QEMU boot test (before the next push).
 - **Settings > Swap CV 6/7 (2026-12-23, the user's request; not on a module yet):** for the Antumbra
   version, whose CV 6 and 7 come out the other way round. `ulp_isr` (spi_per.c) already crosses the
   two for the CTAG board's layout; the setting undoes that, in the audio task (`audioCVSwap67`), so
@@ -45,6 +64,9 @@ section.
 - **`worm-voice` has Swap CV 6/7 too** (ca5fc22 merged, 2026-12-23). Full CI on the merge (full4): 723
   ok, 1 failed: phase 5a's list of the settings that leaving Settings may store lacked `swap_cv67`.
   Added; 5a passes. Test firmware 0x2b8140. Not on the module.
+- **And the menu and preset work of da37c89** (merged 2026-12-23): Source is row 9 of the Voice page,
+  phase 44 follows. Full CI on the merge (full5): 736 ok, no failures, all 47 phases, 29 minutes; the
+  QEMU boot test passed; test firmware 0x2b85d0 (32 % free). Not on the module.
 
 ## worm-voice: review and optimisations (2026-12-23, module disconnected: **not on the module yet**)
 

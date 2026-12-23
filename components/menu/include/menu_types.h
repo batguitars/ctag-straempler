@@ -103,6 +103,8 @@ typedef enum{
     SID_SCREENSAVER,
     SID_LONG_PRESS,
     SID_SWAP_CV67,
+    SID_REVERB_SEND,        // a voice's or External In's (in effectData.reverb)
+    SID_DELAY_SENDS,        // Effects > Delay: V1, V2 and In Send
     SID_SOURCE,             // Voice > Source: its rows in order (the Macro Osc's)
     SID_MO_MODEL,
     SID_MO_HARMONICS,
