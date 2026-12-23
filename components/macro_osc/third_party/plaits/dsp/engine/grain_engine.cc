@@ -73,6 +73,7 @@ void GrainEngine::Render(
     out[i] = dc_blocker_[0].Process<FILTER_MODE_HIGH_PASS>(out[i] + aux[i]);
   }
 
+  if (!parameters.aux) return;   // straempler: aux only
   const float cutoff = NoteToFrequency(root + 96.0f * parameters.timbre);
   z_oscillator_.Render(
       f0,

@@ -65,11 +65,13 @@ class HarmonicOscillator {
     stmlib::ParameterInterpolator am[num_harmonics];
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     
+    int last = 0;   // straempler: no work on the silent harmonics at the top (above Nyquist)
     for (int i = 0; i < num_harmonics; ++i) {
       float f = frequency * static_cast<float>(first_harmonic_index + i);
       if (f >= 0.5f) {
         f = 0.5f;
       }
+      if (amplitude_[i] != 0.0f || amplitudes[i] * (1.0f - f * 2.0f) != 0.0f) last = i + 1;
       am[i].Init(&amplitude_[i], amplitudes[i] * (1.0f - f * 2.0f), size);
     }
 
@@ -90,7 +92,7 @@ class HarmonicOscillator {
       }
       
       float sum = 0.0f;
-      for (int i = 0; i < num_harmonics; ++i) {
+      for (int i = 0; i < last; ++i) {
         sum += am[i].Next() * current;
         float temp = current;
         current = two_x * current - previous;

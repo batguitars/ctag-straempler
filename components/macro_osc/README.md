@@ -26,7 +26,9 @@ files are kept as they are.
   (`kBlockSize`, `kMaxBlockSize` 32 in `dsp/dsp.h`, so its per-render time constants
   stay right; trigger delay 2 renders in `dsp/voice.h`); its aux output worked out only with the
   Aux setting on (`Patch::aux`, `EngineParameters::aux`: the output stage, Virtual
-  Analog's sync pair, Additive's third bank skip it otherwise); Plaits' trigger input driven by the voice's gate (its envelope until release),
+  Analog's sync pair, Additive's third bank, the second drum of Bass, Snare and Hi-hat,
+  Granular's Z oscillator, half of Phase Distortion, Noise, FM and Waveshaping skip it otherwise);
+  coefficients worked out only when they move, the modal resonator one mode at a time; Plaits' trigger input driven by the voice's gate (its envelope until release),
   held low for a render at each strike; its low-pass gate off = a constant level patched
   in. `components/audio/audio.c` wires it in as a voice engine (mono).
 - `macro_osc_bench.cc`: the harness command `macroosc` (test builds), timing each model

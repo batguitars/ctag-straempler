@@ -75,22 +75,26 @@ class ResonatorSvf {
       gains[i] = gain[i];
     }
     
-    while (size--) {
-      float s_in = *in++;
-      float s_out = 0.0f;
-      for (int i = 0; i < batch_size; ++i) {
-        const float hp = (s_in - r_plus_g[i] * state_1[i] - state_2[i]) * h[i];
-        const float bp = g[i] * hp + state_1[i];
-        state_1[i] = g[i] * hp + bp;
-        const float lp = g[i] * bp + state_2[i];
-        state_2[i] = g[i] * bp + lp;
-        s_out += gains[i] * ((mode == stmlib::FILTER_MODE_LOW_PASS) ? lp : bp);
+    // straempler: one mode after the other: its six values stay in the FPU's 16 registers
+    // (four modes at once are 24: most of the time went into loading them)
+    // (in may be out: the exciter's filter, one mode)
+    for (int i = 0; i < batch_size; ++i) {
+      const float g_i = g[i], h_i = h[i], r_plus_g_i = r_plus_g[i], gain_i = gains[i];
+      float s1 = state_1[i], s2 = state_2[i];
+      const float* p = in;
+      float* o = out;
+      for (size_t n = size; n; --n) {
+        const float hp = (*p++ - r_plus_g_i * s1 - s2) * h_i;
+        const float bp = g_i * hp + s1;
+        s1 = g_i * hp + bp;
+        const float lp = g_i * bp + s2;
+        s2 = g_i * bp + lp;
+        const float y = gain_i * ((mode == stmlib::FILTER_MODE_LOW_PASS) ? lp : bp);
+        *o = add || i ? *o + y : y;
+        ++o;
       }
-      if (add) {
-        *out++ += s_out;
-      } else {
-        *out++ = s_out;
-      }
+      state_1[i] = s1;
+      state_2[i] = s2;
     }
     for (int i = 0; i < batch_size; ++i) {
       state_1_[i] = state_1[i];

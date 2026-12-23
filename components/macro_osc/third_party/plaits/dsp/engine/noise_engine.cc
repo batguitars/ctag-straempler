@@ -71,6 +71,7 @@ void NoiseEngine::Render(
   const float q = 0.5f * SemitonesToRatio(parameters.morph * 120.0f);
   const bool sync = parameters.trigger & TRIGGER_RISING_EDGE;
   clocked_noise_[0].Render(sync, clock_f, aux, size);
+  if (parameters.aux)   // straempler: aux only
   clocked_noise_[1].Render(sync, clock_f * f1 / f0, temp_buffer_, size);
   
   ParameterInterpolator f0_modulation(&previous_f0_, f0, size);
@@ -81,19 +82,30 @@ void NoiseEngine::Render(
   
   const float* in_1 = aux;
   const float* in_2 = temp_buffer_;
+  // straempler: the coefficients (a square root, three tangents, seven divisions) only when
+  // the frequency or Q moves; two of the three filters are aux only
+  float gain = 0.0f, last_f0 = -1.0f, last_f1 = -1.0f, last_q = -1.0f;
   while (size--) {
     const float f0 = f0_modulation.Next();
     const float f1 = f1_modulation.Next();
     const float q = q_modulation.Next();
-    const float gain = 1.0f / Sqrt((0.5f + q) * 40.0f * f0);
-    lp_hp_filter_.set_f_q<FREQUENCY_ACCURATE>(f0, q);
-    bp_filter_[0].set_f_q<FREQUENCY_ACCURATE>(f0, q);
-    bp_filter_[1].set_f_q<FREQUENCY_ACCURATE>(f1, q);
+    if (f0 != last_f0 || q != last_q) {
+      gain = 1.0f / Sqrt((0.5f + q) * 40.0f * f0);
+      lp_hp_filter_.set_f_q<FREQUENCY_ACCURATE>(f0, q);
+      if (parameters.aux) bp_filter_[0].set(lp_hp_filter_);
+    }
+    if (parameters.aux && (f1 != last_f1 || q != last_q)) {
+      bp_filter_[1].set_f_q<FREQUENCY_ACCURATE>(f1, q);
+    }
+    last_f0 = f0;
+    last_f1 = f1;
+    last_q = q;
     
     float input_1 = *in_1++ * gain;
+    const float mode = mode_modulation.Next();
+    lp_hp_filter_.ProcessMultimodeLPtoHP(&input_1, out++, 1, mode);
+    if (!parameters.aux) continue;
     float input_2 = *in_2++ * gain;
-    lp_hp_filter_.ProcessMultimodeLPtoHP(
-        &input_1, out++, 1, mode_modulation.Next());
     *aux++ = bp_filter_[0].Process<FILTER_MODE_BAND_PASS>(input_1) + \
         bp_filter_[1].Process<FILTER_MODE_BAND_PASS>(input_2);
   }

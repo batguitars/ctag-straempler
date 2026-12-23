@@ -103,13 +103,20 @@ void VirtualAnalogVCFEngine::Render(
       &previous_q_, q, size);
   ParameterInterpolator gain_modulation(&previous_gain_, gain, size);
   
+  float last_cutoff = -1.0f, last_q = -1.0f;   // straempler
   for (size_t i = 0; i < size; ++i) {
     const float cutoff = min(cutoff_modulation.Next(), 0.25f);
     const float q = q_modulation.Next();
     const float stage2_gain = stage2_gain_modulation.Next();
 
-    svf_[0].set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + q);
-    svf_[1].set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + 0.025f * q);
+    // straempler: only when they move, and one tangent for both
+    if (cutoff != last_cutoff || q != last_q) {
+      last_cutoff = cutoff;
+      last_q = q;
+      const float g = OnePole::tan<FREQUENCY_FAST>(cutoff);
+      svf_[0].set_g_q(g, 0.5f + q);
+      svf_[1].set_g_q(g, 0.5f + 0.025f * q);
+    }
     
     const float gain = gain_modulation.Next();
     const float input = SoftClip(
@@ -124,7 +131,7 @@ void VirtualAnalogVCFEngine::Render(
         (SoftClip(svf_[1].Process<FILTER_MODE_LOW_PASS>(lp)) - lp);
     
     out[i] = lp;
-    aux[i] = SoftClip(hp * gain);
+    if (parameters.aux) aux[i] = SoftClip(hp * gain);
   }
 }
 

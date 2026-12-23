@@ -77,6 +77,7 @@ void BassDrumEngine::Render(
       out,
       size);
 
+  if (!parameters.aux) return;   // straempler: aux only
   synthetic_bass_drum_.Render(
       sustain,
       parameters.trigger & TRIGGER_RISING_EDGE,

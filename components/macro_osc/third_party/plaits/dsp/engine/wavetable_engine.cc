@@ -147,10 +147,15 @@ void WavetableEngine::Render(
 
   ParameterInterpolator f0_modulation(&previous_f0_, f0, size);
   
+  // straempler: the gain (a division) only when the frequency moves
+  float gain_f0 = -1.0f, gain = 0.0f;
   while (size--) {
     const float f0 = f0_modulation.Next();
     
-    const float gain = (1.0f / (f0 * 131072.0f)) * (0.95f - f0);
+    if (f0 != gain_f0) {
+      gain_f0 = f0;
+      gain = (1.0f / (f0 * 131072.0f)) * (0.95f - f0);
+    }
     const float cutoff = min(kTableSizeF * f0, 1.0f);
     
     ONE_POLE(x_lp_, x_modulation.Next(), lp_coefficient);

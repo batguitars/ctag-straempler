@@ -102,6 +102,8 @@ class SyntheticBassDrum {
     fm_lp_ = 0.0f;
     body_env_lp_ = 0.0f;
     body_env_ = 0.0f;
+    transient_env_ = 0.0f;      // straempler: these two were not set (heap memory: NaN for good)
+    transient_env_lp_ = 0.0f;
     body_env_pulse_width_ = 0;
     fm_pulse_width_ = 0;
     tone_lp_ = 0.0f;

@@ -120,6 +120,9 @@ class VariableShapeOscillator {
         &phase_modulation_, phase_modulation_amount, size);
 
     float next_sample = next_sample_;
+    // straempler: the slopes (two divisions) only when the pulse width moves, and only the
+    // triangle uses them
+    float slope_pw = -1.0f, slope_up = 0.0f, slope_down = 0.0f;
     
     while (size--) {
       bool reset = false;
@@ -137,8 +140,11 @@ class VariableShapeOscillator {
       const float square_amount = std::max(waveshape - 0.5f, 0.0f) * 2.0f;
       const float triangle_amount = std::max(1.0f - waveshape * 2.0f, 0.0f);
       
-      const float slope_up = 1.0f / (pw);
-      const float slope_down = 1.0f / (1.0f - pw);
+      if (triangle_amount != 0.0f && pw != slope_pw) {
+        slope_pw = pw;
+        slope_up = 1.0f / (pw);
+        slope_down = 1.0f / (1.0f - pw);
+      }
 
       if (enable_sync) {
         master_phase_ += master_frequency;
