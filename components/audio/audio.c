@@ -422,6 +422,7 @@ IRAM_ATTR static void pitch_cv_update(int vid, uint16_t reading)
 // The CV inputs as the audio task reads them, and a measurement for the calibration
 // (More > Calibrate CV): the mean and spread of each jack's readings over a while
 static volatile uint16_t cv_now[8];
+static volatile bool cv_swap67;     // Antumbra's version of the module has CV 6 and 7 the other way round
 static volatile int cv_meas_on;
 static uint32_t cv_meas_n;
 static uint64_t cv_meas_sum[CV_CAL_JACKS], cv_meas_sq[CV_CAL_JACKS];
@@ -440,6 +441,8 @@ IRAM_ATTR static void cv_take(const uint16_t *ctrl)
     }
     cv_meas_n++;
 }
+
+void audioCVSwap67(bool on) { cv_swap67 = on; }
 
 uint16_t audioCVReading(int ch) { return ch >= 0 && ch < 8 ? cv_now[ch] : 0; }
 
@@ -1980,8 +1983,11 @@ static IRAM_ATTR void audio_task(void *pvParams)
         // get control data
         xQueueReceive(control_queue, &cvData, 0);
         TH_CV(cvData);     // test builds: CV values set by the test harness
-        cv_take(cvData);
-        matrix_cvs(ctrlData, cvData);
+        uint16_t cv[8];     // (a copy: cvData stays for the blocks without a new reading)
+        memcpy(cv, cvData, sizeof(cv));
+        if (cv_swap67) { cv[5] = cvData[6]; cv[6] = cvData[5]; }
+        cv_take(cv);
+        matrix_cvs(ctrlData, cv);
 
         // init buf
         memset(out, 0, 64 * 2);

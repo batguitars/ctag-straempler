@@ -154,6 +154,7 @@ static int tz_index = 0;   // see timezoneLabel()
 static int ss_index = 0;   // see screensaverLabel()
 static int lp_index = 0;   // see longPressLabel()
 static bool preview_on;    // Settings > Preview
+static bool swap_cv67;     // Settings > Swap CV 6/7
 static menu_fb_state_t fb_state;
 
 menusys_t *_ms = NULL;
@@ -1410,7 +1411,7 @@ static int more_def_handler(int it_id, int event, void* event_data){
 }
 
 static int settings_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS, SID_PREVIEW};
+    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS, SID_PREVIEW, SID_SWAP_CV67};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
@@ -1430,6 +1431,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
             }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
             break;
         case EV_FWD:
@@ -1446,6 +1448,10 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_PREVIEW){
                 preview_on = !preview_on;
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
+            }else if(menu_items[menu_pos] == SID_SWAP_CV67){
+                swap_cv67 = !swap_cv67;
+                audioCVSwap67(swap_cv67);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
             }else{
                 incSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -1465,6 +1471,10 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             }else if(menu_items[menu_pos] == SID_PREVIEW){
                 preview_on = !preview_on;
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
+            }else if(menu_items[menu_pos] == SID_SWAP_CV67){
+                swap_cv67 = !swap_cv67;
+                audioCVSwap67(swap_cv67);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
             }else{
                 decSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -1472,7 +1482,8 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER
-               && menu_items[menu_pos] != SID_LONG_PRESS && menu_items[menu_pos] != SID_PREVIEW){
+               && menu_items[menu_pos] != SID_LONG_PRESS && menu_items[menu_pos] != SID_PREVIEW
+               && menu_items[menu_pos] != SID_SWAP_CV67){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
@@ -1494,6 +1505,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             storeScreensaver(settings, ss_index);
             storeLongPress(settings, lp_index);
             storePreview(settings, preview_on);
+            storeSwapCV67(settings, swap_cv67);
             //save current settings on menu exit
             writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
             {
@@ -4495,6 +4507,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     ss_index = initScreensaver();
     lp_index = initLongPress();
     preview_on = initPreview();
+    swap_cv67 = initSwapCV67();
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus

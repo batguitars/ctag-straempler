@@ -33,6 +33,11 @@ section.
 - **Before a push:** the display library's submodule first; also run `qemu_boot_test.py` here (a
   minute; `ci_par.py` does not include it): GitHub's boot test failed on 2c4b9b4, as QEMU does not
   know `recip0.s` (distortion.c; that build divides now).
+- **Settings > Swap CV 6/7 (2026-12-23, the user's request; not on a module yet):** for the Antumbra
+  version, whose CV 6 and 7 come out the other way round. `ulp_isr` (spi_per.c) already crosses the
+  two for the CTAG board's layout; the setting undoes that, in the audio task (`audioCVSwap67`), so
+  for the matrix, its bars and all modulation. Off by default; `settings.swap_cv67` in CONFIG.JSN.
+  CI phase 18. To do: somebody with an Antumbra module tries it.
 - **Next, nothing decided:** the two notes on clicks (Open issues: the sends without a retrigger's
   fade, the Delay's Time); Start Play renders at C4; a smoother live dot on the filter's graph.
 

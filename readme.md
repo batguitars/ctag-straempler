@@ -133,6 +133,8 @@ Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its 
 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 
+On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 are the other way round: turn on **More > Settings > Swap CV 6/7** (off by default).
+
 ## Choosing a sound for a slot
 Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
 

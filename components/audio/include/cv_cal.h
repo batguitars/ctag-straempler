@@ -40,6 +40,7 @@ typedef struct {
 } cv_measure_t;
 
 uint16_t audioCVReading(int ch);            // CV ch (0-7) as the audio task read it last
+void audioCVSwap67(bool on);                // CV 6 and 7 exchanged (Settings > Swap CV 6/7)
 void audioCVMeasureStart(void);
 int audioCVMeasureEnd(cv_measure_t *m);     // the readings taken since the start
 
