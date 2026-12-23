@@ -3574,6 +3574,14 @@ def main():
     no_echo = note(1, 2000)
     r.do(f"tab:play idle fwd:2 press idle press idle press fwd:1 press idle fwd:2 press fwd:125 press idle {BACK}")
     echo = note(1, 2000)
+    r.do(f"wait:3000 tab:play idle press idle fwd:5 press bwd:50 press idle {BACK}")    # its Delay Send 50 %
+    half = note(1, 2000)
+    matrix_set(r, 4, "Voice 1", "V1 Delay Send", 100)
+    r.do("cv:4=2048 wait:3000")                                 # and half of that by CV 4
+    quarter = note(1, 2000)
+    r.do("cv:4=0 wait:3000")
+    shut = note(1, 2000)
+    r.do("cv:4=off")
     r.finish()
     d = export(sim, img, "card-35")
     tail = lambda w: sorted(w[9:20])[5] if len(w) >= 20 else -1     # 150 to 700 ms after the note
@@ -3588,6 +3596,9 @@ def main():
           and min(echo[7:10]) < 0.02 * e0,
           f"the Delay: the note again after 500 ms, then at 32 % ({e0}, {e1}, {e2}; silent between: {min(echo[7:10], default=-1)}), "
           f"nothing when it is off ({at(no_echo, 550)})")
+    share = [round(at(w, 550) / max(at(w, 50), 1), 3) for w in (half, quarter, shut)]
+    check(0.45 < share[0] < 0.55 and 0.2 < share[1] < 0.3 and share[2] < 0.02,
+          f"Delay Send 50 %: an echo half as loud; a CV on it at a half: a quarter, at 0: none ({share})")
     check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
     pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
                 if re.search(rb'"reverb_send_v1":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)

@@ -909,39 +909,18 @@ IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
     vfilter_set(&vfilter[vid], &p, jump);
 }
 
-IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
+// how much of the voice's Delay Send its CV lets through: up to the row's amount; all without one
+IRAM_ATTR static float dly_send_factor(int index, const uint16_t *ctrl_data)
 {
-    float ui_send = ui_params[vid].delay_send;
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-
     for (size_t i = 0; i < 8; i++)
     {
-        if (matrix[i].dst == index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0f)
-                return ui_send;
-            src = i;
-            break;
-        }
+        if (matrix[i].dst != index) continue;
+        const float amount = matrix[i].amt;
+        if (amount == 0.0f) return 1.0f;
+        const float cv = FixedToFloat_9((ctrl_data[i] >> 3));
+        return cv >= amount ? amount : cv;
     }
-
-    if (src >= 0 && src < 8)
-    {
-
-        input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-
-        if (input_value >= amount)
-        {
-            return amount;
-        }
-
-        return input_value;
-    }
-
-    return ui_send;
+    return 1.0f;
 }
 
 IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
@@ -1511,7 +1490,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     modulate_adsr_parameter(vid, ctrl_data);
 
-    const float mod_dly_send = modulateDlySendParameter(vid, mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
+    const float dsend = ui_params[vid].delay_send * dly_send_factor(mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
     const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
@@ -1643,7 +1622,6 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         // stereo_balance: the far side turned down
         const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
         const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
-        const float dsend = ui_params[vid].delay_send * mod_dly_send;
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start, *const rs = rev_send + 2 * start;
         for (int i = 0; i < m; i++)
         {
