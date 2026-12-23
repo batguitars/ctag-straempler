@@ -27,7 +27,7 @@ speed** (since 2026-12-23, the user's decision; before, +2 V was, as it is for a
 
 ## The text and the values (step 3, 2026-12-23; on the module, tried by the user)
 
-The last row of Voice > Source with the WORM, by its mode:
+The row below Speed in Voice > Source with the WORM, by its mode:
 - **Text** (S&S Text, Intelli Text, Votrax Text, SAM Text, SAM Text Spd): up to 32 characters, typed
   as a preset's name is. The new text is spoken from the next trigger, or when the phrase comes
   round again. Digits are read as numbers, signs by their names. Saved empty: "worm speech worm"
@@ -40,6 +40,29 @@ The last row of Voice > Source with the WORM, by its mode:
     own start values, and going back brings the edited ones again. Editing in another mode
     replaces them.
 - Presets keep both.
+
+## Play: Loop or Once (2026-12-23; on the module, tried by the user)
+
+The synthesizers never stop by themselves: at the end of a phrase they begin it again. So a short
+trigger with a long Release said a word more than once. The last row, **Play**:
+- **Loop** (as before, and in presets from before): again and again, as long as the envelope lets it be heard.
+- **Once**: one time for each trigger, then a fade of 6 ms and silence, however long the Release. In the phoneme
+  modes that is one phoneme. A finished voice costs next to no time.
+- Always Loop, the row dimmed: S&S Raw (8 to 10), Votrax Raw (35) and Klatt Raw (59), which have no end;
+  Intelli Bend (28), whose trigger holds its values instead of starting it (as Votrax Raw's); Compost (63, 64).
+
+A trigger starts the phrase from silence and from the synthesizer's rest: what the last sound left in its
+filters is cleared (it clicked at a quick retrigger). The delay's and reverb's tails go on.
+
+## Two WORMs (2026-12-23; on the module, tried by the user)
+
+Both voices can be WORMs, each with its own mode, settings, text, values and Compost memory.
+- From trigger to sound: 5.8 ms with one, 8.7 ms with two (12 blocks rendered ahead, not 8).
+- With two, modes 12 and 13 (Speak & Spell) and 54 to 58 (Klatt) stop at 200 %; the Speed row says
+  *200 % (2 WORMs)*. All others keep their own top speed.
+- Measured (audio block, us of 725, average / most): both held 316 / 489; struck by LFOs about 7 times a second
+  331 / 514; no late block. Not measured: such strikes at 200 % and 400 %.
+- How: the synthesizers keep their state in fixed places, which the two voices exchange (`components/worm/README.md`).
 
 ## What the tests on the module used (2026-12-23)
 
