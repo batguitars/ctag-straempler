@@ -49,6 +49,7 @@ static void menu_clear(color_t c){
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "menu_playview.h"
+#include "tempo.h"
 #include <math.h>
 #include "qrcodegen.h"
 #include "vfilter.h"
@@ -357,7 +358,12 @@ void menuTFTPrintAbout(int page, bool full){
 // The Voice page: its values, then (from row VOICE_FIRST_SUB) the pages it opens, below a
 // line in a gap of VOICE_SUB_GAP pixels (a whole row until the Macro Osc row, 2026-12)
 #define VOICE_FIRST_SUB 8
-#define VOICE_SUB_GAP 8
+#define VOICE_SUB_GAP 6
+
+// the top of row i: a pixel closer than on the other pages, so that the 14 rows fit
+static int voice_row_y(int i){
+    return (TFT_getfontheight() + 2) * i + (i >= VOICE_FIRST_SUB ? VOICE_SUB_GAP : 0);
+}
 
 void menuTFTPrintVoiceMenu(){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
@@ -365,16 +371,13 @@ void menuTFTPrintVoiceMenu(){
     _bg = TFT_BLACK;
     menu_clear(_bg);
     int i;
-    const int row_h = TFT_getfontheight() + 3;
     _cur_row = 0;
     _fg = TFT_LIGHTGREY;
     for(i=0; i<n_voice_menus; i++){
-        int gap = 0;
-        if(i >= VOICE_FIRST_SUB) gap = VOICE_SUB_GAP;
         if(i == VOICE_FIRST_SUB)
-            TFT_drawFastHLine(2, row_h * i + VOICE_SUB_GAP / 2, _width - 2, TFT_WHITE);
+            TFT_drawFastHLine(2, voice_row_y(i) - VOICE_SUB_GAP / 2 + 1, _width - 2, TFT_WHITE);
         _fg = dimmed(voice_menus, i) ? dim_colour : TFT_LIGHTGREY;
-        TFT_print((char *)voice_menus[i], x, 3 + row_h * _cur_row + gap);
+        TFT_print((char *)voice_menus[i], x, 3 + voice_row_y(i));
         _cur_row++;
     }
     _fg = TFT_LIGHTGREY;
@@ -480,13 +483,14 @@ void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
     for(i=0; i<2; i++){
         cJSON *slotObj = cJSON_GetArrayItem(slots, i);
         char *slot;
-        snprintf(s, 64, "slot%d", i+1);
-        slot = cJSON_GetObjectItemCaseSensitive(slotObj, "name")->valuestring;
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(slotObj, "name");
+        slot = cJSON_IsString(name) ? name->valuestring : "";     // (CONFIG.JSN cannot be read)
         snprintf(s, 64, "Voice %d: %s", i + 1, slot);
         bbox_t *bbox = (bbox_t*)calloc(1, sizeof(bbox_t));
+        if(bbox == NULL) break;
         bbox->x = 2; bbox->y = (TFT_getfontheight()+3)*_cur_row;
         bbox->w = TFT_getStringWidth(s) + 4; bbox->h = TFT_getfontheight() + 4;
-        list_add_element(_bbox_list, (void*)bbox);
+        if(list_add_element(_bbox_list, (void*)bbox) == NULL) free(bbox);
         TFT_print(s, x, 3 + (TFT_getfontheight() + 3) *_cur_row);
         _cur_row++;
     }
@@ -505,7 +509,7 @@ void menuTFTPrintSettings(const cJSON *data){
     if(data != NULL){
         _cur_row = 0;
         val = cJSON_GetObjectItemCaseSensitive(data, "ssid");
-        TFT_print(val->valuestring, x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
+        TFT_print(cJSON_IsString(val) ? val->valuestring : "", x + _width/2, 3 + (TFT_getfontheight() + 3) *_cur_row);
         _cur_row++;
         for(int i = 0; i < n_hidden_items; i++)
         {
@@ -711,12 +715,11 @@ void menuTFTSelectMainMenu(int active, int select){
 }
 
 void menuTFTSelectVoiceMenu(int active, int select){
-    int h = 0, y = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _fg = TFT_WHITE;
     _bg = TFT_BLACK;
     TFT_X = 0;
-    h = TFT_getfontheight();
+    const int h = TFT_getfontheight();
     for(int i=0;i<n_voice_menus;i++){
         _bg = TFT_BLACK;
         if(i==active){
@@ -726,9 +729,7 @@ void menuTFTSelectVoiceMenu(int active, int select){
                 _bg = TFT_CYAN;
             }
         }
-        TFT_drawRect(2, y, TFT_getStringWidth((char*)voice_menus[i]) + 4, h + 3 , _bg);
-        y += h + 3;
-        if(i == VOICE_FIRST_SUB - 1) y += VOICE_SUB_GAP;
+        TFT_drawRect(2, voice_row_y(i) + 1, TFT_getStringWidth((char*)voice_menus[i]) + 4, h + 2, _bg);
     }
 }
 
@@ -811,7 +812,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected){
     int x_incr = _width/3;
     h = TFT_getfontheight();
     char* bn;
-    for(int i=0;i<list->count;i++){
+    for(int i=0;list != NULL && i<list->count;i++){
         _bg = TFT_BLACK;
         if(i==*activeSlot){
             //ESP_LOGI("menuTFTSelectPresetBank", "i == activeSlot: %d | Value: %s", i, (char*)list_get_item(list, i)->value);
@@ -935,14 +936,20 @@ static void speed_text(char *buf, size_t n, int speed){
 }
 
 // a row's value; the title at the right of row 0 stays
-static void value_row(int row, const char *text){
+static void value_at(int row, int y, const char *text){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    const int x = _width / 2, y = 3 + (TFT_getfontheight() + 3) * row;
+    const int x = _width / 2;
     TFT_fillRect(x, y, row ? _width - x : 64, TFT_getfontheight(), _bg);
     TFT_print((char *)text, x, y);
 }
+
+static void value_row(int row, const char *text){
+    value_at(row, 3 + (TFT_getfontheight() + 3) * row, text);
+}
+
+void menuTFTPrintRowValue(int row, const char *text){ value_row(row, text); }
 
 static void pan_text(char *buf, size_t n, int pan){      // Q2.14
     pan >>= SCALE_8;
@@ -975,8 +982,23 @@ void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_dat
             case SID_REVERB_SEND: send_text(tmp, sizeof(tmp), fx->reverb.send[vid], "Reverb", fx->reverb.is_active); break;
             default: snprintf(tmp, sizeof(tmp), "%s", trig_items[data->trig_mode_latch ? 1 : 0]);
         }
-        value_row(i, tmp);
+        value_at(i, 3 + voice_row_y(i), tmp);
     }
+}
+
+// the Voice page's first two rows below the line: the sound's name, and what the voice plays
+void menuTFTPrintVoiceSound(int vid, int source){
+    char name[PLAYVIEW_NAME_SZ + 2];        // (fit_text)
+    playViewNameNow(vid, name, PLAYVIEW_NAME_SZ);
+    const int x = _width / 2, h = TFT_getfontheight(), y = 3 + voice_row_y(VOICE_FIRST_SUB), y2 = 3 + voice_row_y(VOICE_FIRST_SUB + 1);
+    TFT_setclipwin(0, h + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    TFT_fillRect(x, y, _width - x, y2 + h - y, _bg);
+    fit_text(name, _width - x - 4);
+    _fg = dimmed(voice_menus, VOICE_FIRST_SUB) ? dim_colour : TFT_LIGHTGREY;
+    TFT_print(name[0] ? name : "(none)", x, y);
+    _fg = TFT_LIGHTGREY;
+    TFT_print((char *)source_items[source < VOICE_SOURCES ? source : 0], x, y2);
 }
 
 void menuTFTPrintADSRValues(adsr_data_t* data, int r){
@@ -1522,18 +1544,23 @@ void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int row){
 }
 
 // Effects > Delay: one value (r: its row), or PRINT_ALL
-void menuTFTPrintDelayValues(const delay_data_t* data, const int *sends, int r){
-    char tmp[24];
+void menuTFTPrintDelayValues(const delay_data_t* data, float bpm, const int *sends, int r){
+    char tmp[32];
+    const int played = tempo_note_played(data->note, bpm, 1500.0f);     // (the longest Time)
     for(int i = 0; i < n_delay_menus; i++){
         if(r != PRINT_ALL && r != i) continue;
         switch(i){
             case 0: snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->is_active ? 1 : 0]); break;
             case 1: snprintf(tmp, sizeof(tmp), "%s", delay_mode_items[data->mode]); break;
-            case 2: snprintf(tmp, sizeof(tmp), "%d ms", data->time); break;
-            case 3: pan_text(tmp, sizeof(tmp), (data->pan - 64) << SCALE_8); break;
-            case 4: snprintf(tmp, sizeof(tmp), "%d %%", data->feedback); break;
-            case 5: snprintf(tmp, sizeof(tmp), "%d %%", data->volume); break;
-            default: snprintf(tmp, sizeof(tmp), "%d %%", sends[i - 6]);
+            case 2: snprintf(tmp, sizeof(tmp), "%d ms", data->note ? (int)(tempo_note_ms(played, bpm) + 0.5f) : data->time); break;
+            case 3:
+                if(played == data->note) snprintf(tmp, sizeof(tmp), "%s", tempo_note_name(data->note));
+                else snprintf(tmp, sizeof(tmp), "%s (as %s)", tempo_note_name(data->note), tempo_note_name(played));
+                break;
+            case 4: pan_text(tmp, sizeof(tmp), (data->pan - 64) * (1 << SCALE_8)); break;
+            case 5: snprintf(tmp, sizeof(tmp), "%d %%", data->feedback); break;
+            case 6: snprintf(tmp, sizeof(tmp), "%d %%", data->volume); break;
+            default: snprintf(tmp, sizeof(tmp), "%d %%", sends[i - 7]);
         }
         value_row(i, tmp);
     }
@@ -2011,6 +2038,7 @@ void menuTFTUpdateProgress(char *text, int progress){
 
 
 int menuTFTHighlightNextEl(){
+    if(_bbox_list == NULL || _bbox_list->count == 0) return _cur_el;
     _bg = TFT_BLACK;
     bbox_t *bbox = list_get_item(_bbox_list, _cur_el)->value;
     TFT_drawRect(bbox->x, bbox->y, bbox->w, bbox->h, _bg);
@@ -2023,6 +2051,7 @@ int menuTFTHighlightNextEl(){
 }
 
 int menuTFTHighlightPrevEl(){
+    if(_bbox_list == NULL || _bbox_list->count == 0) return _cur_el;
     _bg = TFT_BLACK;
     bbox_t *bbox = list_get_item(_bbox_list, _cur_el)->value;
     TFT_drawRect(bbox->x, bbox->y, bbox->w, bbox->h, _bg);
@@ -2085,7 +2114,8 @@ void menuTFTPrintFileBrowser(int currentFile, int maxFiles, const cJSON* desc){
 void menuTFTPrintDecoding(){
     _cur_el = -1;
     _cur_row = 0;
-    _bbox_list = list_create();
+    if(_bbox_list != NULL) list_free(_bbox_list);
+    _bbox_list = NULL;
     _bg = (color_t){ 32, 32, 32 };
     menu_clear(_bg);
     TFT_print("MP3 file to raw samples:", 3, 4);
@@ -2218,8 +2248,9 @@ int menuTFTPrintSearchResults(list_t *results){
         if(bbox == NULL) break;
         bbox->x = 2; bbox->y = y + 1;
         bbox->w = _width - 6; bbox->h = TFT_getfontheight() + 4;
-        list_add_element(_bbox_list, (void*)bbox);
+        if(list_add_element(_bbox_list, (void*)bbox) == NULL){ free(bbox); break; }
     }
+    if(_bbox_list == NULL) return 0;
     if(_bbox_list->count > 0) menuTFTHighlightNextEl();
     return _bbox_list->count;
 }

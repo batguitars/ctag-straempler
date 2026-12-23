@@ -21,10 +21,10 @@ const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 const char* play_menus[] = {"Voice 1", "Voice 2", "Effects", "CV Matrix"};
 const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 
-const char* effect_menus[] = {"Delay", "External In", "Reverb"};
+const char* effect_menus[] = {"Delay", "External In", "Reverb", "Tempo"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char* voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Source", "Filter", "Envelope", "Distortion", "Play Mode"};
+const char* voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Sound", "Source", "Filter", "Envelope", "Distortion", "Play Mode"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
 const char* externel_in_menus[] = {"External In", "Volume", "Pan", "Delay Send", "Reverb Send"};
@@ -53,9 +53,11 @@ const char* playmode_modes[] = {"Single Shot", "Loop", "Ping Pong", "Slice"};   
 const int n_playmode_menus = sizeof(playmode_menus) / sizeof(playmode_menus[0]);
 const int n_play_modes = sizeof(playmode_modes) / sizeof(playmode_modes[0]);
 
-const char* delay_menus[] = {"Delay", "Mode", "Time", "Pan", "Feedback", "Level", "V1 Send", "V2 Send", "In Send"};
+const char* delay_menus[] = {"Delay", "Mode", "Time", "Note", "Pan", "Feedback", "Level", "V1 Send", "V2 Send", "In Send"};
 const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
+const char* tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat"};
+const int n_tempo_menus = sizeof(tempo_menus) / sizeof(tempo_menus[0]);
 const char* delay_mode_items[] = {"Stereo", "Ping Pong"};
 const int n_delay_mode_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 

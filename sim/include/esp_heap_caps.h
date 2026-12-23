@@ -15,6 +15,8 @@ extern "C" {
 #define heap_caps_malloc(size, caps)          malloc(size)
 #define heap_caps_calloc(n, size, caps)       calloc((n), (size))
 #define heap_caps_realloc(p, size, caps)      realloc((p), (size))
+#define heap_caps_malloc_prefer(size, num, ...)      malloc(size)
+#define heap_caps_realloc_prefer(p, size, num, ...)  realloc((p), (size))
 #define heap_caps_free(p)                     free(p)
 size_t heap_caps_get_free_size(unsigned caps);
 size_t heap_caps_get_largest_free_block(unsigned caps);

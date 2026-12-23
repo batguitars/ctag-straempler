@@ -298,12 +298,12 @@ static void recoverDir(const char *directory){
     struct dirent *e;
     while(d != NULL && (e = readdir(d)) != NULL)
         if(hasEnding(e->d_name, ".JSN" NEW_EXT) || hasEnding(e->d_name, UPLOAD_PART_EXT) || hasEnding(e->d_name, UPLOAD_DONE_EXT)){
-            char *s = strdup(e->d_name);
-            if(s != NULL) list_add_element(list, s);
+            char *s = ext_strdup(e->d_name);
+            if(s != NULL && list_add_element(list, s) == NULL) free(s);
         }
     if(d != NULL) closedir(d);
-    for(int i = 0; i < list->count; i++){
-        const char *name = list_get_item(list, i)->value;
+    for(list_item_t *li = list_get_item(list, 0); li != NULL; li = li->next){
+        const char *name = li->value;
         char path[160], raw[160];
         const int stem = (int)strlen(name) - 4;
         if(snprintf(path, sizeof(path), "%s/%s", directory, name) >= (int)sizeof(path)) continue;
@@ -323,11 +323,13 @@ static void recoverDir(const char *directory){
     list_free(list);
 }
 
-// serialises a cJSON object to a file and frees the serialised string
-void writeJSONObject(const char *fileName, const cJSON *obj){
+// a cJSON object to a file; false: not written, the old one is kept
+bool writeJSONObject(const char *fileName, const cJSON *obj){
     char *s = cJSON_Print(obj);
-    writeJSONFile(fileName, s);
+    const bool ok = s != NULL && writeJSONFile(fileName, s);
     cJSON_free(s);
+    if(!ok) ESP_LOGE("FILEIO", "%s: not saved", fileName);
+    return ok;
 }
 
 // returns list of file names without extension
@@ -346,10 +348,12 @@ void getFilesInDir(list_t *list, const char *directory, const char *ext){
             // FAT names are case-insensitive: with long file names on, new files keep their
             // case (e.g. "123.mp3"), older ones read back in upper case
             if(strncasecmp(dir->d_name - 4 + len, ext, 4) == 0){
-                void *s = calloc(len - 3, 1);
-                if(s == NULL) continue;
-                memcpy(s, (void*) dir->d_name, len - 4);
-                list_add_element(list, s);
+                dir->d_name[len - 4] = '\0';
+                char *s = ext_strdup(dir->d_name);
+                if(s != NULL && list_add_element(list, s) != NULL) continue;
+                free(s);
+                ESP_LOGE("FILEIO", "No memory for the list of %s: cut short", directory);
+                break;
             }
         }
         closedir(d);

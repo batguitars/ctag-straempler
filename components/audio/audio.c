@@ -17,6 +17,7 @@
 #include "audio_utils.h"
 #include "ui_events.h"
 #include "delay.h"
+#include "tempo.h"
 #include "reverb.h"
 #include "fast_math.h"
 #include "vfilter.h"
@@ -49,6 +50,7 @@
 #define BIT_VOICE_RETRIG(v) (0x08 << (v))
 // file_manipulation_task's (its own notification value): read the voice's first buffer again
 #define BIT_VOICE_TRIG(v) (0x01 << (v))
+#define BIT_VOICE_SLICES(v) (0x04 << (v))   // read the starts of the slices
 #define BIT_CONTROL_DATA 0x04
 #define SAMPLE_RATE 44100
 #define FRACTION_MASK 0x1ff
@@ -98,7 +100,8 @@ static slice_span_t slice_span[2][VOICE_SLICES];
 static volatile int slice_n[2];                         // 0: none loaded (whole file, no cache)
 static volatile int slice_cur[2] = {-1, -1};            // playing (or last played)
 static volatile int slice_pending[2] = {-1, -1};        // chosen by a trigger, applied on retrigger
-static uint8_t *slice_cache[2];
+static uint8_t *slice_cache[2];                        // only for a voice in Slice mode (up to 264 KB read)
+static uint32_t slice_gen[2];                          // counts load_slices: a sound or its markers changed (file_mutex)
 static void *first_buf_orig[2];
 static int slice_mode_was[2];
 static portMUX_TYPE slice_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -106,6 +109,7 @@ static void slice_bounds(int vid);
 static int slice_choose(int vid, const uint16_t *ctrl);
 static bool slice_first_buffer(int vid);
 static void slice_own_first_buffer(int vid);
+static void fill_slice_cache(int vid);
 
 int controlData[3][8];
 
@@ -168,7 +172,7 @@ enum { RS_WAIT, RS_BUF_LOCK, RS_COUNTER, RS_READ, RS_RT_COUNTER, RS_RT_BUF, RS_R
 static volatile uint8_t reader_stage[2];
 static volatile int64_t sd_read_at;     // when a card read last started (the codec repair's log)
 static volatile uint32_t reader_wakes[2], reader_switches[2], reader_stale[2], reader_retrigs[2];
-static volatile uint8_t manip_stage;            // the file manipulation task: 0 waiting, 1 voice 0's first buffer, 2 voice 1's
+static volatile uint8_t manip_stage;            // the file manipulation task: 0 waiting, 1 voice 0's first buffer, 2 voice 1's; 3, 4 their slices
 static QueueHandle_t ui_ev_queue = NULL;
 
 // a restart the reader has not taken up yet: its buffers hold the old sound
@@ -283,6 +287,12 @@ static void file_manipulation_task(void *pvParams)
                     refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid * 3], &audio_files[vid], &file_mutex[vid]);
             }
         }
+        for (int vid = 0; vid < 2; vid++)
+            if (uxBits & BIT_VOICE_SLICES(vid))
+            {
+                manip_stage = vid + 3;
+                fill_slice_cache(vid);
+            }
         manip_stage = 0;
     }
 }
@@ -448,6 +458,42 @@ IRAM_ATTR static void cv_take(const uint16_t *ctrl)
 
 void audioCVSwap67(bool on) { cv_swap67 = on; }
 
+// ---- the tempo (Effects > Tempo): the menu's, or a clock's at a CV jack
+static volatile uint8_t clock_cv, clock_pulses = 4;
+static clock_in_t clock_in;             // the audio task's
+static volatile float tempo_now = TEMPO_DEFAULT;
+static volatile bool clock_runs;
+
+void audioClockSet(int cv, int pulses)
+{
+    clock_pulses = pulses;
+    clock_cv = cv >= 1 && cv <= 8 ? cv : 0;
+}
+
+float audioTempo(int *clock)
+{
+    if (clock) *clock = clock_cv ? clock_runs : -1;
+    return tempo_now;
+}
+
+// (noinline: once a block, so they need not take IRAM within audio_task)
+static __attribute__((noinline)) void tempo_use(int menu_bpm)
+{
+    tempo_now = clock_cv && clock_in.bpm > 0.0f ? clock_in.bpm : menu_bpm;
+}
+
+static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
+{
+    static uint8_t had_cv, had_pulses;
+    const uint8_t in = clock_cv, pulses = clock_pulses;
+    if (in != had_cv || pulses != had_pulses) clock_in_reset(&clock_in);
+    had_cv = in;
+    had_pulses = pulses;
+    if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
+    clock_runs = in && clock_in.running;
+    tempo_use(menu_bpm);
+}
+
 uint16_t audioCVReading(int ch) { return ch >= 0 && ch < 8 ? cv_now[ch] : 0; }
 
 void audioCVMeasureStart(void)
@@ -525,89 +571,56 @@ IRAM_ATTR static float modulate_pan(int vid, int index, uint16_t *ctrl_data)
     return ui_pan;
 }
 
-static float modulate_pitch(int vid, int index, uint16_t *ctrl_data)
-{
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-    float ui_speed = ui_params[vid].playback_speed;
-
-    for (size_t i = 0; i < 8; i++)
-    {
-        if (matrix[i].dst == index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0f){
-                
-                if(ui_speed >= 0){
-                    voice[vid].playback_engine.is_playback_direction_forward = 1;
-                }
-                else{
-                    voice[vid].playback_engine.is_playback_direction_forward = 0;
-                }
-                
-                return ui_speed;
-            }
-                
-            src = i;
-            break;
-        }
-    }
-
-    if (src >= 0 && src < 8)
-    {
-        input_value = FixedToFloat_8((ctrl_data[src] >> 3)) - 1.0f;
-        if (input_value < 0.0f && voice[vid].playback_engine.is_playback_direction_forward)
-        {
-            voice[vid].playback_engine.is_playback_direction_forward = 0;
-            if (voice[vid].playback_engine.mode == PIPO)
-            {
-                voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
-            }
-            trigger_buffer_reload(vid, &file_manipulation_task_handle);
-        }
-        else if (input_value >= 0.0f && !voice[vid].playback_engine.is_playback_direction_forward)
-        {
-            voice[vid].playback_engine.is_playback_direction_forward = 1;
-            voice[vid].playback_engine.is_pipo_playback_forward = !voice[vid].playback_engine.is_pipo_playback_forward;
-            trigger_buffer_reload(vid, &file_manipulation_task_handle);
-        }
-
-        input_value = fabs(input_value);
-        if (input_value >= amount)
-        {
-            return amount;
-        }
-        return input_value;
-    }
-
-    return 1.0;
-}
-
-// The matrix's PB Speed as modulate_pitch gives it, without its effects on the sampler
-// (direction, buffer reload): for the Macro Osc, which has no direction
-static IRAM_ATTR float pitch_mod_factor(int vid, const uint16_t *ctrl_data)
+// The matrix's Speed for the sampler and the Macro Osc: the CV's distance from its middle, up
+// to the row's amount; the voice's own speed is multiplied with it. 1 without a row, and with
+// one at 0 % (until 2026-12-23 that gave the voice's speed once more: half speed played at a
+// quarter).
+static IRAM_ATTR float speed_mod_factor(int vid, const uint16_t *ctrl_data)
 {
     const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
     for (size_t i = 0; i < 8; i++)
     {
         if (matrix[i].dst != index)
             continue;
-        float amount = matrix[i].amt;
+        const float amount = matrix[i].amt;
         if (amount == 0.0f)
-            return fabsf(ui_params[vid].playback_speed);
-        float v = fabsf(FixedToFloat_8((ctrl_data[i] >> 3)) - 1.0f);
+            return 1.0f;
+        const float v = fabsf(FixedToFloat_8((ctrl_data[i] >> 3)) - 1.0f);
         return v >= amount ? amount : v;
     }
     return 1.0f;
 }
 
-static float modulatePitchParams(int vid, uint16_t *ctrl_data)
-{
-    float pitch_increment = 0.0;
+static bool voice_engine_is_macro(int vid);
 
-    pitch_increment = modulate_pitch(vid, mtx_dst(vid, MTX_V0_PB_SPEED), ctrl_data);
-    return pitch_increment;
+// The way a sampler voice plays: as a CV on Speed says (below its middle backwards), else as
+// the menu says. Once a block, before the triggers and also while the voice is silent, so
+// that a note starts the right way round with its first buffer loaded for it (until
+// 2026-12-23 only while it sounded: the first note after a change started the old way, turned
+// round and soon ended; and a voice whose Speed row went away stayed turned round).
+static IRAM_ATTR void update_direction(int vid, const uint16_t *ctrl_data)
+{
+    if (voice_engine_is_macro(vid)) return;
+    voice_play_mode_t *pm = &voice[vid].playback_engine;
+    const int index = mtx_dst(vid, MTX_V0_PB_SPEED);
+    bool forward = ui_params[vid].forward;
+    for (size_t i = 0; i < 8; i++)
+    {
+        if (matrix[i].dst != index)
+            continue;
+        if (matrix[i].amt != 0.0f)
+        {
+            // the step just below the middle keeps the direction: a CV resting there (an open
+            // input) would turn the voice round, and have the card read, again and again
+            const int cv = (int)(ctrl_data[i] >> 3) - 256;
+            forward = cv >= 0 || (cv == -1 && pm->is_playback_direction_forward);
+        }
+        break;
+    }
+    if (forward == pm->is_playback_direction_forward) return;
+    pm->is_playback_direction_forward = forward;
+    if (pm->mode == PIPO) pm->is_pipo_playback_forward = !pm->is_pipo_playback_forward;
+    trigger_buffer_reload(vid, &file_manipulation_task_handle);
 }
 
 // output samples a voice played with its FIFO run dry (the file reader behind, or the
@@ -667,13 +680,12 @@ void audioInjectReadError(int vid)
 // The sampler's speed for this block: the Pitch setting and Playback speed (or Pitch CV),
 // times the matrix's PB Speed, clamped to PB_MAX_SPEED. Everything it depends on changes
 // at most once a block (the CV inputs are read once a block), so it is worked out once a
-// block (until 2026-12 it was for every sample, the matrix scanned each time: the same
-// result, the PB Speed's change of direction acted on at the first)
+// block (until 2026-12 it was for every sample, the matrix scanned each time: the same result)
 static float sampler_speed(int vid, const uint16_t *ctrl_data)
 {
     float pitch_increment = ui_params[vid].is_pitch_cv_active ? pitch_cv_inc[vid]
                                                               : voice[vid].playback_engine.pitch_increment;
-    pitch_increment *= modulatePitchParams(vid, (uint16_t *)ctrl_data);
+    pitch_increment *= speed_mod_factor(vid, ctrl_data);
     if (pitch_increment > PB_MAX_SPEED)
         pitch_increment = PB_MAX_SPEED;
     return pitch_increment;
@@ -938,39 +950,18 @@ IRAM_ATTR static void modulateFilterParameter(int vid, uint16_t *ctrl_data)
     vfilter_set(&vfilter[vid], &p, jump);
 }
 
-IRAM_ATTR static float modulateDlySendParameter(int vid, int index, uint16_t *ctrl_data)
+// how much of the voice's Delay Send its CV lets through: up to the row's amount; all without one
+IRAM_ATTR static float dly_send_factor(int index, const uint16_t *ctrl_data)
 {
-    float ui_send = ui_params[vid].delay_send;
-    float amount = 0.0;
-    float input_value = 0.0;
-    int src = -1;
-
     for (size_t i = 0; i < 8; i++)
     {
-        if (matrix[i].dst == index)
-        {
-            amount = matrix[i].amt;
-            if (amount == 0.0f)
-                return ui_send;
-            src = i;
-            break;
-        }
+        if (matrix[i].dst != index) continue;
+        const float amount = matrix[i].amt;
+        if (amount == 0.0f) return 1.0f;
+        const float cv = FixedToFloat_9((ctrl_data[i] >> 3));
+        return cv >= amount ? amount : cv;
     }
-
-    if (src >= 0 && src < 8)
-    {
-
-        input_value = FixedToFloat_9((ctrl_data[src] >> 3));
-
-        if (input_value >= amount)
-        {
-            return amount;
-        }
-
-        return input_value;
-    }
-
-    return ui_send;
+    return 1.0f;
 }
 
 IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
@@ -1019,9 +1010,11 @@ IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 
 IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
 {
-    uint32_t temp_sample_start = voice[vid].playback_engine.sample_start,
-             temp_loop_start = voice[vid].playback_engine.loop_start,
-             temp_loop_end = voice[vid].playback_engine.loop_end;
+    // from the settings each time, not from what plays now: a sound opened meanwhile (on the
+    // other core) sets both, and the old points written back over its own stayed
+    uint32_t temp_sample_start = ui_params[vid].sample_start,
+             temp_loop_start = ui_params[vid].loop_start,
+             temp_loop_end = ui_params[vid].loop_end;
     uint32_t fsize = audio_files[vid].fsize;
 
     for (size_t i = 2; i < 8; i++)
@@ -1079,9 +1072,10 @@ IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
     }
 }
 
-IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData)
+// follow: cfg may have changed since the last block (the tempo's), gone to smoothly as with a CV
+IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uint16_t *ctrlData, bool follow)
 {
-    bool isModulated = false;
+    bool isModulated = follow;
     for (size_t i = 2; i < 8; i++) // first two are for pitch cv
     {
         switch (matrix[i].dst)
@@ -1141,6 +1135,12 @@ IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, uin
     {
         delay_set_params_smooth(delay, cfg);
     }
+}
+
+static __attribute__((noinline)) float delay_note_ms(int note)
+{
+    const float bpm = tempo_now;
+    return tempo_note_ms(tempo_note_played(note, bpm, DELAY_MAX_LENGTH_MS), bpm);
 }
 
 // ---- the sampler: the voice's sound from its file on the card (the only engine so far)
@@ -1365,7 +1365,7 @@ static IRAM_ATTR float macro_osc_note(int vid, const uint16_t *ctrl)
 {
     float semis = ui_params[vid].is_pitch_cv_active ? pitch_cv_free[vid]
                                                     : 12.0f * fast_log2f(voice[vid].playback_engine.pitch_increment);
-    const float m = pitch_mod_factor(vid, ctrl);
+    const float m = speed_mod_factor(vid, ctrl);
     semis += m > 0.0f ? 12.0f * fast_log2f(m) : -120.0f;   // (log2f: logf from flash)
     if (!(semis > -120.0f)) semis = -120.0f;    // speed 0 (and NaN): far below hearing
     return 60.0f + semis;
@@ -1618,7 +1618,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     modulate_adsr_parameter(vid, ctrl_data);
 
-    const float mod_dly_send = modulateDlySendParameter(vid, mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
+    const float dsend = ui_params[vid].delay_send * dly_send_factor(mtx_dst(vid, MTX_V0_DLY_SEND), ctrl_data);
     const float mod_volume = modulateParameter(mtx_dst(vid, MTX_V0_VOLUME), ctrl_data);
     const float mod_pan = modulate_pan(vid, mtx_dst(vid, MTX_V0_PAN), ctrl_data);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
@@ -1750,7 +1750,6 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         // stereo_balance: the far side turned down
         const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
         const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
-        const float dsend = ui_params[vid].delay_send * mod_dly_send;
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start, *const rs = rev_send + 2 * start;
         for (int i = 0; i < m; i++)
         {
@@ -2056,7 +2055,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
     dist_init();
     if (!reverb_init()) ESP_LOGE("AUDIO", "reverb: no memory for its buffer");
     reverb_params_t revCfg = {0.5f, 0.665f, 0.86f, 0.63f, 0.2f};
-    bool reverb_was_on = false;
+    bool reverb_was_on = false, delay_was_on = false;
+    int delay_note = 0;         // the Delay's Time in notes of the tempo (0: in ms)
     float rev_in_send = 0.0f;
     // external in data
     ext_in_cfg_t extInCfg;
@@ -2079,7 +2079,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
         memcpy(cv, cvData, sizeof(cv));
         if (cv_swap67) { cv[5] = cvData[6]; cv[6] = cvData[5]; }
         cv_take(cv);
+        tempo_block(cv, effectData.tempo_bpm);
         matrix_cvs(ctrlData, cv);
+        for (int vid = 0; vid < 2; vid++) update_direction(vid, ctrlData);
 
         // read the codec input if External In or the recorder needs it
         bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
@@ -2138,7 +2140,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             apply_source(vid, &param_data[vid].macro, &param_data[vid].worm);
         }
         for (int vid = 1; vid >= 0; vid--)
-            parse_play_direction(&playbackspeed_state_queue[vid], &file_manipulation_task_handle, &voice[vid], vid);
+            parse_play_direction(&playbackspeed_state_queue[vid], &ui_params[vid]);
         
 
         TH_PART(TH_P_PARSE, th_p0);
@@ -2159,6 +2161,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 slice_cur[vid] = -1;            // the first trigger plays the first slice
                 slice_pending[vid] = -1;
                 if (!sl) trigger_buffer_reload(vid, &file_manipulation_task_handle);   // its own first buffer back
+                else xTaskNotify(file_manipulation_task_handle, BIT_VOICE_SLICES(vid), eSetBits);
             }
             if (sl && slice_n[vid] > 0) slice_bounds(vid);
             else modulatePlaymodeParameters(vid, ctrlData);
@@ -2209,12 +2212,17 @@ static IRAM_ATTR void audio_task(void *pvParams)
         {
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
-            delayCfg.msLength = (float)effectData.delay.time;
+            tempo_use(effectData.tempo_bpm);
+            const bool in_notes = delay_was_on && delay_note && effectData.delay.note;  // goes there smoothly, below
+            delay_note = effectData.delay.note;
+            delayCfg.msLength = delay_note ? delay_note_ms(delay_note) : (float)effectData.delay.time;
             delayCfg.feedback = effectData.delay.feedback * 0.01f;
             delayCfg.pan = FixedToFloat_7(effectData.delay.pan);
             delayCfg.volume = effectData.delay.volume * 0.01f;
             delayCfg.mode = effectData.delay.mode;
-            delay_set_params(&delay, delayCfg);
+            if (!in_notes) delay_set_params(&delay, delayCfg);
+            if (effectData.delay.is_active && !delay_was_on) delay_restart(&delay);   // no old echoes
+            delay_was_on = effectData.delay.is_active;
             // external in
             extInCfg.volume = effectData.extInData.volume * 0.01f;
             extInCfg.pan = FixedToFloat_14(effectData.extInData.pan);
@@ -2234,7 +2242,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
         TH_PART(TH_P_MISC, th_m0);
         // process delay modulation from matrix
         th_p0 = TH_PART_T();
-        modulateDlyParameters(&delay, delayCfg, ctrlData);
+        if (delay_note) delayCfg.msLength = delay_note_ms(delay_note);
+        modulateDlyParameters(&delay, delayCfg, ctrlData, delay_note != 0);
 
         // process delay
         if (effectData.delay.is_active)
@@ -2353,7 +2362,8 @@ static void slice_own_first_buffer(int vid)
     xSemaphoreGive(buffer_mutex[vid]);
 }
 
-// reads the slices of voice i's file and caches their starts; called holding file_mutex[i]
+// reads the slices of voice i's file (their places; their starts: fill_slice_cache); called
+// holding file_mutex[i]
 static void load_slices(int i)
 {
     // nothing may point into the old cache any more
@@ -2365,6 +2375,7 @@ static void load_slices(int i)
     slice_cache[i] = NULL;
     slice_cur[i] = -1;
     slice_pending[i] = -1;
+    slice_gen[i]++;
 
     uint32_t frames = audio_files[i].fsize / 4;
     wave_marks_t m = {.start = 0, .end = frames, .n = 0};
@@ -2377,29 +2388,68 @@ static void load_slices(int i)
         wave_marks_load(name, frames, &m);
     }
     int n = m.n + 1;
-    uint8_t *cache = heap_caps_calloc(n, SD_BUF_SZ, MALLOC_CAP_SPIRAM);
-    if (cache == NULL)
-    {
-        ESP_LOGE("AUDIO", "Voice %d: no memory for %d slices", i, n);
-        return;
-    }
     slice_span_t span[VOICE_SLICES];
     for (int k = 0; k < n; k++)
     {
         span[k].from = (k == 0 ? m.start : m.slices[k - 1]) * 4;
         span[k].to = (k == m.n ? m.end : m.slices[k]) * 4;
-        UINT br = 0;
-        uint32_t want = span[k].to - span[k].from < SD_BUF_SZ ? span[k].to - span[k].from : SD_BUF_SZ;
-        if (f_lseek(&audio_files[i].fil, span[k].from) == FR_OK)
-            f_read(&audio_files[i].fil, cache + (size_t)k * SD_BUF_SZ, want, &br);
     }
-    f_lseek(&audio_files[i].fil, audio_files[i].fpos);
     taskENTER_CRITICAL(&slice_lock);
     memcpy(slice_span[i], span, sizeof(span[0]) * n);
     taskEXIT_CRITICAL(&slice_lock);
-    slice_cache[i] = cache;
     slice_n[i] = n;
     if (n > 1) ESP_LOGI("AUDIO", "Voice %d: %d slices", i, n);
+    // their starts: now if the voice needs them, else when it goes to Slice mode
+    if (voice[i].playback_engine.mode == SLICE && file_manipulation_task_handle != NULL)
+        xTaskNotify(file_manipulation_task_handle, BIT_VOICE_SLICES(i), eSetBits);
+}
+
+// The first SD_BUF_SZ bytes of every slice into slice_cache, for a voice in Slice mode (file
+// manipulation task). The file is locked for one read at a time: the voice may be playing
+// from it. Until all are there its slices start a card read later.
+static void fill_slice_cache(int vid)
+{
+    xSemaphoreTake(file_mutex[vid], portMAX_DELAY);
+    const uint32_t gen = slice_gen[vid];
+    const int n = slice_cache[vid] == NULL ? slice_n[vid] : 0;
+    xSemaphoreGive(file_mutex[vid]);
+    if (n <= 0) return;
+    uint8_t *cache = heap_caps_calloc(n, SD_BUF_SZ, MALLOC_CAP_SPIRAM);
+    if (cache == NULL)
+    {
+        ESP_LOGE("AUDIO", "Voice %d: no memory for %d slices", vid, n);
+        return;
+    }
+    bool same = true;           // (another sound or other markers meanwhile: they ask again)
+    for (int k = 0; k < n && same; k++)
+    {
+        xSemaphoreTake(file_mutex[vid], portMAX_DELAY);
+        same = gen == slice_gen[vid];
+        if (same)
+        {
+            const slice_span_t s = slice_span[vid][k];
+            const uint32_t len = s.to - s.from < SD_BUF_SZ ? s.to - s.from : SD_BUF_SZ;
+            UINT br = 0;        // (every other reader seeks to its own place first)
+            if (f_lseek(&audio_files[vid].fil, s.from) != FR_OK ||
+                f_read(&audio_files[vid].fil, cache + (size_t)k * SD_BUF_SZ, len, &br) != FR_OK || br < len)
+            {
+                ESP_LOGW("AUDIO", "Voice %d: slice %d cannot be read ahead", vid, k + 1);
+                same = false;
+            }
+        }
+        xSemaphoreGive(file_mutex[vid]);
+    }
+    xSemaphoreTake(file_mutex[vid], portMAX_DELAY);
+    if (same && gen == slice_gen[vid] && slice_cache[vid] == NULL)
+    {
+        xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
+        slice_cache[vid] = cache;
+        xSemaphoreGive(buffer_mutex[vid]);
+        cache = NULL;
+        ESP_LOGI("AUDIO", "Voice %d: the starts of its %d slices read", vid, n);
+    }
+    xSemaphoreGive(file_mutex[vid]);
+    heap_caps_free(cache);
 }
 
 void audioSlicesChanged(const char *name)
@@ -2495,11 +2545,7 @@ static void open_voice_file(int i, const char *filename)
         }
 
         // enable fastseek on file
-        audio_files[i].fil.cltbl = audio_files[i].clmt;
-        audio_files[i].fil.cltbl[0] = SZ_TBL;
-        fr = f_lseek(&audio_files[i].fil, CREATE_LINKMAP);
-        if (fr)
-            ESP_LOGE("AUDIO", "Creating linkmap table for fatfs fileseek not successful!");
+        fast_seek_on(&audio_files[i]);
 
         // set correct initial read positions
         audio_files[i].fsize = (uint32_t)f_size(&audio_files[i].fil);

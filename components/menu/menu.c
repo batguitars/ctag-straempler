@@ -21,6 +21,7 @@
 #include "audio.h"
 #include "menutft.h"
 #include "menu_playview.h"
+#include "tempo.h"
 #include "menu_utils.h"
 #include "menu_types.h"
 #include "audio_luts.h"
@@ -463,8 +464,7 @@ static void recordSaveSettings(void){
     cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
     if(settings){
         storeRecordSettings(settings, &rec_cfg);
-        writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-        rec_dirty = 0;
+        if(writeJSONObject("/sdcard/CONFIG.JSN", cfgData)) rec_dirty = 0;      // (else again the next time)
     }
     cJSON_Delete(cfgData);
 }
@@ -552,7 +552,7 @@ static int record_def_handler(int it_id, int event, void* event_data){
 static char edit_name[72];          // the file the list shows selected / the view shows
 static char edit_seen_rec[16];      // the last recording the list has jumped to
 
-typedef struct { char **items; int count; } names_t;
+typedef struct { char **items; int count; } names_t;       // in PSRAM
 
 static void namesFree(names_t *n){
     for(int i = 0; i < n->count; i++) free(n->items[i]);
@@ -562,10 +562,12 @@ static void namesFree(names_t *n){
 }
 
 static void namesAdd(names_t *n, const char *s){
-    char **it = realloc(n->items, (n->count + 1) * sizeof(char *));
-    if(it == NULL) return;
-    n->items = it;
-    n->items[n->count] = strdup(s);
+    if(n->count % 32 == 0){         // room for 32 more
+        char **it = ext_realloc(n->items, (n->count + 32) * sizeof(char *));
+        if(it == NULL) return;
+        n->items = it;
+    }
+    n->items[n->count] = ext_strdup(s);
     if(n->items[n->count]) n->count++;
 }
 
@@ -578,7 +580,7 @@ static void namesFromDir(names_t *n, const char *dir){
     list_t *l = list_create();
     getFilesInDir(l, dir, ".RAW");
     int first = n->count;
-    for(int i = 0; i < l->count; i++) namesAdd(n, (char *)list_get_item(l, i)->value);
+    for(list_item_t *li = list_get_item(l, 0); li != NULL; li = li->next) namesAdd(n, li->value);
     list_free(l);
     if(n->count > first) qsort(n->items + first, n->count - first, sizeof(char *), namesCmp);
 }
@@ -671,6 +673,10 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
             }
             namesFree(&fs);
             namesFree(&usr);
+            if(labels.count != ids.count){      // (no memory: they would not belong together)
+                namesFree(&labels);
+                namesFree(&ids);
+            }
             if(sel >= labels.count) sel = 0;
             menuTFTPrintNameList("Copy which sound?", (const char *const *)labels.items, labels.count, sel);
             if(labels.count) TH_BROWSER(ids.items[sel] + 1, sel, labels.count);
@@ -1026,7 +1032,7 @@ static list_t *read_banks(void);
 // the presets of all banks that hold a renamed sound follow it
 static void presets_rename_sound(const char *old_path, const char *new_path, const char *name){
     list_t *banks = read_banks();
-    for(list_item_t *b = banks->head; b != NULL; b = b->next){
+    for(list_item_t *b = list_get_item(banks, 0); b != NULL; b = b->next){
         cJSON *root = getBankRoot(b->value), *preset, *sound;
         bool changed = false;
         cJSON_ArrayForEach(preset, cJSON_GetObjectItemCaseSensitive(root, "bank")){
@@ -1486,24 +1492,32 @@ static int settings_def_handler(int it_id, int event, void* event_data){
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
+    if(event != EV_ENTERED_MENU && settings == NULL){       // (the message below: nothing to set)
+        if(event != EV_SHORT_PRESS && event != EV_LONG_PRESS) return 0;
+        menuTFTFlushMenuDataRect();
+        return M_MORE;
+    }
     switch(event){
         case EV_ENTERED_MENU:
             selected = 0;
+            cfgData = _state_json != NULL ? (cJSON*) _state_json : readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+            settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
+            if(settings == NULL && cfgData != NULL) settings = cJSON_AddObjectToObject(cfgData, "settings");
+            cfg_open = cfgData;
+            if(settings == NULL){
+                ESP_LOGE("SETTINGS", "CONFIG.JSN cannot be read");
+                menuTFTPrintMessage("The settings cannot be read", "Check the card, then try again", "press: back");
+                break;
+            }
             menuTFTPrintMenu(settings_menus, &n_settings_menus);
             menuTFTSelectMenuItem(&menu_pos, 0, settings_menus, &n_settings_menus);
-            if(_state_json != NULL)cfgData = (cJSON*) _state_json;  
-            else cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            cfg_open = cfgData;
             ESP_LOGI("SETTINGS", "Settings menu entered (%s)", _state_json != NULL ? "returning from input, edits kept" : "loaded CONFIG.JSN");
-            if(cfgData != NULL){
-                settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
-                if(settings != NULL)menuTFTPrintSettings(settings);
-                menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
-                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
-            }else ESP_LOGE("UI", "couldn't fetch cfgData from state or file");
+            menuTFTPrintSettings(settings);
+            menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Screensaver", screensaverLabel(ss_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
             break;
         case EV_FWD:
             if(!selected){
@@ -1578,12 +1592,8 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             storePreview(settings, preview_on);
             storeSwapCV67(settings, swap_cv67);
             //save current settings on menu exit
-            writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
-            {
-                // read back so the log shows whether the new values really reached the SD card
-                int stillChanged = wifiSettingsChanged(settings);
-                ESP_LOGI("SETTINGS", "CONFIG.JSN %s", stillChanged ? "NOT updated (write failed?)" : "written");
-            }
+            const bool saved = writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+            ESP_LOGI("SETTINGS", "CONFIG.JSN %s", saved ? "written" : "NOT updated");
             //set token 
             cJSON *token = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
             if(cJSON_IsString(token)) freesoundSetToken(token->valuestring);
@@ -1605,6 +1615,11 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             menu_pos = 0;
             cfg_open = NULL;
             cJSON_Delete(cfgData);
+            cfgData = settings = NULL;
+            if(!saved){         // (in use all the same, until the module is switched off)
+                menuTFTPrintMessage("The settings are not saved", "The card cannot be written", "press: back");
+                return 0;
+            }
             return M_MORE;
             break;
         default:
@@ -1867,12 +1882,13 @@ static void turn_percent(uint8_t *v, int n){
     *v = w < 0 ? 0 : w > 100 ? 100 : w;
 }
 
-// a voice's rows with no effect: Play Mode for a Macro Osc or WORM voice; on its Source page,
-// everything but Source for a sample voice
+// a voice's rows with no effect: Sound and Play Mode for a Macro Osc or WORM voice; on its Source
+// page, everything but Source for a sample voice
 static void voiceDim(int vid){
-    int pm = 0;
-    while(pm < n_voice_menus && strcmp(voice_menus[pm], "Play Mode") != 0) pm++;
-    menuTFTSetDimRows(voice_menus, data[vid].macro.source != VOICE_SOURCE_SAMPLE ? 1u << pm : 0);
+    unsigned rows = 0;
+    for(int i = 0; i < n_voice_menus; i++)
+        if(strcmp(voice_menus[i], "Play Mode") == 0 || strcmp(voice_menus[i], "Sound") == 0) rows |= 1u << i;
+    menuTFTSetDimRows(voice_menus, data[vid].macro.source != VOICE_SOURCE_SAMPLE ? rows : 0);
 }
 
 // the WORM's page: X, Y and Z named by what they do in its mode, dimmed if nothing
@@ -1908,8 +1924,17 @@ static void macroDim(int vid){
     menuTFTSetDimRows(macro_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 0 : ~1u);
 }
 
+static int slot_from = M_SLOT;      // the page the sound lists go back to: Sound, or a voice's
+
+// back from the sound lists. The Sound page opens the chosen file when it is left; a voice's
+// page at once
+static int slot_back(void){
+    if(slot_from == M_VOICE) assignAudioFiles();
+    return slot_from;
+}
+
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION, M_PLAYMODE};
+    const int menu_states[] = {M_SLOT_TYPESELECT, M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION, M_PLAYMODE};
     const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
@@ -1926,6 +1951,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintVoiceMenu();
             menuTFTSelectVoiceMenu(menu_pos,selected);
             menuTFTPrintVoiceValues(&data[vid], vid, &effectData, PRINT_ALL);
+            menuTFTPrintVoiceSound(vid, data[vid].macro.source);
             menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
@@ -1964,6 +1990,10 @@ static int voice_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             if(!selected){
                 if(menu_pos >= items){
+                    if(menu_states[menu_pos - items] == M_SLOT_TYPESELECT){     // Sound
+                        slot_from = M_VOICE;
+                        _state_data = (void*) vid;
+                    }
                     return menu_states[menu_pos - items];
                 }else{
                     selected = 1;
@@ -2883,7 +2913,7 @@ static int reverb_def_handler(int it_id, int event, void* event_data){
 }
 
 static int effects_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB};
+    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB, M_TEMPO};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0; 
     
@@ -2914,6 +2944,12 @@ static int effects_def_handler(int it_id, int event, void* event_data){
             break;
     }
     return 0;
+}
+
+// the Delay page's grey rows
+static void delayDim(void){
+    const delay_data_t *d = &effectData.delay;
+    menuTFTSetDimRows(delay_menus, !d->is_active ? ~1u : d->note ? 1u << 2 : 0);     // in notes: Time shows the ms
 }
 
 // an effect that is off: every row but its switch grey
@@ -2978,20 +3014,22 @@ static uint8_t *delay_send_of(int i){
 
 static void delayPrint(int row){        // row, or PRINT_ALL
     const int sends[3] = {*delay_send_of(0), *delay_send_of(1), *delay_send_of(2)};
-    menuTFTPrintDelayValues(&effectData.delay, sends, row);
+    menuTFTPrintDelayValues(&effectData.delay, audioTempo(NULL), sends, row);
 }
 
 static int delay_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME,
+    const int menu_items[] = {SID_DELAY_ACTIVE, SID_DELAY_MODE, SID_DELAY_TIME, SID_DELAY_NOTE, SID_DELAY_PAN, SID_DELAY_FEEDBACK, SID_DELAY_VOLUME,
                               SID_DELAY_SENDS, SID_DELAY_SENDS, SID_DELAY_SENDS};
     delay_data_t* delay = &effectData.delay;
     static int menu_pos = 0;
     static int selected = 0;
+    static float shown_bpm;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            effectDim(delay_menus, delay->is_active);
+            shown_bpm = audioTempo(NULL);
+            delayDim();
             menuTFTPrintMenu(delay_menus, &n_delay_menus);
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
             delayPrint(PRINT_ALL);
@@ -3006,18 +3044,33 @@ static int delay_def_handler(int it_id, int event, void* event_data){
             }
             const int steps = encoderSteps(menu_items[menu_pos]);
             if(menu_items[menu_pos] == SID_DELAY_SENDS){
-                const int i = menu_pos - 6;
+                const int i = menu_pos - 7;
                 turn_percent(delay_send_of(i), event == EV_FWD ? steps : -steps);
                 if(i < 2) xQueueOverwrite(i ? v1_queue : v0_queue, (void*) &data[i]);
-            }else for(int k = steps; k > 0; k--) (event == EV_FWD ? incDelayValue : decDelayValue)(delay, menu_items[menu_pos]);
+            }else if(menu_items[menu_pos] == SID_DELAY_NOTE){
+                const int n = delay->note + (event == EV_FWD ? 1 : -1);
+                if(n < 0 || n >= TEMPO_NOTES) break;
+                delay->note = n;
+                delayDim();
+                menuTFTPrintRowLabel(delay_menus, 2);
+                delayPrint(2);
+            }else if(menu_items[menu_pos] == SID_DELAY_TIME && delay->note) break;      // (Note says it)
+            else for(int k = steps; k > 0; k--) (event == EV_FWD ? incDelayValue : decDelayValue)(delay, menu_items[menu_pos]);
             if(menu_pos == 0){       // on or off: the other rows' colour
-                effectDim(delay_menus, delay->is_active);
+                delayDim();
                 for(int i = 1; i < n_delay_menus; i++) menuTFTPrintRowLabel(delay_menus, i);
             }
             delayPrint(menu_pos);
             xQueueOverwrite(eff_queue, &effectData);
             break;
         }
+        case EV_TIMER_REPEATING_FAST:           // a clock's tempo changed: Time's ms
+            if(delay->note && audioTempo(NULL) != shown_bpm){
+                shown_bpm = audioTempo(NULL);
+                delayPrint(2);
+                delayPrint(3);
+            }
+            break;
         case EV_SHORT_PRESS:
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
@@ -3028,6 +3081,126 @@ static int delay_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, delay_menus, &n_delay_menus);
                 break;
             }
+            return M_EFFECTS;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// Effects > Tempo: BPM and Tap (in the preset), and the clock at a CV jack (the module's, in CONFIG.JSN)
+static int clock_cv, clock_pulses = 4;
+
+static void tempoDim(void){
+    menuTFTSetDimRows(tempo_menus, clock_cv ? 3u : 1u << 3);
+}
+
+static void tempoPrint(int row){        // row, PRINT_ALL, or -1: what changed of the tempo and the clock
+    static char shown[4][32];
+    char s[4][32];
+    int clock;
+    const float bpm = audioTempo(&clock);
+    if(clock_cv) snprintf(s[0], sizeof(s[0]), "%.1f", bpm);
+    else snprintf(s[0], sizeof(s[0]), "%d", effectData.tempo_bpm);
+    snprintf(s[1], sizeof(s[1]), "Press in time");
+    if(clock_cv) snprintf(s[2], sizeof(s[2]), "CV %d (%s)", clock_cv, clock == 1 ? "running" : "no clock");
+    else snprintf(s[2], sizeof(s[2]), "Internal");
+    snprintf(s[3], sizeof(s[3]), "%d", clock_pulses);
+    for(int i = 0; i < n_tempo_menus; i++){
+        if(row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
+        strcpy(shown[i], s[i]);
+        menuTFTPrintRowValue(i, s[i]);
+    }
+}
+
+static void tempo_set(int bpm){
+    effectData.tempo_bpm = bpm < TEMPO_MIN ? TEMPO_MIN : bpm > TEMPO_MAX ? TEMPO_MAX : bpm;
+    xQueueOverwrite(eff_queue, &effectData);
+}
+
+// a press on Tap: the mean of the last (up to 8) presses' distances, from the second one on
+static void tempo_tap(void){
+    static int64_t at[9];
+    static int n;
+    const int64_t now = esp_timer_get_time();
+    if(n > 0 && now - at[n - 1] > 60000000 / TEMPO_MIN) n = 0;      // a new start
+    if(n > 1){          // so far from the others that it is another tempo
+        const int64_t mean = (at[n - 1] - at[0]) / (n - 1), d = now - at[n - 1];
+        if(d > mean * 3 / 2 || d < mean * 2 / 3){ at[0] = at[n - 1]; n = 1; }
+    }
+    if(n == 9){ memmove(at, at + 1, 8 * sizeof(at[0])); n = 8; }
+    at[n++] = now;
+    if(n > 1) tempo_set((int)((60000000LL * (n - 1) + (now - at[0]) / 2) / (now - at[0])));
+}
+
+static int tempo_def_handler(int it_id, int event, void* event_data){
+    static const uint8_t pulse_items[] = {1, 2, 4, 24};
+    static int menu_pos = 0, selected = 0;
+    static bool changed, told;      // the clock, not saved yet; the card refused it
+    const int dir = event == EV_FWD ? 1 : -1;
+
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            told = false;
+            tempoDim();
+            menuTFTPrintMenu(tempo_menus, &n_tempo_menus);
+            menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+            tempoPrint(PRINT_ALL);
+            menuTFTPrintPageTitle("Tempo");
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            tempoPrint(-1);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + dir + n_tempo_menus) % n_tempo_menus;
+                menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+                break;
+            }
+            if(menu_pos == 0){
+                tempo_set(effectData.tempo_bpm + dir * encoderSteps(SID_TEMPO));
+                if(clock_cv == 0) tempoPrint(0);
+                break;
+            }
+            if(menu_pos == 2){          // Internal, CV 3 to 8
+                const int c = (clock_cv ? clock_cv - 2 : 0) + dir;
+                if(c < 0 || c > 6) break;
+                clock_cv = c ? c + 2 : 0;
+            }else{
+                int k = 0;
+                while(k < 3 && pulse_items[k] != clock_pulses) k++;
+                if(k + dir < 0 || k + dir > 3) break;
+                clock_pulses = pulse_items[k + dir];
+            }
+            changed = true;
+            audioClockSet(clock_cv, clock_pulses);
+            tempoDim();
+            for(int i = 0; i < n_tempo_menus; i++) menuTFTPrintRowLabel(tempo_menus, i);
+            tempoPrint(PRINT_ALL);
+            break;
+        case EV_SHORT_PRESS:
+            if(menu_pos == 1){
+                tempo_tap();
+                if(clock_cv == 0) tempoPrint(0);
+                break;
+            }
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
+                break;
+            }
+            if(changed && !storeClock(clock_cv, clock_pulses) && !told){
+                told = true;            // (used until the module is switched off; the next one leaves)
+                menuTFTPrintLine(n_tempo_menus + 1, "Clock not saved: the card cannot be written", 1);
+                break;
+            }
+            changed = told;             // (tried again when the page is left the next time)
             return M_EFFECTS;
         default:
             break;
@@ -3055,6 +3228,7 @@ static int bank_def_handler(int it_id, int event, void* event_data){
             menuTFTHighlightPrevEl();
             break;
         case EV_SHORT_PRESS:
+            slot_from = M_SLOT;
             _state_data = (void*)activeSlot;
             return M_SLOT_TYPESELECT;
             break;
@@ -3086,7 +3260,7 @@ static void slot_list_load(bool fs){
     }
     list_t *l = list_create();
     getFilesInDir(l, "/sdcard/POOL", ".MP3");
-    for(int i = 0; i < l->count; i++) namesAdd(&sl.ids, (char *)list_get_item(l, i)->value);
+    for(list_item_t *li = list_get_item(l, 0); li != NULL; li = li->next) namesAdd(&sl.ids, li->value);
     list_free(l);
     if(sl.ids.count) qsort(sl.ids.items, sl.ids.count, sizeof(char *), namesCmp);
     for(int i = 0; i < sl.ids.count; i++){
@@ -3212,7 +3386,7 @@ static int slot_list_handler(bool fs, int event){
         case EV_SHORT_PRESS: {
             sl_preview_sel = -1;
             preview_release();
-            if(sl.ids.count == 0) return M_SLOT;
+            if(sl.ids.count == 0) return slot_back();
             char id[USR_NAME_MAX + 1];
             snprintf(id, sizeof(id), "%s", sl.ids.items[sl.sel]);
             if(fs && web_decoding){
@@ -3225,10 +3399,14 @@ static int slot_list_handler(bool fs, int event){
             }
             slot_list_free();
             menuTFTFlushMenuDataRect();
-            if(!fs) return M_SLOT;
+            if(slot_from == M_VOICE && data[sl.slot].macro.source != VOICE_SOURCE_SAMPLE){  // chosen on the voice's page: to be heard
+                data[sl.slot].macro.source = VOICE_SOURCE_SAMPLE;
+                xQueueOverwrite(sl.slot ? v1_queue : v0_queue, (void*) &data[sl.slot]);
+            }
+            if(!fs) return slot_back();
             snprintf(buf, sizeof(buf), "/sdcard/RAW/%s.RAW", id);
             if(fileExists(buf) != 0){
-                if(!mp3NeedsConversion(id)) return M_SLOT;
+                if(!mp3NeedsConversion(id)) return slot_back();
                 // decoded before sample rate conversion existed: decode again, and a voice
                 // still playing the old RAW must let go of it first
                 snprintf(buf, sizeof(buf), "/RAW/%s.RAW", id);
@@ -3242,7 +3420,7 @@ static int slot_list_handler(bool fs, int event){
             preview_release();
             slot_list_free();
             menuTFTFlushMenuDataRect();
-            return M_SLOT;
+            return slot_back();
         default:
             break;
     }
@@ -3271,7 +3449,7 @@ static int decoding_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_DECODING_DONE:
             free(_state_data);
-            return M_SLOT;
+            return slot_back();
             break;
         default:
             break;
@@ -3528,8 +3706,15 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
     static int menu_state_current = 0;
     
     switch(event){
-        case EV_ENTERED_MENU:
-            //ESP_LOGI("PRESET", "Entered preset top level menu");
+        case EV_ENTERED_MENU: ;
+            static int was_from = M_SLOT;
+            if(slot_from != M_VOICE && was_from == M_VOICE) menu_state_current = 0;
+            was_from = slot_from;
+            if(slot_from == M_VOICE){       // on the kind the voice has
+                char path[96];
+                uint32_t size;
+                menu_state_current = audioVoiceFile((int) _state_data, path, sizeof(path), &size) != 0 || strncasecmp(path, "/RAW/", 5) != 0;
+            }
             menuTFTPrintMenuH(slot_menus, &n_slot_menus);
             menuTFTSelectMenuItemH(&menu_state_current, 0, slot_menus, &n_slot_menus);
             break;
@@ -3549,7 +3734,7 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
         case EV_LONG_PRESS:
             menu_state_current = 0;
             menuTFTFlushMenuDataRect();
-            return M_SLOT;
+            return slot_back();
             break;
         default:
             break;
@@ -3572,7 +3757,7 @@ static void load_preset_list(cJSON **root, cJSON **bank){
 static list_t *read_banks(void){
     list_t *l = list_create();
     getFilesInDir(l, "/sdcard/banks", ".JSN");
-    for(list_item_t *a = l->head; a != NULL; a = a->next)       // (a handful)
+    for(list_item_t *a = list_get_item(l, 0); a != NULL; a = a->next)       // (a handful)
         for(list_item_t *b = a->next; b != NULL; b = b->next)
             if(strcasecmp(b->value, a->value) < 0){
                 void *v = a->value;
@@ -3668,8 +3853,13 @@ static bool load_preset(cJSON *preset){
     char name[24];
     const bool stored = load_sounds(preset, &missing, name, sizeof(name));
     loadParams(preset);
-    savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
-    if(stored && !missing) return true;
+    const bool kept = savePresetConfig(current_preset_name, current_bank);     // the one in use after a restart
+    if(stored && !missing && kept) return true;
+    if(stored && !missing){
+        snprintf(load_said, sizeof(load_said), "Loaded, but not for the next start");
+        load_how = "The card cannot be written";
+        return false;
+    }
     snprintf(load_said, sizeof(load_said), !stored ? "Its sounds are not loaded" :
              missing == 3 ? "Its two sounds are not on the card" : "Not on the card: %s", name);
     load_how = !stored ? "The card cannot be written" : missing == 3 ? "The voices keep theirs" :
@@ -4158,6 +4348,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                 bank_select(&list_pos, file_list, selected);
             }else if(selected && submenu_active){   //in submenu
                 current_fb_pos = menu_state_current;
+                if(list_get_item(file_list, list_pos) == NULL) break;       // no banks: the card cannot be read
                 switch (menu_states[menu_state_current]){
                     case M_PRESET_BANK_LOAD:
                         //Loading bank and preset at index 0 (the bank in use changes only if it has one)
@@ -4208,7 +4399,7 @@ static int banks_menu_def_handler(int it_id, int event, void* event_data){
                             //create updated list
                             file_list = read_banks();
                             //clear deleted bank from list
-                            if(list_pos != file_list->count){
+                            if(file_list != NULL && list_pos != file_list->count){
                                 //deleted item not last in list, refresh
                                 menuTFTPrintBankList(file_list, PRINT_CLEAR);
                             }else menuTFTClearListItem(&list_pos); //clear last item
@@ -4275,7 +4466,8 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             switch(te_event(event)){
                 case TE_CANCEL:
-                    root = NULL;
+                    cJSON_Delete(root);
+                    root = _state_json = NULL;
                     bank = NULL;
                     return M_PRESET_P;
                 case TE_SAVE:
@@ -4302,7 +4494,7 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                             savePresetConfig(current_preset_name, current_bank);
                             settings_saved();
                             free(buf);
-                            root = NULL;
+                            root = _state_json = NULL;
                             bank = NULL;
                             return M_PRESET_P;
                         }
@@ -4317,7 +4509,8 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            root = NULL;
+            cJSON_Delete(root);
+            root = _state_json = NULL;
             bank = NULL;
             return M_PRESET_P;
         default:
@@ -4342,7 +4535,8 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             switch(te_event(event)){
                 case TE_CANCEL:
-                    file_list = NULL;
+                    list_free(file_list);
+                    file_list = _state_data = NULL;
                     return M_PRESET_B;
                 case TE_SAVE:
                     if(name[0] == 0){
@@ -4356,9 +4550,13 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
                     }else if(fileExists(nbuf) != 0){
                         te_message("A bank has that name", 1);
                     }else{
-                        initBank(nbuf);
+                        if(!initBank(nbuf)){
+                            te_message("The card cannot be written", 1);
+                            break;
+                        }
                         menuTFTFlushMenuDataRect();
-                        file_list = NULL;
+                        list_free(file_list);
+                        file_list = _state_data = NULL;
                         return M_PRESET_B;
                     }
                     break;
@@ -4367,11 +4565,17 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            file_list = NULL;
+            list_free(file_list);
+            file_list = _state_data = NULL;
             return M_PRESET_B;
     }
 
     return 0; // remain in current menu
+}
+
+static void voice_sound_show(int page){
+    const int vid = (int) _state_voice;
+    if(page == M_VOICE) menuTFTPrintVoiceSound(vid, data[vid].macro.source);
 }
 
 // the slot's sound plays from now on; a screen that names it is drawn again
@@ -4379,6 +4583,7 @@ static void slot_changed(void){
     assignAudioFiles();
     const int id = _ms->active_item->id;
     if(id == M_SLOT) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    voice_sound_show(id);
     if(id == M_LIVE) live_draw(NULL);
 }
 
@@ -4412,6 +4617,7 @@ int menuEditSound(const edit_sound_t *e){
     if(r != 0) return EDIT_FAILED;
     // the pages that list or name sounds
     if(id == M_SLOT || id == M_SLOT_USER || id == M_REC_FILES) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    voice_sound_show(id);
     if(id == M_LIVE) live_draw(NULL);
     return EDIT_DONE;
 }
@@ -4550,6 +4756,8 @@ void initParams(){
     effectData.delay.is_active = 0;         //0 = OFF, 1 = ON
     effectData.delay.mode = 0;
     effectData.delay.time = 250; // 0 - 1000ms
+    effectData.delay.note = TEMPO_NOTE_OFF;
+    effectData.tempo_bpm = TEMPO_DEFAULT;
     effectData.delay.pan = 64;  // center
     effectData.delay.feedback = 32;    // percent
     effectData.delay.volume = 50;      // percent
@@ -4789,6 +4997,8 @@ cJSON* buildPreset(const char* name){
     cJSON_AddItemToObject(efx, "delay_is_active", val);
     val = cJSON_CreateString (itoa(effectData.delay.time, buf, 10));
     cJSON_AddItemToObject(efx, "delay_time", val);
+    cJSON_AddItemToObject(efx, "delay_note", cJSON_CreateString(itoa(effectData.delay.note, buf, 10)));
+    cJSON_AddItemToObject(efx, "tempo_bpm", cJSON_CreateString(itoa(effectData.tempo_bpm, buf, 10)));
     val = cJSON_CreateString (itoa(effectData.delay.pan, buf, 10));
     cJSON_AddItemToObject(efx, "delay_pan", val);
     val = cJSON_CreateString (itoa(effectData.delay.mode, buf, 10));
@@ -4973,6 +5183,8 @@ void loadParams(cJSON* preset){
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");
     effectData.delay.is_active = macroJsonInt(paramObject, "delay_is_active", 1, 0);
     effectData.delay.time = macroJsonInt(paramObject, "delay_time", 1500, 250);
+    effectData.delay.note = macroJsonInt(paramObject, "delay_note", TEMPO_NOTES - 1, TEMPO_NOTE_OFF);
+    effectData.tempo_bpm = presetInt(cJSON_GetObjectItemCaseSensitive(paramObject, "tempo_bpm"), TEMPO_MIN, TEMPO_MAX, TEMPO_DEFAULT);
     effectData.delay.pan = macroJsonInt(paramObject, "delay_pan", 128, 64);
     effectData.delay.mode = macroJsonInt(paramObject, "delay_mode", 1, 0);
     effectData.delay.feedback = macroJsonInt(paramObject, "delay_feedback", 100, 32);
@@ -5103,6 +5315,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     lp_index = initLongPress();
     preview_on = initPreview();
     swap_cv67 = initSwapCV67();
+    initClock(&clock_cv, &clock_pulses);
+    audioClockSet(clock_cv, clock_pulses);
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
 
     // using indentation to somewhat indicate levels of menus
@@ -5138,6 +5352,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_EXTERNAL_IN, extin_def_handler);
             menusys_new_item(_ms, M_REVERB);
             menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
+            menusys_new_item(_ms, M_TEMPO);
+            menusys_item_set_default_cb(_ms, M_TEMPO, tempo_def_handler);
 
     menusys_new_item(_ms, M_SLOT);
     menusys_item_set_default_cb(_ms, M_SLOT, bank_def_handler);

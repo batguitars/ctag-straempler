@@ -352,13 +352,18 @@ static void download_task(void *pvParameters)
     }
 
     TH_STAGE("dl file close");
-    f_close(&mp3_file);
+    const bool closed = f_close(&mp3_file) == FR_OK;    // (its last part is written here)
     file_open = false;
     // keep the sound's metadata next to it, only once the preview is complete
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
-    writeJSONObject(fnamebuf, root);
+    ok = closed && writeJSONObject(fnamebuf, root);
+    if (!ok) {
+        snprintf(err, sizeof(err), "writing to SD card failed (full?)");
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        f_unlink(fnamebuf);
+        goto done;
+    }
     ESP_LOGI(TAG, "Completed");
-    ok = true;
 
 done:
     if (file_open) {
@@ -552,9 +557,12 @@ static void search_task(void *pvParameters)
             r->duration = (float)cJSON_GetObjectItem(o, "duration")->valuedouble;
             snprintf(r->name, sizeof(r->name), "%s", cJSON_GetObjectItem(o, "name")->valuestring);
             snprintf(r->username, sizeof(r->username), "%s", cJSON_GetObjectItem(o, "username")->valuestring);
-            list_add_element(list, r);
+            if (list_add_element(list, r) == NULL) {
+                free(r);
+                break;
+            }
         }
-        n = list->count;
+        n = list != NULL ? list->count : 0;
         cJSON_Delete(arr);
     }
 

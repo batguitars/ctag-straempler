@@ -224,7 +224,8 @@ typedef struct{
     bool is_pitch_cv_active;
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
-    float playback_speed;
+    float playback_speed;       // without its sign, which is:
+    bool forward;               // the menu's direction (a CV on Speed may turn it round)
     // the filter (vfilter.h): its settings from the menu
     uint8_t filter_type;
     bool filter_slope24;
@@ -279,6 +280,7 @@ typedef struct{
     uint8_t volume;       
     uint8_t pan;          
     uint8_t mode;         //enum
+    uint8_t note;         // 0: time in ms, else a note value (tempo.h)
 } delay_data_t;
 
 typedef struct{
@@ -309,6 +311,7 @@ typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
     reverb_data_t reverb;
+    uint16_t tempo_bpm;     // Effects > Tempo; a clock at a CV jack goes before it
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)

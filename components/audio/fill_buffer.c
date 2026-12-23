@@ -2,6 +2,19 @@
 #include "esp_log.h"
 #include <math.h>
 
+// FatFS's fast seek on a file just opened: a table of its fragments (SZ_TBL: up to 127). Without
+// room for all of them it is not used: seeking follows the file's clusters, slower but right
+// (the table left in place, a seek behind its last fragment read past its end).
+void fast_seek_on(audio_f_t *file)
+{
+    file->fil.cltbl = file->clmt;
+    file->clmt[0] = SZ_TBL;
+    const FRESULT fr = f_lseek(&file->fil, CREATE_LINKMAP);
+    if (fr == FR_OK) return;
+    file->fil.cltbl = NULL;
+    ESP_LOGW("AUDIO", "%s: no fast seek (error %d, %lu table entries needed)", file->fname, (int)fr, (unsigned long)file->clmt[0]);
+}
+
 // A voice's card read. One failed read (FR_DISK_ERR, ...) leaves FatFS's error flag set on
 // the file, so every later read of it failed too: the voice went silent until the module
 // was restarted or another sound chosen (seen on the module, about once in 85 runs with
@@ -20,9 +33,7 @@ static FRESULT fb_read(audio_f_t *file, void *buf, UINT len, UINT *n)
         fr = f_open(&file->fil, file->fname, FA_READ);
         if (fr == FR_OK)
         {
-            file->fil.cltbl = file->clmt;
-            file->clmt[0] = SZ_TBL;
-            f_lseek(&file->fil, CREATE_LINKMAP);
+            fast_seek_on(file);
             fr = f_lseek(&file->fil, pos);
             if (fr == FR_OK)
                 fr = f_read(&file->fil, buf, len, n);

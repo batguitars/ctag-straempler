@@ -98,6 +98,9 @@ bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, 
 
 void refill_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex);
 
+// for a file just opened: fast seeking, if its fragments fit in the table
+void fast_seek_on(audio_f_t* file);
+
 // for a file just opened: its first buffer loaded, and the play position after it (called
 // holding the voice's file_mutex)
 void open_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file);

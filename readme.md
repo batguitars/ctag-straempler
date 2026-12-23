@@ -38,7 +38,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - Pitching +/- 12 halftones, samples can be played e.g. using external gate / CV keyboard: pitch CV in semitones or continuous 1 V/octave, with a calibration of the CV inputs on the module (see [Pitch CV and calibration](#pitch-cv-and-calibration)).
 - Distortion per voice (Voice > Distortion): Soft (tanh() saturation), Warm (asymmetrical, with even harmonics, also when driven hard), Fold (a wavefolder) or Crush (fewer bits and samples); Drive 1 to 100 (turn fast for bigger steps), Keep Level (the Drive changes the tone, not the loudness), and a CV that raises or lowers the Drive (CV Matrix: V1 Drive, V2 Drive). Soft, Warm and Fold run at twice the sample rate, for less aliasing (10 to 20 dB less from Drive 5 up). Switching the type, Keep Level or Snap crossfades over 6 ms (no click), and a retriggered note starts without the last note's tail; Warm takes out only the low end of its asymmetric part, so notes end without a thump. For Crush, Drive is its sample rate (shown in kHz; clockwise a higher rate, a cleaner sound), **Bits** is fixed at 1 to 16 (clockwise more) or, past 16, "with Drive" (12 bits down to 3 as the rate goes down), and **Snap** holds whole samples (the rate a whole fraction of 44.1 kHz: 22.05, 14.7, 11.025 kHz ...), hard, as old samplers did; without Snap any rate is possible and its steps are smoothed, without the extra aliasing of samples held for uneven lengths. Rows without effect for the type are grey.
 - Long names that do not fit (the selected sound in a list, a Freesound sound's details, a voice's sound on the play screen) scroll while they show.
-- Delay as send effect (stereo, ping pong, max delay time 1.5s).
+- Delay as send effect (stereo, ping pong, max delay time 1.5s), its time in ms or in note values of a tempo (BPM, tapped, or a clock at a CV input).
 - External stereo input, with delay send, mix with voices.
 - Reverb (from Mutable Instruments Clouds), a send effect: Level, Time, Damping, Diffusion; a send per voice and for the input.
 - Recording of the input or the output to the SD card, a waveform editor with slices, and a Slice play mode (see [Recording and slicing](#recording-and-slicing)).
@@ -94,8 +94,10 @@ Hold the button on the main screen to open it; hold it again to go back. It has 
 - **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
 
 ## The Voice page and the sends
-Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
+Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
 - The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).
+- **Tempo** (Play > Effects > Tempo): **BPM** (20 to 300), or press **Tap** in time. With **Clock** on CV 3 to 8 the tempo follows the pulses at that input instead (0 to 5 V; a pulse begins above about 1 V); **Pulses a Beat** says how many a quarter note has (1, 2, 4 or 24). The page shows the tempo and whether the clock runs; when it stops, its last tempo stays. The BPM belongs to the preset, the clock's input and pulses to the module. An input used as the clock needs no row in the CV Matrix.
+- **Delay > Note** sets the delay's time in note values, from 1/32 to 1/2 with dotted notes and triplets; Off: **Time** in ms, as before. The delay holds 1.5 s: a note that would last longer is halved until it fits, and the page says which one plays (`1/2 (as 1/4)`).
 - **Trigger**: **Hold** plays while the trigger is high, **On/off** starts with one trigger and stops with the next.
 
 ## Presets
@@ -145,6 +147,7 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its CV live as a bar, which also helps to find the right cable. Press on a row, then turn to **Amount** or **Destination** and press:
 - **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV; the list says which CV has it.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
+- A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 

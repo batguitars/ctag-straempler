@@ -11,7 +11,7 @@ static const char *presetNameOf(const cJSON *preset){
     return cJSON_IsString(name) ? name->valuestring : "";
 }
 
-void initBank(char* fileName){
+bool initBank(char* fileName){       // false: not written
     char buf[20];
     cJSON *val;
 
@@ -143,10 +143,11 @@ void initBank(char* fileName){
     }
 
     char* s = cJSON_PrintUnformatted(root);
-    writeJSONFile(fileName, s);
+    const bool ok = s != NULL && writeJSONFile(fileName, s);
     free(s);
     cJSON_Delete(root);
-    ESP_LOGI("UI", "Successfully stored preset.");
+    ESP_LOGI("UI", "New bank %s: %s", fileName, ok ? "stored" : "not written");
+    return ok;
 }
 
 bool saveBank(cJSON* root, char* fileName, preset_action_t action){     // false: not written

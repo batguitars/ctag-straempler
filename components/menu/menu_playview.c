@@ -180,6 +180,19 @@ void playViewName(int vid, char *name, size_t size)
     xSemaphoreGive(pv_lock);
 }
 
+void playViewNameNow(int vid, char *name, size_t size)
+{
+    char path[96];
+    uint32_t fsize;
+    name[0] = '\0';
+    if (vid < 0 || vid > 1 || !pv_lock || audioVoiceFile(vid, path, sizeof(path), &fsize) != 0 || fsize < 4) return;
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    const bool known = strcmp(path, pv[vid].path) == 0;
+    if (known) snprintf(name, size, "%s", pv[vid].name);
+    xSemaphoreGive(pv_lock);
+    if (!known) pv_sound_name(path, name, size);
+}
+
 int playViewReady(int vid)
 {
     return vid >= 0 && vid < 2 && pv[vid].ready;

@@ -213,6 +213,17 @@ endif()
 target_link_libraries(game-sound-test PRIVATE m)
 add_test(NAME game-sound COMMAND game-sound-test)
 
+# the clock at a CV jack, the note values
+add_executable(tempo-test tests/tempo_test.c ${FW}/components/audio/tempo.c)
+target_include_directories(tempo-test PRIVATE ${FW}/components/audio/include)
+target_compile_options(tempo-test PRIVATE -Wall -Wextra -O1)
+if(SIM_SANITIZE)
+    target_compile_options(tempo-test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(tempo-test PRIVATE -fsanitize=address,undefined)
+endif()
+target_link_libraries(tempo-test PRIVATE m)
+add_test(NAME tempo COMMAND tempo-test)
+
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)
 set(AU ${FW}/components/audio)

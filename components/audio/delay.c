@@ -28,6 +28,7 @@ void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg
     delay->pan = cfg.pan;
     delay->volume = cfg.volume;
     delay->pos = 0;
+    delay->filled = 0;
     delay->mode = cfg.mode;
 
     delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f);
@@ -64,8 +65,11 @@ void delay_set_params(delay_t *delay, delay_cfg_t cfg){
     delay->mode = cfg.mode;
 }
 
-void delay_clear(delay_t *delay){
-    if (delay->buf) memset(delay->buf, 0, delay->bufLen * 2 * sizeof(float));
+// The line empty again, for the delay switched on: what is in it counts as old. Clearing its
+// 529 KB takes far longer than a block has, so delay_process clears what it is about to read
+// until everything old has been written over.
+void delay_restart(delay_t *delay){
+    delay->filled = 0;
 }
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
@@ -79,6 +83,15 @@ IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, 
     uint32_t wr = delay->pos;
     uint32_t rd = wr + delay->tapOffset;        // (tapOffset <= len, wr < len)
     if (rd >= len) rd -= len;
+    if (delay->filled < len) {
+        // the frames to be read were written dist frames ago (0: a whole line ago)
+        const uint32_t dist = delay->tapOffset < len ? len - delay->tapOffset : len;
+        for (uint32_t i = 0; i < bufLen / 2 && delay->filled + i < dist; i++) {
+            const uint32_t k = rd + i < len ? rd + i : rd + i - len;
+            buf[2 * k] = buf[2 * k + 1] = 0.0f;
+        }
+        delay->filled += bufLen / 2;
+    }
     for(uint32_t i = 0; i < bufLen / 2; i++){
         const float tempL = buf[2 * rd], tempR = buf[2 * rd + 1];
         const float in = bufIn[2 * i] + bufIn[2 * i + 1];

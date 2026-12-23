@@ -182,6 +182,30 @@ void storeSwapCV67(cJSON *settings, bool on){
         cJSON_AddItemToObject(settings, "swap_cv67", v);
 }
 
+// Effects > Tempo's clock: settings.clock_cv in CONFIG.JSN (3 to 8; else none, the tempo is the
+// menu's) and settings.clock_pulses (a beat)
+void initClock(int *cv, int *pulses){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    const cJSON *c = cJSON_GetObjectItemCaseSensitive(settings, "clock_cv"), *p = cJSON_GetObjectItemCaseSensitive(settings, "clock_pulses");
+    *cv = cJSON_IsNumber(c) && c->valueint >= 3 && c->valueint <= 8 ? c->valueint : 0;
+    *pulses = cJSON_IsNumber(p) && (p->valueint == 1 || p->valueint == 2 || p->valueint == 24) ? p->valueint : 4;
+    cJSON_Delete(root);
+}
+
+bool storeClock(int cv, int pulses){         // false: not saved
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    const struct { const char *key; int v; } kv[] = {{"clock_cv", cv}, {"clock_pulses", pulses}};
+    for(int i = 0; i < 2 && settings != NULL; i++){
+        cJSON_DeleteItemFromObjectCaseSensitive(settings, kv[i].key);
+        cJSON_AddNumberToObject(settings, kv[i].key, kv[i].v);
+    }
+    const bool ok = settings != NULL && writeJSONObject("/sdcard/CONFIG.JSN", root);
+    cJSON_Delete(root);
+    return ok;
+}
+
 // Settings > Preview (settings.preview in CONFIG.JSN, off when missing)
 bool initPreview(void){
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
@@ -225,16 +249,17 @@ int wifiSettingsChanged(cJSON* curSettings){
     return changed;
 }
 
-void savePresetConfig(char* preset, char* bank){
-    cJSON *root = NULL, *settings = NULL;
-    root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    if(root != NULL) settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
-    if(settings != NULL){
+bool savePresetConfig(const char* preset, const char* bank){       // false: not saved
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    bool ok = settings != NULL;
+    if(ok){
         cJSON_ReplaceItemInObjectCaseSensitive(settings, "preset", cJSON_CreateString(preset));
         cJSON_ReplaceItemInObjectCaseSensitive(settings, "bank", cJSON_CreateString(bank));
-        writeJSONObject("/sdcard/CONFIG.JSN", root);
-        cJSON_Delete(root);
+        ok = writeJSONObject("/sdcard/CONFIG.JSN", root);
     }
+    cJSON_Delete(root);
+    return ok;
 }
 
 void loadPresetConfig(char* presetName, size_t presetNameSz, char* bankName, size_t bankNameSz){
@@ -250,45 +275,27 @@ void loadPresetConfig(char* presetName, size_t presetNameSz, char* bankName, siz
 }
 
 
-int validateConfig(){
-    //validate config with early exiting
-    cJSON *cfgRoot = NULL, *settings = NULL, *slots = NULL, *val = NULL;
-    //Getting config json 
-    cfgRoot = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-    if(!cJSON_IsObject(cfgRoot)) return -1;
-    //Check struture of config file
-    //Getting slots json
-    slots = cJSON_GetObjectItem(cfgRoot, "slots");
-    if(!cJSON_IsArray(slots)) return -1;
-    //Checking slots
-    for(int i = 0; i < 2; i++)
-    {
-        cJSON* subval = NULL;
-        val = cJSON_GetArrayItem(slots, i);
-        if(!cJSON_IsObject(val)) return -1;
-        subval = cJSON_GetObjectItemCaseSensitive(val, "name");
-        if(!cJSON_IsString(subval)) return -1;
-        subval = cJSON_GetObjectItemCaseSensitive(val, "file");
-        if(!cJSON_IsString(subval)) return -1;
+static bool config_complete(const cJSON *root){
+    const cJSON *slots = cJSON_GetObjectItem(root, "slots");
+    if(!cJSON_IsArray(slots)) return false;
+    for(int i = 0; i < 2; i++){
+        const cJSON *slot = cJSON_GetArrayItem(slots, i);
+        if(!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(slot, "name")) ||
+           !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(slot, "file"))) return false;
     }
-    //Getting settings json
-    settings = cJSON_GetObjectItemCaseSensitive(cfgRoot, "settings");
-    if(!cJSON_IsObject(settings)) return -1;
-    //Check individual settings
-    val = cJSON_GetObjectItemCaseSensitive(settings, "ssid");
-    if(!cJSON_IsString(val)) return -1;
-    val = cJSON_GetObjectItemCaseSensitive(settings, "passwd");
-    if(!cJSON_IsString(val)) return -1;
-    val = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
-    if(!cJSON_IsString(val)) return -1;
-    val = cJSON_GetObjectItemCaseSensitive(settings, "tz_shift");
-    if(!cJSON_IsNumber(val)) return -1;
-    val = cJSON_GetObjectItemCaseSensitive(settings, "preset");
-    if(!cJSON_IsString(val)) return -1;
-    val = cJSON_GetObjectItemCaseSensitive(settings, "bank");
-    if(!cJSON_IsString(val)) return -1;
-    cJSON_Delete(cfgRoot);
-    return 1;
+    const cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    static const char *const strings[] = {"ssid", "passwd", "apikey", "preset", "bank"};
+    for(size_t i = 0; i < sizeof(strings) / sizeof(strings[0]); i++)
+        if(!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(settings, strings[i]))) return false;
+    return cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(settings, "tz_shift"));
+}
+
+// 1: CONFIG.JSN has all it needs, else -1
+int validateConfig(){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const bool ok = config_complete(root);
+    cJSON_Delete(root);
+    return ok ? 1 : -1;
 }
 // Record settings. Max length: one of these (s); threshold: -60..-6 dBFS in 6 dB steps.
 static const int rec_max_lengths[] = {5, 10, 20, 30, 60, 120, 180, 300};

@@ -41,6 +41,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected);
 
 //Print parameter values
 void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_data_t *fx, int);
+void menuTFTPrintVoiceSound(int vid, int source);
 void menuTFTPrintADSRValues(adsr_data_t* data, int);
 void menuTFTPrintDistortionValues(param_data_t* data, int);
 void menuTFTPrintFilterValues(filter_data_t* data, int);
@@ -72,7 +73,8 @@ void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV pick
 #define MATRIX_CV_W 38
 void menuTFTPrintMatrixCV(int row, int w);     // CV Matrix: the live CV's bar, 0 to MATRIX_CV_W
 void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);
-void menuTFTPrintDelayValues(const delay_data_t* data, const int *sends, int);      // sends: V1, V2, In
+void menuTFTPrintRowValue(int row, const char *text);       // a value; a title at the right of row 0 stays
+void menuTFTPrintDelayValues(const delay_data_t* data, float bpm, const int *sends, int r);
 void menuTFTPrintExtInValues(const effect_data_t *fx, int);
 
 

@@ -2,13 +2,33 @@
 #include <stdio.h>
 #include <string.h>
 #include "list.h"
+#include "esp_heap_caps.h"
 
-/* Naive linked list implementation */
+/* PSRAM first: a card can hold hundreds of sounds, and the internal RAM is short */
+#define EXT_THEN_INT 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT
+
+void *ext_realloc(void *p, size_t size)
+{
+  return heap_caps_realloc_prefer(p, size, EXT_THEN_INT);
+}
+
+char *ext_strdup(const char *s)
+{
+  const size_t n = strlen(s) + 1;
+  char *d = heap_caps_malloc_prefer(n, EXT_THEN_INT);
+  if (d != NULL) memcpy(d, s, n);
+  return d;
+}
+
+/* Naive linked list implementation. A list that could not be made (NULL) is an empty one to
+   list_add_element, list_get_item and list_free; list_add_element takes no element without
+   memory for it (NULL: the caller keeps the value). */
 
 list_t *
 list_create()
 {
-  list_t *l = (list_t *) malloc(sizeof(list_t));
+  list_t *l = (list_t *) heap_caps_malloc_prefer(sizeof(list_t), EXT_THEN_INT);
+  if (l == NULL) return NULL;
   l->count = 0;
   l->head = NULL;
   l->tail = NULL;
@@ -46,9 +66,11 @@ list_add_element(l, ptr)
 {
   list_item_t *li;
 
+  if (l == NULL || ptr == NULL) return NULL;
+  li = (list_item_t *) heap_caps_malloc_prefer(sizeof(list_item_t), EXT_THEN_INT);
+  if (li == NULL) return NULL;
   pthread_mutex_lock(&(l->mutex));
 
-  li = (list_item_t *) malloc(sizeof(list_item_t));
   li->value = ptr;
   li->next = NULL;
   li->prev = l->tail;
@@ -74,6 +96,7 @@ list_get_item(l, item)
   int item;
 {
   list_item_t *li;
+  if (l == NULL) return NULL;
   pthread_mutex_lock(&(l->mutex));
 
   li = l->head;

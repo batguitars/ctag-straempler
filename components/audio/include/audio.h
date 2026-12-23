@@ -26,6 +26,11 @@ int audioGetPlayMode(int vid);      // voice_play_state_t
 void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *start, uint32_t *end);
 // the file voice vid plays (FatFS path, e.g. "/RAW/865371.RAW") and its size in bytes; -1 if none
 int audioVoiceFile(int vid, char *path, size_t size, uint32_t *fsize);
+// the clock's jack (3 to 8; 0: none, the tempo is the menu's) and its pulses a beat
+void audioClockSet(int cv, int pulses);
+// the tempo in use; clock: 1 the jack's clock runs, 0 it does not (its last tempo, or the
+// menu's before it ever came), -1 there is none
+float audioTempo(int *clock);
 // voice vid's pitch CV: the smoothed reading in volts, the semitones played from the root
 // (CV_PITCH_ROOT_V, before the Pitch setting) and the playback speed (0 with Pitch CV off)
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
