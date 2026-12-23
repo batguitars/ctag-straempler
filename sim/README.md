@@ -178,7 +178,8 @@ pull request and runs, with the sanitizers on:
 
 Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_par.py`
 (`ci_test.py` in groups of phases, two at a time; `--phases 29,36` runs only those)
-(all of it takes 20 to 30 minutes; output in `ci-out/`).
+(all of it takes about 25 minutes; output in `ci-out/`). Run the boot test below too before a push:
+`ci_par.py` does not include it.
 
 A second job boots the real firmware binary in Espressif's QEMU
 (`tools/testharness/qemu_boot_test.py`): built with `sdkconfig.test` and `sdkconfig.qemu`

@@ -45,6 +45,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - Modulation matrix, where many parameters can be modulated using external CV.
 - The play screen shows each voice's sound as a waveform, with its playhead moving across it.
 - Gate and latch modes for sample playback.
+- An on-screen keyboard for names, WiFi and searches; values that take bigger steps as you turn the encoder faster.
 - REST-API and web page for user file upload (service discovery by MDNS / bonjour); several files upload as one kit, a slice per file.
 - 44.1kHz, 32 bit float internal resolution, 24 bit codec resolution, 12 bit CV input resolution sampled at 2KHz (yes, modulation in the audio range is possible to a certain extend), approx. 1ms DSP buffer latency  (32 words per channel).
 - Approx. 100mA +12V / 10mA -12V power draw.
@@ -133,7 +134,7 @@ Play > CV Matrix routes CV 1 to 8 to the sound's parameters. Each row shows its 
 CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
 
 ## Choosing a sound for a slot
-Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot.
+Slot > Slot 1/2 > Freesound or User lists the sounds; a press puts the framed one in the slot. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the slot keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
 
 ## Macro Osc
 Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Macro Osc > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **MO Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
@@ -173,7 +174,7 @@ All hardware design can be found [https://github.com/ctag-fh-kiel/esp32-eurorack
 
 ## Licenses:
 - Hardware is licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-- Software licenses, see [license](LICENSE) file.
+- Software licenses, see [license](LICENSE) file. The Macro Osc (Plaits), the reverb (Clouds) and the voice filter (stmlib) come from [Mutable Instruments](https://github.com/pichenettes/eurorack), the QR code from [Nayuki's generator](https://www.nayuki.io/page/qr-code-generator-library), all under the MIT license.
 - Freesound license: [Freesound.org API terms](https://freesound.org/docs/api/terms_of_use.html) and [here](https://freesound.org/help/tos_api/) as well as the [freesound website terms of use](https://freesound.org/help/tos_web/).
 - Don't forget to obey the license of the respective sound files used in your music. License details are shown for the individual sound file in your CTAG Strämpler sound browser, including the sound file authors name.
 
