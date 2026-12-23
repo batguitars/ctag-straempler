@@ -783,6 +783,131 @@ def direction_phase(sim):
     r.finish()
 
 
+def scatter_file(img, folder, name, ext):
+    """turns the order of a file's clusters on a card image round (FAT16 or FAT32), so that no two of
+    them lie in a row: a badly fragmented file; its number of clusters"""
+    with open(img, "r+b") as f:
+        boot = f.read(512)
+        u16, u32 = (lambda i: struct.unpack_from("<H", boot, i)[0]), (lambda i: struct.unpack_from("<I", boot, i)[0])
+        per, reserved, fats, small = boot[13], u16(14), boot[16], u16(22) != 0      # small: FAT16
+        fat_len, root_len = u16(22) or u32(36), (u16(17) * 32 + 511) // 512
+        size, root_at = per * 512, (reserved + fats * fat_len) * 512
+        at = lambda c: root_at + root_len * 512 + (c - 2) * size
+        f.seek(reserved * 512)
+        fat = bytearray(f.read(fat_len * 512))
+        code, width, end = ("<H", 2, 0xFFF8) if small else ("<I", 4, 0x0FFFFFF8)
+
+        def chain(c):
+            out = []
+            while 2 <= c < end:
+                out.append(c)
+                c = struct.unpack_from(code, fat, c * width)[0] & 0x0FFFFFFF
+            return out
+
+        def entry(places, short):               # places: (byte in the image, length) of the folder
+            for p, length in places:
+                f.seek(p)
+                data = f.read(length)
+                for i in range(0, length, 32):
+                    if data[i:i + 11] == short and data[i + 11] != 0x0F:
+                        return p + i, struct.unpack_from("<H", data, i + 20)[0] << 16 | struct.unpack_from("<H", data, i + 26)[0]
+            raise KeyError(short)
+        clusters = lambda c: [(at(x), size) for x in chain(c)]
+        root = [(root_at, root_len * 512)] if small else clusters(u32(44))
+        where, first = entry(clusters(entry(root, folder.ljust(11).encode())[1]), (name.ljust(8) + ext).encode())
+        old = chain(first)
+        blocks = []
+        for c in old:
+            f.seek(at(c))
+            blocks.append(f.read(size))
+        new = old[::-1]
+        for i, c in enumerate(new):
+            struct.pack_into(code, fat, c * width, new[i + 1] if i + 1 < len(new) else end | 7)
+            f.seek(at(c))
+            f.write(blocks[i])
+        for k in range(fats):
+            f.seek((reserved + k * fat_len) * 512)
+            f.write(fat)
+        f.seek(where + 20)
+        f.write(struct.pack("<H", new[0] >> 16))
+        f.seek(where + 26)
+        f.write(struct.pack("<H", new[0] & 0xFFFF))
+        return len(old)
+
+
+def refused_save_phase(sim):
+    """saves the card refuses, names given up, and a sound in very many pieces (its own card)"""
+    print("== 49: what the card does not take is said; New given up; a sound in 300 pieces")
+    d, img = os.path.join(OUT, "card-49"), os.path.join(OUT, "49.img")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    path = os.path.join(d, "CONFIG.JSN")
+    cfg = json.load(open(path))
+    cfg["settings"].update(preset="ONE", bank="DEFAULT")
+    cfg["slots"][0].update(name="LONG", file="/USR/LONG.RAW")
+    json.dump(cfg, open(path, "w"))
+    os.makedirs(os.path.join(d, "BANKS"), exist_ok=True)
+    os.makedirs(os.path.join(d, "USR"), exist_ok=True)
+    voice = {"volume": "100", "adsr_attack": "1", "adsr_decay": "10", "adsr_sustain": "100", "adsr_release": "5", "play_state_loop_end": "800"}
+    none = [{"amount": "0", "destination": "0"} for _ in range(8)]
+    bank = [{"presetName": n, "paramData": {"voiceParameters": [dict(voice, play_state_start=st), {}], "modMatrixParameters": none}}
+            for n, st in (("ONE", "0"), ("LATE", "640"))]
+    json.dump({"bank": bank}, open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w"))
+    with open(os.path.join(d, "USR", "LONG.RAW"), "wb") as f:       # 14 s: 441 Hz, from 9 s on 1764 Hz
+        f.write(tone_raw(441, 9) + tone_raw(1764, 5))
+    json.dump({"id": "LONG"}, open(os.path.join(d, "USR", "LONG.JSN"), "w"))
+    # a folder where a save would write its new file, with something in it: that save fails
+    for blocked in ("BANKS/NO.JSN.NEW", "USR/LONG.JSN.NEW", "BLOCK"):
+        os.makedirs(os.path.join(d, blocked))
+        open(os.path.join(d, blocked, "X"), "w").write("x")
+    compare.make_card(sim, d, img)
+    pieces = scatter_file(img, "USR", "LONG", "RAW")
+    r = Run(sim, img, "49-refused", no_wifi=True)
+    last = lambda cmd: ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    said = lambda st: (st.get("browser") or {}).get("name")
+
+    def note():
+        res = r.do("rec:400 gate:1=350 audio wait:150")
+        return [w[4] if w[1] > 1000 else 0 for w in (res.audio[-1][2] if res and res.audio else [])[1:7]]
+    near = lambda x, hz: len(x) == 6 and all(abs(v - hz) <= 0.06 * hz + 10 for v in x)
+    r.do("wait:1500 idle")
+    a = note()
+    load_now(r, "tab:preset idle press idle press idle fwd:1 idle press wait:300")
+    b = note()
+    check(pieces > 250 and near(a, 441) and near(b, 1764), f"a sound in {pieces} pieces plays, from its start and from 11 s on ({a}, {b})")
+    check(r.logged("no fast seek"), "without the fast seek, whose table is too short for it")
+
+    # New given up, by Cancel and by a long press; then a preset saved after all
+    got = [last("tab:preset idle press idle press idle long idle fwd:2 press idle").get("menu_name")]
+    got.append(last("long idle").get("menu_name"))
+    for _ in range(3):
+        got += [last("fwd:2 press idle").get("menu_name"), last("key:cancel idle").get("menu_name")]
+    want = ["preset_new", "preset_p"] * 4
+    check(got == want, f"Preset > New given up, again and again ({got})")
+    st = last("fwd:2 press idle type:newone key:save wait:500")
+    check(st.get("menu_name") == "preset_p" and st.get("preset_now") == "newone", f"and then saved ({st.get('menu_name')}, {st.get('preset_now')})")
+    got = [last("long idle long idle tab:preset idle fwd:1 press idle fwd:1 press idle").get("menu_name"), last("long idle").get("menu_name"),
+           last("fwd:1 press idle").get("menu_name"), last("key:cancel idle").get("menu_name"),
+           last("fwd:1 press idle type:no key:save wait:500").get("menu_name")]
+    check(got == ["preset_bank_new", "preset_b"] * 2 + ["preset_bank_new"] and r.logged("no.JSN: not written"),
+          f"Banks > New: a bank the card does not take is not left as made ({got})")
+    r.do("long idle long idle long idle tab:main idle")
+
+    # the markers; then CONFIG.JSN
+    r.do("tab:rec idle bwd:1 press idle")
+    browse_to(r, "", "LONG")
+    r.do("press wait:1500 idle fwd:10 idle press fwd:1 press wait:500 long idle long idle long idle tab:main idle")
+    check(r.logged("LONG.JSN: not saved"), "Rec > Edit: the markers are not saved, which is noticed")
+    load_now(r, "mv:/BLOCK=/CONFIG.JSN.NEW tab:preset idle press idle press idle press wait:300")
+    st = last("")
+    check(st.get("preset_now") == "ONE" and said(st) == "Loaded, but not for the next start", f"a preset loaded, CONFIG.JSN refused: said ({said(st)})")
+    got = [last("press idle long idle long idle long idle tab:more idle press idle").get("menu_name"), last("long idle").get("menu_name"), last("press idle").get("menu_name")]
+    check(got == ["settings", "settings", "more"] and r.logged("CONFIG.JSN NOT updated"), f"Settings left: they are not saved, said before More ({got})")
+    got = [last("mv:/CONFIG.JSN.NEW=/BLOCK press idle").get("menu_name"), last("long idle").get("menu_name")]
+    check(got == ["settings", "more"] and r.logged("CONFIG.JSN written"), f"and with room again: saved ({got})")
+    r.finish()
+
+
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -3557,6 +3682,7 @@ def main():
     game_best_phase(sim)
     note_phase(sim)
     direction_phase(sim)
+    refused_save_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

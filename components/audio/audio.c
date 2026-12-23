@@ -990,9 +990,11 @@ IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 
 IRAM_ATTR static void modulatePlaymodeParameters(int vid, uint16_t *ctrl_data)
 {
-    uint32_t temp_sample_start = voice[vid].playback_engine.sample_start,
-             temp_loop_start = voice[vid].playback_engine.loop_start,
-             temp_loop_end = voice[vid].playback_engine.loop_end;
+    // from the settings each time, not from what plays now: a sound opened meanwhile (on the
+    // other core) sets both, and the old points written back over its own stayed
+    uint32_t temp_sample_start = ui_params[vid].sample_start,
+             temp_loop_start = ui_params[vid].loop_start,
+             temp_loop_end = ui_params[vid].loop_end;
     uint32_t fsize = audio_files[vid].fsize;
 
     for (size_t i = 2; i < 8; i++)
@@ -2426,11 +2428,7 @@ static void open_voice_file(int i, const char *filename)
         }
 
         // enable fastseek on file
-        audio_files[i].fil.cltbl = audio_files[i].clmt;
-        audio_files[i].fil.cltbl[0] = SZ_TBL;
-        fr = f_lseek(&audio_files[i].fil, CREATE_LINKMAP);
-        if (fr)
-            ESP_LOGE("AUDIO", "Creating linkmap table for fatfs fileseek not successful!");
+        fast_seek_on(&audio_files[i]);
 
         // set correct initial read positions
         audio_files[i].fsize = (uint32_t)f_size(&audio_files[i].fil);

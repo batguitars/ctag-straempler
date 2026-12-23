@@ -21,7 +21,7 @@ typedef enum{
  * 
  * @param fileName      path and name of bank   default folder: /sdcard/banks/<name>.JSN
  */
-void initBank(char* fileName);
+bool initBank(char* fileName);
 
 /**
  * @brief Saves bank to bank file

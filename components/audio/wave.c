@@ -395,11 +395,13 @@ int wave_marks_save(const char *name, const wave_marks_t *m)
     char path[96];
     snprintf(path, sizeof(path), "/sdcard/USR/%s.JSN", name);
     cJSON *j = readJSONFileAsCJSON(path);
-    if (!cJSON_IsObject(j)) return -1;      // every USR sound has one (uploads, recordings, copies)
-    put_marks(j, m);
-    writeJSONObject(path, j);
+    bool ok = cJSON_IsObject(j);            // every USR sound has one (uploads, recordings, copies)
+    if (ok) {
+        put_marks(j, m);
+        ok = writeJSONObject(path, j);
+    }
     cJSON_Delete(j);
-    return 0;
+    return ok ? 0 : -1;
 }
 
 int wave_marks_add(wave_marks_t *m, uint32_t f)

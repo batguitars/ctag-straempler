@@ -66,7 +66,7 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
 void vTaskDelete(TaskHandle_t t) { (void)t; }
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) { (void)t; return 0; }
 cJSON *readJSONFileAsCJSON(const char *n) { (void)n; return cJSON_CreateObject(); }
-void writeJSONObject(const char *n, const cJSON *j) { (void)n; marked = cJSON_GetObjectItem(j, "raw_rate") != NULL; }
+bool writeJSONObject(const char *n, const cJSON *j) { (void)n; return marked = cJSON_GetObjectItem(j, "raw_rate") != NULL; }
 static int verbose;
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...)
 {

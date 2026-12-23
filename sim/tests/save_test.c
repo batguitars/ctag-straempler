@@ -80,7 +80,7 @@ static int t_rename(const char *a, const char *b)
 #undef remove
 #undef rename
 
-void initBank(char *fileName) { (void)fileName; }
+bool initBank(char *fileName) { (void)fileName; return true; }
 int validateConfig() { return 0; }
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }

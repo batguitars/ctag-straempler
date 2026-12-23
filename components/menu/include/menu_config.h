@@ -50,7 +50,7 @@ int wifiSettingsChanged(cJSON* curSettings);
  * @param preset        name of current preset
  * @param bank          name of current bank
  */
-void savePresetConfig(char* preset, char* bank);
+bool savePresetConfig(const char* preset, const char* bank);
 
 
 /**

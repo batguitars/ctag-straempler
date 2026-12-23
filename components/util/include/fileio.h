@@ -35,7 +35,7 @@ cJSON* readJSONFileAsCJSON(const char *fileName);
  * @return false: not written, the old file is kept
  */
 bool writeJSONFile(const char *fileName, const char* data);
-void writeJSONObject(const char *fileName, const cJSON *obj);
+bool writeJSONObject(const char *fileName, const cJSON *obj);
 
 /**
  * @brief 

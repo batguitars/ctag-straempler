@@ -352,13 +352,18 @@ static void download_task(void *pvParameters)
     }
 
     TH_STAGE("dl file close");
-    f_close(&mp3_file);
+    const bool closed = f_close(&mp3_file) == FR_OK;    // (its last part is written here)
     file_open = false;
     // keep the sound's metadata next to it, only once the preview is complete
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
-    writeJSONObject(fnamebuf, root);
+    ok = closed && writeJSONObject(fnamebuf, root);
+    if (!ok) {
+        snprintf(err, sizeof(err), "writing to SD card failed (full?)");
+        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
+        f_unlink(fnamebuf);
+        goto done;
+    }
     ESP_LOGI(TAG, "Completed");
-    ok = true;
 
 done:
     if (file_open) {

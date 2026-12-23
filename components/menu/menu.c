@@ -461,8 +461,7 @@ static void recordSaveSettings(void){
     cJSON *settings = cJSON_GetObjectItemCaseSensitive(cfgData, "settings");
     if(settings){
         storeRecordSettings(settings, &rec_cfg);
-        writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
-        rec_dirty = 0;
+        if(writeJSONObject("/sdcard/CONFIG.JSN", cfgData)) rec_dirty = 0;      // (else again the next time)
     }
     cJSON_Delete(cfgData);
 }
@@ -1030,7 +1029,7 @@ static list_t *read_banks(void);
 // the presets of all banks that hold a renamed sound follow it
 static void presets_rename_sound(const char *old_path, const char *new_path, const char *name){
     list_t *banks = read_banks();
-    for(list_item_t *b = banks->head; b != NULL; b = b->next){
+    for(list_item_t *b = list_get_item(banks, 0); b != NULL; b = b->next){
         cJSON *root = getBankRoot(b->value), *preset, *sound;
         bool changed = false;
         cJSON_ArrayForEach(preset, cJSON_GetObjectItemCaseSensitive(root, "bank")){
@@ -1590,12 +1589,8 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             storePreview(settings, preview_on);
             storeSwapCV67(settings, swap_cv67);
             //save current settings on menu exit
-            writeJSONObject("/sdcard/CONFIG.jsn", cfgData);
-            {
-                // read back so the log shows whether the new values really reached the SD card
-                int stillChanged = wifiSettingsChanged(settings);
-                ESP_LOGI("SETTINGS", "CONFIG.JSN %s", stillChanged ? "NOT updated (write failed?)" : "written");
-            }
+            const bool saved = writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
+            ESP_LOGI("SETTINGS", "CONFIG.JSN %s", saved ? "written" : "NOT updated");
             //set token 
             cJSON *token = cJSON_GetObjectItemCaseSensitive(settings, "apikey");
             if(cJSON_IsString(token)) freesoundSetToken(token->valuestring);
@@ -1618,6 +1613,10 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             cfg_open = NULL;
             cJSON_Delete(cfgData);
             cfgData = settings = NULL;
+            if(!saved){         // (in use all the same, until the module is switched off)
+                menuTFTPrintMessage("The settings are not saved", "The card cannot be written", "press: back");
+                return 0;
+            }
             return M_MORE;
             break;
         default:
@@ -3464,8 +3463,13 @@ static bool load_preset(cJSON *preset){
     char name[24];
     const bool stored = load_sounds(preset, &missing, name, sizeof(name));
     loadParams(preset);
-    savePresetConfig(current_preset_name, current_bank);   // the one in use after a restart
-    if(stored && !missing) return true;
+    const bool kept = savePresetConfig(current_preset_name, current_bank);     // the one in use after a restart
+    if(stored && !missing && kept) return true;
+    if(stored && !missing){
+        snprintf(load_said, sizeof(load_said), "Loaded, but not for the next start");
+        load_how = "The card cannot be written";
+        return false;
+    }
     snprintf(load_said, sizeof(load_said), !stored ? "Its sounds are not loaded" :
              missing == 3 ? "Its two sounds are not on the card" : "Not on the card: %s", name);
     load_how = !stored ? "The card cannot be written" : missing == 3 ? "The voices keep theirs" :
@@ -4072,7 +4076,8 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             switch(te_event(event)){
                 case TE_CANCEL:
-                    root = NULL;
+                    cJSON_Delete(root);
+                    root = _state_json = NULL;
                     bank = NULL;
                     return M_PRESET_P;
                 case TE_SAVE:
@@ -4099,7 +4104,7 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
                             savePresetConfig(current_preset_name, current_bank);
                             settings_saved();
                             free(buf);
-                            root = NULL;
+                            root = _state_json = NULL;
                             bank = NULL;
                             return M_PRESET_P;
                         }
@@ -4114,7 +4119,8 @@ static int preset_new_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            root = NULL;
+            cJSON_Delete(root);
+            root = _state_json = NULL;
             bank = NULL;
             return M_PRESET_P;
         default:
@@ -4139,7 +4145,8 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             switch(te_event(event)){
                 case TE_CANCEL:
-                    file_list = NULL;
+                    list_free(file_list);
+                    file_list = _state_data = NULL;
                     return M_PRESET_B;
                 case TE_SAVE:
                     if(name[0] == 0){
@@ -4153,9 +4160,13 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
                     }else if(fileExists(nbuf) != 0){
                         te_message("A bank has that name", 1);
                     }else{
-                        initBank(nbuf);
+                        if(!initBank(nbuf)){
+                            te_message("The card cannot be written", 1);
+                            break;
+                        }
                         menuTFTFlushMenuDataRect();
-                        file_list = NULL;
+                        list_free(file_list);
+                        file_list = _state_data = NULL;
                         return M_PRESET_B;
                     }
                     break;
@@ -4164,7 +4175,8 @@ static int preset_bank_new_def_handler(int it_id, int event, void* event_data){
             }
             break;
         case EV_LONG_PRESS:
-            file_list = NULL;
+            list_free(file_list);
+            file_list = _state_data = NULL;
             return M_PRESET_B;
     }
 

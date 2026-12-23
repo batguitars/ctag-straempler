@@ -323,11 +323,13 @@ static void recoverDir(const char *directory){
     list_free(list);
 }
 
-// serialises a cJSON object to a file and frees the serialised string
-void writeJSONObject(const char *fileName, const cJSON *obj){
+// a cJSON object to a file; false: not written, the old one is kept
+bool writeJSONObject(const char *fileName, const cJSON *obj){
     char *s = cJSON_Print(obj);
-    writeJSONFile(fileName, s);
+    const bool ok = s != NULL && writeJSONFile(fileName, s);
     cJSON_free(s);
+    if(!ok) ESP_LOGE("FILEIO", "%s: not saved", fileName);
+    return ok;
 }
 
 // returns list of file names without extension

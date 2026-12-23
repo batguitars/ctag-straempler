@@ -82,11 +82,9 @@ int cv_cal_save(void)
         cJSON_AddNumberToObject(j, "counts_per_volt", (double)((int)(cv_cal.counts_per_volt[ch] * 100.0f)) / 100.0);
         cJSON_AddItemToArray(jacks, j);
     }
-    writeJSONObject(CV_CAL_FILE, root);
+    const bool ok = writeJSONObject(CV_CAL_FILE, root);
     cJSON_Delete(root);
-    FILE *f = fopen(CV_CAL_FILE, "r");          /* writeJSONObject does not say whether it worked */
-    if (!f) return -1;
-    fclose(f);
+    if (!ok) return -1;
     from_file = CV_CAL_JACKS;
     return 0;
 }
