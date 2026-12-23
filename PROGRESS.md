@@ -53,7 +53,9 @@ section.
 - **`synth-engines` (f3d48ed, the LFOs) merged into `worm-two`** on 2026-12-23, about 20:50 (the user's yes; agreed with the
   other session, which flashes it once the full CI has passed). `audio.c`: the gliding volume, pan and sends, with the
   retrigger's fade on the dry sound and both sends. ctest 10 of 10. New CI phase 54: two LFOs strike two WORMs 7 and 11
-  times a second. To be measured on the module: late blocks with that. The full CI on be2a03c: no failure in its first six groups.
+  times a second. To be measured on the module: late blocks with that. The full CI on
+  c9cc90d: **833 ok, 0 failed** (55 phases, 2070 s; on be2a03c 804 ok, 0 failed). QEMU boot test ok. Test build: 31 % of the
+  app partition free, IRAM 2457 bytes free. The other session read the merge: no findings.
 - **The module runs the build with Play: Loop / Once** (branch `worm-two`) since 2026-12-23, about 20:45, flashed at the
   user's word before phase 44 had ended; it starts, both voices WORMs, preset 1 loaded. **The user: "works well. Sounds great"** (asked to try Once and the
   retrigger click). Phase 44 since then: 31 ok, 0 failed, the page seen; the full CI on this code is still to come. The user asked why a
