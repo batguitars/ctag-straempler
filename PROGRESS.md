@@ -42,7 +42,15 @@ section.
   - Phase 44: 29 ok (the first run, beside two other simulators: Compost Frzn too quiet, 294 of 300. The code
     before does it too, 322 in a desktop sweep: it repeats a short piece, now and then a pause: the check's limit
     is a matter of luck). QEMU boot test ok; firmware builds.
-  - Next, if wanted: measure on the module; two voices in `worm_voice.c`; the menu's limits (top speeds, and modes greyed with a reason).
+  - **Measured on the module, 2026-12-23 (803816a, the user's yes; only the app flashed;** `wormbench:640,SPEED,0,0,8`:
+    both voices the same mode, 8 blocks a turn; us a block of 725 for both; each mode at the most at its own
+    top speed): speed 1: 80 to 324, speed 2: 106 to 533, speed 4: seven modes over the 600 set as the limit: 12, 13
+    (Speak & Spell) and 54 to 58 (Klatt), 682 to 894; the others at the most 542. Again with speed 1: within 15.
+    With 57 at speed 4 as the other voice, 63 is over it too (612). The exchange: up to 64 us a block in turns of
+    8 blocks, 102 in turns of 4, 348 in turns of 1 (Klatt; the PSRAM): the task has to render a voice 8 blocks
+    at a time. So: no mode is to be disabled; those seven stop at speed 2 while both voices are WORM.
+  - Next, if wanted: two voices in `worm_voice.c`; the top speed of 2 with its message; menu and presets.
+- **The module runs 803816a** (branch `worm-two`: 1fcf7ff's menus, one WORM at a time) since 2026-12-23, about 19:36.
 - **On the module since 2026-12-23, 17:52:** the merge c91e793 (test build; only the app flashed).
   **The user tried it: "all is good and works as expected"** (asked to try: Votrax Filter and NVP by ear, 0 V,
   Text and Values, Delay Send, Live, Tempo).
