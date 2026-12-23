@@ -17,6 +17,9 @@ speed** (since 2026-12-23, the user's decision; before, +2 V was, as it is for a
   speaks at normal speed, with Pitch CV on or off.
 - A sample and the Macro Osc still play at their own pitch at +2 V: the same CV plays the WORM two
   octaves higher against its normal speed than it plays them against theirs.
+- **Speed sets where 0 V is**, and its row says so in octaves, one for each volt: at 25 % (-2 oct)
+  0 V plays 1/4x, +2 V normal, +4 V 4x, the same CV as a sample's, with four octaves to play upwards.
+  At 100 % all above +2 V is at the limit. The voice's Pitch adds up to an octave in semitones.
 - 4x is the fastest. The heavier modes stop earlier, at what the module can work out in time (NVP,
   Digitalker and Rsynth at 2x, most Votrax modes at 3x, Digi Bend at 3.5x), and somewhat below that
   next to a Macro Osc.

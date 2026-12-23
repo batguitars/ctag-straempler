@@ -1400,8 +1400,10 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
    settings, and the render task takes them when it arrives, so mode, X, Y and values change together.
    - Presets: "text", "values_mode" and "values" (two hex digits each) in "worm"; the state has them.
    - **0 V is normal speed for the WORM** (`worm_block`; the user: "Agreed on making 0 v normal speed").
+   - The Speed row says octaves too, "25 % (-2 oct)" (the user asked for a pitch control centred on
+     0 V: Speed and the voice's Pitch are that).
    - Faults in the text-to-speech code found with random texts: `components/worm/README.md`.
-   - With the default text and values all modes sound as before (compared sample by sample): 62
+   - With the default text and values all modes sound as before (compared sample by sample: 62
      identical; not compared: Compost).
    - Full CI (full3): 717 ok, no failures, 46 phases, 28 minutes; the QEMU boot test passed; test
      firmware 0x2b7f90 (32 % free).

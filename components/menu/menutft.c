@@ -1124,9 +1124,15 @@ void menuTFTPrintWormValues(const param_data_t* data, int r){
         switch(sid){
             case SID_SOURCE: snprintf(tmp, sizeof(tmp), "%s", source_items[VOICE_SOURCE_WORM]); break;
             case SID_WORM_MODE: snprintf(tmp, sizeof(tmp), "%s", worm_mode_name(w->mode)); break;
-            case SID_WORM_SPEED:
-                snprintf(tmp, sizeof(tmp), "%d %%", (int)(100.0f * exp2f((w->speed - WORM_SPEED_NORMAL) / 20.0f) + 0.5f));
+            case SID_WORM_SPEED: {      // in octaves too: what a volt of Pitch CV moves
+                const int steps = w->speed - WORM_SPEED_NORMAL, c = abs(steps) * 5;
+                const char *sign = steps < 0 ? "-" : steps > 0 ? "+" : "";
+                char oct[8];
+                if(c % 100) snprintf(oct, sizeof(oct), "%s%d.%02d", sign, (c / 100) % 10, c % 100);
+                else snprintf(oct, sizeof(oct), "%s%d", sign, (c / 100) % 10);
+                snprintf(tmp, sizeof(tmp), "%d %% (%s oct)", (int)(100.0f * exp2f(steps / 20.0f) + 0.5f), oct);
                 break;
+            }
             default: snprintf(tmp, sizeof(tmp), "%d %%", sid == SID_WORM_X ? w->x : sid == SID_WORM_Y ? w->y : w->z); break;
         }
         TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
