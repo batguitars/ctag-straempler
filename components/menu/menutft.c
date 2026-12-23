@@ -1093,8 +1093,8 @@ void menuTFTPrintMacroValues(macro_osc_data_t* data, int r){
     _fg = TFT_LIGHTGREY;
 }
 
-// the page with the WORM: one row (SID_SOURCE, SID_WORM_...) or PRINT_ALL
-void menuTFTPrintWormValues(const param_data_t* data, int r){
+// the page with the WORM: one row (SID_SOURCE, SID_WORM_...) or PRINT_ALL; two: the other voice is one too
+void menuTFTPrintWormValues(const param_data_t* data, int r, bool two){
     const worm_data_t *w = &data->worm;
     char tmp[24];
     for(int row = 0; row < n_worm_menus - 1; row++){     // (the last: menuTFTPrintValueFit)
@@ -1106,6 +1106,11 @@ void menuTFTPrintWormValues(const param_data_t* data, int r){
             case SID_WORM_SPEED: {      // in octaves too: what a volt of Pitch CV moves
                 const int steps = w->speed - WORM_SPEED_NORMAL, c = abs(steps) * 5;
                 const char *sign = steps < 0 ? "-" : steps > 0 ? "+" : "";
+                const float speed = exp2f(steps / 20.0f), max = worm_max_speed(w->mode, two);
+                if(two && speed > max && max < worm_max_speed(w->mode, false)){
+                    snprintf(tmp, sizeof(tmp), "%d %% (2 WORMs)", (int)(100.0f * max + 0.5f));
+                    break;
+                }
                 char oct[8];
                 if(c % 100) snprintf(oct, sizeof(oct), "%s%d.%02d", sign, (c / 100) % 10, c % 100);
                 else snprintf(oct, sizeof(oct), "%s%d", sign, (c / 100) % 10);

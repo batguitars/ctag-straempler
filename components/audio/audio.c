@@ -1357,7 +1357,7 @@ IRAM_ATTR static void load_block(int64_t us)
     // a Macro Osc block late this block (macro_osc_late_run: late in a row, 1 = just now)
     for (int v = 0; v < 2; v++)
         if ((voice_engine_is_macro(v) && macro_osc_late_run(v) > 0) ||
-            (voice_engine_is_worm(v) && worm_late_run() > 0)) load_late_blocks++;
+            (voice_engine_is_worm(v) && worm_late_run(v) > 0)) load_late_blocks++;
 }
 
 static IRAM_ATTR float macro_osc_note(int vid, const uint16_t *ctrl)
@@ -1511,10 +1511,10 @@ static void worm_update(int vid, bool struck)
     p.z = macro_value(vid, MTX_V0_WORM_Z, w->z);
     // Speed 0..1: 1/8 to 4 times
     const float oct = macro_value(vid, MTX_V0_WORM_SPEED, w->speed) * 5.0f - 3.0f + voice_pitch_oct[vid];
-    const float speed = oct > 4.0f ? 16.0f : oct < -10.0f ? 0.0f : fast_exp2f(oct), max = worm_max_speed(p.mode);
+    const float speed = oct > 4.0f ? 16.0f : oct < -10.0f ? 0.0f : fast_exp2f(oct), max = worm_max_speed(p.mode, voice_engine_is_worm(1 - vid));
     p.speed = speed > max ? max : speed;
     worm_sent[vid] = p;
-    worm_voice_set(&p);
+    worm_voice_set(vid, &p);
 }
 
 int audioWormMode(int vid) { return vid >= 0 && vid < 2 ? worm_sent[vid].mode : 0; }
@@ -1530,7 +1530,7 @@ void audioWormValues(int vid, float v[4])
 static void worm_start(int vid)
 {
     worm_update(vid, true);
-    worm_voice_trigger();
+    worm_voice_trigger(vid);
 }
 
 static void worm_block(int vid, const uint16_t *ctrl)
@@ -1545,7 +1545,7 @@ static void worm_voice(int vid, float *left, float *right, int frames, const uin
 {
     (void)right;
     (void)ctrl;
-    worm_voice_render(left, frames);
+    worm_voice_render(vid, left, frames);
     scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);
 }
 
@@ -1578,7 +1578,7 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const wor
     const voice_engine_t *want = &sampler_engine;
     if (m->source == VOICE_SOURCE_MACRO_OSC && macro_osc_ok[vid])
         want = m->aux ? &macro_engine_aux : &macro_engine;
-    if (m->source == VOICE_SOURCE_WORM && !voice_engine_is_worm(1 - vid))   // (the other has it: a sample)
+    if (m->source == VOICE_SOURCE_WORM)
     {
         want = &worm_engine;
         worm_wanted = true;
@@ -1587,6 +1587,7 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const wor
         return;
     const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart
     voice_engine[vid] = want;
+    worm_voice_both(voice_engine_is_worm(0) && voice_engine_is_worm(1));
     vfilter_reset(&vfilter[vid]);
     if (voice[vid].adsr.adsr_state != OFF && !same_source)
         want->start(vid);

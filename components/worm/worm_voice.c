@@ -1,6 +1,9 @@
 // license:GPL-2.0+
 // The WORM as a voice: worm_render on a task of its own, ahead of the audio task (as
-// components/macro_osc/macro_osc.cc, for one voice). Only that task touches the cores.
+// components/macro_osc/macro_osc.cc). Only that task touches the cores.
+// Two voices share the cores: at a change of voice their state is exchanged (worm_two.c), up to
+// 0.35 ms there and back. So with two the task takes each for at least TURN blocks at a time, and
+// for all that wait if it is behind; that needs more blocks ahead.
 #include "worm.h"
 
 #include <stdatomic.h>
@@ -13,7 +16,8 @@
 #include "esp_timer.h"
 
 #define BLOCK 32                    // the audio task's
-#define SLOTS (WORM_AHEAD + 1)
+#define SLOTS (WORM_AHEAD_TWO + 1)
+#define TURN 4                      // (WORM_AHEAD_TWO less this: the blocks the task has time for)
 
 enum { FREE, REQUESTED, DONE };
 typedef struct {
@@ -23,13 +27,24 @@ typedef struct {
     float out[BLOCK];
 } slot_t;
 
-static slot_t slot[SLOTS];
-static int head, tail;              // the audio task's: the oldest slot out, the next to post
-static worm_params_t params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f};
-static bool triggered;              // goes with the next request
-static bool old_sound;              // what was rendered before the trigger: not to be heard
-static uint32_t renders, lates, late_run, late_run_max;
-static volatile uint32_t sum_us, max_us;    // the render task's
+typedef struct {
+    slot_t slot[SLOTS];
+    int head, tail;                 // the audio task's: the oldest slot out, the next to post
+    worm_params_t params;
+    bool triggered;                 // goes with the next request
+    bool old_sound;                 // what was rendered before the trigger: not to be heard
+    uint32_t renders, lates, late_run, late_run_max;
+    volatile uint32_t sum_us, max_us;   // the render task's, as all below
+    int next;                       // the slot to render
+    uint32_t have;                  // the text and values it has
+    uint32_t window_us, window_n;
+    uint32_t mean_us;               // of window_mode's last window; UINT32_MAX: none yet
+    int window_mode;
+    bool held;                      // that mode was held to its cap since the last trigger
+} voice_t;
+#define VOICE {.params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f}, .window_mode = -1, .mean_us = UINT32_MAX}
+static voice_t voice[2] = {VOICE, VOICE};
+static atomic_bool both;            // both voices are WORMs
 static TaskHandle_t task;
 static atomic_int ready;            // the cores are set up
 
@@ -38,49 +53,56 @@ static atomic_int ready;            // the cores are set up
 // So the task times itself, the Macro Osc's time in it included, and holds the speed to what
 // leaves the core a fifth of its time (the menus would stand still). By the mean of 70 ms: some
 // modes' costs come in short bursts, which the blocks ahead ride out. Down at once; up again at
-// triggers only, so that a note does not drift.
+// triggers only, so that a note does not drift. With two voices it is their times' sum, and what
+// each is held to is its own: it says nothing of a voice alone.
 #define BUSY_US 580             // of a block's 725
 #define ROOM_US 480
 #define WINDOW 96               // blocks
-static float speed_cap[WORM_MODES];
-static uint32_t window_us, window_n;
-static uint32_t mean_us = UINT32_MAX;   // of window_mode's last window; UINT32_MAX: none yet
-static bool held;                       // that mode was held to its cap since the last trigger
-static int window_mode = -1;
+static float speed_cap[2][WORM_MODES];
 
-static void hold_speed(worm_params_t *p, bool trigger)
+// the core's time a block for this voice and, if it is there, the other; UINT32_MAX: not known
+static uint32_t busy_us(int vid, bool two)
 {
-    float *cap = &speed_cap[p->mode];
-    const float max = worm_max_speed(p->mode);
+    const uint32_t a = voice[vid].mean_us, b = two ? voice[1 - vid].mean_us : 0;
+    return a == UINT32_MAX || b == UINT32_MAX ? a : a + b;
+}
+
+static void hold_speed(int vid, worm_params_t *p, bool trigger, bool two)
+{
+    voice_t *v = &voice[vid];
+    float *cap = &speed_cap[vid][p->mode];
+    const float max = worm_max_speed(p->mode, two);
     if (*cap == 0.0f) *cap = max;
-    if (p->mode != window_mode)             // (another mode's time says nothing of this one's)
+    if (p->mode != v->window_mode)          // (another mode's time says nothing of this one's)
     {
-        window_mode = p->mode;
-        window_us = window_n = 0;
-        mean_us = UINT32_MAX;
-        held = false;
+        v->window_mode = p->mode;
+        v->window_us = v->window_n = 0;
+        v->mean_us = UINT32_MAX;
+        v->held = false;
     }
     // (room at a slower speed, one asked for, says nothing either)
     if (trigger)
     {
-        if (held && mean_us < ROOM_US) *cap *= 1.1f;
-        held = false;
+        if (v->held && busy_us(vid, two) < ROOM_US) *cap *= 1.1f;
+        v->held = false;
     }
     if (*cap > max) *cap = max;
     if (p->speed > *cap)
     {
         p->speed = *cap;
-        held = true;
+        v->held = true;
     }
 }
 
-static void time_block(const worm_params_t *p, uint32_t us)
+static void time_block(int vid, const worm_params_t *p, uint32_t us, bool two)
 {
-    window_us += us;
-    if (++window_n < WINDOW) return;
-    mean_us = window_us / WINDOW;
-    window_us = window_n = 0;
-    if (mean_us > BUSY_US && p->speed > 0.25f) speed_cap[p->mode] = p->speed * 0.95f * BUSY_US / mean_us;
+    voice_t *v = &voice[vid];
+    v->window_us += us;
+    if (++v->window_n < WINDOW) return;
+    v->mean_us = v->window_us / WINDOW;
+    v->window_us = v->window_n = 0;
+    const uint32_t busy = busy_us(vid, two);
+    if (busy != UINT32_MAX && busy > BUSY_US && p->speed > 0.25f) speed_cap[vid][p->mode] = p->speed * 0.95f * BUSY_US / busy;
 }
 
 // ---- the text and the values: from the menu to whoever renders
@@ -101,17 +123,43 @@ uint32_t worm_extras_set(int vid, const worm_extras_t *e)
     return id;
 }
 
-static void take_extras(uint32_t id)
+static void take_extras(int vid, uint32_t id)
 {
-    static uint32_t have;
-    if (id == have || !id || atomic_flag_test_and_set(&mail_busy)) return;  // (busy: the next block)
-    for (int v = 0; v < 2 && id != have; v++)
-        if (mail_id[v] == id)
-        {
-            worm_take(0, &mail[v]);
-            have = id;
-        }
+    uint32_t *have = &voice[vid].have;
+    if (id == *have || !id || atomic_flag_test_and_set(&mail_busy)) return;  // (busy: the next block)
+    if (mail_id[vid] == id)
+    {
+        worm_take(vid, &mail[vid]);
+        *have = id;
+    }
     atomic_flag_clear(&mail_busy);
+}
+
+static int waiting(int vid)             // blocks to render
+{
+    const voice_t *v = &voice[vid];
+    int n = 0;
+    while (n < SLOTS && atomic_load_explicit(&v->slot[(v->next + n) % SLOTS].state, memory_order_acquire) == REQUESTED) n++;
+    return n;
+}
+
+static void render_slots(int vid, int n, bool two)
+{
+    voice_t *v = &voice[vid];
+    for (; n > 0; n--)
+    {
+        slot_t *s = &v->slot[v->next];
+        const int64_t t0 = esp_timer_get_time();
+        take_extras(vid, s->p.extras);
+        hold_speed(vid, &s->p, s->trigger, two);
+        worm_render(vid, &s->p, s->trigger, s->out, BLOCK);
+        const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+        time_block(vid, &s->p, us, two);
+        v->sum_us += us;
+        if (us > v->max_us) v->max_us = us;
+        atomic_store_explicit(&s->state, DONE, memory_order_release);
+        v->next = (v->next + 1) % SLOTS;
+    }
 }
 
 static void render_task(void *arg)
@@ -119,22 +167,22 @@ static void render_task(void *arg)
     (void)arg;
     worm_init();
     atomic_store_explicit(&ready, 1, memory_order_release);
-    for (int next = 0;;)
+    for (bool was_two = false;;)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        while (atomic_load_explicit(&slot[next].state, memory_order_acquire) == REQUESTED)
+        for (;;)
         {
-            slot_t *s = &slot[next];
-            const int64_t t0 = esp_timer_get_time();
-            take_extras(s->p.extras);
-            hold_speed(&s->p, s->trigger);
-            worm_render(0, &s->p, s->trigger, s->out, BLOCK);
-            const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
-            time_block(&s->p, us);
-            sum_us += us;
-            if (us > max_us) max_us = us;
-            atomic_store_explicit(&s->state, DONE, memory_order_release);
-            next = (next + 1) % SLOTS;
+            const bool two = atomic_load_explicit(&both, memory_order_acquire);
+            if (two != was_two)
+            {
+                memset(speed_cap, 0, sizeof(speed_cap));
+                voice[0].mean_us = voice[1].mean_us = UINT32_MAX;
+                was_two = two;
+            }
+            const int n[2] = {waiting(0), waiting(1)};
+            const int vid = n[1] > n[0];        // the one with fewer blocks left to play
+            if (n[vid] < (two ? TURN : 1)) break;
+            render_slots(vid, n[vid], two);
         }
     }
 }
@@ -149,74 +197,78 @@ bool worm_start_task(int core, int priority)
 }
 
 bool worm_started(void) { return task != NULL; }
-void worm_voice_set(const worm_params_t *p) { params = *p; }
+void worm_voice_both(bool two) { atomic_store_explicit(&both, two, memory_order_release); }
+void worm_voice_set(int vid, const worm_params_t *p) { voice[vid].params = *p; }
 
-void worm_voice_trigger(void) { triggered = old_sound = true; }
+void worm_voice_trigger(int vid) { voice[vid].triggered = voice[vid].old_sound = true; }
 
-bool worm_voice_render(float *out, int frames)
+bool worm_voice_render(int vid, float *out, int frames)
 {
+    voice_t *v = &voice[vid];
 #ifdef STRAEMPLER_SIM
     if (!atomic_load(&ready))
     {
         worm_init();
         atomic_store(&ready, 1);
     }
-    take_extras(params.extras);
-    worm_render(0, &params, triggered, out, frames);
-    triggered = false;
+    take_extras(vid, v->params.extras);
+    worm_render(vid, &v->params, v->triggered, out, frames);
+    v->triggered = false;
     return true;
 #endif
     memset(out, 0, sizeof(float) * frames);
     // (a part of a block, after a retrigger's fade: silent, the trigger goes with the next)
     if (frames != BLOCK || !atomic_load_explicit(&ready, memory_order_acquire)) return true;
+    const int ahead = atomic_load_explicit(&both, memory_order_relaxed) ? WORM_AHEAD_TWO : WORM_AHEAD;
     bool on_time = true;
-    if ((tail - head + SLOTS) % SLOTS >= WORM_AHEAD)
+    if (v->head != v->tail)
     {
-        slot_t *s = &slot[head];
+        slot_t *s = &v->slot[v->head];
         if (atomic_load_explicit(&s->state, memory_order_acquire) == DONE)
         {
-            if (s->trigger) old_sound = triggered;      // (a newer one still to come)
-            if (!old_sound) memcpy(out, s->out, sizeof(s->out));
+            if (s->trigger) v->old_sound = v->triggered;    // (a newer one still to come)
+            if (!v->old_sound) memcpy(out, s->out, sizeof(s->out));
             atomic_store_explicit(&s->state, FREE, memory_order_relaxed);
-            head = (head + 1) % SLOTS;
-            late_run = 0;
+            v->head = (v->head + 1) % SLOTS;
+            v->late_run = 0;
         }
         else                        // late: silent, the slot kept for the next block
         {
-            lates++;
-            if (++late_run > late_run_max) late_run_max = late_run;
+            v->lates++;
+            if (++v->late_run > v->late_run_max) v->late_run_max = v->late_run;
             on_time = false;
         }
     }
-    while ((tail - head + SLOTS) % SLOTS < WORM_AHEAD)
+    while ((v->tail - v->head + SLOTS) % SLOTS < ahead)
     {
-        slot_t *s = &slot[tail];
-        s->p = params;
-        s->trigger = triggered;
-        triggered = false;
-        renders++;
+        slot_t *s = &v->slot[v->tail];
+        s->p = v->params;
+        s->trigger = v->triggered;
+        v->triggered = false;
+        v->renders++;
         atomic_store_explicit(&s->state, REQUESTED, memory_order_release);
-        tail = (tail + 1) % SLOTS;
+        v->tail = (v->tail + 1) % SLOTS;
     }
-    if (on_time) xTaskNotifyGive(task);
+    xTaskNotifyGive(task);
     return on_time;
 }
 
-int worm_late_run(void) { return (int)late_run; }
+int worm_late_run(int vid) { return (int)voice[vid].late_run; }
 
-void worm_stats(worm_stats_t *s, bool reset)
+void worm_stats(int vid, worm_stats_t *s, bool reset)
 {
-    s->renders = renders;
-    s->lates = lates;
-    s->late_run_max = late_run_max;
-    s->max_us = max_us;
-    s->avg_us = renders ? (float)sum_us / renders : 0.0f;
+    voice_t *v = &voice[vid];
+    s->renders = v->renders;
+    s->lates = v->lates;
+    s->late_run_max = v->late_run_max;
+    s->max_us = v->max_us;
+    s->avg_us = v->renders ? (float)v->sum_us / v->renders : 0.0f;
     s->stack_free = 0;
-    s->speed = params.speed;
+    s->speed = v->params.speed;
 #ifndef STRAEMPLER_SIM
-    const float cap = speed_cap[params.mode];
+    const float cap = speed_cap[vid][v->params.mode];
     if (cap > 0.0f && s->speed > cap) s->speed = cap;
     if (task) s->stack_free = uxTaskGetStackHighWaterMark(task);
 #endif
-    if (reset) renders = lates = late_run_max = sum_us = max_us = 0;
+    if (reset) v->renders = v->lates = v->late_run_max = v->sum_us = v->max_us = 0;
 }

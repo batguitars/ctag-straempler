@@ -335,7 +335,7 @@ typedef struct
     bool aux;               // its AUX output on the right (OUT on the left); off: mono, cheaper
 } macro_osc_data_t;
 
-// Voice > Source: the WORM's settings. One voice at a time: its cores keep one state.
+// Voice > Source: the WORM's settings.
 #define WORM_SPEED_NORMAL 60    // speed: 20 steps an octave, from 1/8 (0) to 4 times (100)
 typedef struct
 {

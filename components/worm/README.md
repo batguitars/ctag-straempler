@@ -1,8 +1,7 @@
 # WORM
 
 The speech cores of the **ERD/WORM** by Martin Howse (https://github.com/microresearch/WORM,
-from the fork batguitars/WORM at 1e899db) as a voice engine: 64 modes, one voice (the cores keep
-their state in statics).
+from the fork batguitars/WORM at 1e899db) as a voice engine: 64 modes, for both voices.
 
 - `third_party/`: its `src/`, only the files the 64 modes need. The speech data that was
   deleted upstream in 2017 comes from the history: `LPC/roms/` before 4e87afd, `sp0romstest.h`
@@ -10,10 +9,16 @@ their state in statics).
 - `worm.c` (`include/worm.h`): what its `audio.c` and `samplerate.c` do around the cores, for
   blocks of floats at 44.1 kHz. X, Y, Z and Speed are 0..1 and a factor; the WORM's inputs were
   reversed, which is undone here.
-- `worm_voice.c`: the voice: rendered by a task of its own on core 0, 8 blocks ahead (the
-  simulator renders in the audio task).
-- `worm_bench.c`: the harness command `wormbench[:BLOCKS[,SPEED%[,MODE]]]` (test builds).
-- `linker.lf`: the cores' state and Compost's 64 KB in PSRAM.
+- `worm_two.c`: the cores keep their state in statics. The linker puts each file's together
+  (`linker.lf`; the simulator: `sim/worm_state.ld`), and a voice that wants a family of cores the
+  other one used last exchanges the state with its own. A new core file with a state of its own
+  has to be added to `worm_two.c`, `linker.lf` and `worm_state.ld`.
+- `worm_voice.c`: the voices: rendered by a task of its own on core 0, 8 blocks ahead; with two of
+  them 12, in turns of at least 4 blocks, as each exchange takes time (up to 0.35 ms for both ways).
+  The simulator renders in the audio task.
+- `worm_bench.c`: the harness command `wormbench[:BLOCKS[,SPEED%[,MODE[,OTHER[,TURN]]]]]` (test
+  builds); with OTHER (0: the same mode) two voices, in turns of TURN blocks.
+- `linker.lf`: the cores' state (twice) and Compost's 64 KB a voice in PSRAM.
 
 ## Licences
 

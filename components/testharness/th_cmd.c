@@ -446,11 +446,14 @@ int th_exec(const char *cmd, const char *val)
         else worm_bench(blocks, speed * 0.01f, only - 1);
 #endif
     } else if (strcmp(cmd, "wormstats") == 0) {
-        // as mostats, of the WORM's render task
+        // as mostats, of the WORM's render task: a line for each voice
+        const bool reset = val && strcmp(val, "reset") == 0;
+        for (int v = 0; v < 2; v++) {
         worm_stats_t w;
-        worm_stats(&w, val && strcmp(val, "reset") == 0);
-        th_reply("wormstats started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u",
-                 worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free);
+        worm_stats(v, &w, reset);
+        th_reply("wormstats voice=%d started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u",
+                 v, worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free);
+        }
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');

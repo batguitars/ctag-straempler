@@ -573,7 +573,7 @@ def game_best_phase(sim):
 
 def worm_phase(sim):
     """The WORM as a voice's source (its own card, presets written for it)."""
-    print("== 44: the WORM: all 64 modes sound; one voice at a time; the CV matrix, Pitch and Speed; presets")
+    print("== 44: the WORM: all 64 modes sound; on both voices; the CV matrix, Pitch and Speed; presets")
     d, img = os.path.join(OUT, "card-44"), os.path.join(OUT, "44.img")
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
@@ -592,7 +592,7 @@ def worm_phase(sim):
                ("BEND", worm(11, 100, x="30", y="0", z="0"), voice),
                ("WORDS", dict(worm(38, text="'" * 20), pitch_cv_active="2"), voice),
                ("RAW", worm(7, x="100", values_mode="7", values="00" + "3c" * 10), voice),
-               ("ROW0", worm(4), voice)]
+               ("ROW0", worm(4), voice), ("HEAVY", worm(53, 100), worm(53, 100))]
     speed_row = none[:2] + [{"amount": "0", "destination": "4"}] + none[3:]         # CV 3 to V1 Speed, 0 %
     with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
         json.dump({"bank": [{"presetName": n, "paramData": {"voiceParameters": [a, b], "modMatrixParameters": speed_row if n == "ROW0" else none}}
@@ -617,8 +617,8 @@ def worm_phase(sim):
     st = state(f"wait:1500 {V1} press fwd:2 press idle shot:{OUT}/44-page.png {BACK}")
     first = (st.get("voices") or [{}])[0]
     r.do(f"tab:main idle {ON.format(1)} wait:300 shot:{OUT}/44-play-screen.png")
-    # the other voice cannot have it too: Source stays at Macro Osc and says why
-    other = voices(f"{V2} press fwd:1 idle wait:200 fwd:1 idle shot:{OUT}/44-taken.png fwd:1 press idle {BACK}")
+    # the other voice can have it too
+    other = voices(f"{V2} press fwd:1 idle wait:200 fwd:1 idle shot:{OUT}/44-both.png press idle {BACK}")
     voices(f"{V2} press bwd:2 press idle {BACK}")
     # another mode names its own X, Y and Z; the page's title stays
     before = r.do(f"{V1} fwd:1 press idle shot:{OUT}/44-mode-1.png")
@@ -640,8 +640,14 @@ def worm_phase(sim):
     normal = worm_of(0, ON.format(1)).get("speed")
     up = worm_of(0, f"gate:1=off tab:play idle press idle fwd:2 press fwd:12 press idle {BACK} {ON.format(1)}").get("speed")
     nvp = load(2)[0].get("engine"), worm_of(0, ON.format(1)).get("speed")
-    # presets: one that wants it on both voices; one with it on voice 2, taken over from voice 1
+    # presets: one with it on both voices, each heard, with its own mode; one with it on voice 2
     both = [v.get("engine") for v in load(1)]
+    each = [(loudest(f"gate:1=off gate:2=off wait:200 gate:{v + 1}=on wait:100"), worm_of(v, "").get("mode")) for v in (0, 1)]
+    # Klatt at 4 times: twice with two of them, 4 times again when the other voice is a sample
+    load(8)
+    heavy = [worm_of(v, ON.format(v + 1)).get("speed") for v in (0, 1)]
+    r.do(f"{V1} idle shot:{OUT}/44-speed-two.png {BACK} {V2} press bwd:2 press idle {BACK}")
+    heavy.append(worm_of(0, ON.format(1)).get("speed"))
     second = load(3)
     # the matrix, on voice 2 (menu: mode 24, X 10 %, Y 20 %, Z 30 %, normal speed)
     group, got = "Voice 2: WORM", {}
@@ -709,8 +715,11 @@ def worm_phase(sim):
     check("values" not in back and again.get("values") == edited["values"], f"the values put back; a preset keeps them ({back}, {again})")
     check(first.get("engine") == "WORM" and first.get("panel_macro") == "Speak&Spell",
           f"Source WORM: the voice plays it, the play screen names the mode ({first.get('engine')}, {first.get('panel_macro')!r})")
-    check(other[1].get("engine") == "Macro Osc" and other[0].get("engine") == "WORM",
-          f"one voice at a time: the other's Source stops before it ({[v.get('engine') for v in other]})")
+    check(other[1].get("engine") == "WORM" and other[0].get("engine") == "WORM",
+          f"both voices can have it ({[v.get('engine') for v in other]})")
+    check(both == ["WORM", "WORM"] and all(p > 300 for p, _ in each) and [m for _, m in each] == [4, 5],
+          f"two of them: each is heard, with its own mode ({both}, {each})")
+    check(heavy == [2, 2, 4], f"a heavy mode's top speed: 2 with two WORMs, 4 with one ({heavy})")
     check(title[0] and any(title[0]) and title[0] == title[1] and labels[0] != labels[1],
           "another mode: the page names its X, Y and Z, and still says which voice")
     quiet = [m + 1 for m, p in enumerate(peaks) if p < 300]
@@ -720,7 +729,6 @@ def worm_phase(sim):
           f"S&S Bend with its pitch bent to nothing keeps to its data (peaks {bent}, {bent_at})")
     check(abs((normal or 0) - 1) < 0.01 and abs((up or 0) - 2) < 0.02, f"Pitch +12: twice the speed ({normal}, {up})")
     check(nvp[0] == "WORM" and abs((nvp[1] or 0) - 2) < 0.01, f"NVP at 400 % is held to what the module can render ({nvp})")
-    check(both == ["WORM", "Sampler"], f"a preset with it on both voices: the first has it ({both})")
     check([v.get("engine") for v in second] == ["Sampler", "WORM"] and second[1].get("panel_macro") == "Intelli Bank 1",
           f"a preset moves it to voice 2 ({[v.get('engine') for v in second]}, {second[1].get('panel_macro')!r})")
     want = {"X": [0.0, 0.1, 0.35], "Y": [0.0, 0.2, 0.45], "Z": [0.0, 0.3, 0.55], "Speed": [0.125, 1.0, 2.378]}

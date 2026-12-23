@@ -1,6 +1,5 @@
 #pragma once
-// The WORM's speech cores as a voice engine (README.md). One voice: the cores keep their
-// state in statics.
+// The WORM's speech cores as a voice engine (README.md), for two voices: vid 0, 1.
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -41,23 +40,25 @@ void worm_init(void);
 void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames);
 const char *worm_mode_name(int mode);
 const char *worm_knob(int mode, int k);  // what X, Y, Z (k 0..2) do in it, "": nothing
-float worm_max_speed(int mode);          // the fastest it plays: any faster is held to this
+float worm_max_speed(int mode, bool two);    // the fastest it plays, and with both voices WORMs
 
 // ---- the voice: rendered on the other core, WORM_AHEAD blocks (5.8 ms) ahead, as the Macro
 // Osc is. More blocks than it has: SAM works out a whole phrase at its trigger (up to 3.6 ms).
 #define WORM_AHEAD 8
+#define WORM_AHEAD_TWO 12       // with two voices (8.7 ms): they are rendered in turns
 // Starts the render task (core, priority), which sets the cores up; until then, and without it,
 // the voice is silent. False: no memory. The simulator starts none: worm_voice_render renders.
 bool worm_start_task(int core, int priority);
 bool worm_started(void);
 // (the audio task's:)
-void worm_voice_set(const worm_params_t *p);
+void worm_voice_both(bool two);         // both voices are WORMs
+void worm_voice_set(int vid, const worm_params_t *p);
 // The menu's: a voice's text and values, taken when the params with this number arrive. Its
 // contents make the number, never 0.
 uint32_t worm_extras_set(int vid, const worm_extras_t *e);
-void worm_voice_trigger(void);
-bool worm_voice_render(float *out, int frames);     // false: late, the block silent
-int worm_late_run(void);                            // late blocks in a row
+void worm_voice_trigger(int vid);
+bool worm_voice_render(int vid, float *out, int frames);    // false: late, the block silent
+int worm_late_run(int vid);                            // late blocks in a row
 
 typedef struct {
     unsigned renders, lates, late_run_max, max_us;
@@ -65,7 +66,7 @@ typedef struct {
     float speed;                // what it plays at now: held to what the core has time for
     unsigned stack_free;        // the render task's, at the least (bytes)
 } worm_stats_t;
-void worm_stats(worm_stats_t *s, bool reset);
+void worm_stats(int vid, worm_stats_t *s, bool reset);
 
 // Test builds (`wormbench` harness command): the time of each mode on the module, on core 0,
 // `blocks` blocks of 32 frames at `speed`; only mode `only` if >= 0

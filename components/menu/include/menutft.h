@@ -52,7 +52,7 @@ void menuTFTPrintValueFit(int row, const char *text);
 void menuTFTWormValuesPage(const char *title);
 void menuTFTWormValueText(const char *name, const char *value, int selected);
 void menuTFTWormBar(int i, int n, int value, int current, int selected);
-void menuTFTPrintWormValues(const param_data_t* data, int);
+void menuTFTPrintWormValues(const param_data_t* data, int, bool two);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
 void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
 // a list with up to three lines about the selected entry below it

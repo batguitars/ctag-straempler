@@ -2021,10 +2021,13 @@ static int voice_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+static void wormPrintValues(int vid, int row){
+    menuTFTPrintWormValues(&data[vid], row, data[1 - vid].macro.source == VOICE_SOURCE_WORM);
+}
+
 // Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and the Macro Osc's
-// or the WORM's settings (other rows). The WORM plays on one voice only: Source does not turn to
-// it while the other voice has it, and says so. Like the Filter page: press selects a row, turning changes it, press again
-// or a long press releases it; a long press goes back to the Voice page.
+// or the WORM's settings (other rows). Like the Filter page: press selects a row, turning changes
+// it, press again or a long press releases it; a long press goes back to the Voice page.
 static int macro_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0;
     static int vid = 0;
@@ -2043,7 +2046,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(rows, &items);
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             if(worm){
-                menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                wormPrintValues(vid, PRINT_ALL);
                 wormPrintExtras(vid);
             }
             else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
@@ -2057,15 +2060,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             }else{
-                const int dir = event == EV_FWD ? 1 : -1, before = data[vid].macro.source;
-                bool taken = false;
+                const int dir = event == EV_FWD ? 1 : -1;
                 for(int k = encoderSteps(sid); k > 0; k--){
                     if(worm && menu_pos > 0) stepWormValue(&data[vid].worm, sid, dir);
                     else stepMacroValue(&data[vid].macro, sid, dir);
-                }
-                if(data[vid].macro.source == VOICE_SOURCE_WORM && data[1 - vid].macro.source == VOICE_SOURCE_WORM){
-                    data[vid].macro.source = before;
-                    taken = true;
                 }
                 const int source = data[vid].macro.source;
                 if(menu_pos == 0 && worm != (source == VOICE_SOURCE_WORM)){     // other rows
@@ -2076,7 +2074,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                     menuTFTPrintMenu(now_rows, now_items);
                     menuTFTSelectMenuItem(&menu_pos, selected, now_rows, now_items);
                     if(now_worm){
-                        menuTFTPrintWormValues(&data[vid], PRINT_ALL);
+                        wormPrintValues(vid, PRINT_ALL);
                         wormPrintExtras(vid);
                     }
                     else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
@@ -2085,12 +2083,13 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                         wormRows(vid);
                         for(int row = 2; row < 5; row++){
                             menuTFTPrintRowLabel(rows, row);
-                            menuTFTPrintWormValues(&data[vid], SID_WORM_MODE + row - 1);
+                            wormPrintValues(vid, SID_WORM_MODE + row - 1);
                         }
                         menuTFTPrintRowLabel(rows, 6);
                         wormPrintExtras(vid);
+                        wormPrintValues(vid, SID_WORM_SPEED);   // (its top speed)
                     }
-                    menuTFTPrintWormValues(&data[vid], sid);
+                    wormPrintValues(vid, sid);
                 }else{
                     if(menu_pos == 0){      // Source: the other rows' dimming changes
                         macroDim(vid);
@@ -2100,7 +2099,6 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                         }
                     }
                     menuTFTPrintMacroValues(&data[vid].macro, sid);
-                    if(taken) menuTFTPrintValueAt(0, vid ? "WORM: V1" : "WORM: V2");
                 }
                 if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
                 xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
@@ -5178,9 +5176,6 @@ void loadParams(cJSON* preset){
         macroFromJson(voiceParams, &data[i].macro);
         wormFromJson(voiceParams, i);
     }
-    // (one voice only: a damaged or hand-edited preset)
-    if(data[0].macro.source == VOICE_SOURCE_WORM && data[1].macro.source == VOICE_SOURCE_WORM)
-        data[1].macro.source = VOICE_SOURCE_SAMPLE;
 
     //delay
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");

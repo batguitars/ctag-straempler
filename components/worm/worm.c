@@ -407,7 +407,14 @@ static __attribute__((noinline)) void worm_take_now(const worm_extras_t *e)
     extras = *e;
 }
 
-float worm_max_speed(int m) { return m >= 0 && m < WORM_MODES ? modes[m].max_speed : 1.0f; }
+// Two voices: what fits at 4 times on the module with both the same (`wormbench`, 2026-12-23) but
+// for these, Speak & Spell's 12 and 13 and Klatt's 54 to 58: at twice
+float worm_max_speed(int m, bool two)
+{
+    if (m < 0 || m >= WORM_MODES) return 1.0f;
+    const bool heavy = m == 11 || m == 12 || (m >= 53 && m <= 57);
+    return two && heavy ? 2.0f : modes[m].max_speed;
+}
 
 const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].name : ""; }
 
