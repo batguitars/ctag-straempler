@@ -1934,7 +1934,8 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   of internal RAM, 42 to 55 KB are free (IRAM 3 KB); measure it in a test build (NimBLE), and whether
   WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
   controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
-- **The envelope can be switched off (the user, 2026-12-23): built, not on the module yet.** Voice > Envelope >
+- **The envelope can be switched off (the user, 2026-12-23): fb3a397, on the module since
+  22:38; the user has not said yet how it plays.** Voice > Envelope >
   Active, the page's first row (as Filter, Delay, Reverb); in the preset ("adsr_active", missing: on). Off: a
   trigger's end does not end the sound (`envelope_off_event`); Trigger On/off stops it with the next one, so does switching the
   envelope on again with no trigger there. The matrix's Attack to Release do nothing then. My choice, the user
@@ -1946,9 +1947,10 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     Repeated: passed once, failed once (63 and 64, at 81 and 79); c9cc90d passed its one run. Not from these changes: with X and Y
     in the same place Compost replays 10 ms of the last 0.7 s, and that can be a pause between words. The
     WORM's code alone (unchanged since c9cc90d), struck at varying times: 64 quiet 349 times of 3000; 63 1 of 300 with a
-    memory in use, 0 of 3000 with a new one. **To do: make that check strike Compost again when it is quiet.**
-- **LFOs (the user, 2026-12-23): on the module with two since 21:32 (c9cc90d; the user: "all works well"); four
-  since, not on the module yet.** Play > LFOs (`LFOS` in `lfo.h`), as
+    memory in use, 0 of 3000 with a new one. The check now strikes
+    Compost again when it is quiet (not run yet: it waits for the other session's CI).
+- **LFOs (the user, 2026-12-23): on the module with two since 21:32 (c9cc90d; the user: "all works well"), with
+  four since 22:38 (fb3a397).** Play > LFOs (`LFOS` in `lfo.h`), as
   sources of the CV Matrix after the 8 CVs (`MTX_SOURCES`); Shape, bipolar or unipolar, Hz or a
   divider of the tempo's beat, Phase, Restart by a trigger; in the preset ("lfos", and rows 9 on of
   "modMatrixParameters": older firmware ignores them, older presets get the defaults).
@@ -1963,6 +1965,10 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     the voice's trigger is held while source times amount is above 0.2 (`trigs_block`), beside its input. It takes the
     LFO without its glide. An LFO that triggers a voice is restarted by the trigger inputs only.
   - Checks: ctest 8/8 (`lfo` is new), CI phases 52 and 53 (new) and 10, 18, 22, 24, 35, 51 ok; the full CI is still to come.
+  - **Four on the module (fb3a397, 2026-12-23, 22:40), measured:** audio block, us of 725, average / most: two WORMs
+    held 321 / 483; all four LFOs striking them (7, 7.4 Hz and two slower ones, two on each Trigger) 338 / 511; modes 33+60
+    344 / 512, 60+33 338 / 494, 21+46 336 / 483. No late or over-budget block, no underrun. Internal heap 45.3 KB free,
+    40.3 at the least. Not measured: LFO strikes with WORM at 200 % and 400 %.
   - IRAM: 2513 bytes free in build-test (3101 before). Still to measure on the module: the audio
     task's time. Not done: two LFOs on one destination (each destination has one source, as before).
 
