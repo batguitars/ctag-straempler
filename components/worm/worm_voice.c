@@ -24,6 +24,7 @@ typedef struct {
     atomic_int state;               // the audio task: FREE -> REQUESTED, the render task: -> DONE
     worm_params_t p;
     bool trigger;
+    uint32_t strike;                // which trigger
     float out[BLOCK];
 } slot_t;
 
@@ -32,7 +33,8 @@ typedef struct {
     int head, tail;                 // the audio task's: the oldest slot out, the next to post
     worm_params_t params;
     bool triggered;                 // goes with the next request
-    bool old_sound;                 // what was rendered before the trigger: not to be heard
+    uint32_t strike;                // counts the triggers
+    bool old_sound;                 // what was rendered before the last trigger: not to be heard
     uint32_t renders, lates, late_run, late_run_max;
     volatile uint32_t sum_us, max_us;   // the render task's, as all below
     int next;                       // the slot to render
@@ -200,7 +202,17 @@ bool worm_started(void) { return task != NULL; }
 void worm_voice_both(bool two) { atomic_store_explicit(&both, two, memory_order_release); }
 void worm_voice_set(int vid, const worm_params_t *p) { voice[vid].params = *p; }
 
-void worm_voice_trigger(int vid) { voice[vid].triggered = voice[vid].old_sound = true; }
+void worm_voice_trigger(int vid)
+{
+    voice[vid].triggered = voice[vid].old_sound = true;
+    voice[vid].strike++;
+}
+
+// what follows a trigger starts anywhere in its waveform, after silence: a block's fade in
+static void fade_in(float *out, int frames)
+{
+    for (int i = 0; i < frames; i++) out[i] *= (float)i / frames;
+}
 
 bool worm_voice_render(int vid, float *out, int frames)
 {
@@ -213,6 +225,7 @@ bool worm_voice_render(int vid, float *out, int frames)
     }
     take_extras(vid, v->params.extras);
     worm_render(vid, &v->params, v->triggered, out, frames);
+    if (v->triggered) fade_in(out, frames);
     v->triggered = false;
     return true;
 #endif
@@ -226,8 +239,10 @@ bool worm_voice_render(int vid, float *out, int frames)
         slot_t *s = &v->slot[v->head];
         if (atomic_load_explicit(&s->state, memory_order_acquire) == DONE)
         {
-            if (s->trigger) v->old_sound = v->triggered;    // (a newer one still to come)
+            const bool new_sound = v->old_sound && s->trigger && s->strike == v->strike;   // (not an older trigger's)
+            if (new_sound) v->old_sound = false;
             if (!v->old_sound) memcpy(out, s->out, sizeof(s->out));
+            if (new_sound) fade_in(out, BLOCK);
             atomic_store_explicit(&s->state, FREE, memory_order_relaxed);
             v->head = (v->head + 1) % SLOTS;
             v->late_run = 0;
@@ -244,6 +259,7 @@ bool worm_voice_render(int vid, float *out, int frames)
         slot_t *s = &v->slot[v->tail];
         s->p = v->params;
         s->trigger = v->triggered;
+        s->strike = v->strike;
         v->triggered = false;
         v->renders++;
         atomic_store_explicit(&s->state, REQUESTED, memory_order_release);

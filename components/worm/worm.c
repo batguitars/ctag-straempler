@@ -471,6 +471,13 @@ void worm_take(int vid, const worm_extras_t *e)
     worm_take_now(e);
 }
 
+// (from silence: not from where the last phrase was cut off, a click)
+static void from_start(const worm_mode_t *m)
+{
+    m->newsay();
+    last[0] = last[1] = (int16_t)(offset * 32768.0f);
+}
+
 static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float *out, int frames)
 {
     const float in[3] = {p->x, p->y, p->z};
@@ -493,12 +500,12 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
         xy_at[0] = -1.0f;
         // (nothing heard yet: the frozen one would stay silent)
         if (mode == WORM_MODES - 1) compost_writes = heard_at < HEARD;
-        else m->newsay();
+        else from_start(m);
     }
     else if (trigger)
     {
         if (m->xy == 1) frozen = !frozen;
-        else m->newsay();
+        else from_start(m);
     }
     if (m->xy && !frozen && (xy_pending || ctl[0] != xy_at[0] || ctl[1] != xy_at[1]))
     {
