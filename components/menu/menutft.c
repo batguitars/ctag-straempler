@@ -384,20 +384,8 @@ void menuTFTPrintVoiceMenu(){
 }
 
 void menuTFTPrintADSRMenu(){
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    
-    _bg = TFT_BLACK;
-    menu_clear(_bg);
-    int i, x = 4;
-    _cur_row = 0;
-    _fg = TFT_LIGHTGREY;
-    for(i=0; i<n_adsr_menus; i++){
-        TFT_print((char *)adsr_menus[i], x, 3 + (TFT_getfontheight() + 3) *_cur_row);
-        _cur_row++;
-    }
-    _cur_row += 3;
+    menuTFTPrintMenu(adsr_menus, &n_adsr_menus);
     TFT_drawRect(16, TFT_getfontheight() * 7, _width - 32, (TFT_getfontheight() * 8) + 8 , TFT_WHITE);
-
 }
 
 void menuTFTPrintPlaymodeMenu(){
@@ -1010,53 +998,15 @@ void menuTFTPrintVoiceSound(int vid, int source){
 }
 
 void menuTFTPrintADSRValues(adsr_data_t* data, int r){
-    int y = 0;
-    char tmp[24];   // longest: "20000.00 Hz", "V0 Loop Start"
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    
-    _bg = TFT_BLACK;
-    _fg = TFT_LIGHTGREY;
-    switch (r)
-    {
-        case SID_ATTACK:
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->attack);
-            menuTFTFlushValue(data->attack, 0, adsr_conditions, &adsr_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
-            break;
-        case SID_DECAY:
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->decay);
-            menuTFTFlushValue(data->decay, 1, adsr_conditions, &adsr_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
-            break;
-        case SID_SUSTAIN:
-            snprintf(tmp, sizeof(tmp), "%d %%", data->sustain);
-            menuTFTFlushValue(data->sustain, 2, default_conditions, &default_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
-            break;
-        case SID_RELEASE:
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->release);      
-            menuTFTFlushValue(data->release, 3, adsr_conditions, &adsr_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
-            break;
-        case PRINT_ALL:
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->attack);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
-
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->decay);          
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
-
-            snprintf(tmp, sizeof(tmp), "%d %%", data->sustain);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);
-            y++;
-
-            snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", data->release);               
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * y);            
-        default:
-            break;
-    }    
-    
+    static const int sids[] = {SID_ENV_ACTIVE, SID_ATTACK, SID_DECAY, SID_SUSTAIN, SID_RELEASE};
+    char tmp[24];
+    for(int row = 0; row < 5; row++){
+        if(r != PRINT_ALL && r != sids[row]) continue;
+        if(row == 0) snprintf(tmp, sizeof(tmp), "%s", toggle_items[!data->off]);
+        else if(row == 3) snprintf(tmp, sizeof(tmp), "%d %%", data->sustain);
+        else snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", row == 1 ? data->attack : row == 2 ? data->decay : data->release);
+        value_row(row, tmp);
+    }
 }
 
 // Voice > Macro Osc: one row (its SID_...) or PRINT_ALL

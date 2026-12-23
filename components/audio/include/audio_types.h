@@ -241,6 +241,7 @@ typedef struct{
     float volume, pan;
     int8_t pitch;
     float attack_time, decay_time, sustain_level, release_time;
+    bool env_off;
     uint32_t sample_start, loop_start, loop_end, mode;
 } ui_param_holder_t;
 
@@ -253,6 +254,7 @@ typedef struct
     uint32_t attack;
     uint32_t decay;
     uint8_t sustain;        //Q1.7 
+    uint8_t off;            // 1: no envelope: a trigger starts the sound, which goes on after it (handle_trigs)
     uint32_t release;
 } adsr_data_t;
 

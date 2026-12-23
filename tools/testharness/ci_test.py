@@ -1334,7 +1334,7 @@ def lfo_phase(sim):
     reading = lambda st: (st.get("lfos") or [{}, {}])[1].get("reading", -1)
     begun = [reading(state(f"wait:{w} gate:1=off wait:20 gate:1=on wait:20")) for w in (130, 310, 470)]
     apart = load(5)
-    apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])] for st in [apart] + [state("wait:300") for _ in range(3)]]
+    apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])[:2]] for st in [apart] + [state("wait:300") for _ in range(3)]]
     mine = load(6)
     r.finish()
     a, b = (st0.get("lfos") or [{}, {}])[:2]
@@ -1428,6 +1428,66 @@ def lfo_worm_phase(sim):
     r.finish()
     check([g[0] for g in got] == [[("WORM", a, o), ("WORM", b, o)] for a, b, o in pairs], f"both voices are WORMs, as the presets say ({[g[0] for g in got]})")
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
+
+
+def envelope_off_phase(sim):
+    """Voice > Envelope > Active: Off: a trigger starts the sound and does not end it (its own card)"""
+    print("== 55: Voice > Envelope off: plays on after the trigger, what stops it, an LFO shapes it; presets")
+    env = {"volume": "100", "adsr_attack": "3000", "adsr_decay": "100", "adsr_sustain": "20", "adsr_release": "5"}
+    loop = dict(env, play_state_mode="1", play_state_loop_end="800")
+    off, other = dict(loop, adsr_active="0"), {"volume": "100"}
+    bank = [("OLD", lfo_rows(), None), ("OFF", lfo_rows(), None), ("ONESHOT", lfo_rows(), None),
+            ("SHAPED", lfo_rows((-100, 1)), [{"shape": "4", "hz100": "200", "unipolar": "1"}])]
+    img = lfo_card(sim, 55, bank, [(dict(loop, adsr_attack="1", adsr_sustain="100"), other), (off, other),
+                                   (dict(env, adsr_active="0", play_state_mode="0"), other), (off, other)])
+    r = Run(sim, img, "55-envelope", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:300")
+    PAGE, BACK = "tab:play idle press idle {}", "long wait:200 long wait:200 long wait:200 tab:main wait:200"
+
+    def levels(cmd, ms):
+        """after cmd: voice 1's level in each 50 ms, 8000 at full volume"""
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+    full = lambda w: bool(w) and min(w) > 7800
+    silent = lambda w: bool(w) and max(w) < 80
+    r.do("wait:1500 idle")
+    was = state()
+    hold = levels("gate:1=60 wait:200", 300)                    # On: a short trigger's sound ends with it
+    load(1)
+    silent_first = levels("wait:200", 200)
+    now = state()
+    begins = levels("gate:1=60 wait:20", 200)                   # at full level at once, not in 3 s
+    on = levels("wait:1500", 500)
+    again = levels("gate:1=60 wait:100", 500)
+    r.do(f"{PAGE.format('fwd:7')} press fwd:1 press idle {BACK}")       # Trigger: On/off: the next one stops it
+    latch = [levels("gate:1=60 wait:200", 300) for _ in range(3)]
+    r.do(f"{PAGE.format('fwd:7')} press bwd:1 press idle {BACK}")
+    page = r.do(f"{PAGE.format('fwd:11')} press wait:300 shot:{OUT}/55-off.png press fwd:1 wait:300 shot:{OUT}/55-on.png")
+    ended = levels("wait:200", 300)                             # switched on with no trigger there: ends
+    r.do(f"fwd:1 press {BACK}")
+    after = levels("wait:200", 300)                             # off again: silent until a trigger
+    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
+    load(2)
+    shot = levels("gate:1=20", 3000)                            # 2 s of sound
+    load(3)
+    shaped = levels("gate:1=60 wait:100", 2000)
+    load(0)
+    back = levels("wait:300", 300)                              # a preset with the envelope: silent again
+    load(4)
+    mine = state()
+    r.finish()
+    of = lambda st: (st.get("voice_settings") or [{}])[0].get("envelope")
+    check(of(was) is True and of(now) is False and of(mine) is False, f"an older preset has the envelope, the others as saved ({of(was)}, {of(now)}, {of(mine)})")
+    check(silent(hold), f"with it a short trigger's sound ends ({hold})")
+    check(silent(silent_first) and full(begins) and full(on) and full(again), f"off: silent until a trigger, then at full level at once and on ({silent_first}, {begins}, {on[-3:]}, {again[-3:]})")
+    check([silent(w) for w in latch] == [True, False, True] and full(latch[1]), f"Trigger On/off: the next trigger stops it, one more starts it ({[w[:2] for w in latch]})")
+    check(bool(page) and silent(ended) and silent(after), f"switched on in the menu it ends, and off again it stays silent ({ended[:3]}, {after[:3]})")
+    n = sum(x > 7000 for x in shot)
+    check(36 <= n <= 41, f"a sample without a loop plays to its end after a trigger of 20 ms ({n} x 50 ms of 2 s)")
+    ups = sum(a < 4000 <= b for a, b in zip(shaped, shaped[1:]))
+    check(ups in (3, 4, 5) and min(shaped or [1]) < 80 and max(shaped or [0]) > 7800, f"an LFO on Volume shapes it on and on (up {ups} times in 2 s)")
+    check(silent(back), f"a preset with the envelope ends it ({back})")
 
 
 def broken_card_phase(sim):
@@ -4228,6 +4288,7 @@ def main():
     lfo_phase(sim)
     lfo_trigger_phase(sim)
     lfo_worm_phase(sim)
+    envelope_off_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

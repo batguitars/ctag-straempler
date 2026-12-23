@@ -46,7 +46,7 @@ const char* filter_menus[] = {"Filter", "Type", "Cutoff", "Resonance", "Slope", 
 const char* filter_type_items[] = {"Low-pass", "High-pass", "Band-pass", "Notch", "Morph"};   // VF_LP, ...
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 
-const char* adsr_menus[] = {"Attack", "Decay", "Sustain", "Release"};
+const char* adsr_menus[] = {"Active", "Attack", "Decay", "Sustain", "Release"};
 const int n_adsr_menus = sizeof(adsr_menus) / sizeof(adsr_menus[0]);
 
 const char* playmode_menus[] = {"Mode", "Start", "Loop Start", "Loop End", "Loop Position"};

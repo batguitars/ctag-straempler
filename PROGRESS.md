@@ -1934,10 +1934,21 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   of internal RAM, 42 to 55 KB are free (IRAM 3 KB); measure it in a test build (NimBLE), and whether
   WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
   controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
-- **To do (the user, 2026-12-23): an option to turn a voice's ADSR envelope off** (Voice > Envelope, in the
-  preset). Then an LFO can shape the volume instead. To decide with the user: whether the sound then plays
-  on after the trigger ends (a Macro Osc, WORM or loop as a drone), and what stops it.
-- **LFOs (the user, 2026-12-23): built, not on the module yet.** Play > LFOs: two (`LFOS` in `lfo.h`), as
+- **The envelope can be switched off (the user, 2026-12-23): built, not on the module yet.** Voice > Envelope >
+  Active, the page's first row (as Filter, Delay, Reverb); in the preset ("adsr_active", missing: on). Off: a
+  trigger's end does not end the sound (`envelope_off_event`); Trigger On/off stops it with the next one, so does switching the
+  envelope on again with no trigger there. The matrix's Attack to Release do nothing then. My choice, the user
+  left it open: "off" could also have meant full level only while the trigger is held; that is Attack 1 ms, Sustain 100 %.
+  - With it, for all: Sustain moved during a note glides (it went in steps) and a release begins at the level
+    the note has (it began at the one before the change). `adsr_block`.
+  - CI phase 55. **Full CI with four LFOs and this (2026-12-23, 22:27): 843 ok, 1 failed, 56 phases;** ctest 10/10;
+    IRAM: 2121 bytes free in build-test. The one: phase 44, "all 64 modes sound", Compost Frzn (64) at 233 of 300.
+    Repeated: passed once, failed once (63 and 64, at 81 and 79); c9cc90d passed its one run. Not from these changes: with X and Y
+    in the same place Compost replays 10 ms of the last 0.7 s, and that can be a pause between words. The
+    WORM's code alone (unchanged since c9cc90d), struck at varying times: 64 quiet 349 times of 3000; 63 1 of 300 with a
+    memory in use, 0 of 3000 with a new one. **To do: make that check strike Compost again when it is quiet.**
+- **LFOs (the user, 2026-12-23): on the module with two since 21:32 (c9cc90d; the user: "all works well"); four
+  since, not on the module yet.** Play > LFOs (`LFOS` in `lfo.h`), as
   sources of the CV Matrix after the 8 CVs (`MTX_SOURCES`); Shape, bipolar or unipolar, Hz or a
   divider of the tempo's beat, Phase, Restart by a trigger; in the preset ("lfos", and rows 9 on of
   "modMatrixParameters": older firmware ignores them, older presets get the defaults).

@@ -58,15 +58,18 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
             }
             ui_params->delay_send = params->delay_send*0.01f;
 
-            ui_params->attack_time = params->adsr.attack;
-            ui_params->decay_time = params->adsr.decay;
-            ui_params->sustain_level = params->adsr.sustain;
-            ui_params->release_time = params->adsr.release;
+            // no envelope: full level at once, and a short release for what stops the sound
+            const adsr_data_t *env = &params->adsr;
+            ui_params->env_off = env->off;
+            ui_params->attack_time = env->off ? 1 : env->attack;
+            ui_params->decay_time = env->off ? 1 : env->decay;
+            ui_params->sustain_level = env->off ? 100 : env->sustain;
+            ui_params->release_time = env->off ? 5 : env->release;
 
-            voice->adsr.attack_time = params->adsr.attack * 44.1f;
-            voice->adsr.decay_time = params->adsr.decay * 44.1f ;
-            voice->adsr.sustain_level = params->adsr.sustain * 0.01f;
-            voice->adsr.release_time = params->adsr.release * 44.1f;
+            voice->adsr.attack_time = ui_params->attack_time * 44.1f;
+            voice->adsr.decay_time = ui_params->decay_time * 44.1f;
+            voice->adsr.sustain_level = ui_params->sustain_level * 0.01f;
+            voice->adsr.release_time = ui_params->release_time * 44.1f;
             
             ui_params->dist_type = params->dist_type;
             ui_params->dist_step = params->dist_drive;

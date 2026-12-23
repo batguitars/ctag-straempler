@@ -131,6 +131,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "pitch", p->pitch);
         cJSON_AddNumberToObject(o, "pan", p->pan);
         cJSON_AddNumberToObject(o, "playback_speed", p->playback_speed);
+        cJSON_AddBoolToObject(o, "envelope", !p->adsr.off);
         cJSON_AddNumberToObject(o, "drive", p->dist_drive);
         cJSON_AddNumberToObject(o, "dist_type", p->dist_type);
         cJSON_AddNumberToObject(o, "dist_bits", p->dist_bits);

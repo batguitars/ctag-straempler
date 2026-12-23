@@ -2419,88 +2419,60 @@ static int filter_def_handler(int it_id, int event, void* event_data){
 }
 
 static int adsr_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_ATTACK, SID_DECAY, SID_SUSTAIN, SID_RELEASE};
-    const int items = sizeof(menu_items)/sizeof(int);
-    static int menu_pos = 0; 
+    const int sids[] = {SID_ENV_ACTIVE, SID_ATTACK, SID_DECAY, SID_SUSTAIN, SID_RELEASE};
+    static int menu_pos = 0;
     static int vid = 0; //pass current voice state to next handler
     static int selected = 0;
+    adsr_data_t *a = &data[vid].adsr;
+    bool draw = event == EV_ENTERED_MENU;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
-            menuTFTPrintADSRMenu();
-            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            menuTFTPrintADSRValues(&data[vid].adsr, PRINT_ALL);
-            menuTFTPrintVoiceTitle(vid);
-            menuTFTInitAdsrCurve(&data[vid].adsr);
-            menuTFTPrintADSRCurve(&data[vid].adsr);
+            a = &data[vid].adsr;
             break;
         case EV_FWD:
-           if(!selected){
-                menu_pos++;
-                if(menu_pos >= items) menu_pos = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            }else{
-                //Increment value
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    incADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
-                //Reprint values
-                menuTFTPrintADSRValues(&data[vid].adsr, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                menuTFTPrintADSRCurve(&data[vid].adsr);
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
-            }
-            break;
         case EV_BWD:
             if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = items - 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            }else{
-                //Decrement value
-                for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                    decADSRValue(&data[vid].adsr, envelopeIndex[vid], menu_items[menu_pos]);
-                //Reprint values
-                menuTFTPrintADSRValues(&data[vid].adsr,menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                menuTFTPrintADSRCurve(&data[vid].adsr);
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(v1_queue, (void*) &data[vid]);
-                }else{
-                    xQueueOverwrite(v0_queue, (void*) &data[vid]);
-                }
-
-            }
-            break;
-        case EV_SHORT_PRESS:
-            if(!selected)
-            {
-                selected = 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            }else{
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            }
-            break;
-        case EV_LONG_PRESS:
-            if(selected){       // one step back: release the value first
-                selected = 0;
+                menu_pos = (menu_pos + (event == EV_FWD ? 1 : n_adsr_menus - 1)) % n_adsr_menus;
                 menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
                 break;
             }
-            return M_VOICE;
+            if(menu_pos == 0){
+                a->off = !a->off;
+                draw = true;                // the other rows: dim or not
+            }else{
+                for(int k = encoderSteps(sids[menu_pos]); k > 0; k--){
+                    if(event == EV_FWD) incADSRValue(a, envelopeIndex[vid], sids[menu_pos]);
+                    else decADSRValue(a, envelopeIndex[vid], sids[menu_pos]);
+                }
+                menuTFTPrintADSRValues(a, sids[menu_pos]);
+                menuTFTPrintADSRCurve(a);
+            }
+            xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
+            break;
+        case EV_SHORT_PRESS:
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(!selected) return M_VOICE;
+            selected = 0;       // one step back: release the value first
+            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
             break;
         default:
             break;
     }
-    
+    if(draw){
+        menuTFTSetDimRows(adsr_menus, a->off ? ~1u : 0);
+        menuTFTPrintADSRMenu();
+        menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+        menuTFTPrintADSRValues(a, PRINT_ALL);
+        menuTFTPrintVoiceTitle(vid);
+        menuTFTInitAdsrCurve(a);
+        menuTFTPrintADSRCurve(a);
+    }
     return 0;
 }
 
@@ -4918,6 +4890,7 @@ void initParams(){
         data[i].adsr.decay = msLut[138];
         data[i].adsr.sustain = 100;         //Q1.7; 0 = 0; 128 = 1.0; INCR: 0.0078125
         data[i].adsr.release = msLut[192];
+        data[i].adsr.off = 0;
         envelopeIndex[i][0] = 1;
         envelopeIndex[i][1] = 138;
         envelopeIndex[i][2] = 192;
@@ -5143,6 +5116,7 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "adsr_sustain", val);
         val = cJSON_CreateString (itoa(data[i].adsr.release, buf, 10));
         cJSON_AddItemToObject(paramObject, "adsr_release", val);
+        cJSON_AddItemToObject(paramObject, "adsr_active", cJSON_CreateString(data[i].adsr.off ? "0" : "1"));
         cJSON *arr = cJSON_CreateArray();
         cJSON_AddItemToObject(paramObject, "envelope_indices", arr);
         val = cJSON_CreateString (itoa(envelopeIndex[i][0], buf, 10));
@@ -5354,6 +5328,7 @@ void loadParams(cJSON* preset){
         data[i].adsr.decay = macroJsonInt(voiceParams, "adsr_decay", msLut[255], msLut[138]);
         data[i].adsr.sustain = macroJsonInt(voiceParams, "adsr_sustain", 100, 100);
         data[i].adsr.release = macroJsonInt(voiceParams, "adsr_release", msLut[255], msLut[192]);
+        data[i].adsr.off = !macroJsonInt(voiceParams, "adsr_active", 1, 1);
     
         static const uint8_t env_def[3] = {112, 138, 192};     // as initParams
         const cJSON *env = cJSON_GetObjectItemCaseSensitive(voiceParams, "envelope_indices");

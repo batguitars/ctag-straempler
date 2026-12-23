@@ -110,6 +110,7 @@ typedef enum{
     SID_REVERB_SEND,        // a voice's or External In's (in effectData.reverb)
     SID_DELAY_NOTE,         // Effects > Delay > Note
     SID_TEMPO,              // Play > Tempo > BPM
+    SID_ENV_ACTIVE,         // Voice > Envelope
     SID_LFO_HZ,             // Play > LFOs > Speed
     SID_LFO_PHASE,
     SID_LFO_PERCENT,        // Width, Probability

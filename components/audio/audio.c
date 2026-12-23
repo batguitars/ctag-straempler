@@ -982,6 +982,11 @@ IRAM_ATTR static void modulate_adsr_parameter(int vid, uint16_t* ctrl_data)
 {
     const ui_param_holder_t *u = &ui_params[vid];
     adsr_t *a = &voice[vid].adsr;
+    if (u->env_off)
+    {
+        if (a->adsr_state == D) a->adsr_state = S;      // (switched off meanwhile: on from its level)
+        return;                                         // (its times: modulation.c, without the matrix)
+    }
     const int at = mtx_dst(vid, MTX_V0_ADSR_ATTACK), de = mtx_dst(vid, MTX_V0_ADSR_DECAY), re = mtx_dst(vid, MTX_V0_ADSR_RELEASE);
     a->attack_time = modulated_setting(at, u->attack_time, 10000, ctrl_data) * 44.1f;
     a->decay_time = modulated_setting(de, u->decay_time, 10000, ctrl_data) * 44.1f;
@@ -1901,6 +1906,22 @@ bool audioTrigger(int vid, uint32_t *presses)
     return trig_held[vid];
 }
 
+// Voice > Envelope off: a trigger's end does not end the sound (Trigger: On/off: the second trigger
+// does). Its event, or EV_NONE; switched on again with no trigger there, the sound ends
+static bool env_was_off[2], rec_held[2];
+static __attribute__((noinline)) audio_ev_t envelope_off_event(int vid, audio_ev_t event, bool held, audio_ev_t *latch)
+{
+    const bool off = ui_params[vid].env_off, was = env_was_off[vid];
+    env_was_off[vid] = off;
+    if (event == EV_TRG_DOWN) return event;
+    const int st = voice[vid].adsr.adsr_state;
+    if (!off) return was && !held && !trigModeLatch[vid] && (st == A || st == D || st == S) ? EV_TRG_UP : event;
+    // (Rec > Start: Play holds the trigger for as long as it records: that ends the sound)
+    if (event != EV_TRG_UP || trigModeLatch[vid] || rec_held[vid]) return event;
+    *latch = EV_TRG_DOWN;       // (Trigger set to On/off now: the next one stops it)
+    return EV_NONE;
+}
+
 static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const uint8_t *trigPin,
                                    uint16_t *ctrlData)
 {
@@ -1917,7 +1938,7 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             lfo_restart |= 4 << vid;
         }
         trig_held[vid] = held;
-        if (recorder_play_gate(vid)) trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
+        if (recorder_play_gate(vid)) rec_held[vid] = true, trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
         if (matrix_trig >> vid & 1) trigVal[vid] = 0;
         if (game_wanted) {      // the game's buttons: no events, and none from one still held at its end
             trigPreVal[vid] = trigVal[vid];
@@ -1944,6 +1965,10 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             }
             //ESP_LOGI("AUDIO", "Trigger happened vid %d event %d", vid, event);
         }
+
+        if (ui_params[vid].env_off || env_was_off[vid])
+            event = envelope_off_event(vid, event, trigVal[vid] == 0, &eventPreVal[vid]);
+        if (trigVal[vid] != 0) rec_held[vid] = false;
 
         // action
         if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)

@@ -99,6 +99,7 @@ Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Del
 - **Tempo** (Play > Tempo): **BPM** (20 to 300), or press **Tap** in time. With a CV on **Tempo Clock** in the CV Matrix (Destination > Tempo) the tempo follows the pulses at that input instead (0 to 5 V; a pulse begins above about 1 V; the amount plays no part); **Pulses a Beat** says how many a quarter note has (1, 2, 4 or 24). The page shows the tempo, the clock's input and whether it runs; when it stops, its last tempo stays. The BPM and the clock's input belong to the preset, the pulses to the module.
 - **Delay > Note** sets the delay's time in note values, from 1/32 to 1/2 with dotted notes and triplets; Off: **Time** in ms, as before. The delay holds 1.5 s: a note that would last longer is halved until it fits, and the page says which one plays (`1/2 (as 1/4)`).
 - **Trigger**: **Hold** plays while the trigger is high, **On/off** starts with one trigger and stops with the next.
+- **Envelope > Active: Off** takes the envelope away: a trigger starts the sound at full level, and it does not end with the trigger. A sample without a loop plays to its end; a loop, the Macro Osc (with its Low-pass Gate off) or the WORM plays on, for an LFO, a CV or Volume to shape. To stop it, set Trigger to On/off (the next trigger stops it) or turn the envelope on again.
 
 ## Presets
 Preset > Presets loads and saves everything on the Play pages and, since December 2026, **the two voices' sounds** (by name; the sounds themselves stay in their folders). A preset saved before that leaves the voices the sounds they have; save it again to add them. If a preset's sound is no longer on the card, the module says which one, and the voice keeps its sound. Renaming a sound on the module or the web page changes its name in the presets too.
@@ -144,7 +145,7 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Play Mode > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
 
 ## LFOs
-Play > LFOs has two LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** and **LFO 2** have rows below the CVs.
+Play > LFOs has four LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 4** have rows below the CVs (turn on past CV 8: the page scrolls).
 - **Shape**: Sine, Triangle, Saw up, Saw down, Square or Random (a new value each cycle).
 - **Width**: how much of the cycle Square is high, 1 to 99 %.
 - **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down).

@@ -135,8 +135,14 @@ IRAM_ATTR void adsr_block(adsr_t* adsr, float* g, int n)
     int i = 0;
     while (i < n) {
         if (adsr->adsr_state == S) {
-            const float s = adsr->sustain_level;
-            for (; i < n; i++) g[i] = s;
+            // Sustain moved during the note (the menu, the matrix, the envelope switched off): there
+            // through the block, at 128 samples from 0 to 1 at the fastest; a release begins where it is
+            const float was = adsr->last_val, most = (n - i) * (1.0f / 128.0f);
+            float by = adsr->sustain_level - was;
+            by = by > most ? most : by < -most ? -most : by;
+            const float step = by / (n - i);
+            for (int k = 1; i < n; i++, k++) g[i] = was + step * k;
+            adsr->last_val = was + by;
         } else if (adsr->adsr_state == OFF) {
             for (; i < n; i++) g[i] = 0.0f;
         } else {
