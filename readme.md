@@ -88,6 +88,11 @@ The bars beside the clock show the WiFi signal (all grey: not connected).
 
 Where the module asks for text (the WiFi name and password, the API key, preset and bank names, Rename, the Freesound search) it shows a keyboard: the characters in groups (**abc**, **ABC**, **123** and symbols, as far as the input allows them) and the buttons **Cancel**, **Delete** and **Save** under them. Turn to a character and press to type it; press a group's button to show its characters. The keyboard goes round: one click back from the first character is Save. Holding the button cancels, as Cancel does.
 
+## The Live page
+Hold the button on the main screen to open it; hold it again to go back. It has the preset at the top and, for each voice, **Volume**, **Cutoff**, **Delay** and **Reverb** (the sends) with a bar.
+- **Values**: turn to one, press, turn to change it, press again. A grey one has no effect now: its filter or effect is off.
+- **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
+
 ## The Voice page and the sends
 Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
 - The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).

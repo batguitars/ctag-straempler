@@ -55,7 +55,8 @@ typedef enum{
     M_WORM_TEXT,
     M_WORM_VALUES,
     M_SETTINGS_WIFI,
-    M_GAME                  // the easter egg (components/game)
+    M_GAME,                 // the easter egg (components/game)
+    M_LIVE                  // the main screen, held: presets and the voices' main values
 } menu_ids_t;
 
 typedef enum{
