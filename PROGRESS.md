@@ -35,7 +35,8 @@ section.
   `synth-engines` (2c4b9b4). GitHub: the simulator's tests passed (697 ok), the QEMU boot test
   failed: QEMU does not know `recip0.s` (distortion.c). The QEMU build divides now, nothing changes
   on the module. Both passed for 284026d (sim, qemu), and **`master` was fast-forwarded to it
-  on 2026-12-23, 00:30**; GitHub builds a draft release from it (not published).
+  on 2026-12-23, 00:30**; published as pre-release
+  `bleeding-edge-284026d` at 00:34 with notes (the user: "publish it").
   Before a push: also run `qemu_boot_test.py` here (a minute; the full CI does not include it).
 
 ## On the module
