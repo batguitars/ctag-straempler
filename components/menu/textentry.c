@@ -170,6 +170,18 @@ static void draw_text(void){
         used += cw;
         start--;
     }
+    // (with the ".." before it, and broken from its start, the end may need a third line: less of it)
+    for(bool fits = start == 0; !fits && start < len; ){
+        int at = 3 + TFT_getStringWidth("..") + 1, n = 1;
+        for(int i = start; i < len; i++){
+            char c[2] = {text[i], 0};
+            const int cw = TFT_getStringWidth(c);
+            if(at + cw > room + 3){ at = 3; n++; }
+            at += cw;
+        }
+        fits = n <= 2;
+        if(!fits) start++;
+    }
     int x = 3, y = text_y;
     if(start > 0){
         _fg = TFT_DARKGREY;

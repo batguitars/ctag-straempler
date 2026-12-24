@@ -14,6 +14,7 @@
 #include "macro_osc.h"
 #include "worm.h"
 #include "menutft.h"
+#include "textfit.h"
 #include "freesound.h"
 #include "rest-api.h"
 #include "menu_items.h"
@@ -72,20 +73,20 @@ static vec2d_t prevAdsrPoints[4];
 //-------------------------------------------------------------------------------------------------------
 // rows with no effect now, drawn dim (still selectable): for one item list only, so no other
 // page picks the mask up
-static const char **dim_items;
+static const char *const *dim_items;
 static uint32_t dim_rows;
 static const color_t dim_colour = {80, 80, 80};
 
-void menuTFTSetDimRows(const char **items, uint32_t rows){
+void menuTFTSetDimRows(const char *const *items, uint32_t rows){
     dim_items = items;
     dim_rows = rows;
 }
 
-static int dimmed(const char **items, int row){
+static int dimmed(const char *const *items, int row){
     return items == dim_items && row >= 0 && row < 32 && (dim_rows >> row & 1);
 }
 
-void menuTFTPrintMenu(const char** items, const int* n_items){
+void menuTFTPrintMenu(const char *const *items, const int* n_items){
     int y = 0, x = 4;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
@@ -102,7 +103,7 @@ void menuTFTPrintMenu(const char** items, const int* n_items){
     _fg = TFT_LIGHTGREY;
 }
 
-void menuTFTPrintMenuH(const char** items, const int* n_items){
+void menuTFTPrintMenuH(const char *const *items, const int* n_items){
     int x = 4, w = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     menu_clear(TFT_BLACK);
@@ -116,7 +117,7 @@ void menuTFTPrintMenuH(const char** items, const int* n_items){
     }
 }
 
-void menuTFTPrintMenuHSpaced(const char** items, const int* n_items){
+void menuTFTPrintMenuHSpaced(const char *const *items, const int* n_items){
     int x1 = 0, x2 = 4, w = 0, y = 4;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     menu_clear(TFT_BLACK);
@@ -627,7 +628,7 @@ void menuTFTPrintBankList(list_t* list, print_ids_t action){
 
 //Selecting menu item functions
 //-------------------------------------------------------------------------------------------------------
-void menuTFTSelectMenuItem(int* activeSlot, int selected, const char** items, const int* n_items){
+void menuTFTSelectMenuItem(int* activeSlot, int selected, const char *const *items, const int* n_items){
     int h = 0, y = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _fg = TFT_WHITE;
@@ -648,7 +649,7 @@ void menuTFTSelectMenuItem(int* activeSlot, int selected, const char** items, co
     }
 }
 
-void menuTFTSelectMenuItemH(int* activeSlot, int selected, const char** items, const int* n_items){
+void menuTFTSelectMenuItemH(int* activeSlot, int selected, const char *const *items, const int* n_items){
     int x = 0, w = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _fg = TFT_WHITE;
@@ -669,7 +670,7 @@ void menuTFTSelectMenuItemH(int* activeSlot, int selected, const char** items, c
     }
 }
 
-void menuTFTSelectMenuItemHSpaced(int* activeSlot, int selected, const char** items, const int* n_items){
+void menuTFTSelectMenuItemHSpaced(int* activeSlot, int selected, const char *const *items, const int* n_items){
     int x1 = 0, x2 = 0, w = 0, x_incr = _width / *n_items, x_offset = 0;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _fg = TFT_WHITE;
@@ -913,15 +914,6 @@ void menuTFTScrollTick(void){
             s->next = now + (TFT_getStringWidth(s->text + s->k) <= s->w ? SCROLL_HOLD_US : SCROLL_STEP_US);
         }
         scroll_draw(s);
-    }
-}
-
-// text cut to w pixels, ".." at a cut end
-static void fit_text(char *s, int w){
-    if(TFT_getStringWidth(s) <= w) return;
-    for(int n = strlen(s) - 1; n > 0; n--){
-        strcpy(s + n, "..");            // (needs two bytes more than the text)
-        if(TFT_getStringWidth(s) <= w) return;
     }
 }
 
@@ -1597,12 +1589,12 @@ void menuTFTPrintTime(void){
     TFT_restoreClipWin();
 }
 
-void menuTFTPrintTimezone(const char** items, const int* n_items, const char *label){
+void menuTFTPrintTimezone(const char *const *items, const int* n_items, const char *label){
     menuTFTPrintSettingValue(items, n_items, "Timezone", label);
 }
 
 // prints the value of the settings row called row (e.g. "Timezone") in the value column
-void menuTFTPrintSettingValue(const char** items, const int* n_items, const char *row, const char *label){
+void menuTFTPrintSettingValue(const char *const *items, const int* n_items, const char *row, const char *label){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height); 
     _bg = TFT_BLACK;
     _fg = TFT_WHITE;
@@ -1923,7 +1915,7 @@ void menuTFTPrintCurrentPresetSettings(char* title, char* data){
     TFT_drawFastHLine(0, 3* TFT_getfontheight() + 24, _width, TFT_WHITE);
 }
 
-void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char** items, const int* n_items, int state){
+void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char *const *items, const int* n_items, int state){
     int x = 0, w = 0, y = 4;
     color_t clr;
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
@@ -2363,12 +2355,10 @@ static int waveY(int v){
 }
 
 // The waveform area is sent as pixel strips (a column at a time would take two SPI
-// transfers per column: 230 ms for a screen on the module). From internal RAM: the
-// library sends larger buffers by DMA, which cannot read PSRAM.
+// transfers per column: 230 ms for a screen on the module). From PSRAM: the library
+// converts to 16 bit pixels in DMA buffers of its own.
 static void waveSend(int col0, int ncols, const int16_t *mins, const int16_t *maxs, int cursor){
-    static color_t *strip;
-    if(strip == NULL) strip = heap_caps_malloc(WAVE_COLS * WAVE_STRIP_ROWS * sizeof(color_t), MALLOC_CAP_DMA);
-    if(strip == NULL) return;
+    EXT_RAM_BSS_ATTR static color_t strip[WAVE_COLS * WAVE_STRIP_ROWS];
     int y0[WAVE_COLS], y1[WAVE_COLS];
     for(int c = 0; c < ncols; c++){
         int i = col0 + c;
@@ -2424,7 +2414,7 @@ void menuTFTPrintWave(const char *name, const int16_t *mins, const int16_t *maxs
 }
 
 // one row's label again (its dimming may have changed): the label's part of the row
-void menuTFTPrintRowLabel(const char **items, int row){
+void menuTFTPrintRowLabel(const char *const *items, int row){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     const int y = 3 + (TFT_getfontheight() + 3) * row;
     TFT_fillRect(4, y, _width / 2 - 6, TFT_getfontheight(), TFT_BLACK);
