@@ -38,6 +38,9 @@ void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 uint32_t audioFifoDry(int vid);
 // pieces of 1 KB a sample voice read from PSRAM in the audio task: not in internal RAM in time (read_stage.h)
 uint32_t audioUnstaged(int vid);
+// a voice plays a sound from the card (from its trigger until the sound or its envelope ends): the web server
+// keeps off it
+bool audioSamplePlaying(void);
 // the voice's engine ("Sampler", "Macro Osc", "WORM") and the Macro Osc's note (MIDI, 60 = C4)
 const char *audioEngineName(int vid);
 // the play screen's live waveform of a Macro Osc voice: its last n (at most AUDIO_SCOPE_LEN)

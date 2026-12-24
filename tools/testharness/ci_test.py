@@ -1597,6 +1597,72 @@ def broken_card_phase(sim):
     check(code_held == 500 and open(find(d, "USR/HELD.RAW"), "rb").read() == old, f"a sound in a slot is refused, and kept ({code_held})")
     check(find(d, "USR/KICK.UPL") is None and find(d, "USR/HELD.UPL") is None, "no parts are left")
 
+    # a sample that plays goes before uploads and WAV downloads
+    img = card("40-playing", {"USR/KICK.RAW": tone_raw(440, 60)}, voice1="KICK")
+    r = Run(sim, img, "40-playing")
+    r.do("wait:2000 idle")
+    playing = lambda: (web_json("GET", "/api/info")[1] or {}).get("playing")
+
+
+    def stopped():
+        """the gate off, and the release over"""
+        r.do("gate:1=off wait:200")
+        for _ in range(60):
+            if playing() is False:
+                return True
+            r.do("wait:200")
+        return False
+    quiet = playing()
+    r.do("gate:1=on wait:300")
+    loud = playing()
+    wav_no, why = web("GET", "/api/sounds/wav?name=KICK")
+    up_no = web("PUT", "/drop_sample", new, {"Name": "LATE"})[0]
+    listed = web_json("GET", "/api/sounds")[0]
+    ended = stopped()
+    up_yes = web("PUT", "/drop_sample", new, {"Name": "LATER"})[0]
+    wav_yes, w = web("GET", "/api/sounds/wav?name=LATER")
+
+    def interrupted(name, hold_ms):
+        """an upload under way when the gate goes high for hold_ms: (its status, the seconds it took)"""
+        with socket.create_connection(("127.0.0.1", HTTP_PORT), timeout=40) as c:
+            c.sendall(f"PUT /drop_sample HTTP/1.1\r\nHost: x\r\nName: {name}\r\nContent-Length: {len(new)}\r\n\r\n".encode() + new[:8192])
+            time.sleep(0.5)
+            r.do("gate:1=on wait:300")
+            t = time.time()
+            try:
+                c.sendall(new[8192:])
+                if hold_ms:
+                    r.do(f"wait:{hold_ms} gate:1=off")
+                got = c.recv(200).split()
+            except OSError:
+                got = []
+            return int(got[1]) if len(got) > 1 else 0, time.time() - t
+    waited, _ = interrupted("WAITED", 1500)
+    stopped()
+    given_up, secs = interrupted("GIVENUP", 0)
+    again = web_json("GET", "/api/info")[0]
+    r.do("gate:1=off state")
+    r.finish()
+    d = export(sim, img, "card-40-playing")
+    # a sound of 1 s whose gate stays high: after its end it needs the card no more
+    img = card("40-played", {"USR/SHORT.RAW": tone_raw(440, 1)}, voice1="SHORT")
+    r = Run(sim, img, "40-played")
+    r.do("wait:2000 idle gate:1=on wait:300")
+    during = playing()
+    r.do("wait:2500")
+    beyond, held = playing(), r.do("state").states[-1]["voices"][0]["reader"]["adsr"]
+    r.do("gate:1=off")
+    r.finish()
+    check(during is True and beyond is False and held != 0, f"a held one-shot past its end no longer counts as playing ({during}, {beyond}, envelope {held})")
+    same = lambda n: find(d, f"USR/{n}.RAW") is not None and open(find(d, f"USR/{n}.RAW"), "rb").read() == new
+    check(quiet is False and loud is True, f"the page is told whether a sample plays ({quiet}, {loud})")
+    check(wav_no == 409 and up_no == 409 and b"playing" in (why if isinstance(why, bytes) else str(why).encode()) and listed == 200,
+          f"while one plays: no WAV ({wav_no}), no upload ({up_no}), the list of sounds as ever ({listed})")
+    check(up_yes == 200 and wav_yes == 200 and same("LATER"), f"after it both again ({up_yes}, {wav_yes}, stopped {ended})")
+    check(waited == 200 and same("WAITED"), f"an upload under way waits for the sample, and is whole ({waited})")
+    check(given_up in (409, 0) and 15 < secs < 30 and again == 200, f"for 20 s at the most ({given_up}, {secs:.0f} s)")
+    check(all(find(d, f"USR/{n}") is None for n in ("GIVENUP.RAW", "GIVENUP.UPL", "LATE.RAW", "LATE.UPL")), "and leaves no part")
+
     # banks: as long as the menus allow, and damaged
     wild = {"volume": 7e8, "pitch": "99", "pan": "-99999", "envelope_indices": ["999", None], "adsr_attack": None,
             "play_state_mode": "77", "play_state_loop_end": "65535", "playback_speed": "x"}

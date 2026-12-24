@@ -22,14 +22,30 @@
 #include "wifi.h"
 #include "sysinfo.h"
 #include "worm.h"
+#include "audio.h"
 #include "strampler_version.h"
 
 static const char *TAG="REST-API";
 
-// at each 4 KB moved: a WORM that sounds is rendered on this core, below WiFi. It gets 10 to 20 ms
+// at each 4 KB moved: a WORM that sounds is rendered on this core, below WiFi, and a sample needs the card.
+// They get 10 to 20 ms
 static void sound_first(void){
-    if(worm_net_busy()) vTaskDelay(2);
+    if(worm_net_busy() || audioSamplePlaying()) vTaskDelay(2);
 }
+
+// Uploads and WAV downloads need the card as much as the samples do: refused while one plays. One under way
+// waits until it has stopped, PLAY_WAIT_MS in all (the server does nothing else meanwhile), then it is given up
+#define PLAYING_MSG "The module is playing. Try again when it has stopped"
+#define PLAY_WAIT_MS 20000
+static bool wait_for_quiet(int *left_ms){
+    while(audioSamplePlaying()){
+        if(*left_ms <= 0) return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+        *left_ms -= 100;
+    }
+    return true;
+}
+static esp_err_t send_error_json(httpd_req_t *req, const char *status, const char *msg);
 
 // The page and long lists, status, type and headers set: in pieces of two packets, for the same reason. In one go
 // the page's 41 KB kept WiFi busy for longer than two WORMs are rendered ahead (8.7 ms)
@@ -156,6 +172,10 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Empty upload");
         return ESP_FAIL;
     }
+    if(audioSamplePlaying()){
+        send_error_json(req, "409 Conflict", PLAYING_MSG);
+        return ESP_FAIL;        // (closes the connection: the data is not read)
+    }
 
     hdr = getHeaderString(req, "Name");
     if(hdr == NULL || sanitizeFileName(hdr, base_name, sizeof(base_name)) == 0){
@@ -207,9 +227,20 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     }
 
     remaining = content_len;
+    int wait_ms = PLAY_WAIT_MS;
     while (remaining > 0) {
         /* Read the data for the request */
         sound_first();
+        if(!wait_for_quiet(&wait_ms)){
+            ESP_LOGW(TAG, "Upload given up: the module plays");
+            f_close(raw_file);
+            f_unlink(part_name);
+            free(buf);
+            heap_caps_free(raw_file);
+            cJSON_Delete(root);
+            send_error_json(req, "409 Conflict", PLAYING_MSG);
+            return ESP_FAIL;
+        }
         if ((ret = httpd_req_recv(req, buf, MIN(remaining, 4096))) <= 0) {
             if (ret == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 10) {
                 ESP_LOGW(TAG, "Socket Timeout, retrying");
@@ -422,6 +453,7 @@ static esp_err_t info_handler(httpd_req_t *req){
         cJSON_AddNumberToObject(o, "card_free", free_cl * cl);
         cJSON_AddNumberToObject(o, "card_size", (fs->n_fatent - 2) * cl);
     }else if(card_count == CARD_COUNTING) cJSON_AddBoolToObject(o, "card_counting", true);
+    cJSON_AddBoolToObject(o, "playing", audioSamplePlaying());      // (no uploads or WAV downloads now)
     char ip[16], ssid[33];
     int rssi;
     if(wifiGetIP(ip, sizeof(ip))) cJSON_AddStringToObject(o, "ip", ip);
@@ -724,6 +756,7 @@ static esp_err_t sound_wav_handler(httpd_req_t *req){
     if(httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
        httpd_query_key_value(q, "name", name, sizeof(name)) != ESP_OK || !usr_name_ok(name))
         return send_error_json(req, "400 Bad Request", "needs ?name= of a sound");
+    if(audioSamplePlaying()) return send_error_json(req, "409 Conflict", PLAYING_MSG);
     snprintf(path, sizeof(path), USR_DIR "/%s.RAW", name);
     FILE *f = fopen(path, "rb");
     if(f == NULL) return send_error_json(req, "404 Not Found", "no such sound");
@@ -775,7 +808,12 @@ static esp_err_t sound_wav_handler(httpd_req_t *req){
     httpd_resp_set_hdr(req, "Content-Disposition", disp);
     esp_err_t err = httpd_resp_send_chunk(req, (const char *)h, p - h);
     long left = size;
+    int wait_ms = PLAY_WAIT_MS;
     while(err == ESP_OK && left > 0){
+        if(!wait_for_quiet(&wait_ms)){
+            err = ESP_ERR_TIMEOUT;      // (the browser sees a download that broke off)
+            break;
+        }
         size_t n = fread(buf, 1, left < 4096 ? left : 4096, f);
         if(n == 0) break;
         left -= n;
