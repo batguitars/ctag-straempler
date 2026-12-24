@@ -42,8 +42,21 @@ section.
   refuses them (409, "The module is playing. Try again when it has stopped"); one under way waits, 20 s in all, then it is given up without a
   half file. The server does nothing else while it waits. The page's pieces give way to samples as they do to a WORM. `/api/info` says
   `playing`. Not limited: Freesound downloads. ctest 17 of 17, phase 40 with new tests ok, firmware builds; the full CI was stopped after
-  158 ok, 0 failed, to run once on the code combined with `source-playmode`. The page's messages were not tried in a browser. To be measured:
-  4 tracks, samples at +2 octaves and the page without a pause.
+  158 ok, 0 failed, to run once on the code combined with `source-playmode`. The page's messages were not tried in a browser.
+  - Full CI on the combined code (56c4062, by the other session): 867 ok, 0 failed. **Measured on the module, 56c4062, 2 samples at +2 octaves,
+    40 s a run: all five runs clean, also 4 tracks + take with the page without a pause, the one that failed with 3d077dc. Step 0 of the tape
+    passes in every case measured.**
+
+    | Tape | Slowest block | Least read-ahead | The voices' card reads |
+    |---|---|---|---|
+    | none | 519 us | | 6738 |
+    | 2 + take | 573 | 2759 ms | 7025 |
+    | 4 + take | 576 | 2725 | 7000 |
+    | none, web page | 547 | | 6718 |
+    | 4 + take, web page | 634 | **2692** (0 before) | 6922 |
+
+    No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
+    (REC_0001_T); the number of card reads is the same.
 - **The tape, step 1: its storage (`components/audio/tape.c`, branch `tape`; the user: "yes, merge it and start step 1"). No sound, no page, not
   used by the firmware yet.** `/TAPE/<name>/`: `POOL.RAW` (up to 30 minutes, laid out in one piece, at least 5) and `TAPE.JSN` (clips, loop, BPM,
   mixer). Takes, 8 undo steps, redo; a take goes to the pool's end, never over what can still be heard.
