@@ -84,7 +84,8 @@ section.
     | | none / 4, web page | - | 596 / 625 | 0 | 3113 / 1104 late; 0 / 3 underruns |
 
     `slowblock`: the time is in `v0_block`/`v1_block` (53 us on average, 11 before; up to 1086): `buffer_mutex`, which the reader now took
-    for every read. Being changed: the counts of buffers begun and read are atomic, the lock is left for the first buffer.
+    for every read. Changed after that: the counts of buffers begun and read are atomic, the lock is left for the first
+    buffer. ctest 15 of 15, full CI 852 ok, 0 failed; to be measured again.
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
