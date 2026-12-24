@@ -211,10 +211,10 @@ static decode_result_t decode(FIL *mp3File, FIL* rawOut, uint32_t sz){
 }
 
 // the menu waits for this (also when decoding failed, or it would wait forever)
-// wait: from the decoder task; not from the menu's own task (it empties this queue)
-static void decoding_done(TickType_t wait){
+// (From the decoder task only: the menu's own task empties this queue, and could wait for ever.)
+static void decoding_done(void){
     ui_ev_ts_t ev = { .event = EV_DECODING_DONE, .event_data = (void*)1 };     // (1: not an upload's)
-    xQueueSend(ui_ev_queue, &ev, wait);
+    xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
 }
 
 // the RAW file of a pool sound is at OUT_RATE: recorded in its JSN as "raw_rate", so that a
@@ -331,19 +331,18 @@ done:
     if(created && result == DECODE_FAILED) f_unlink(params->fout);
     heap_caps_free(fin);
     heap_caps_free(fout);
-    decoding_done(portMAX_DELAY);
+    decoding_done();
     free(pvParams);
     vTaskDelete(NULL);
 }
 
 
-void decodeMP3File(const char *id){
+bool decodeMP3File(const char *id){
     ESP_LOGI("MP3","Decode MP3");
     task_param_t *taskParams = (task_param_t*)calloc(1, sizeof(task_param_t));
     if(taskParams == NULL){
         ESP_LOGE("MP3", "Out of memory for the decoder");
-        decoding_done(0);       // the menu waits for it
-        return;
+        return false;
     }
     char s[64]; cJSON *fPars;
     snprintf(taskParams->id, sizeof(taskParams->id), "%s", id);
@@ -364,8 +363,9 @@ void decodeMP3File(const char *id){
     if(xTaskCreatePinnedToCore(decoder_task, "decoder_task", DECODER_STACK, (void*)taskParams, 10, NULL, 0) != pdPASS){
         ESP_LOGE("MP3", "Out of memory for the decoder task");
         free(taskParams);
-        decoding_done(0);
+        return false;
     }
+    return true;
 }
 
 

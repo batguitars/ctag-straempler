@@ -139,6 +139,79 @@ static void test_reader(char *path)
     remove(path);
 }
 
+// 1: old, 2: new, 0: anything else
+static int sound_is(const char *path)
+{
+    char b[16] = "";
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return 0;
+    b[fread(b, 1, sizeof(b) - 1, f)] = 0;
+    fclose(f);
+    return strcmp(b, "old") == 0 ? 1 : strcmp(b, "new") == 0 ? 2 : 0;
+}
+
+// a sound replaced (an upload, a Freesound download) with the power cut at every step
+static void test_replace(const char *base, const char *sub, const char *ext)
+{
+    char dir[64], file[80], part[80], done[80], msg[160];
+    struct stat st;
+    snprintf(dir, sizeof(dir), "%s%s", base, sub);
+    mkdir(dir, 0777);
+    snprintf(file, sizeof(file), "%s/123%s", dir, ext);
+    snprintf(part, sizeof(part), "%s/123.UPL", dir);
+    snprintf(done, sizeof(done), "%s/123.UPN", dir);
+    volatile int cuts = 0, kept = 0, renewed = 0, bad = 0;
+    for (volatile int at = 0; at < 20; at++) {
+        remove(file);
+        put(file, "old");
+        put(part, "new");
+        power = at;
+        if (setjmp(cut) == 0) {
+            const int ok = putFileInPlace(part, file);
+            power = -1;
+            check(ok && sound_is(file) == 2, "no cut: replaced");
+            break;
+        }
+        cuts++;
+        recoverDir(dir);
+        const int w = sound_is(file);
+        if (w == 1) kept++;
+        else if (w == 2) renewed++;
+        if (w == 0 || stat(part, &st) == 0 || stat(done, &st) == 0) bad++;
+    }
+    snprintf(msg, sizeof(msg), "%s: power cut at each of %d steps: old kept %d, new %d, lost %d", sub, cuts, kept, renewed, bad);
+    check(cuts >= 3 && kept && renewed && bad == 0, msg);
+    remove(file);
+    put(file, "old");
+    put(part, "new");
+    readers = 1;                        // a voice has it open: not even the part can be renamed here
+    int ok = putFileInPlace(part, file);
+    readers = 0;
+    check(!ok && sound_is(file) == 1, "one that is open: refused, the old one kept");
+    remove(part);
+    remove(file);
+    put(part, "new");
+    check(putFileInPlace(part, file) && sound_is(file) == 2 && stat(part, &st) != 0, "one that was not there yet");
+    remove(file);
+    rmdir(dir);
+}
+
+static void test_tags(void)
+{
+    static const char *const in[] = {"{\"tags\":[\"a\",\"bc\"]}", "{\"tags\":[\"a\",7,null,{},\"bc\"]}", "{\"tags\":[7]}",
+                                     "{\"tags\":[]}", "{}", "{\"tags\":\"a\"}", "{\"tags\":[\"\",\"b\"]}"};
+    static const char *const out[] = {"a, bc", "a, bc", "### no tags ###", "### no tags ###", "### no tags ###", "### no tags ###", "b"};
+    int bad = 0;
+    for (int i = 0; i < 7; i++) {
+        cJSON *j = cJSON_Parse(in[i]);
+        parseJSONAudioTags(j);
+        const cJSON *t = cJSON_GetObjectItem(j, "tags_s");
+        if (!cJSON_IsString(t) || strcmp(t->valuestring, out[i]) != 0) { bad++; printf("  %s: %s\n", in[i], t ? t->valuestring : "-"); }
+        cJSON_Delete(j);
+    }
+    check(bad == 0, "tags, also ones that are not text");
+}
+
 int main(void)
 {
     char dir[] = "save-test-XXXXXX", path[64], left[80], msg[160];
@@ -184,6 +257,9 @@ int main(void)
     recoverDir(dir);
     check(stat(path, &st) != 0 && stat(left, &st) != 0, "a cut in a first save: no half file");
     test_reader(path);
+    test_replace(dir, "/usr", ".RAW");
+    test_replace(dir, "/pool", ".mp3");
+    test_tags();
     rmdir(dir);
     printf("%d failed\n", failed);
     return failed != 0;

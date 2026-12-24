@@ -25,6 +25,8 @@ cJSON* readJSONFileAsCJSON(const char *fileName);
 // not in the old one's place yet
 #define UPLOAD_PART_EXT ".UPL"
 #define UPLOAD_DONE_EXT ".UPN"
+void poolTitle(const char *id, char *out, size_t len);      // a Freesound sound's title ("": none), kept in memory
+bool putFileInPlace(const char *part, const char *file);     // <name>.UPL, complete, becomes file (VFS paths)
 
 /**
  * @brief Replaces a file as a whole: after a failure or a power cut it is the old one or the

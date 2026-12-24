@@ -190,29 +190,16 @@ cJSON* readJSONFileAsCJSON(const char *fileName){
 
 void parseJSONAudioTags(cJSON* data){
     // adding string with tags
-    cJSON *tags = cJSON_GetObjectItem(data, "tags");
-    int n = cJSON_GetArraySize(tags), i, len=0;
-    if(n == 0){
+    const cJSON *tags = cJSON_GetObjectItem(data, "tags"), *t;
+    size_t len = 1, at = 0;
+    cJSON_ArrayForEach(t, tags) if(cJSON_IsString(t)) len += strlen(t->valuestring) + 2;
+    char *buf = len > 1 ? calloc(1, len) : NULL;
+    if(buf == NULL){
         cJSON_AddStringToObject(data, "tags_s", "### no tags ###");
         return;
     }
-
-    char *wrPtr;
-    char *buf;
-    for(i=0;i<n;i++){
-        len += strlen(cJSON_GetArrayItem(tags, i)->valuestring) + 2;
-    }
-    buf = calloc(1, len);
-    wrPtr = buf;
-    for(i=0;i<n;i++){
-        len = strlen(cJSON_GetArrayItem(tags, i)->valuestring);
-        memcpy(wrPtr, cJSON_GetArrayItem(tags, i)->valuestring, len);
-        wrPtr += len;
-        *wrPtr++ = ',';
-        *wrPtr++ = ' ';
-    }
-    wrPtr -= 2;
-    *wrPtr = '\0';
+    cJSON_ArrayForEach(t, tags)
+        if(cJSON_IsString(t)) at += snprintf(buf + at, len - at, "%s%s", at ? ", " : "", t->valuestring);
     cJSON_AddStringToObject(data, "tags_s", buf);
     free(buf);
 }
@@ -259,10 +246,64 @@ static bool write_json(const char *fileName, const char* data){
     return true;
 }
 
+// The titles of the Freesound sounds, as their .JSN files say: the lists of them read every
+// file each time they opened. In the order asked for, so the next one is where the last was.
+typedef struct { char *id, *title; } pool_title_t;
+static pool_title_t *titles;            // in PSRAM
+static int n_titles;
+static unsigned titles_gen;             // a description was written: those read before do not count
+static pthread_mutex_t titles_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void forget_titles(const char *fileName){
+    if(strncasecmp(fileName, "/sdcard/pool/", 13) != 0) return;
+    pthread_mutex_lock(&titles_lock);
+    for(int i = 0; i < n_titles; i++){ free(titles[i].id); free(titles[i].title); }
+    n_titles = 0;
+    titles_gen++;
+    pthread_mutex_unlock(&titles_lock);
+}
+
+void poolTitle(const char *id, char *out, size_t len){      // "": none
+    static int last;
+    out[0] = '\0';
+    pthread_mutex_lock(&titles_lock);
+    for(int k = 0; k < n_titles; k++){
+        const int i = (last + 1 + k) % n_titles;
+        if(strcasecmp(titles[i].id, id) != 0) continue;
+        snprintf(out, len, "%s", titles[i].title);
+        last = i;
+        pthread_mutex_unlock(&titles_lock);
+        return;
+    }
+    const unsigned gen = titles_gen;
+    pthread_mutex_unlock(&titles_lock);
+    char path[96];
+    snprintf(path, sizeof(path), "/sdcard/POOL/%s.JSN", id);
+    cJSON *info = readJSONFileAsCJSON(path);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(info, "name");
+    const char *title = cJSON_IsString(name) ? name->valuestring : "";
+    snprintf(out, len, "%s", title);
+    pthread_mutex_lock(&titles_lock);
+    // (one that could not be read is not kept: the card may be back next time)
+    if(info != NULL && gen == titles_gen){
+        pool_title_t *t = n_titles % 32 ? titles : ext_realloc(titles, (n_titles + 32) * sizeof(*t));
+        if(t != NULL){
+            titles = t;
+            t[n_titles].id = ext_strdup(id);
+            t[n_titles].title = ext_strdup(title);
+            if(t[n_titles].id != NULL && t[n_titles].title != NULL) last = n_titles++;
+            else { free(t[n_titles].id); free(t[n_titles].title); }
+        }
+    }
+    pthread_mutex_unlock(&titles_lock);
+    cJSON_Delete(info);
+}
+
 bool writeJSONFile(const char *fileName, const char* data){     // false: not written, the old one is kept
     pthread_mutex_lock(&json_lock);
     const bool ok = write_json(fileName, data);
     pthread_mutex_unlock(&json_lock);
+    forget_titles(fileName);
     return ok;
 }
 
@@ -290,8 +331,29 @@ static bool hasEnding(const char *name, const char *end){
     return n > e && strcasecmp(name + n - e, end) == 0;
 }
 
+// A complete new file (<name>.UPL) takes the place of `file`, if there is one, by way of <name>.UPN,
+// which says that it is complete: after a power cut in between, start-up finishes the job
+// (recoverDir). false: the old one is kept (a voice may have it open), or, when only the last
+// rename failed, the .UPN is the only copy and stays for the next start.
+bool putFileInPlace(const char *part, const char *file){
+    char done[160];
+    if(!hasEnding(part, UPLOAD_PART_EXT) || snprintf(done, sizeof(done), "%s", part) >= (int)sizeof(done)) return false;
+    strcpy(done + strlen(done) - 4, UPLOAD_DONE_EXT);
+    struct stat st;
+    if(stat(done, &st) == 0) remove(done);
+    if(rename(part, done) != 0){
+        remove(part);
+        return false;
+    }
+    if(stat(file, &st) == 0 && remove(file) != 0){
+        remove(done);
+        return false;
+    }
+    return rename(done, file) == 0;     // FatFS does not rename over a file
+}
+
 // Finishes or removes what an interrupted save or upload left in a directory: JSON files
-// (above) and uploads (rest-api.c: .UPL while it arrives, .UPN once it is complete).
+// (above), uploads and Freesound downloads (.UPL while it arrives, .UPN once it is complete).
 static void recoverDir(const char *directory){
     list_t *list = list_create();       // first the names: the directory is not changed while it is read
     DIR *d = opendir(directory);
@@ -314,7 +376,8 @@ static void recoverDir(const char *directory){
             ESP_LOGW("SD", "Removing the broken-off upload %s", path);
             remove(path);
         }else{
-            snprintf(raw, sizeof(raw), "%s/%.*s.RAW", directory, stem, name);
+            // (a Freesound sound is an MP3)
+            snprintf(raw, sizeof(raw), "%s/%.*s%s", directory, stem, name, hasEnding(directory, "/pool") ? ".mp3" : ".RAW");
             ESP_LOGW("SD", "Finishing the upload of %s", raw);
             remove(raw);
             rename(path, raw);

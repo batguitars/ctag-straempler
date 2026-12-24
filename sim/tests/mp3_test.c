@@ -17,7 +17,7 @@ static size_t in_size, in_pos;
 static unsigned char *out;              // the RAW file
 static size_t out_size, out_max;        // (out_max: the card is full there)
 static size_t read_fails_at;            // 0: never
-static int exists, marked, done_events, reads;
+static int exists, marked, done_events, reads, no_task;
 #define OUT_CAP (32u << 20)
 
 FRESULT f_open(FIL *f, const TCHAR *path, BYTE mode)
@@ -60,6 +60,7 @@ BaseType_t xQueueSendToBack(QueueHandle_t q, const void *item, TickType_t ticks)
 BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t stack, void *arg,
                                    UBaseType_t prio, TaskHandle_t *h, BaseType_t core)
 {
+    if (no_task) return pdFAIL;
     fn(arg);
     return pdPASS;
 }
@@ -84,6 +85,7 @@ static void check(int ok, const char *what)
     if (!ok) failed++;
 }
 
+static int started;
 static void decode_it(const unsigned char *mp3, size_t n)
 {
     free(in);
@@ -92,7 +94,7 @@ static void decode_it(const unsigned char *mp3, size_t n)
     in_size = n;
     exists = marked = done_events = 0;
     out_size = 0;
-    decodeMP3File("777");
+    started = decodeMP3File("777");
 }
 
 static unsigned char *load(const char *dir, const char *name, size_t *n)
@@ -224,6 +226,10 @@ int main(int argc, char **argv)
         free(ref);
         free(m);
     }
+    no_task = 1;
+    decode_it((const unsigned char *)"x", 1);
+    no_task = 0;
+    check(!started && done_events == 0, "no memory for the decoder: the caller is told, no event to wait for");
     free(in);
     free(out);
     printf("%d failed\n", failed);

@@ -362,11 +362,10 @@ static void download_task(void *pvParameters)
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
     ok = closed && writeJSONObject(fnamebuf, root);
     if (ok) {
-        char part[32];
-        snprintf(part, sizeof(part), "/pool/%d" UPLOAD_PART_EXT, i_id);
-        snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d.mp3", i_id);
-        fr = f_unlink(fnamebuf);        // FatFS does not rename over a file
-        ok = (fr == FR_OK || fr == FR_NO_FILE) && f_rename(part, fnamebuf) == FR_OK;
+        char part[40];
+        snprintf(part, sizeof(part), "/sdcard/pool/%d" UPLOAD_PART_EXT, i_id);
+        snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.mp3", i_id);
+        ok = putFileInPlace(part, fnamebuf);
     }
     if (!ok) {
         snprintf(err, sizeof(err), "writing to SD card failed (full?)");
