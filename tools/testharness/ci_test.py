@@ -1817,7 +1817,8 @@ def main():
     r = Run(sim, img, "5-network")
     r.do("wait:2500 idle")
     code, body = web("GET", "/")
-    check(code == 200 and b"Upload a sound" in body, f"GET /: the web page ({code}, {len(body)} bytes)")
+    check(code == 200 and b"Upload a sound" in body and body.rstrip(b"\0\r\n ").endswith(b"</html>") and len(body) > 2 * 2800,
+          f"GET /: the web page, whole: it goes out in pieces ({code}, {len(body)} bytes)")
     code, j = web_json("GET", "/api/info")
     check(code == 200 and j and j.get("version", "").endswith("-sim") and j.get("card_size", 0) > j.get("card_free", -1) > 0
           and j.get("ip") == "127.0.0.1" and j.get("ssid") and isinstance(j.get("rssi"), int),
