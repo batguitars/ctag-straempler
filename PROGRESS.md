@@ -22,12 +22,31 @@ section.
 ## Now (2026-12-24)
 
 - **Branch `tape` (from 8633b0d, release 0.1): a tape on the SD card, step 0 of its plan: can the card carry it beside the
-  voices?** (The user: "yes, your suggestions are fine, start step 0".) Written, not measured on the module yet: harness command
-  `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`, which runs nothing, 2 and 4 tracks
-  with a take, then both again while the web page loads. To measure: both voices as samples at normal pitch, at +2 octaves
-  (`cv:1=`, `cv:2=` first), two heavy WORMs (56+58). Go on if no read-ahead falls below 1 s, no voice runs dry and no block
-  passes 725 us. Tried in the simulator (it says nothing about the card's speed): right data, no gap; with a card made to take 40 ms
-  a read and to spoil one block in 20 it reports the gaps and the bad blocks. Test build ok, 652 bytes of IRAM more.
+  voices?** (The user: "yes, your suggestions are fine, start step 0".) Harness command
+  `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`. **Measured on the module 2026-12-24
+  (90f59ee flashed; the script's core 1 runs and late-answer warning added after that): the card carries 4 tracks and a take. The tape's
+  task belongs on core 1, below the audio task (prio 20).** 40 s a run, a block has 725 us:
+
+  | Voices | Tape | Least read-ahead | Slowest block | Over 725 us |
+  |---|---|---|---|---|
+  | WORMs 56+58 at 5 V | 2 tracks + take, core 1 | 2826 ms | 557 us | 0 |
+  | | 4 + take, core 1 | 2802 | 642 | 0 |
+  | | 4 + take, core 1, web page loading | 2839 | 642 | 0 (224 WORM blocks late) |
+  | | 4 + take, core 0 | 2813 | 767 | 5 |
+  | 2 samples, normal pitch | 2 + take, core 1 | 2812 | 561 | 0 |
+  | | 4 + take, core 1 | 2801 | 583 | 0 |
+  | | 4 + take, core 1, web page loading (6 s only) | 2831 | 662 | 0 |
+  | | 4 + take, core 0 (6 s only) | 2852 | 850 | 48 |
+
+  No gap, lost or wrong block, no underrun in any; the tape costs the audio task 23 to 25 us a block for 2 tracks and a take, 33 to 40
+  for 4. On core 0 the slowest block showed the time in the delay and reverb (both in PSRAM), so probably contention for it.
+  Not measured: samples at +2 octaves; samples with the web page for longer than 6 s; the late WORM blocks with the web page but no
+  tape (so not known whether the tape has a part in them). The last run was cut off when the module was power-cycled at 16:08:57; the
+  core 0 run before it is not valid (the voices had been changed). `/TAPEBNCH.TMP` may be left on the card; the next run removes it.
+- **Open: the harness got no answer for minutes with WORMs 56+58 sounding (seen once, 2026-12-24, 90f59ee).** `tapebench:60=0t` (no
+  tape running) took more than 3 minutes to answer; the audio went on. Harness and web server both have prio 5 on core 0, so
+  the web page may hang in the same way. Not reproduced in five tries (15 s twice, 12 s and 60 s after a restart, samples first). It may have
+  ended when the screensaver came on (from the log's times, not certain): look at the screen's drawing first.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
 - **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released"), not on the module yet.** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,

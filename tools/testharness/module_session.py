@@ -30,8 +30,9 @@ Steps:
                         could keep up with, per block size. Voices idle
   tape LABEL [SECONDS]  can the card carry a tape beside the voices (the tape's step 0): the patch
                         as it is, both voices struck in turn: nothing, 2 and 4 tracks with
-                        a take, then 2 and 4 again while the web page is loaded over and
-                        over (needs --host); SECONDS each (default 60). LABEL names the patch
+                        a take, the task on core 1 below the audio task; 4 with it on
+                        core 0; 4 on core 1 while the web page is loaded over and over
+                        (needs --host); SECONDS each (default 60). LABEL names the patch
   clean                 deletes the files these steps made (SESSION_*, their kits)
 
   module_session.py --port /dev/ttyUSB0 --host <module address> input unplugged
@@ -527,7 +528,7 @@ def step_tape(s, args):
     label, _, secs = (args.arg or "patch").partition(" ")
     secs = int(secs or 60)
     rows = []
-    for what, web in [("0t", 0), ("2wt", 0), ("4wt", 0)] + ([("2wt", 1), ("4wt", 1)] if s.host else []):
+    for what, web in [("0t", 0), ("2wtc1p20", 0), ("4wtc1p20", 0), ("4wt", 0)] + ([("4wtc1p20", 1)] if s.host else []):
         over, times = threading.Event(), []
 
         def load_page():
@@ -540,7 +541,9 @@ def step_tape(s, args):
         if web:
             page.start()
         try:
-            r = s.do(f"tapebench:{secs}={what}", timeout=secs + 120)
+            t0 = time.time()
+            r = s.do(f"tapebench:{secs}={what}", timeout=secs + 400)
+            took = time.time() - t0
         finally:
             over.set()
             if web:
@@ -551,11 +554,13 @@ def step_tape(s, args):
                 f |= dict(kv.split("=", 1) for kv in rep.split()[1:])
             elif rep.startswith("blocktime "):
                 bt = dict(kv.split("=", 1) for kv in rep.split()[1:])
-        name = what[:-1] + (" + web page" if web else "")
+        name = what.replace("t", "").replace("c1p20", " core 1") + (" + web page" if web else "")
         if "low_ms" not in f or "vreads" not in f or not bt:
             print(f"  {name}: no result")
             rows.append({"run": name, "error": r.replies[-1] if r.replies else "no reply"})
             continue
+        if took > secs + 40:        # (the pool's writing and reading back take up to 20)
+            print(f"  ! {name}: answered after {took:.0f} s: core 0 left the harness no time?")
         low = [int(x) for x in f["low_ms"].split(",") if x != "-"]
         bad = [k for k in ("dry", "lost", "bad", "over_blocks", "late_blocks", "underruns") if int(f[k])]
         if any(int(x) for x in f["fifo_dry"].split(",")):
@@ -564,8 +569,9 @@ def step_tape(s, args):
             bad.append("low_ms")
         web_s = sorted(times)[len(times) // 2] if times else None
         rows.append({"run": name, **f, "block_avg_us": float(bt["avg_us"]), "block_max_us": int(bt["max_us"]),
+                     "blocks": int(bt["n"]), "took_s": round(took, 1),
                      "web_median_s": web_s, "web_loads": len(times), "problems": bad})
-        print(f"  {name:14s} least read-ahead {min(low) if low else '-'} ms, take waited {f['wbehind_ms']} ms; card reads avg "
+        print(f"  {name:21s} least read-ahead {min(low) if low else '-'} ms, take waited {f['wbehind_ms']} ms; card reads avg "
               f"{f['ravg_ms']}, slowest {f['rmax_ms']} ms, writes {f['wavg_ms']}, {f['wmax_ms']}; tape {f['mix_us']} us of a "
               f"block, all {bt['avg_us']}, slowest {bt['max_us']}; voices' slowest read {f['vrmax_ms']} ms"
               + (f"; page {web_s:.2f} s" if web_s else "") + " -> " + (", ".join(f"{k} {f[k]}" for k in bad) or "OK"))
