@@ -22,7 +22,19 @@ section.
 ## Now (2026-12-24)
 
 - **`synth-engines` = the merge of `review-fixes-3` (8b504bd, 2026-12-24, 10:46; the user's word):** full CI 849 ok, 0 failed, ctest 12 of 12, the QEMU
-  boot test ok; test build: IRAM 2313 bytes free, static data 56308. Not on the module yet: it runs `worm-core1` (38b4755).
+  boot test ok; test build: IRAM 2313 bytes free, static data 56308. On the module since 12:24 with the test
+  switch `lightcore` in it, off (`light-core1`, a0c6072, full CI 849 ok; the user's yes). Internal heap 63.5 KB free, 55.8 at the lowest (55.3 and 48.7
+  before); stacks free: httpd 7200, ui_ev_loop 6428, playview 1240, worm 3172, audio_task 2380.
+- **Menus, web server and decoder on core 1 (`lightcore:1`), measured on the module (2026-12-24, 12:27 to 12:40; 5 V, struck three times a second;
+  switch off | on). Left off.** The page answers faster beside two heavy WORMs, but the WORMs are held slower:
+  - 56+58: web 0.90 | 0.22 s (median), core 0 free 12 (at the least 0) | 23 %; speeds 1.00 and 1.06 | 0.5 to 1.0 (two runs each, medians).
+  - Macro Osc + 56: core 0 free 12 | 39 %, web 0.19 | 0.27 s, speed 2.33 | 1.77. 1+44: 4 times in both, web 0.22 | 0.14 s.
+  - A WORM block costs a little more with it on (avg_us of 1+44: 194 and 149 | 206 and 171; 56+58: 345 and 353 | 355 and 348). Why the held
+    speeds fall by more is not shown; likely `hold_speed` falls at once and rises only by a tenth a trigger. To look at first.
+  - No underrun, no block over 725 us. The page loaded over and over: 42 | 50 late WORM blocks. Not measured: an upload, an MP3 decode.
+- **Flashing:** after `--after no_reset` the next esptool call with `--before no_reset` does not restart the module at its end: the chip stays in the
+  loader (frozen screen) until a reset. At 11:29 the serial connection dropped between the MAC check and the write: replugging USB
+  and a power cycle brought it back, nothing had been written.
   The display library's a405ed8 is on no GitHub branch: it goes first at a push.
 
 - **The WORM's rendering on core 1 (high priority, the user, 2026-12-24): measured on the module, it gains nothing. Recommended
