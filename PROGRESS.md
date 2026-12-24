@@ -21,8 +21,9 @@ section.
 
 ## Now (2026-12-24)
 
-- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Step 1 is written and runs in QEMU; the module next. The plan: "Plan: the WORM's
-  rendering on core 1". It may also end the open problem below (Macro Osc beside a heavy WORM mode).
+- **The WORM's rendering on core 1 (high priority, the user, 2026-12-24): measured on the module, it gains nothing. Recommended
+  by both sessions: it stays on core 0** (the user's decision is open). Core 1 has room for the menus and the web server rather than for
+  the WORM: "Plan: the WORM's rendering on core 1", Result.
 - **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
 
 - **Full CI on 61fb60e (2026-12-24, 02:18): 848 ok, 0 failed, 56 of 56 phases;** ctest 11 of 11; QEMU boot test ok. Not on the module yet.
@@ -1639,6 +1640,30 @@ worse than slow menus. SAM works out a phrase at its trigger, 3.6 ms alone: besi
 user's sequencer striking): core 0 free, median of 8 web requests, speed held: mode 12: 31 %, 0.11 s, 4; 33: 21 %, 0.14 s, 3;
 58: 3 %, 0.52 s, 2.8; 56: 3 %, 0.60 s, 3.0. Two WORMs: 27 %, 0.08 s, 4. No late WORM block. Since then (61fb60e) the limit beside a
 Macro Osc is 480, which leaves the menus time and costs speed (mode 56 at 460: 1.8 times): what core 1 may win back.
+
+**Result (the other session, on the module, 2026-12-24, 38b4755; 5 V on both Pitch CVs, i.e. 4 times asked for, both voices
+struck about three times a second, limits as built; late WORM blocks in about 7 s; web: median).** Core 0 / core 1:
+
+| Voices | Core 0 free | Audio us, average (most) | Speed | Late | Web |
+|---|---|---|---|---|---|
+| Macro Osc + mode 12 | 35 / 58 % | 303 (442) / 305 (425) | 4 / 4 | 0 / 0 | 0.11 / 0.12 s |
+| Macro Osc + 33 | 21 / 56 % | 279 (433) / 312 (478) | 2.74 / 1.90 | 0 / 6 | 0.21 / 0.13 s |
+| Macro Osc + 58 | 13 / 63 % | 313 (432) / 313 (450) | 1.65 / 1.26 | 0 / 6 | 0.20 / 0.10 s |
+| Macro Osc + 56 | 19 / 55 % | 308 (438) / 313 (470) | 1.81 / 1.51 | 0 / 2 | 0.20 / 0.17 s |
+| Macro Osc + SAM 38 | 32 / 62 % | 304 (436) / 302 (451) | 4 / 4 | 0 / 6 | 0.15 / 0.14 s |
+| WORMs 1 + 44 | 28 / 68 % | 317 (441) / 314 (468) | 4, 4 / 1.27, 2.81 | 0 / 29 | 0.22 / 0.12 s |
+| WORMs 56 + 44 | 29 / 63 % | 322 (451) / 312 (475) | 2.0, 4 / 0.67, 1.25 | 0 / 17 | 0.36 / 0.07 s |
+| WORMs 56 + 58 | **1** / 61 % | 258 (482) / 308 (499) | 0.82, 1.01 / 0.23, 0.23 | 0 / 42 | 0.87 / 0.19 s |
+| WORMs SAM 38 + 38 | 11 / 60 % | 312 (459) / 296 (478) | 4, 4 / 0.88, 0.91 | 0 / 37 | 0.21 / 0.11 s |
+
+- No block over 725 us, no underrun, no watchdog report on either core: the audio is safe there. But the WORM is slower and late.
+- Why: the audio task took about 310 us in this patch, not the 220 the plan reckoned with. That leaves the WORM some 310 us
+  of the 620, against 350 beside a Macro Osc and 580 alone on core 0: two WORMs lose half of their time.
+- **Next, instead:** 55 to 68 % of core 0 was free with the WORM away, and core 1 has more than half of itself free without it. So
+  the light tasks that suffer could go to core 1, below the audio task: the web server (priority 5), the menus (11), the decoder (10).
+  They need little, can wait a block, and the WORM keeps its speed. To be looked at first: what drawing does to the audio
+  task's time (code cache), and that no interrupt or critical section of theirs delays it.
+- Not measured: a sample beside with its card load, speed 2. Meanwhile the other session tries lower limits for two heavy WORMs on core 0.
 
 ## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)
 

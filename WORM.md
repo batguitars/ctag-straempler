@@ -67,9 +67,10 @@ Both voices can be WORMs, each with its own mode, settings, text, values and Com
 ## Which core it runs on
 
 A task of its own on core 0, below the Macro Osc and WiFi, above the menus. Beside a Macro Osc a heavy mode (56, 58) at 4
-times leaves the menus and the web server little time. **To be tried next, with high priority (2026-12-24): the same task on core 1**,
-below the audio task, which leaves about two thirds of that core free. Plan and measurements to make: PROGRESS.md, "Plan: the
-WORM's rendering on core 1".
+times leaves the menus and the web server little time. Tried on core 1, beside
+the audio task (2026-12-24, on the module): no gap in the sound, but the WORM slower (two of them at a quarter to a
+half of the speed) and late, as the audio task takes more there than the Macro Osc does here. It stays on core 0. Figures:
+PROGRESS.md, "Plan: the WORM's rendering on core 1", Result.
 
 ## What the tests on the module used (2026-12-23)
 
