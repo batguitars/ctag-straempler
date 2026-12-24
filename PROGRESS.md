@@ -16,9 +16,14 @@ section.
 | `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), steps 1 to 3 of the plan below, and the optimisations of 2026-12-23; worktree `~/ctag-straempler-worm` | no |
 | `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `synth-engines`, see Now | no |
 | `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
+| `review-fixes-3` | `synth-engines` (1bf20c8) plus the fixes and savings of the third code review (2026-12-24; Open issues); worktree `~/ctag-straempler-worm`. Its display library commit (a405ed8, branch `font-index` in the submodule) goes to GitHub before it | no |
 | `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
 
-## Now (2026-12-23, 18:00)
+## Now (2026-12-24)
+
+- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Not started; the plan: "Plan: the WORM's
+  rendering on core 1". It may also end the open problem below (Macro Osc beside a heavy WORM mode).
+- **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
 
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
@@ -1592,6 +1597,39 @@ NVP modes (GPL 2 only) included, after the licence problems were pointed out
      firmware 0x2b7f90 (32 % free).
 4. Perhaps a second WORM voice.
 
+## Plan: the WORM's rendering on core 1 (2026-12-24, high priority: an experiment)
+
+**Why.** Core 0 has the Macro Osc, the WORM, WiFi, the menus, the web server and the decoder; core 1 has the audio task,
+about 220 us of a block's 725 (267 at the most) with one WORM, delay and reverb: some 500 us a block are free there. Moved,
+the WORM no longer competes with the menus, the web server and the Macro Osc.
+
+**What is known.**
+- `worm_start_task(core, priority)` already takes the core. On core 1 the task goes below the audio task (23), which then
+  interrupts it as WiFi and the Macro Osc do on core 0; blocks rendered ahead (5.8 ms, two voices 8.7) carry it over.
+- The WORM's time for a block: at normal speed 80 to 324 us for both voices, at twice 106 to 533, at 4 times up to
+  894 (measured on core 0, 2026-12-23). So at normal speed it should fit in every mode; two voices at high speed do not all fit.
+- The two voices cannot be put on a core each: they take turns with the same data (`worm_two.c`).
+- `hold_speed` must count the audio task's time as it counts the Macro Osc's (`worm_shares_core`), and its limit must leave
+  core 1's idle task some time (the test build's watchdog looks at it).
+
+**What may go wrong.** Each core has a cache of its own: the WORM's code and PSRAM data may push the audio task's out and
+make every audio block slower (delay and reverb are in PSRAM). A late audio block is a gap in all the sound, a late WORM block only
+in that voice: worse than slow menus. The card readers (22, on either core) may meet the WORM on core 1.
+
+**Steps.**
+1. A harness command `wormcore:0|1` (test build) that ends the task when it is idle and starts it on the other core: the same
+   build, patch and minute for both measurements. The default stays core 0.
+2. Measure on the module, each case on core 0 and on core 1, audio blocks (average, most, over 725), late WORM and Macro Osc
+   blocks, the speed held, `core0`, ten web requests, a card load: modes 12, 33, 56, 58 at 1, 2 and 4 times; beside a
+   sample, a Macro Osc (Granular too) and a second WORM; delay, reverb, filter and distortion on; one hour at the end.
+3. Decide. **To keep it:** no audio block over 725 us and none later than on core 0, no more late WORM blocks, web requests and menus
+   beside mode 56 as quick as beside mode 12. If only the heavy pairs fail, the task may choose its core by what the voices are.
+4. Then the speed limit for the chosen core, a listening test by the user, and the CI (the simulator has no render task: it
+   cannot show the time, only that the sound is the same).
+
+**Order.** The other session has `worm_voice.c` while it looks for the cause of the slow web server; its next measurement
+(`core0` by mode) is also the "before" of step 2. To be agreed with it.
+
 ## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)
 
 The user asked (2026-12-15) for a review of adding Plaits, with leave to use only the
@@ -2009,6 +2047,41 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   - The delay and reverb sends do not get a retrigger's fade (`process_next_audio_block`: `ds`,
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
   - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
+
+### Third code review, of all the code, 2026-12-24 (branch `review-fixes-3`: **not merged, not on the module**)
+
+Read again from the start, except Plaits and the WORM's third-party speech code line by line. Fixed:
+
+- **A Freesound sound downloaded again could be lost** when the power went, or a rename failed, between removing the old
+  MP3 and renaming the new one: start-up removed the finished download. Now as uploads: `putFileInPlace` (fileio.c, both
+  use it) goes by way of `.UPN`, which start-up finishes (`.mp3` in /pool). ctest save: cut at every step, never lost.
+- **An upload's end could pass for the end of a decoding** (its event carried what was left in the variable) and put a
+  sound still being decoded for the web page into its slot. It carries NULL now.
+- **Envelope times** changed during a stage counted from the next stage only. At once now (ctest sampler).
+- **A decoder that could not start** (no memory) told the menu by an event, lost with a full queue: the Decoding page
+  then stayed for ever. `decodeMP3File` returns false instead (ctest mp3).
+- **Tags that are not text** in a sound's JSN crashed the lists (ctest save).
+- **Name entry**: about 1 in 1000 names of 40 to 64 characters was drawn on three lines (ctest text, new).
+- An upload whose description (slices) cannot be written says so, instead of nothing.
+
+Memory and time (test build, against `synth-engines` of the same night):
+
+- Internal RAM, static: 61032 -> 56324 bytes (4.7 KB): the menu's text tables and three of the WORM's to flash, pixel
+  strips and `saved_settings` to PSRAM. Also from the heap: the menu's pages and handlers (2.7 KB), the wave view's strip,
+  the old biquad filters (deleted with the rest of dsp_lib.c that nothing used). IRAM: 248 bytes more free.
+- The pixel strips may be in PSRAM as the display library converts to 16 bits in DMA buffers of its own (a compile
+  error otherwise). `worm_menus` and `filter_menus` are written at run time: they stay.
+- Text: the place of each character in its font is kept (PSRAM, 1 KB a font), it was searched for from the font's start
+  each time; a long line is cut in one pass (a 64 character name took 103,181 steps through the font).
+- The titles of Freesound sounds are read once, not at each opening of a list. `/api/sounds` takes the sizes from the
+  folder. `/api/info` counts the card's free space in a task the first time ("card_counting"; the page asks again).
+  FatFS holds the card during that count, so on a large card without a recorded free count the sound may still suffer.
+
+Left: a new sound's slices read while the web page writes them (very unlikely); the default attack of presets without
+one (260 ms, as those presets sounded); the network task's 4 KB stack without WiFi; the WORM's render on core 1 (an
+experiment of its own). **To do on the module:** heap and stacks (`tasks`), screens looked at, lists with many sounds.
+
+ctest 12 of 12; the firmware builds. The full CI: running (started 2026-12-24, 01:20).
 
 ### Second code review of 2026-12-23, after the merge (afb2ea1)
 

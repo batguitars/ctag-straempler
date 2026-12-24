@@ -64,6 +64,13 @@ Both voices can be WORMs, each with its own mode, settings, text, values and Com
   331 / 514; no late block. Not measured: such strikes at 200 % and 400 %.
 - How: the synthesizers keep their state in fixed places, which the two voices exchange (`components/worm/README.md`).
 
+## Which core it runs on
+
+A task of its own on core 0, below the Macro Osc and WiFi, above the menus. Beside a Macro Osc a heavy mode (56, 58) at 4
+times leaves the menus and the web server little time. **To be tried next, with high priority (2026-12-24): the same task on core 1**,
+below the audio task, which leaves about two thirds of that core free. Plan and measurements to make: PROGRESS.md, "Plan: the
+WORM's rendering on core 1".
+
 ## What the tests on the module used (2026-12-23)
 
 WORM on voice 2, Macro Osc sounding on voice 1, Speed at **400 %** throughout. (That build still had
