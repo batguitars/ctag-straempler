@@ -476,9 +476,9 @@ int th_exec(const char *cmd, const char *val)
         th_reply("wormstats voice=%d started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u busy_us=%u",
                  v, worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free, w.busy_us);
         }
-    } else if (strcmp(cmd, "wormcount") == 0 && val) {
-        worm_count_other(atoi(val) != 0);
-        th_reply("wormcount %d", atoi(val) != 0);
+    } else if (strcmp(cmd, "wormbusy") == 0 && val) {
+        worm_busy_max(atoi(val));
+        th_reply("wormbusy %d", atoi(val));
     } else if (strcmp(cmd, "core0") == 0) {
         // the part of core 0 that nothing above priority 1 takes, over val ms (this task there meanwhile)
 #ifdef STRAEMPLER_SIM

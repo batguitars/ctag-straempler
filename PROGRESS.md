@@ -25,6 +25,8 @@ section.
   rendering on core 1". It may also end the open problem below (Macro Osc beside a heavy WORM mode).
 - **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
 
+- **Full CI on 61fb60e (2026-12-24, 02:18): 848 ok, 0 failed, 56 of 56 phases;** ctest 11 of 11; QEMU boot test ok. Not on the module yet.
+
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
@@ -40,16 +42,15 @@ section.
 - **Open: Macro Osc beside a heavy WORM mode at 4 times leaves the menus and the web server next to no time** (found 2026-12-24 in a
   test; not the web fix's). Mode 56 at 4 times, voice 2 a Macro Osc: held to 3.1 to 3.2 times only, WORM blocks 500 to 533 us on
   average, the harness answered after more than 20 s, a web request took 4.4 s; no late WORM block, no crash. Mode 12: 325 us, fine.
-  **Cause not found.**
-  First guess: the Macro Osc's time was in `busy_us` only where it ran within a WORM block. All of it is counted since d5599f2 (on the
-  module since 01:08; ctest worm, CI phases 19, 20, 44, 54 without a failure), **but measured (01:10), it changes nothing here:** mode 56 at 4 times
-  beside a Macro Osc (130 us a block): counted 3.18 and 2.94 times, busy 523 and 521; as before (`wormcount:0`) 3.16 times, busy 512. With the WORM on
-  voice 1 the Macro Osc runs within its blocks anyway; with the voices the other way round: not measured. No late block.
-  The web server's answer in mode 56: 0.5 to 1.9 s, mode 58: 3.0 s; modes 12 and 33: 0.17 s (one request each). The stall of 20 s
-  did not come again; the harness's task is on either core, so its answers say little. `core0`'s 46 to 48 % free in that run are the
-  other core's: void; the command measures core 0 since then (not on the module yet).
-  Next: `core0` in modes 12, 33, 56, 58, voices both ways round, web requests ten times each; then perhaps a lower `BUSY_US`
-  beside a Macro Osc.
+  
+  **Cause, measured (2026-12-24, 01:19; `core0`, 8 web requests each): the limit.** WORM and Macro Osc may take 580 of 725 us; WiFi, the
+  screen and the rest want more than what is left. The user's sequencer striking, Macro Osc on voice 2, WORM on 1:
+  two WORMs at 4 times (no Macro Osc) 27 % free, web 0.08 s (median); mode 12 4 times, 31 %, 0.11 s; 33 3 times, 21 %, 0.14 s;
+  **58 2.8 times, 3 %, 0.52 s; 56 3 times, 3 %, 0.60 s.** Mode 56 with `wormbusy:520` 2.4 times, 10 %, 0.19 s; 460 1.8 times,
+  18 %, 0.10 s; 400 1.3 times, 27 %, 0.08 s. Macro Osc on voice 1, WORM on 2: modes 12 and 33 31 and 26 %, 58 and 56 4 %. No late WORM block in any.
+  **Now 480 beside a Macro Osc (`BESIDE_US`), 580 as before without one: built, not on the module, not measured (ask first).**
+  My first guess, that some of the Macro Osc's time was not counted, was wrong: all counted since d5599f2, no difference measured.
+  The plan to move the rendering to core 1 (the other session, the user's high priority) may make the limit needless.
   Also not looked into: 95 late WORM blocks in the first 14 s after one start with both at 4 times (7 after the next).
 - **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed; **on the module
   since 23:46**, 81d2ab3, the user's yes). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
@@ -2005,11 +2006,11 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
-- **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI.** Not designed yet. The chip (ESP32) has
-  Bluetooth LE beside WiFi on one radio. First question: memory. The Bluetooth stack wants tens of KB
-  of internal RAM, 42 to 55 KB are free (IRAM 3 KB); measure it in a test build (NimBLE), and whether
-  WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
-  controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
+- **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI. Studied 2026-12-24 (branch `ble-midi`, 58926aa, local; the plan
+  is in BLE_MIDI.md, not committed):** beside WiFi it does not fit: at least 75 KB of internal RAM (QEMU: 108.8 KB free
+  after the start, 33.5 with Bluetooth) against 55 KB free on the module. Instead of WiFi it does, as a second firmware
+  without WiFi, chosen in Settings (about 38 KB free before what the controller allocates). CPU: 1 to 4 % of core 0 (estimate).
+  First step: a radio test on the module. The user decides: no WiFi meanwhile? what connects? channels?
 - **The envelope can be switched off (the user, 2026-12-23): fb3a397, on the module since
   22:38; the user, of it and the four LFOs: "all works well".** Voice > Envelope >
   Active, the page's first row (as Filter, Delay, Reverb); in the preset ("adsr_active", missing: on). Off: a

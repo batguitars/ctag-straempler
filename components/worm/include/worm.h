@@ -79,7 +79,7 @@ void worm_stats(int vid, worm_stats_t *s, bool reset);
 // Test builds (`wormbench` harness command): the time of each mode on the module, on core 0,
 // `blocks` blocks of 32 frames at `speed`; only mode `only` if >= 0
 void worm_bench(int blocks, float speed, int only);
-void worm_count_other(bool on);          // `wormcount`: 0: the other task's time as before 2026-12-24
+void worm_busy_max(int us);              // `wormbusy`: the core's time a block that holds the speed; 0: as built
 void worm_bench_pair(int blocks, float speed, int only, int other, int turn);  // two voices
 
 #ifdef __cplusplus
