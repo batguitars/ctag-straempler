@@ -1,6 +1,6 @@
 #include "esp_attr.h"     // the per-sample reads in IRAM (the audio path)
 #include "sampler_fifo.h"
-#include "stdio.h"
+#include <string.h>
 
 void fifo_init(fifo_t* f, int32_t* buf, size_t size){
     f->head = 0;
@@ -28,22 +28,14 @@ IRAM_ATTR int fifo_pop_element(fifo_t* f, int32_t* sample){
 
 
 int fifo_write(fifo_t* f, const int32_t* buf, int n_int_32_elements){
-    int i = 0;
-    
-    for(; i < n_int_32_elements; i++)
-    {
-        if(f->free_slots > 0) // check if it is possible to write elements to fifo
-        {
-            f->buffer[f->head++] = buf[i];
-            f->free_slots--;
-            
-            if(f->head == f->size)
-                f->head = 0;
-        }
-        else
-            break;
-    }
-    return i;
+    const int n = n_int_32_elements < (int)f->free_slots ? n_int_32_elements : (int)f->free_slots;
+    if (n <= 0) return 0;
+    const int left = f->size - f->head, first = n < left ? n : left;    // up to the buffer's end, the rest from its start
+    memcpy(&f->buffer[f->head], buf, first * sizeof(*buf));
+    memcpy(f->buffer, buf + first, (n - first) * sizeof(*buf));
+    f->head = first == left ? n - first : f->head + n;
+    f->free_slots -= n;
+    return n;
 }
 
 

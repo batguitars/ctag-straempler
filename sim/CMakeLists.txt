@@ -284,6 +284,10 @@ add_executable(read-ahead-test tests/read_ahead_test.c)
 target_include_directories(read-ahead-test PRIVATE ${AU}/include)
 set_property(TARGET read-ahead-test PROPERTY C_STANDARD 11)
 add_test(NAME read-ahead COMMAND read-ahead-test)
+add_executable(read-stage-test tests/read_stage_test.c ${AU}/sampler_fifo.c)
+target_include_directories(read-stage-test PRIVATE ${AU}/include tests/stubs)
+set_property(TARGET read-stage-test PROPERTY C_STANDARD 11)
+add_test(NAME read-stage COMMAND read-stage-test)
 
 # saving JSON files with the power cut at every step
 add_executable(save-test tests/save_test.c ${FW}/components/util/list.c ${IDF_PATH}/components/json/cJSON/cJSON.c)

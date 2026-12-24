@@ -220,6 +220,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "trig_edges", te);
         cJSON_AddNumberToObject(o, "trig_short", ts);
         cJSON_AddNumberToObject(o, "fifo_dry", audioFifoDry(v));
+        cJSON_AddNumberToObject(o, "unstaged", audioUnstaged(v));
         audio_reader_diag_t d;          /* the voice's reader task and buffers */
         audioReaderDiag(v, &d);
         cJSON *rd = cJSON_AddObjectToObject(o, "reader");

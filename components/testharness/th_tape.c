@@ -13,11 +13,11 @@
  * Replies: "tapebench made ..." (the pool written, how fast), blocktime's lines over the run, then
  *   TH> tapebench tracks=N take=0|1 core=C prio=P low_ms=A,B.. dry=N wbehind_ms=W lost=N reads=N ravg_ms=A
  *       rmax_ms=M writes=N wavg_ms=A wmax_ms=M mix_us=A mix_max_us=M bad=N stack_left=B
- *   TH> tapevoices over_blocks=N late_blocks=N underruns=N fifo_dry=A,B vreads=N vrmax_ms=M held=N
+ *   TH> tapevoices over_blocks=N late_blocks=N underruns=N fifo_dry=A,B vreads=N vrmax_ms=M held=N unstaged=A,B
  * low_ms: each track's least read-ahead (3 s is all); dry: blocks a track had no sound for; wbehind_ms: the
  * most of the take that waited for the card (3 s is all); lost: blocks of it dropped; mix_us: the audio
  * task's own part a block; bad: blocks read back other than written (the take too, at the end);
- * vreads, vrmax_ms: the voices' reads. The pool (/TAPEBNCH.TMP) is deleted afterwards.
+ * vreads, vrmax_ms: the voices' reads; unstaged: pieces of 1 KB they read from PSRAM in the audio task. The pool (/TAPEBNCH.TMP) is deleted afterwards.
  */
 #include <stdatomic.h>
 #include <stdio.h>
@@ -218,7 +218,8 @@ static void run(int secs, int core, int prio)
     }
     while (!atomic_load(&prefilled) && !atomic_load(&ended)) vTaskDelay(1);
     const uint32_t over = audioOverBlocks(), late = audioLateBlocks(), und = audioI2sUnderruns(),
-                   dry0 = audioFifoDry(0), dry1 = audioFifoDry(1);
+                   dry0 = audioFifoDry(0), dry1 = audioFifoDry(1),
+                   un0 = audioUnstaged(0), un1 = audioUnstaged(1);
     unsigned vreads;
     long long vmax;
     th_sd_reads(NULL, NULL);            /* from here on */
@@ -231,7 +232,8 @@ static void run(int secs, int core, int prio)
     if (strike) { th_trig_set(0, -1); th_trig_set(1, -1); }
     th_sd_reads(&vreads, &vmax);
     const uint32_t over1 = audioOverBlocks(), late1 = audioLateBlocks(), und1 = audioI2sUnderruns(),
-                   dryb0 = audioFifoDry(0), dryb1 = audioFifoDry(1);
+                   dryb0 = audioFifoDry(0), dryb1 = audioFifoDry(1),
+                   unb0 = audioUnstaged(0), unb1 = audioUnstaged(1);
     atomic_store(&stop, true);
     while (!atomic_load(&ended)) vTaskDelay(1);
     const unsigned nr = reads, nw = writes;
@@ -248,9 +250,10 @@ static void run(int secs, int core, int prio)
              n_trk, with_take, core, prio, low, (unsigned)dry, (unsigned)(take.low * 1000ull / RATE), (unsigned)lost,
              nr, nr ? rs / 1000.0 / nr : 0.0, rm / 1000.0, nw, nw ? ws / 1000.0 / nw : 0.0, wm / 1000.0,
              mix_blocks ? th_cycles_us(mix_cycles) / mix_blocks : 0.0, th_cycles_us(mix_max), bad, stack_left);
-    th_reply("tapevoices over_blocks=%u late_blocks=%u underruns=%u fifo_dry=%u,%u vreads=%u vrmax_ms=%lld held=%u",
+    th_reply("tapevoices over_blocks=%u late_blocks=%u underruns=%u fifo_dry=%u,%u vreads=%u vrmax_ms=%lld held=%u unstaged=%u,%u",
              (unsigned)(over1 - over), (unsigned)(late1 - late), (unsigned)(und1 - und), (unsigned)(dryb0 - dry0),
-             (unsigned)(dryb1 - dry1), vreads, vmax / 1000, held);
+             (unsigned)(dryb1 - dry1), vreads, vmax / 1000, held,
+             (unsigned)(unb0 - un0), (unsigned)(unb1 - un1));
 }
 
 void th_tapebench(const char *val)

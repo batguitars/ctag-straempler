@@ -102,6 +102,11 @@ section.
 
     The waits of a millisecond are gone, but `v0_block`/`v1_block` still take 52-54 us on average and up to 190 (11 on average before the
     read-ahead). Not proven: the copy out of the buffers in PSRAM.
+  - **Next version (the user: "yes, write the fix, test it, then flash and measure"):** a task below the audio task and on its core
+    copies the next 8 KB of each voice to internal RAM (`read_stage.h`, `stage_task`, prio 22); a piece not there in time is read from PSRAM as
+    before (`unstaged` in `tapebench` and `state`). The readers are pinned to core 1, prio 21. `fifo_write` copies in one go. All buffers in
+    PSRAM: 32 KB internal less, 16 KB for the stages and 2.5 KB of stack more. ctest 16 of 16, full CI 852 ok, 0 failed; with the
+    simulator's slow card no voice ran dry, 2 % of the pieces unstaged. To be measured.
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
