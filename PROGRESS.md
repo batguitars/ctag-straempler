@@ -1957,11 +1957,11 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
 
 ## Open issues
 
-- **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI.** Not designed yet. The chip (ESP32) has
-  Bluetooth LE beside WiFi on one radio. First question: memory. The Bluetooth stack wants tens of KB
-  of internal RAM, 42 to 55 KB are free (IRAM 3 KB); measure it in a test build (NimBLE), and whether
-  WiFi must be off meanwhile. To decide with the user: notes and velocity for the voices, channels,
-  controllers as matrix sources (a row each after the LFOs), MIDI clock for the tempo.
+- **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI. Studied 2026-12-24 (branch `ble-midi`, 58926aa, local; the plan
+  is in BLE_MIDI.md, not committed):** beside WiFi it does not fit: at least 75 KB of internal RAM (QEMU: 108.8 KB free
+  after the start, 33.5 with Bluetooth) against 55 KB free on the module. Instead of WiFi it does, as a second firmware
+  without WiFi, chosen in Settings (about 38 KB free before what the controller allocates). CPU: 1 to 4 % of core 0 (estimate).
+  First step: a radio test on the module. The user decides: no WiFi meanwhile? what connects? channels?
 - **The envelope can be switched off (the user, 2026-12-23): fb3a397, on the module since
   22:38; the user, of it and the four LFOs: "all works well".** Voice > Envelope >
   Active, the page's first row (as Filter, Delay, Reverb); in the preset ("adsr_active", missing: on). Off: a
