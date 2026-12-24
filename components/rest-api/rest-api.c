@@ -16,6 +16,7 @@
 #include "ui_events.h"
 #include "string_tools.h"
 #include "fileio.h"
+#include "list.h"
 #include "freesound.h"
 #include "cJSON.h"
 #include "wifi.h"
@@ -108,22 +109,14 @@ static int parseSlices(httpd_req_t *req, uint32_t frames, uint32_t *out){
     return n;
 }
 
-// An upload is complete (in <name>.UPL): it takes the place of the sound of that name, if
-// there is one. By way of <name>.UPN, which says that it is complete: after a power cut in
-// between, start-up finishes the job (fileio.c, recoverDir).
+// An upload is complete (in <name>.UPL): it takes the place of the sound of that name
 static bool upload_put_in_place(const char *part, const char *raw, const char *base_name){
-    char done[USR_NAME_MAX + 16], pks[USR_NAME_MAX + 16];
-    snprintf(done, sizeof(done), "/usr/%s" UPLOAD_DONE_EXT, base_name);
+    char pks[USR_NAME_MAX + 16], vpart[USR_NAME_MAX + 24], vraw[USR_NAME_MAX + 24];
     snprintf(pks, sizeof(pks), "/usr/%s.PKS", base_name);
-    f_unlink(done);
     f_unlink(pks);      // the old sound's waveform: made again when it is needed
-    if(f_rename(part, done) != FR_OK) return false;
-    FRESULT fr = f_unlink(raw);
-    if(fr != FR_OK && fr != FR_NO_FILE){    // a voice plays it since the upload began
-        f_unlink(done);
-        return false;
-    }
-    return f_rename(done, raw) == FR_OK;
+    snprintf(vpart, sizeof(vpart), "/sdcard%s", part);
+    snprintf(vraw, sizeof(vraw), "/sdcard%s", raw);
+    return putFileInPlace(vpart, vraw);
 }
 
 static esp_err_t drop_sample_receive(httpd_req_t *req){
@@ -273,18 +266,20 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     cJSON_AddStringToObject(root, "username", "myself");
     cJSON_AddStringToObject(root, "url", "local");
     cJSON_AddStringToObject(root, "license", "own license");
-    writeJSONObject(file_name_jsn, root);
+    ok = writeJSONObject(file_name_jsn, root);      // (its slices are in there)
     cJSON_Delete(root);
 
     // End response
-    httpd_resp_send(req, NULL, 0);
+    if(ok) httpd_resp_send(req, NULL, 0);
+    else httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "The sound is saved, its description is not (SD card full?)");
 
     ESP_LOGI(TAG, "Saved upload as %s", file_name);
     if(receive_mode){
         ev.event = EV_DECODING_DONE;
+        ev.event_data = NULL;           // an upload's, not a decoder's (menuProcessEvent)
         xQueueSend(ui_ev_queue, &ev, portMAX_DELAY);
     }
-    return ESP_OK;
+    return ok ? ESP_OK : ESP_FAIL;
 }
 
 static esp_err_t drop_sample_put_handler(httpd_req_t *req){
@@ -373,14 +368,35 @@ static esp_err_t state_handler(httpd_req_t *req){
     return err;
 }
 
+// The first f_getfree after start-up may count the whole FAT (seconds on a large card whose
+// free count is not recorded); it is quick from then on. The first time it is done by a task of
+// its own, and the page's status line has the card's figures from its next request on.
+static volatile enum { CARD_NOT_ASKED, CARD_COUNTING, CARD_COUNTED } card_count;
+
+static void card_count_task(void *arg){
+    FATFS *fs;
+    DWORD free_cl;
+    card_count = f_getfree("", &free_cl, &fs) == FR_OK ? CARD_COUNTED : CARD_NOT_ASKED;
+    vTaskDelete(NULL);
+}
+
+static bool card_counted(void){
+    if(card_count == CARD_NOT_ASKED){
+        card_count = CARD_COUNTING;
+        if(xTaskCreate(card_count_task, "card_count", 4096, NULL, 2, NULL) != pdPASS) card_count = CARD_NOT_ASKED;
+    }
+    for(int i = 0; i < 30 && card_count == CARD_COUNTING; i++) vTaskDelay(1);      // (usually done at once)
+    return card_count == CARD_COUNTED;
+}
+
 // GET /api/info -> {"version", "card_free", "card_size" (bytes; absent when the card cannot be
-// read), "ip", "ssid", "rssi" (absent while not connected)}: the page's status line
+// read, or while it is being counted: "card_counting"), "ip", "ssid", "rssi" (absent while not connected)}: the page's status line
 static esp_err_t info_handler(httpd_req_t *req){
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "version", STRAMPLER_FW_VERSION);
     FATFS *fs;
     DWORD free_cl;
-    if(f_getfree("", &free_cl, &fs) == FR_OK){
+    if(card_counted() && f_getfree("", &free_cl, &fs) == FR_OK){
 #if FF_MAX_SS != FF_MIN_SS
         double cl = (double)fs->csize * fs->ssize;
 #else
@@ -388,7 +404,7 @@ static esp_err_t info_handler(httpd_req_t *req){
 #endif
         cJSON_AddNumberToObject(o, "card_free", free_cl * cl);
         cJSON_AddNumberToObject(o, "card_size", (fs->n_fatent - 2) * cl);
-    }
+    }else if(card_count == CARD_COUNTING) cJSON_AddBoolToObject(o, "card_counting", true);
     char ip[16], ssid[33];
     int rssi;
     if(wifiGetIP(ip, sizeof(ip))) cJSON_AddStringToObject(o, "ip", ip);
@@ -641,35 +657,45 @@ static bool usr_name_ok(const char *name){
     return sanitizeFileName(name, clean, sizeof(clean)) > 0 && strcmp(clean, name) == 0;
 }
 
+static int by_name(const void *a, const void *b){
+    return strcasecmp(cJSON_GetObjectItem(*(cJSON *const *)a, "name")->valuestring,
+                      cJSON_GetObjectItem(*(cJSON *const *)b, "name")->valuestring);
+}
+
 // GET /api/sounds -> {"sounds":[{"name","bytes","seconds"}]}, by name
 static esp_err_t sounds_handler(httpd_req_t *req){
-    DIR *d = opendir(USR_DIR);
-    cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "sounds");
-    struct dirent *e;
-    while(d != NULL && (e = readdir(d)) != NULL){
-        size_t n = strlen(e->d_name);
-        if(n < 5 || strcasecmp(e->d_name + n - 4, ".RAW") != 0) continue;
-        char name[USR_NAME_MAX + 1], path[sizeof(USR_DIR) + USR_NAME_MAX + 8];
-        if(n - 4 > USR_NAME_MAX) continue;
-        snprintf(name, sizeof(name), "%.*s", (int)(n - 4), e->d_name);
-        if(!usr_name_ok(name)) continue;
-        snprintf(path, sizeof(path), USR_DIR "/%s", e->d_name);
-        struct stat st;
-        if(stat(path, &st) != 0) continue;
-        cJSON *s = cJSON_CreateObject();
-        cJSON_AddStringToObject(s, "name", name);
-        cJSON_AddNumberToObject(s, "bytes", (double)st.st_size);
-        cJSON_AddNumberToObject(s, "seconds", (double)st.st_size / (44100.0 * 4));
-        // sorted by name (a handful of files: insertion is fine)
-        int i = 0;
-        cJSON *it;
-        cJSON_ArrayForEach(it, arr){
-            if(strcasecmp(cJSON_GetObjectItem(it, "name")->valuestring, name) > 0) break;
-            i++;
+    cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "sounds"), **all = NULL;
+    int n_all = 0;
+    // the sizes come with the names: a stat for each would search the folder again every time
+    FF_DIR *d = heap_caps_malloc_prefer(sizeof(FF_DIR), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+    FILINFO *e = heap_caps_malloc_prefer(sizeof(FILINFO), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+    if(d != NULL && e != NULL && f_opendir(d, "/usr") == FR_OK){
+        while(f_readdir(d, e) == FR_OK && e->fname[0]){
+            size_t n = strlen(e->fname);
+            if((e->fattrib & AM_DIR) || n < 5 || strcasecmp(e->fname + n - 4, ".RAW") != 0) continue;
+            char name[USR_NAME_MAX + 1];
+            if(n - 4 > USR_NAME_MAX) continue;
+            snprintf(name, sizeof(name), "%.*s", (int)(n - 4), e->fname);
+            if(!usr_name_ok(name)) continue;
+            cJSON *s = cJSON_CreateObject();
+            cJSON_AddStringToObject(s, "name", name);
+            cJSON_AddNumberToObject(s, "bytes", (double)e->fsize);
+            cJSON_AddNumberToObject(s, "seconds", (double)e->fsize / (44100.0 * 4));
+            cJSON **more = n_all % 32 ? all : ext_realloc(all, (n_all + 32) * sizeof(*all));
+            if(more == NULL){
+                cJSON_Delete(s);
+                break;
+            }
+            all = more;
+            all[n_all++] = s;
         }
-        cJSON_InsertItemInArray(arr, i, s);
+        f_closedir(d);
     }
-    if(d) closedir(d);
+    heap_caps_free(d);
+    heap_caps_free(e);
+    if(n_all) qsort(all, n_all, sizeof(*all), by_name);
+    for(int i = 0; i < n_all; i++) cJSON_AddItemToArray(arr, all[i]);
+    free(all);
     esp_err_t r = send_json(req, "200 OK", o);
     cJSON_Delete(o);
     return r;

@@ -2445,6 +2445,7 @@ def main():
     left = r.do("long idle state").states[-1]
     r.finish()
     check(code == 200 and "REC_0002" in names, f"/api/sounds lists the USR sounds ({len(names)}: {names[:4]}...)")
+    check(names == sorted(names, key=str.lower) and len(set(names)) == len(names), "/api/sounds is sorted by name, each once")
     check(code_w == 200 and wav[:4] == b"RIFF" and wav[8:16] == b"WAVEfmt " and
           struct.unpack("<HII", wav[22:32]) == (2, 44100, 176400) and
           struct.unpack("<I", wav[40:44])[0] == len(wav) - 44 > 0,

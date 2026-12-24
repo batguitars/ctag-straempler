@@ -188,7 +188,8 @@
                 if (d.card_size) {
                     var gb = function (b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : mb(b); };
                     parts.push("Card: " + gb(d.card_free) + " of " + gb(d.card_size) + " free");
-                } else parts.push("Card: not readable");
+                } else if (d.card_counting) setTimeout(loadInfo, 3000);     // (a large card, the first time)
+                else parts.push("Card: not readable");
                 if (d.ip) parts.push("WiFi: " + (d.ssid ? d.ssid + ", " : "") + d.ip +
                                      (d.rssi !== undefined ? ", signal " + d.rssi + " dBm" : ""));
                 setText("status_line", parts.join("  ·  "), "note");
