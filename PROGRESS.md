@@ -24,7 +24,8 @@ section.
 - **The WORM's rendering on core 1 (high priority, the user, 2026-12-24): measured on the module, it gains nothing. Recommended
   by both sessions: it stays on core 0** (the user's decision is open). Core 1 has room for the menus and the web server rather than for
   the WORM: "Plan: the WORM's rendering on core 1", Result.
-- **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
+- **Third code review: fixes and savings (`review-fixes-3`) merged into `synth-engines`** (2026-12-24, the user's yes; local, not pushed,
+  not on the module). The merge dcabea2: ctest 12 of 12, full CI **849 ok, 0 failed**, 56 of 56 phases; the test build compiles (Open issues).
 
 - **Full CI on 61fb60e (2026-12-24, 02:18): 848 ok, 0 failed, 56 of 56 phases;** ctest 11 of 11; QEMU boot test ok. Not on the module yet.
 
@@ -2083,7 +2084,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
   - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
 
-### Third code review, of all the code, 2026-12-24 (branch `review-fixes-3`: **not merged, not on the module**)
+### Third code review, of all the code, 2026-12-24 (branch `review-fixes-3`, merged; **not on the module yet**)
 
 Read again from the start, except Plaits and the WORM's third-party speech code line by line. Fixed:
 
