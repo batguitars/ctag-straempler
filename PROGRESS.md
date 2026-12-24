@@ -21,7 +21,7 @@ section.
 
 ## Now (2026-12-24)
 
-- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Not started; the plan: "Plan: the WORM's
+- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Step 1 is written, not run yet; the plan: "Plan: the WORM's
   rendering on core 1". It may also end the open problem below (Macro Osc beside a heavy WORM mode).
 - **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
 
@@ -1612,13 +1612,17 @@ the WORM no longer competes with the menus, the web server and the Macro Osc.
 - `hold_speed` must count the audio task's time as it counts the Macro Osc's (`worm_shares_core`), and its limit must leave
   core 1's idle task some time (the test build's watchdog looks at it).
 
-**What may go wrong.** Each core has a cache of its own: the WORM's code and PSRAM data may push the audio task's out and
-make every audio block slower (delay and reverb are in PSRAM). A late audio block is a gap in all the sound, a late WORM block only
-in that voice: worse than slow menus. The card readers (22, on either core) may meet the WORM on core 1.
+**What may go wrong.** Each core has a cache for the code of its own; the WORM's may push the audio task's out and make every
+audio block slower. (Data in PSRAM is no different: the lower 2 MB go through core 0's cache and the upper through core 1's,
+whichever core reads: ESP-IDF's LOWHIGH mode.) A late audio block is a gap in all the sound, a late WORM block only in that voice:
+worse than slow menus. SAM works out a phrase at its trigger, 3.6 ms alone: beside the audio task over 5 of the 5.8 ms ahead.
 
 **Steps.**
-1. A harness command `wormcore:0|1` (test build) that ends the task when it is idle and starts it on the other core: the same
-   build, patch and minute for both measurements. The default stays core 0.
+1. **Written 2026-12-24 (branch `worm-core1`, from 61fb60e; worktree `~/ctag-straempler-core1`; not run yet):** a harness command
+   `wormcore:0|1` moves the task to the other core, also while it plays: the same build, patch and minute for both
+   measurements. The default stays core 0. On core 1: priority 21, under the card readers; the speed is held at 620 us a
+   block with the audio task's time in it (a first guess; `wormbusy` tries others); web traffic does not matter. `core1:<ms>`
+   measures what is left there. Next: QEMU, the CI, then the module at the user's yes.
 2. Measure on the module, each case on core 0 and on core 1, audio blocks (average, most, over 725), late WORM and Macro Osc
    blocks, the speed held, `core0`, ten web requests, a card load: modes 12, 33, 56, 58 at 1, 2 and 4 times; beside a
    sample, a Macro Osc (Granular too) and a second WORM; delay, reverb, filter and distortion on; one hour at the end.
@@ -1627,8 +1631,10 @@ in that voice: worse than slow menus. The card readers (22, on either core) may 
 4. Then the speed limit for the chosen core, a listening test by the user, and the CI (the simulator has no render task: it
    cannot show the time, only that the sound is the same).
 
-**Order.** The other session has `worm_voice.c` while it looks for the cause of the slow web server; its next measurement
-(`core0` by mode) is also the "before" of step 2. To be agreed with it.
+**Before** (the other session, on the module, 2026-12-24, 01:19, limit 580; voice 1 the WORM asked for 4 times, voice 2 a Macro Osc, the
+user's sequencer striking): core 0 free, median of 8 web requests, speed held: mode 12: 31 %, 0.11 s, 4; 33: 21 %, 0.14 s, 3;
+58: 3 %, 0.52 s, 2.8; 56: 3 %, 0.60 s, 3.0. Two WORMs: 27 %, 0.08 s, 4. No late WORM block. Since then (61fb60e) the limit beside a
+Macro Osc is 480, which leaves the menus time and costs speed (mode 56 at 460: 1.8 times): what core 1 may win back.
 
 ## Plan: Macro Osc (Plaits) as a voice engine (2026-12-15)
 
