@@ -37,8 +37,9 @@ static float run(float busy, bool stop, bool notes, bool rule, int frames[2], in
         if (vid < 0) { now += 1000; continue; }
         posted[vid] = now;
         flat[vid] = false;
-        const int draw = rule ? scope_share_next(&s, vid, on, now) : vid;
-        if (draw != vid && !on[vid]) flat[vid] = true;      // (audioScopeAgain)
+        const int draw = rule ? scope_share_next(&s, vid, now) : vid;
+        if (draw != vid && !on[vid]) flat[vid] = true;      // (audioScopeFlat)
+        if (draw >= 0 && !on[draw]) flat[draw] = false;
         if (draw < 0) continue;
         const int64_t from = now, took = CPU_US / (1.0f - busy);
         shown_on[draw] = on[draw];
@@ -56,16 +57,16 @@ int main(void)
     int f[2], flat;
     float left = run(0.0f, false, false, true, f, &flat);
     check(f[0] >= 95 && f[1] >= 95, "a free core: every frame", left, f);
-    left = run(0.74f, false, false, false, f, &flat);
+    left = run(0.80f, false, false, false, f, &flat);
     check(left < 0.01f, "(without the rule: nothing left)", left, f);
-    left = run(0.74f, false, false, true, f, &flat);
-    check(left > 0.11f && f[0] > 30 && f[1] > 30 && f[0] - f[1] < 4 && f[1] - f[0] < 4, "two heavy WORMs: half of the rest", left, f);
+    left = run(0.80f, false, false, true, f, &flat);
+    check(left > 0.05f && f[0] > 45 && f[1] > 45 && f[0] - f[1] < 4 && f[1] - f[0] < 4, "two heavy WORMs: a tenth stays", left, f);
     left = run(0.90f, false, false, true, f, &flat);
-    check(left > 0.04f && f[0] > 10 && f[1] > 10, "heavier still", left, f);
-    left = run(0.74f, true, false, true, f, &flat);
+    check(left > 0.015f && f[0] > 15 && f[1] > 10, "heavier still", left, f);
+    left = run(0.80f, true, false, true, f, &flat);
     check(flat && f[0] > f[1] + 15, "a voice that stops: its flat line", left, f);
-    left = run(0.74f, false, true, true, f, &flat);
-    check(flat && left > 0.11f && f[0] > 25 && f[1] > 25, "short notes on both, then silence", left, f);
+    left = run(0.80f, false, true, true, f, &flat);
+    check(flat && left > 0.05f && f[0] > 40 && f[1] > 40, "short notes on both, then silence", left, f);
     left = run(0.0f, false, true, true, f, &flat);
     check(flat && left > 0.5f && f[0] > 60, "short notes on a free core", left, f);
     printf("%d failed\n", failed);

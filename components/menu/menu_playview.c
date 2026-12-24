@@ -297,9 +297,9 @@ void playViewScope(int vid, int on_screen)
     const int64_t from = esp_timer_get_time();
     audioScopeDone(vid);
     if (!on_screen) return;
-    const bool sounds[2] = {audioScopeOn(0), audioScopeOn(1)};
-    const int draw = scope_share_next(&share, vid, sounds, from);
-    if (draw != vid) audioScopeAgain(vid);
+    const int draw = scope_share_next(&share, vid, from);
+    if (draw != vid) audioScopeFlat(vid, true);
+    if (draw >= 0) audioScopeFlat(draw, false);
     if (draw < 0 || !pv[draw].macro[0]) return;
     vid = draw;
     const int on = audioScopeRead(vid, s, AUDIO_SCOPE_LEN, &period);

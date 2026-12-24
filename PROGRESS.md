@@ -45,6 +45,11 @@ section.
   75 s: no hang (three of three before), core 0 18 % free (least 3), web 0.20 s (most 0.32), 0.74 times both, each waveform 2.1 frames a
   second; struck: 14 % (3), web 0.23 s, 0.99 times. No late WORM block, no underrun. The 0.9 s of the web page with 56+58 (above) were the
   waveforms' too.
+- **Sound and display before the web page (the user: "slow webpage is more preferable to slow worm or display"), not on the module yet.** The
+  waveforms' rest is a quarter of the frame's time (it was all of it: 2.1 frames a second with 56+58), and two WORMs may take 580 us again
+  (540 since the new limiter; 0.87 times instead of 1). By ctest `scope-share` at 80 % above the screen: 2.5 frames a second each, 6 % left for
+  the page. A voice that waits always gets its turn (a stopped one's flat line could fall into every rest). Beside a Macro Osc it stays 480:
+  at 580 the core had 3 % left, for the menus too. To be measured on the module.
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
