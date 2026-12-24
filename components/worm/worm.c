@@ -4,6 +4,7 @@
 // The mode table is audio.c's; Compost is written after it.
 #include "worm.h"
 #include "worm_two.h"
+#include "third_party/worm_each.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -219,26 +220,23 @@ static const worm_mode_t modes[WORM_MODES] = {
 #define OUT_RATE 44100.0f
 #define LIMIT 32000
 #define END_FADE 256             // frames (5.8 ms)
+#define BLOCK 32                 // frames at one go
+#define CORE_MOST 128            // the core's samples for them: 117 at 4 times and a ratio of 1.25, the two before
 #define COMPOST (WORM_MODES - 2)
 
 // what the cores read: X, Y and Z, reversed as the module's knobs were, and the bend values
 float _selx, _sely, _selz;
-float exy[WORM_VALUES];
 char TTSinarray[WORM_TEXT + 1] = WORM_TEXT_DEFAULT;
-// what main.c starts with, spoken by two list modes
-uint8_t test_elm[51] = {44, 8, 0, 54, 16, 0, 20, 8, 0, 1, 6, 0, 1, 6, 0, 25, 12, 0, 2, 8, 0, 3, 1, 0, 4, 2, 0,
-    53, 9, 0, 8, 8, 0, 9, 1, 0, 10, 4, 0, 46, 7, 0, 22, 8, 0, 1, 6, 0, 1, 6, 0};
-uint8_t test_elm_rsynthy[108]={30, 4, 72, 4, 1, 6, 41, 8, 75, 16, 21, 8, 1, 6, 41, 8, 82, 6, 32, 4, 1, 6, 27, 12, 82, 6, 26, 10, 1, 6, 72, 4, 1, 6, 38, 8, 82, 6, 23, 8, 1, 6, 8, 6, 9, 1, 10, 2, 47, 6, 45, 6, 21, 8, 1, 6, 11, 8, 12, 1, 13, 1, 45, 6, 32, 4, 47, 6, 45, 6, 25, 11, 72, 4, 31, 12, 1, 6, 8, 6, 9, 1, 10, 2, 62, 9, 1, 6, 31, 12, 2, 8, 3, 1, 4, 2, 57, 7, 14, 8, 15, 1, 16, 4, 1, 6, 1, 6};
 
 static float ctl[3];            // X, Y and Z as set, reversed
 static int mode = -1;
 static float phase;             // between the last two samples of the core, 0..1
 static int16_t last[2];
+int worm_want;                  // samples of the core this block needs yet: it may make them at one go
 static float offset;            // of what plays (the cores' levels are not centred)
 static bool said, ended;        // the core starts its phrase again; Play: Once: fades, then silent until a trigger
 static int fade;                // frames left of that
 static bool frozen;             // xy 1: the values stand still
-static worm_extras_t extras;
 static float xy_at[2];          // xy modes: X and Y set a value when they are moved, not over
 static bool xy_pending;         // an edited one; pending: once without that
 
@@ -406,18 +404,18 @@ static float value_of(int percent) { return percent == WORM_VALUE_DEFAULT ? 0.4f
 
 static __attribute__((noinline)) void worm_take_now(const worm_extras_t *e)
 {
-    const bool all = e->load != extras.load || e->mode != extras.mode;
-    if (strcmp(e->text, extras.text) != 0) snprintf(TTSinarray, sizeof(TTSinarray), "%s", e->text);
+    const bool all = e->load != worm_extras[worm_now].load || e->mode != worm_extras[worm_now].mode;
+    if (strcmp(e->text, worm_extras[worm_now].text) != 0) snprintf(TTSinarray, sizeof(TTSinarray), "%s", e->text);
     const int n = worm_values(mode);
     if (n && (all || e->mode == mode))
     {
         const bool edited = e->mode == mode;
         for (int i = 0; i < n; i++)
-            if (all || e->value[i] != extras.value[i]) exy[i] = edited ? value_of(e->value[i]) : 0.4f;
+            if (all || e->value[i] != worm_extras[worm_now].value[i]) exy[i] = edited ? value_of(e->value[i]) : 0.4f;
         xy_pending = edited;
         if (!edited) xy_at[0] = -1.0f;
     }
-    extras = *e;
+    worm_extras[worm_now] = *e;
 }
 
 // Two voices: what fits at 4 times on the module with both the same (`wormbench`, 2026-12-23) but
@@ -433,7 +431,7 @@ const char *worm_mode_name(int m) { return m >= 0 && m < WORM_MODES ? modes[m].n
 
 static int family_of(int m)
 {
-    static const uint8_t last_of[] = {20, 27, 35, 45, 48, 58, 61};      // each family's last mode
+    static const uint8_t last_of[] = {20, 27, 35, 45, 48, 52, 57, 58, 61};      // each family's last mode
     int f = 0;
     while (m > last_of[f]) f++;
     return WORM_FAMILY_tms + f;
@@ -454,9 +452,8 @@ void worm_two_there_and_back(int m)
 void worm_init(void)
 {
     heard = worm_heard[0];
-    extras = (worm_extras_t){.text = WORM_TEXT_DEFAULT, .mode = WORM_NO_VALUES};
+    worm_each_init();
     worm_controls();
-    for (int i = 0; i < WORM_VALUES; i++) exy[i] = 0.4f;
     sp0256_init();
     sp0256_initbend();
     votrax_init();
@@ -482,7 +479,8 @@ bool worm_silent(int vid)
 void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int frames)
 {
     worm_be(vid);           // (not in worm_render_now: it changes this file's variables)
-    worm_render_now(vid, p, trigger, out, frames);
+    for (; frames > 0; frames -= BLOCK, out += BLOCK, trigger = false)
+        worm_render_now(vid, p, trigger, out, frames < BLOCK ? frames : BLOCK);
 }
 
 void worm_take(int vid, const worm_extras_t *e)
@@ -512,6 +510,7 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
     for (int i = 0; i < 3; i++)
         ctl[i] = 1.0f - (in[i] < 0.0f ? 0.0f : in[i] > 1.0f ? 1.0f : in[i]);
     worm_controls();
+    worm_want = 1;
     const bool changed = p->mode != mode;
     mode = p->mode < 0 ? 0 : p->mode >= WORM_MODES ? WORM_MODES - 1 : p->mode;
     const worm_mode_t *m = &modes[mode];
@@ -521,9 +520,9 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
     {
         frozen = false;
         // (the values mean something else in each mode)
-        const bool edited = extras.mode == mode;
+        const bool edited = worm_extras[worm_now].mode == mode;
         for (int i = 0; i < WORM_VALUES; i++)
-            exy[i] = edited && i < worm_values(mode) ? value_of(extras.value[i]) : 0.4f;
+            exy[i] = edited && i < worm_values(mode) ? value_of(worm_extras[worm_now].value[i]) : 0.4f;
         xy_pending = edited;
         xy_at[0] = -1.0f;
         // (nothing heard yet: the frozen one would stay silent)
@@ -553,15 +552,51 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
         memset(out, 0, frames * sizeof(*out));
         return;
     }
-    // (its state in registers for the block: it is in PSRAM)
-    int16_t (*const sample)(void) = m->sample;
-    const float gain = m->gain;
-    const bool hear = mode < COMPOST;
-    float at = phase, off = offset;
-    int y0 = last[0], y1 = last[1];
+    // Which of the core's samples each frame lies between; then these samples; then the frames, with nothing
+    // called in between: this is a third of what a light mode takes
+    float at[BLOCK];
+    uint8_t before[BLOCK];
+    int16_t core[CORE_MOST];
+    int need = 0;
+    float a = phase;
     for (int i = 0; i < frames; i++)
     {
-        float f = y0 + (y1 - y0) * at;
+        at[i] = a;
+        before[i] = need;
+        for (a += step; a >= 1.0f; a -= 1.0f) need++;
+    }
+    core[0] = last[0];
+    core[1] = last[1];
+    int have = 0, fades = ended ? 0 : frames;           // the frame from which on it fades
+    if (!ended)
+    {
+        int16_t (*const sample)(void) = m->sample;
+        worm_want = need;
+        for (; have < need; have++)
+        {
+            const int16_t y = sample();
+            if (once && said)
+            {
+                ended = true;        // (a phoneme ends at full level: it is held and faded out;
+                fade = END_FADE;     // that sample is the next round's, which may start with a burst)
+                for (fades = 0; fades < frames && before[fades] <= have; fades++) { }
+                break;
+            }
+            core[2 + have] = y;
+        }
+    }
+    for (; have < need; have++) core[2 + have] = core[1 + have];
+    int stop = fades + fade - 1;                        // the frame where it has faded
+    if (!ended || stop >= frames) stop = frames;
+
+    const float gain = m->gain;
+    const int last_frame = stop < frames ? stop : frames - 1;
+    float off = offset;
+    int16_t spoken[BLOCK];
+    for (int i = 0; i <= last_frame; i++)
+    {
+        const int16_t *c = core + before[i];
+        float f = c[0] + (c[1] - c[0]) * at[i];
         if (f > LIMIT) f = LIMIT;
         else if (f < -LIMIT) f = -LIMIT;
         const int y = (int)f;
@@ -569,42 +604,29 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
         // is above 0.75 rounded off below 1
         const float v = y * (1.0f / 32768.0f);
         off += (v - off) * 0.0007f;
-        const float w = (v - off) * gain, a = fabsf(w);
-        if (a <= 0.75f) out[i] = w;
+        const float w = (v - off) * gain, loud = fabsf(w);
+        if (loud <= 0.75f) out[i] = w;
         else
         {
-            const float over = (a - 0.75f) * 4.0f;
-            out[i] = copysignf(0.75f + 0.25f * over / (1.0f + over), w);
+            const float over = (loud - 0.75f) * 4.0f, x = 0.75f + 0.25f * over / (1.0f + over);
+            out[i] = w < 0.0f ? -x : x;
         }
-        if (ended)
-        {
-            const float g = fade * (1.0f / END_FADE);
-            out[i] *= g * g * (3.0f - 2.0f * g);
-            if (--fade <= 0)
-            {
-                memset(out + i, 0, (frames - i) * sizeof(*out));
-                break;
-            }
-        }
-        if (hear) heard[heard_at++ % HEARD] = y;
-        for (at += step; at >= 1.0f; at -= 1.0f)
-        {
-            y0 = y1;
-            if (ended) continue;
-            worm_controls();         // (some cores change them)
-            y1 = sample();
-            if (once && said)
-            {
-                ended = true;        // (a phoneme ends at full level: it is held and faded out;
-                fade = END_FADE;     // that sample is the next round's, which may start with a burst)
-                y1 = y0;
-            }
-        }
+        spoken[i] = y;
     }
-    phase = at;
+    if (mode < COMPOST)
+        for (int i = 0; i < stop; i++) heard[(heard_at + i) % HEARD] = spoken[i];
+    if (mode < COMPOST) heard_at += stop;
+    for (int i = fades; i <= last_frame; i++)
+    {
+        const float g = fade * (1.0f / END_FADE);
+        out[i] *= g * g * (3.0f - 2.0f * g);
+        if (--fade <= 0) memset(out + i, 0, (frames - i) * sizeof(*out));
+    }
     offset = off;
-    last[0] = y0;
-    last[1] = y1;
+    phase = stop < frames ? at[stop] : a;
+    const int16_t *c = core + (stop < frames ? before[stop] : need);
+    last[0] = c[0];
+    last[1] = c[1];
 }
 
 static bool worm_silent_now(void) { return ended && fade <= 0; }

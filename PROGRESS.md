@@ -21,6 +21,30 @@ section.
 
 ## Now (2026-12-24)
 
+- **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").
+  Branch `worm-fast`; not on the module yet, so its speeds there are not known.**
+  - Klatt (modes 54 to 58) renders in blocks. Only what a core must keep is exchanged between two voices: 6.8 KB for all families, 15.8 KB
+    before; the larger tables are there twice (`worm_each.h`). The Klatt, Rsynth and raw Klatt families are apart.
+  - The speed limiter: two WORMs go below 1.0 times only if they do not fit into 661 us a block even so (`NORMAL` 1.14 x 580).
+  - In QEMU, which counts instructions (the module takes 2 to 2.5 times as long), us a block, before | after:
+
+    | Mode | Alone | Two of them | The exchange in it |
+    |---|---|---|---|
+    | 54 Klatt List (the dearest) | 50.6 / 41.2 | 133.7 / 91.7 | 31.5 / 8.1 |
+    | 58 Klatt Wd Sing | 46.6 / 38.0 | 123.7 / 77.4 | 31.5 / 8.1 |
+    | 59 Klatt Raw | 33.9 / 33.9 | 99.4 / 72.2 | 31.5 / 4.1 |
+    | 30 Votrax Text | 33.8 / 32.8 | 79.5 / 70.3 | 11.4 / 4.2 |
+    | 43 SAM Phon Sing | 21.8 / 22.5 | 65.3 / 42.8 | 26.7 / 3.8 |
+    | 2 S&S Low Bit | 22.5 / 23.0 | 56.5 / 49.3 | 10.8 / 2.6 |
+
+    Two voices of the same mode: all 64 cheaper, by 7 % (60 NVP Phoneme) to 38 % (38 SAM Bank 2). One voice alone: many light modes 1 to 3 %
+    dearer. The output loop (`worm_render_now`) without calls in it gained next to nothing.
+  - Memory: internal 876 bytes less; the task's stack takes about 500 more. PSRAM: the two stores 8 KB each, not 16.
+  - The sound against the old code, desktop, 60 cases a mode of two voices each: modes 1 to 62 the same to 2 of 32768; Compost, which
+    plays on from what other cores left behind, differs in some cases, at the same level and brightness. Address and undefined-behaviour
+    sanitizers, all 64 modes: nothing. ctest 14 of 14; QEMU boot test ok. Full CI: not run yet.
+  - An old `build-qemu/sdkconfig` lacked `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`: the heap took the WORM's memory too, and `wormbench` crashed.
+    Delete an old one before a build.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
 - **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released").** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,

@@ -1,5 +1,6 @@
 /* nsynth.h
 */
+#include <stdint.h>
 #define CASCADE_PARALLEL      1
 #define ALL_PARALLEL          2
 #define NPAR                 40
@@ -81,12 +82,10 @@ typedef struct
 extern klatt_global_t klatt_global;
 
 void initparwave(klatt_global_ptr globals, klatt_frame_ptr frame);
-void parwavesample(klatt_global_ptr globals, klatt_frame_ptr frame, short* jwave, unsigned char ns,unsigned char xx);
-void parwave(klatt_global_ptr, klatt_frame_ptr pars,short *jwave);
-unsigned int new_parwave(klatt_global_ptr globals, klatt_frame_ptr pars,short *jwave, unsigned int klatthead);
 void parwave_init  (klatt_global_ptr);
 void pr_pars (void);
 void klatt_init(void);
-unsigned int parwavesinglesample(klatt_global_ptr globals, klatt_frame_ptr frame, unsigned char ns);
+#define PARWAVE_BLOCK 32
+void parwaveblock(klatt_global_ptr globals, klatt_frame_ptr frame, int ns, int16_t *to, int n);
 
 

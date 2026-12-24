@@ -497,7 +497,10 @@ int th_exec(const char *cmd, const char *val)
 #else
         int blocks = 1000, speed = 100, only = 0, other = -1, turn = 4;
         if (val) sscanf(val, "%d,%d,%d,%d,%d", &blocks, &speed, &only, &other, &turn);
-        if (worm_started()) th_reply("err wormbench: a voice has played the WORM (start the module again)");
+        worm_stats_t used[2];
+        worm_stats(0, &used[0], false);
+        worm_stats(1, &used[1], false);
+        if (used[0].renders + used[1].renders) th_reply("err wormbench: a voice has played the WORM (start the module again)");
         else if (other >= 0) worm_bench_pair(blocks, speed * 0.01f, only - 1, other - 1, turn);
         else worm_bench(blocks, speed * 0.01f, only - 1);
 #endif

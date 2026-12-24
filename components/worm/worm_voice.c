@@ -66,6 +66,8 @@ static atomic_int ready;            // the cores are set up
 #define TWO_US BUSY_US          // two WORMs: as one (540 made them slower, the web page no quicker)
 #define AIM 0.95f               // of the limit: what the speed is worked out for
 #define SLOWEST 0.25f           // no slower than that for want of time
+#define NORMAL 1.14f            // (to 661 us) of the limit before anything plays below normal speed: a WORM is to have that
+                                // (the user, 2026-12-24), and the core no more than something left
 #define WINDOW 96               // blocks
 static float cost[2][WORM_MODES];       // us a block at speed 1; 0: not known yet
 static float other_mean;                // us a block, the Macro Osc's
@@ -99,11 +101,16 @@ static float top_speed(int vid, float us, bool two)
 {
     const voice_t *v = &voice[vid], *o = &voice[1 - vid];
     const float a = cost[vid][v->window_mode], b = two && o->window_mode >= 0 ? cost[1 - vid][o->window_mode] : 0.0f;
-    const float room = us - (two ? 0.0f : other_mean);
-    if (a * v->ask + b * o->ask <= room) return 1e9f;
-    float top = room / (a + b);
-    if (v->ask < top) top = (room - a * v->ask) / b;        // (what it leaves is the other's)
-    else if (b > 0.0f && o->ask < top) top = (room - b * o->ask) / a;
+    float top = 0.0f;
+    for (int normal = 0; normal < 2; normal++)
+    {
+        const float room = us * (normal ? NORMAL : 1.0f) - (two ? 0.0f : other_mean);
+        if (a * v->ask + b * o->ask <= room) return normal && (v->ask > 1.0f || o->ask > 1.0f) ? 1.0f : 1e9f;
+        top = room / (a + b);
+        if (v->ask < top) top = (room - a * v->ask) / b;        // (what it leaves is the other's)
+        else if (b > 0.0f && o->ask < top) top = (room - b * o->ask) / a;
+        if (top >= 1.0f) return normal ? 1.0f : top;
+    }
     return top > SLOWEST ? top : SLOWEST;
 }
 

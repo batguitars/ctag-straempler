@@ -10,7 +10,7 @@
 #include <math.h>
 #ifndef LAP
 #include "audio.h"
-extern u8 test_elm[ELM_LEN]; // how long test_elm can be!? TEST
+#include "worm_each.h"
 extern char TTSinarray[17];
 
 
@@ -183,7 +183,12 @@ static klatt_frame_t pars;
 
 static u8 elm_single[6]={28, 10, 0, 47, 6, 0};
 
+// straempler: samples of this frame, made and not yet asked for (next_sample); a new phrase drops them
+static int16_t ahead[PARWAVE_BLOCK];
+static u8 ahead_n = 0, ahead_at = 0;
+
 void klatt_newsay_single(){ /// elm_single is our list selx is pitch // sely is len // selz is next phoneme
+  ahead_at=ahead_n=0;
   samplenumber=0;
 i=0; 
 le = &Elements[0];// but what do we do with le?
@@ -236,6 +241,43 @@ elm_single[5]=0; // always
 
 void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
 
+// straempler: every mode's (each had its own: more to exchange between two voices)
+static slope_t startyy[nEparm];
+static slope_t end[nEparm];
+
+// straempler: the frame's samples are made several at a time, as many as ../worm.c is about to ask for
+extern int worm_want;
+
+static float bend(void)         // duration bend = sely
+{
+  u8 val=_sely*131.0f;
+  MAXED(val,127);
+  return logpitch[val];
+}
+
+static int16_t next_sample(u8 *newframe, float bent)
+{
+  const float length = klatt_global.nspfr*bent;
+  if (ahead_at >= ahead_n) {
+    int n = worm_want < 1 ? 1 : worm_want > PARWAVE_BLOCK ? PARWAVE_BLOCK : worm_want;
+    int left = (int)length - samplenumber;      // to the frame's end
+    if (samplenumber + left < length) left++;
+    if (n > left) n = left < 1 ? 1 : left;
+    parwaveblock(&klatt_global, &pars, samplenumber, ahead, n);
+    ahead_n = n;
+    ahead_at = 0;
+  }
+  const int16_t sample = ahead[ahead_at++];
+  worm_want--;
+  samplenumber++;
+  if (samplenumber>=length) {
+    *newframe=1;
+    samplenumber=0;
+    top -= 0.5;
+  }
+  return sample;
+}
+
 int16_t klatt_get_sample_single(){
   //  static short samplenumber=0;
   static u8 newframe=0;
@@ -245,8 +287,6 @@ int16_t klatt_get_sample_single(){
   unsigned char *elm=elm_single; // is our list of phonemes in order phon_number, duration, stress - we cycle through it
   u8 j; 
   static u8 dur,first=0;
-  static slope_t startyy[nEparm];
-  static slope_t end[nEparm];
   if (i>2 && nextelement==1){ worm_said();   // we just have one element
     klatt_newsay_single();
   }
@@ -388,23 +428,7 @@ int16_t klatt_get_sample_single(){
 //  if (nextelement==0){
     // always run through samples till we hit next frame
     //    parwavesample(&klatt_global, &pars, outgoing, samplenumber,x); 
-    sample=parwavesinglesample(&klatt_global, &pars, samplenumber); 
-    
-    ///x++;
-  //  outgoing[samplenumber]=rand()%32768;
-    samplenumber++;
-
-  // duration bend = sely
-      u8 val=_sely*131.0f;
-      MAXED(val,127);
-      //      val=127-val;
-      //      if (samplenumber>=klatt_global.nspfr) {
-            if (samplenumber>=klatt_global.nspfr*logpitch[val]) {
-      // end of frame so...????
-      newframe=1;
-      samplenumber=0;
-      top -= 0.5; 
-    }
+    sample=next_sample(&newframe, bend());
 //  }
   return sample;
 }
@@ -418,8 +442,6 @@ int16_t klatt_get_sample_single_sing(){
   unsigned char *elm=elm_single; // is our list of phonemes in order phon_number, duration, stress - we cycle through it
   u8 j; 
   static u8 dur,first=0;
-  static slope_t startyy[nEparm];
-  static slope_t end[nEparm];
   if (i>2 && nextelement==1){ worm_said();   // we just have one element
     klatt_newsay_single();
   }
@@ -563,29 +585,14 @@ int16_t klatt_get_sample_single_sing(){
 //  if (nextelement==0){
     // always run through samples till we hit next frame
     //    parwavesample(&klatt_global, &pars, outgoing, samplenumber,x); 
-    sample=parwavesinglesample(&klatt_global, &pars, samplenumber); 
-    
-    ///x++;
-  //  outgoing[samplenumber]=rand()%32768;
-    samplenumber++;
-
-  // duration bend = sely
-      u8 val=_sely*131.0f;
-      MAXED(val,127);
-      //      val=127-val;
-      //      if (samplenumber>=klatt_global.nspfr) {
-            if (samplenumber>=klatt_global.nspfr*logpitch[val]) {
-      // end of frame so...????
-      newframe=1;
-      samplenumber=0;
-      top -= 0.5; 
-    }
+    sample=next_sample(&newframe, bend());
 //  }
   return sample;
 }
 
 
 void klatt_newsay(){ /// elm is our list
+  ahead_at=ahead_n=0;
     samplenumber=0;
 
 i=0; 
@@ -626,8 +633,6 @@ int16_t klatt_get_sample(){
   unsigned char *elm=test_elm; // is our list of phonemes in order phon_number, duration, stress - we cycle through it
   u8 j; 
   static u8 dur,first=0;
-  static slope_t startyy[nEparm];
-  static slope_t end[nEparm];
 
   // elements in - x is axis, y is length, z is phoneme
 
@@ -775,17 +780,7 @@ int16_t klatt_get_sample(){
 //  if (nextelement==0){
     // always run through samples till we hit next frame
     //    parwavesample(&klatt_global, &pars, outgoing, samplenumber,x); 
-    sample=parwavesinglesample(&klatt_global, &pars, samplenumber); 
-    
-    ///x++;
-  //  outgoing[samplenumber]=rand()%32768;
-    samplenumber++;
-    if (samplenumber>=klatt_global.nspfr) {
-      // end of frame so...????
-      newframe=1;
-      samplenumber=0;
-      top -= 0.5; 
-    }
+    sample=next_sample(&newframe, 1.0f);     // (its frames are not bent)
 //  }
   return sample;
 }
@@ -794,6 +789,7 @@ static unsigned int elm_plen;
 static u8 const *vocab_elm;
 
 void klatt_newsay_vocab(){ /// elm is our list
+  ahead_at=ahead_n=0;
   samplenumber=0;
 
 i=0; 
@@ -841,8 +837,6 @@ int16_t klatt_get_sample_vocab(){
   unsigned char const *elm=vocab_elm; // is our list of phonemes in order phon_number, duration, stress - we cycle through it
   u8 j; 
   static u8 dur;
-  static slope_t startyy[nEparm];
-  static slope_t end[nEparm];
   if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     klatt_newsay_vocab();
   }
@@ -983,19 +977,7 @@ int16_t klatt_get_sample_vocab(){
       klatt_get_sample_vocab();
     }
   }
-  sample=parwavesinglesample(&klatt_global, &pars, samplenumber); 
-    
-    samplenumber++;
-
-  //  duration bend = sely
-      u8 val=_sely*131.0f;
-      MAXED(val,127);
-      if (samplenumber>=klatt_global.nspfr*logpitch[val]) {
-      // end of frame so...????
-      newframe=1;
-      samplenumber=0;
-      top -= 0.5; 
-    }
+  sample=next_sample(&newframe, bend());
 //  }
   return sample;
 }
@@ -1010,8 +992,6 @@ int16_t klatt_get_sample_vocab_sing(){
   unsigned char const *elm=vocab_elm; // is our list of phonemes in order phon_number, duration, stress - we cycle through it
   u8 j; 
   static u8 dur;
-  static slope_t startyy[nEparm];
-  static slope_t end[nEparm];
   if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
     klatt_newsay_vocab();
   }
@@ -1152,19 +1132,7 @@ int16_t klatt_get_sample_vocab_sing(){
       klatt_get_sample_vocab_sing();
     }
   }
-  sample=parwavesinglesample(&klatt_global, &pars, samplenumber); 
-    
-    samplenumber++;
-
-  //  duration bend = sely
-      u8 val=_sely*131.0f;
-      MAXED(val,127);
-      if (samplenumber>=klatt_global.nspfr*logpitch[val]) {
-      // end of frame so...????
-      newframe=1;
-      samplenumber=0;
-      top -= 0.5; 
-    }
+  sample=next_sample(&newframe, bend());
 //  }
   return sample;
 }

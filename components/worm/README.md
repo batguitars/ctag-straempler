@@ -13,8 +13,10 @@ from the fork batguitars/WORM at 1e899db) as a voice engine: 64 modes, for both 
   (`linker.lf`; the simulator: `sim/worm_state.ld`), and a voice that wants a family of cores the
   other one used last exchanges the state with its own. A new core file with a state of its own
   has to be added to `worm_two.c`, `linker.lf` and `worm_state.ld`.
+  The larger tables (`third_party/worm_each.h`: the bend values, SAM's phrase, the text modes' phonemes, two lists) are
+  there for each voice instead: they are not exchanged.
 - `worm_voice.c`: the voices: rendered by a task of its own on core 0, 8 blocks ahead; with two of
-  them 12, in turns of at least 4 blocks, as each exchange takes time (up to 0.35 ms for both ways).
+  them 12, in turns of at least 4 blocks, as each exchange takes time.
   The simulator renders in the audio task.
 - `worm_bench.c`: the harness command `wormbench[:BLOCKS[,SPEED%[,MODE[,OTHER[,TURN]]]]]` (test
   builds); with OTHER (0: the same mode) two voices, in turns of TURN blocks.
@@ -45,6 +47,10 @@ Marked "straempler" in the files:
   `logspeed[1024]` (resources.c), the phoneme before the first (sam.c), past the end of the
   phoneme lists (both holmes.c) and of the ROM (digitalker.c), `singmode` read as an int (render.c).
 - `rsynth-2.0-port/holmes.c` takes X, Y and Z from `worm.c`.
+- `rsynth-2.0-port/nsynth.c` renders up to 32 samples at once (`parwaveblock`), a filter at a time; the filters of the hiss
+  rest while they are silent; what no mode used is gone. The sound is the same to 2 of 32768.
+- `rsynth_2005/`: `holmes_2005.c` and `elements_2005.c`, renamed: the linker tells the files' state apart by their names.
+- `byte_rev` (tms5200x.c) and SAM's tables are const, in flash.
 - The eleven `tms_get_sample_...w/a/x` functions (modes 11-21) had no `return`: their sound got
   through on the WORM's ARM only by luck, and was lost here. `zpar` (modes 11-13), a sample
   (digitalker.c) and SAM's end marker read before they were set.

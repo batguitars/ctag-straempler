@@ -49,14 +49,14 @@ typedef float myfloat;
 #include <ctype.h>
 #include "votrax.h"
 #include "resources.h"
-extern myfloat exy[240];
+#include "worm_each.h"
 extern myfloat _selx, _sely, _selz;
 extern u8 TTS;
 #endif
 #include "vocab_votrax.h"
 
 extern char TTSinarray[];     // straempler: worm.c's, as long as the text is
-static u8 TTSoutarray[256];
+#define TTSoutarray (worm_each[worm_now].spoken)
 static u8 TTSindex=0;
 static u8 TTSlength=0;
 static u8 modus=0;

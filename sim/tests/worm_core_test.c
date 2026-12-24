@@ -115,9 +115,15 @@ static void cases(void)
     set(&c, false); play(3000, false, 130); look(2000, false, 130);
     check(load(130) > 0.88f * BESIDE_US && load(130) <= BESIDE_US, "beside a Macro Osc: held, the time used", 130);
 
-    c = (case_t){{350, 350}, 0, {4, 4}, 0};
+    c = (case_t){{260, 260}, 0, {4, 4}, 0};
     set(&c, true); play(4000, true, 0); look(2000, true, 0);
-    check(load(0) > 0.88f * TWO_US && load(0) <= TWO_US && near(played[0], played[1], 0.03f), "two alike, dear: equal, the time used", 0);
+    check(lowest[0] >= 1 && lowest[1] >= 1 && load(0) <= NORMAL * TWO_US, "two alike, dear: normal speed", 0);
+    c = (case_t){{260, 260}, 0, {4, 0.9f}, 0};
+    set(&c, true); play(4000, true, 0); look(2000, true, 0);
+    check(lowest[0] >= 1 && near(lowest[1], 0.9f, 0.001f), "dear, one of them slower: normal speed", 0);
+    c = (case_t){{400, 400}, 0, {4, 4}, 0};
+    set(&c, true); play(4000, true, 0); look(2000, true, 0);
+    check(load(0) > 0.88f * NORMAL * TWO_US && load(0) <= NORMAL * TWO_US && near(played[0], played[1], 0.03f), "two alike, too dear for it: equal, the time used", 0);
     c = (case_t){{175, 175}, 0, {4, 4}, 0};
     set(&c, true); play(4000, true, 0); look(2000, true, 0);
     check(load(0) > 0.88f * TWO_US && load(0) <= TWO_US && near(played[0], played[1], 0.03f), "two alike, cheaper: equal, the time used", 0);
@@ -129,7 +135,7 @@ static void cases(void)
     check(lowest[0] == 1 && lowest[1] == 1, "two with room: as asked", 0);
 
     // dearer and cheaper by a quarter from one 100 ms to the next
-    c = (case_t){{300, 300}, 0, {4, 4}, 0.25f};
+    c = (case_t){{180, 180}, 0, {4, 4}, 0.25f};
     set(&c, true); play(6000, true, 0); look(40000, true, 0);
     check(load(0) > 0.8f * TWO_US && load(0) <= TWO_US && near(lowest[0] + highest[0], lowest[1] + highest[1], 0.1f), "two alike with noise: near the limit", 0);
     c = (case_t){{120, 0}, 130, {4, 4}, 0.25f};
@@ -145,7 +151,7 @@ static void cases(void)
     next_mode = dear; set(&c, true); look(2000, true, 0);
     worm_stats_t s[2];
     worm_stats(0, &s[0], false); worm_stats(1, &s[1], false);
-    check(s[0].lates + s[1].lates == 0 && load(0) <= TWO_US, "back to a dear mode: no late block", 0);
+    check(s[0].lates + s[1].lates == 0 && load(0) <= NORMAL * TWO_US, "back to a dear mode: no late block", 0);
 
     // the Macro Osc goes before it within a block too: counted once
     inside = 60;
@@ -161,9 +167,9 @@ static void cases(void)
     check(lowest[0] == 2 && played[0] == 2, "a page loads: the speed stays", 0);
 
     // dear ones (as modes 60 to 62) asked for below normal speed: more than there is time for all the same
-    c = (case_t){{470, 470}, 0, {0.7f, 0.7f}, 0};
+    c = (case_t){{520, 520}, 0, {0.7f, 0.7f}, 0};
     set(&c, true); play(4000, true, 0); look(2000, true, 0);
-    check(load(0) > 0.88f * TWO_US && load(0) <= TWO_US && near(played[0], played[1], 0.03f), "two dear ones, slower: held too", 0);
+    check(load(0) > 0.88f * NORMAL * TWO_US && load(0) <= NORMAL * TWO_US && near(played[0], played[1], 0.03f), "two dear ones, slower: held too", 0);
 
     // far below normal speed a block's fixed part is most of it: nothing to judge a higher speed by
     c = (case_t){{100, 100}, 0, {0.05f, 1}, 0};

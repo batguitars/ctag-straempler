@@ -41,7 +41,7 @@ static   flag raw_flag;
 static   flag raw_type;
 
 static int16_t frame[40];
-extern float exy[240];
+#include "worm_each.h"
 extern float _selx, _sely, _selz;
 
 static const int16_t natural_samples[NUMBER_OF_SAMPLES]= // unused source

@@ -13,7 +13,7 @@ const Elm_t Elements[]   =
 
 unsigned num_Elements = (sizeof(Elements) / sizeof(Elm_t));
 
-char *Ep_name[nEparm] =
+char *const Ep_name[nEparm] =
 {
  "fn", "f1", "f2", "f3",
  "b1", "b2", "b3", "an",
