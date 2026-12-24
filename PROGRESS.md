@@ -27,12 +27,16 @@ section.
   Start, Loop Start, Loop End, Loop Position (Slice: only the first two can be chosen); under them the sample's waveform, 301 x 76, with the
   start in green and the loop in red: the play screen's columns (`playViewMarks`, menu_playview.c), so nothing more is read from the card. A
   turned marker sends the columns that change only. Sound stays on the Voice page. Full CI before the merge with the tape: 854 ok, 0 failed
-  (two new checks in phase 22). Not on the module yet.
+  (two new checks in phase 22).
 - **The Sound tab is gone from the main menu (the user: "redundant since you can access it all from the Voice menu"):** Play, Get, Rec, Preset, More.
   Sounds are chosen in Voice > Sound: the same lists and preview, heard at once. Not possible on the module any more: giving a sample to a
   voice that goes on playing the Macro Osc or the WORM (choosing one switches it to the sample; the web page still can). The Sound row is no
   longer grey for those voices. Tests choose sounds that way too (`open_sounds`, ci_test.py); `tab:slot` is gone from the harness, so `fwd:N`
-  from Play is one less. Written, not built or tested yet.
+  from Play is one less.
+- **All of it together (56c4062: Source page, no Sound tab, the tape's step 1, the limit on uploads) is on the module since 2026-12-24, 23:14.**
+  ctest 17 of 17, full CI 867 ok, 0 failed (56 phases). On the module: starts, every main-menu page and Voice > Sound > My sounds open, the web page
+  answers. Not listened to yet; the waveform in Source not looked at on the module's screen. It says "unsaved" after a start when the voices kept
+  other sounds than the preset's: by design (menu.c, at the start). Not pushed.
 - **Uploads and WAV downloads wait for the samples (branch `web-play-limit`; the user: "go with your recommendation").** While a voice reads a
   sample from the card (`audioSamplePlaying`; not once a one-shot is read to its end, nor for the WORM or the Macro Osc) the web server
   refuses them (409, "The module is playing. Try again when it has stopped"); one under way waits, 20 s in all, then it is given up without a

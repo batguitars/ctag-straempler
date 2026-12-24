@@ -2576,6 +2576,9 @@ def main():
     print("== 12: the buttons: a short press opens or selects, a long press steps back one level")
     r = Run(sim, img, "12-buttons")
     r.do("wait:2500 idle")
+    # Voice > Sound opens the list of the kind the voice has now
+    slot1 = (r.do("state").states[-1].get("slots") or [{}])[0].get("file", "")
+    sounds_list = "slot_filebrowser" if slot1.upper().startswith("/RAW/") else "slot_user"
     steps = [                       # (buttons, the menu expected after them)
         ("long idle", "live"),                          # the top: held, the Live page
         ("long idle", "main"),
@@ -2599,8 +2602,8 @@ def main():
         ("long idle", "main"),
         ("press idle press idle", "voice"),
         ("fwd:8 press idle", "slot_typeselect"),        # Sound
-        ("press wait:800", "slot_filebrowser"),
-        ("long idle", "voice"),                         # Freesound list: back, nothing chosen
+        ("press wait:800", sounds_list),
+        ("long idle", "voice"),                         # back, nothing chosen
         ("long idle", "play"),
         ("long idle", "main"),
         ("fwd:4 press idle", "more"),                   # Play + 4 = More
@@ -2630,7 +2633,7 @@ def main():
         ssid_before = json.load(f).get("settings", {}).get("ssid")
     check(cfg.get("settings", {}).get("ssid") == ssid_before, "a cancelled input leaves the setting as it was")
     check(slots_after == [{k: v for k, v in sl.items() if k in ("name", "file")} for sl in cfg.get("slots", [])],
-          "leaving the Freesound list with a long press leaves the slot unchanged")
+          "leaving the sounds list with a long press leaves the slot unchanged")
 
     print("== 13: Rec > Monitor: the input in the output while the Rec screen is open (Source Input)")
     r = Run(sim, img, "13-monitor", audio_in=tone)
