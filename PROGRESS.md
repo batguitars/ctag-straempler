@@ -21,6 +21,10 @@ section.
 
 ## Now (2026-12-24)
 
+- **`synth-engines` = the merge of `review-fixes-3` (8b504bd, 2026-12-24, 10:46; the user's word):** full CI 849 ok, 0 failed, ctest 12 of 12, the QEMU
+  boot test ok; test build: IRAM 2313 bytes free, static data 56308. Not on the module yet: it runs `worm-core1` (38b4755).
+  The display library's a405ed8 is on no GitHub branch: it goes first at a push.
+
 - **The WORM's rendering on core 1 (high priority, the user, 2026-12-24): measured on the module, it gains nothing. Recommended
   by both sessions: it stays on core 0** (the user's decision is open). Core 1 has room for the menus and the web server rather than for
   the WORM: "Plan: the WORM's rendering on core 1", Result.
