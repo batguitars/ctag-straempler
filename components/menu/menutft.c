@@ -405,6 +405,18 @@ void menuTFTPrintPlaymodeMenu(){
     TFT_drawRect(4, (TFT_getfontheight() * 7) + 9, _width - 8, TFT_getfontheight() * 4 , TFT_WHITE);
 }
 
+// at the right edge of rows that scroll: where the shown ones are among all; nothing where all are shown
+#define SCROLL_BAR_W 3              // the lists' frames end before it
+static void scroll_bar(int top, int h, int first, int shown, int count){
+    if(count <= shown || shown <= 0) return;
+    const int x = _width - SCROLL_BAR_W, len = h * shown / count > 8 ? h * shown / count : 8;
+    const int y = (h - len) * first / (count - shown);
+    const color_t track = {48, 48, 48};
+    if(y > 0) TFT_fillRect(x, top, SCROLL_BAR_W, y, track);
+    TFT_fillRect(x, top + y, SCROLL_BAR_W, len, TFT_LIGHTGREY);
+    if(y + len < h) TFT_fillRect(x, top + y + len, SCROLL_BAR_W, h - y - len, track);
+}
+
 // the matrix page: MATRIX_SHOWN of the sources' rows, from mtx_first on
 #define MATRIX_ROW_H (TFT_getfontheight() + 6)
 #define MATRIX_TOP (TFT_getfontheight() * 2 + 18)
@@ -450,7 +462,8 @@ void menuTFTPrintMatrixMenu(){
 
     //Draw horizontal lines
     TFT_setclipwin(0, MATRIX_TOP, _width - 1, _height);
-    for(int k = 1; k <= MATRIX_SHOWN; k++) TFT_drawFastHLine(0, MATRIX_ROW_H * k - 2, _width, TFT_WHITE);
+    for(int k = 1; k <= MATRIX_SHOWN; k++) TFT_drawFastHLine(0, MATRIX_ROW_H * k - 2, _width - SCROLL_BAR_W, TFT_WHITE);
+    scroll_bar(0, MATRIX_ROW_H * MATRIX_SHOWN - 2, mtx_first, MATRIX_SHOWN, MTX_SOURCES);
     
     TFT_restoreClipWin();
     TFT_setclipwin(0, MATRIX_TOP, x_inc, _height);
@@ -743,7 +756,6 @@ void menuTFTSelectMatrixItem(int active, int select, int column){
     for(int k = 0; k < 3; k++)
     {
         x_offset = x_incr * k;
-        if(k == 2) x_mod = 2;
         y = 0;
         for(int i = mtx_first; i < mtx_first + MATRIX_SHOWN; i++){
             _bg = TFT_BLACK;
@@ -2258,6 +2270,7 @@ static void print_name_list(const char *title, const char *const *names, int cou
         }
         for(int i = first; i < count && i < first + rows; i++, y += rh)
             print_name_row(names, i, y, sel, rh);
+        scroll_bar(top - 2, rows * rh, first, rows, count);
         shown_list.first = first;
         shown_list.sel = sel;
         return;
@@ -2282,6 +2295,7 @@ static void print_name_list(const char *title, const char *const *names, int cou
     }
     for(int i = first; i < count && i < first + rows; i++, y += rh)
         print_name_row(names, i, y, sel, rh);
+    scroll_bar(top - 2, rows * rh, first, rows, count);
     if(count == 0){
         _fg = TFT_LIGHTGREY;
         TFT_print("(empty)", 6, y);

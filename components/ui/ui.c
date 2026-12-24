@@ -252,7 +252,7 @@ void initUI(){
     pbs_state_queue_v1 = xQueueCreate(1, sizeof(bool));
     mode_queue_v0 = xQueueCreate(1, sizeof(play_state_data_t));
     mode_queue_v1 = xQueueCreate(1, sizeof(play_state_data_t));
-    matrix_event_queue = xQueueCreate(10, sizeof(matrix_event_t));
+    matrix_event_queue = xQueueCreate(MTX_SOURCES + 2, sizeof(matrix_event_t));      // (a preset sends every row)
     ui_ev_queue = xQueueCreate(64, sizeof(ui_ev_ts_t));
     ui_handler_param_t *params = calloc(1, sizeof(ui_handler_param_t));
     params->ui_evt_queue = ui_ev_queue;

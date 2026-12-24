@@ -145,7 +145,7 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Play Mode > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
 
 ## LFOs
-Play > LFOs has four LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 4** have rows below the CVs (turn on past CV 8: the page scrolls).
+Play > LFOs has eight LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 8** have rows below the CVs (turn on past CV 8: the page scrolls).
 - **Shape**: Sine, Triangle, Saw up, Saw down, Square or Random (a new value each cycle).
 - **Width**: how much of the cycle Square is high, 1 to 99 %.
 - **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down).
@@ -160,7 +160,7 @@ On **Pitch** an amount of 100 % is an octave up and down (1 %: 12 cents), beside
 
 ## CV Matrix
 Play > CV Matrix routes CV 1 to 8 and the LFOs to the sound's parameters. Each row shows its CV or LFO live as a bar, which also helps to find the right cable (an LFO's bar moves once it has a destination). Press on a row, then turn to **Amount** or **Destination** and press:
-- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV or LFO; the list says which one has it.
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. (Here and in every list longer than the screen, the bar at the right edge shows where you are.) A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV or LFO; the list says which one has it.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
 - A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 

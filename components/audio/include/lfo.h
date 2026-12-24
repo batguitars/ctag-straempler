@@ -7,7 +7,7 @@
 // For more of them change LFOS: the audio, the menus, the matrix and the presets follow it. One costs
 // a value a block (a destination finds its source without a search) and about 40 bytes.
 #ifndef LFOS
-#define LFOS 4
+#define LFOS 8
 #endif
 
 enum { LFO_SINE = 0, LFO_TRIANGLE, LFO_SAW_UP, LFO_SAW_DOWN, LFO_SQUARE, LFO_RANDOM, LFO_SHAPES };    // saved in presets
