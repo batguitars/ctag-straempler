@@ -23,7 +23,6 @@ void menuTFTPrintVoiceMenu();
 void menuTFTPrintADSRMenu();
 void menuTFTPrintPlaymodeMenu();
 void menuTFTPrintMatrixMenu();
-void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot);
 void menuTFTPrintSettings(const cJSON *data);
 void menuTFTPrintPresetMenu(const char *const *items, const int* n_items);
 void menuTFTPrintPresetLayout();

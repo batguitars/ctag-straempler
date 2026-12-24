@@ -268,12 +268,12 @@ int th_exec(const char *cmd, const char *val)
         /* tab:NAME: back to the main menu (long presses), then to the tab and a press, as a
          * person would; the main menu keeps its tab between visits, so a plain fwd:N depends
          * on where it was left. tab:main only goes back. */
-        static const char *const tabs[] = {"play", "slot", "sample", "rec", "preset", "more", "main"};
+        static const char *const tabs[] = {"play", "sample", "rec", "preset", "more", "main"};
         int t = -1;
-        for (int i = 0; i < 7; i++)
+        for (int i = 0; i < 6; i++)
             if (strcmp(val, tabs[i]) == 0) t = i;
         if (t < 0) {
-            th_reply("err tab: play, slot, sample, rec, preset, more or main");
+            th_reply("err tab: play, sample, rec, preset, more or main");
             return 1;
         }
         for (int i = 0; i < 10 && !th_at_main(); i++) {
@@ -284,7 +284,7 @@ int th_exec(const char *cmd, const char *val)
             th_reply("err tab: the main menu was not reached");
             return 1;
         }
-        if (t < 6) {
+        if (t < 5) {
             int d = t - th_main_tab();
             if (d) wake_screen();
             for (int i = 0; i < (d < 0 ? -d : d); i++) {

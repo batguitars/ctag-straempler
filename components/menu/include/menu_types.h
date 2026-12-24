@@ -5,7 +5,6 @@
 typedef enum{
     M_MAIN = 0x01,
     M_PLAY,
-    M_SLOT,
     M_SLOT_TYPESELECT,
     M_SLOT_FILEBROWSER,
     M_SLOT_DECODING,

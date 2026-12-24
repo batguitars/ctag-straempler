@@ -28,6 +28,11 @@ section.
   start in green and the loop in red: the play screen's columns (`playViewMarks`, menu_playview.c), so nothing more is read from the card. A
   turned marker sends the columns that change only. Sound stays on the Voice page. Full CI before the merge with the tape: 854 ok, 0 failed
   (two new checks in phase 22). Not on the module yet.
+- **The Sound tab is gone from the main menu (the user: "redundant since you can access it all from the Voice menu"):** Play, Get, Rec, Preset, More.
+  Sounds are chosen in Voice > Sound: the same lists and preview, heard at once. Not possible on the module any more: giving a sample to a
+  voice that goes on playing the Macro Osc or the WORM (choosing one switches it to the sample; the web page still can). The Sound row is no
+  longer grey for those voices. Tests choose sounds that way too (`open_sounds`, ci_test.py); `tab:slot` is gone from the harness, so `fwd:N`
+  from Play is one less. Written, not built or tested yet.
 - **Branch `tape` (from 8633b0d, release 0.1): a tape on the SD card, step 0 of its plan: can the card carry it beside the
   voices?** (The user: "yes, your suggestions are fine, start step 0".) Harness command
   `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`. **Measured on the module 2026-12-24

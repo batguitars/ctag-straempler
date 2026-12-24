@@ -257,7 +257,7 @@ static bool place_forgotten(unsigned *seen){
 }
 
 static int main_menu_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_PLAY, M_SLOT, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
+    const int menu_states[] = {M_PLAY, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
     const int states = sizeof(menu_states)/sizeof(int);
 
     switch(event){
@@ -1881,14 +1881,6 @@ static void turn_percent(uint8_t *v, int n){
     *v = w < 0 ? 0 : w > 100 ? 100 : w;
 }
 
-// a voice's row with no effect: Sound for a Macro Osc or WORM voice
-static void voiceDim(int vid){
-    unsigned rows = 0;
-    for(int i = 0; i < n_voice_menus; i++)
-        if(strcmp(voice_menus[i], "Sound") == 0) rows |= 1u << i;
-    menuTFTSetDimRows(voice_menus, data[vid].macro.source != VOICE_SOURCE_SAMPLE ? rows : 0);
-}
-
 // the WORM's page: X, Y and Z named by what they do in its mode, dimmed if nothing
 static void wormRows(int vid){
     static char label[3][16];
@@ -1931,13 +1923,10 @@ static int sourceSid(int source, int row){
     return (source == VOICE_SOURCE_WORM ? SID_WORM_MODE : source == VOICE_SOURCE_MACRO_OSC ? SID_MO_MODEL : SID_MODE) + row - 1;
 }
 
-static int slot_from = M_SLOT;      // the page the sound lists go back to: Sound, or a voice's
-
-// back from the sound lists. The Sound page opens the chosen file when it is left; a voice's
-// page at once
+// back from the sound lists to the voice's page: the chosen file plays at once
 static int slot_back(void){
-    if(slot_from == M_VOICE) assignAudioFiles();
-    return slot_from;
+    assignAudioFiles();
+    return M_VOICE;
 }
 
 static int voice_def_handler(int it_id, int event, void* event_data){
@@ -1954,7 +1943,6 @@ static int voice_def_handler(int it_id, int event, void* event_data){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
-            voiceDim(vid);
             menuTFTPrintVoiceMenu();
             menuTFTSelectVoiceMenu(menu_pos,selected);
             menuTFTPrintVoiceValues(&data[vid], vid, &effectData, PRINT_ALL);
@@ -1997,10 +1985,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             if(!selected){
                 if(menu_pos >= items){
-                    if(menu_states[menu_pos - items] == M_SLOT_TYPESELECT){     // Sound
-                        slot_from = M_VOICE;
-                        _state_data = (void*) vid;
-                    }
+                    if(menu_states[menu_pos - items] == M_SLOT_TYPESELECT) _state_data = (void*) vid;     // Sound
                     return menu_states[menu_pos - items];
                 }else{
                     selected = 1;
@@ -3264,42 +3249,6 @@ static int lfo_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-static int bank_def_handler(int it_id, int event, void* event_data){
-    static int activeSlot = 0;
-    static cJSON *cfgData = NULL;
-    switch(event){
-        case EV_ENTERED_MENU:
-            cfgData = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
-            menuTFTPrintSlotMenu(cfgData, activeSlot);
-            cJSON_Delete(cfgData);
-            break;
-        case EV_FWD:
-            activeSlot++; 
-            activeSlot %= 2;
-            menuTFTHighlightNextEl();
-            break;
-        case EV_BWD:
-            activeSlot--; 
-            activeSlot = abs(activeSlot) % 2;
-            menuTFTHighlightPrevEl();
-            break;
-        case EV_SHORT_PRESS:
-            slot_from = M_SLOT;
-            _state_data = (void*)activeSlot;
-            return M_SLOT_TYPESELECT;
-            break;
-        case EV_LONG_PRESS:
-            assignAudioFiles();
-            menuTFTFlushMenuDataRect();
-            return M_MAIN;
-            break;
-        default:
-            break;
-    }
-
-    return 0; // remain in current menu
-}
-
 // Slot > Freesound / User: the sounds in a list, with what is known about the selected one
 // below it. A press puts it in the slot, a long press goes back with the slot unchanged.
 static struct { names_t ids, labels; int sel, slot; bool fs; } sl;
@@ -3452,7 +3401,7 @@ static int slot_list_handler(bool fs, int event){
             }
             slot_list_free();
             menuTFTFlushMenuDataRect();
-            if(slot_from == M_VOICE && data[sl.slot].macro.source != VOICE_SOURCE_SAMPLE){  // chosen on the voice's page: to be heard
+            if(data[sl.slot].macro.source != VOICE_SOURCE_SAMPLE){      // chosen to be heard
                 data[sl.slot].macro.source = VOICE_SOURCE_SAMPLE;
                 xQueueOverwrite(sl.slot ? v1_queue : v0_queue, (void*) &data[sl.slot]);
             }
@@ -3661,7 +3610,7 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
             ESP_LOGI("Menu", "Got Freesound MP3 complete!");
             isBusy = false;
             // stays up until a press, so the result isn't missed
-            menuTFTPrintMessage("Saved to the sound pool.", "Use it under Sound > Freesound.", "Press to continue");
+            menuTFTPrintMessage("Saved to the sound pool.", "Use it in Play > Voice > Sound.", "Press to continue");
             break;
         case EV_FREESND_NOT_FOUND: {
             freesound_dl_status_t st;
@@ -3764,18 +3713,14 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
     static int menu_state_current = 0;
     
     switch(event){
-        case EV_ENTERED_MENU: ;
-            static int was_from = M_SLOT;
-            if(slot_from != M_VOICE && was_from == M_VOICE) menu_state_current = 0;
-            was_from = slot_from;
-            if(slot_from == M_VOICE){       // on the kind the voice has
-                char path[96];
-                uint32_t size;
-                menu_state_current = audioVoiceFile((int) _state_data, path, sizeof(path), &size) != 0 || strncasecmp(path, "/RAW/", 5) != 0;
-            }
+        case EV_ENTERED_MENU: {     // on the kind the voice has
+            char path[96];
+            uint32_t size;
+            menu_state_current = audioVoiceFile((int) _state_data, path, sizeof(path), &size) != 0 || strncasecmp(path, "/RAW/", 5) != 0;
             menuTFTPrintMenuH(slot_menus, &n_slot_menus);
             menuTFTSelectMenuItemH(&menu_state_current, 0, slot_menus, &n_slot_menus);
             break;
+        }
         case EV_FWD:
             menu_state_current++;
             if(menu_state_current >= states) menu_state_current = 0;
@@ -4640,7 +4585,6 @@ static void voice_sound_show(int page){
 static void slot_changed(void){
     assignAudioFiles();
     const int id = _ms->active_item->id;
-    if(id == M_SLOT) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
     voice_sound_show(id);
     if(id == M_LIVE) live_draw(NULL);
 }
@@ -4674,7 +4618,7 @@ int menuEditSound(const edit_sound_t *e){
     if(r == -2) return EDIT_NAME_TAKEN;
     if(r != 0) return EDIT_FAILED;
     // the pages that list or name sounds
-    if(id == M_SLOT || id == M_SLOT_USER || id == M_REC_FILES) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
+    if(id == M_SLOT_USER || id == M_REC_FILES) menusys_process_ev(_ms, EV_ENTERED_MENU, NULL);
     voice_sound_show(id);
     if(id == M_LIVE) live_draw(NULL);
     return EDIT_DONE;
@@ -5451,8 +5395,6 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_new_item(_ms, M_LFO);
             menusys_item_set_default_cb(_ms, M_LFO, lfo_def_handler);
 
-    menusys_new_item(_ms, M_SLOT);
-    menusys_item_set_default_cb(_ms, M_SLOT, bank_def_handler);
         menusys_new_item(_ms, M_SLOT_TYPESELECT);
         menusys_item_set_default_cb(_ms, M_SLOT_TYPESELECT, typeselect_def_handler);
             menusys_new_item(_ms, M_SLOT_FILEBROWSER);

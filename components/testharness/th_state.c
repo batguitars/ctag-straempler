@@ -32,7 +32,7 @@ extern menusys_t *_ms;   /* menu.c */
 
 /* names of menu_ids_t (menu_types.h), in order from M_MAIN */
 static const char *const menu_names[] = {
-    "main", "play", "slot", "slot_typeselect", "slot_filebrowser", "slot_decoding", "slot_user",
+    "main", "play", "slot_typeselect", "slot_filebrowser", "slot_decoding", "slot_user",
     "browse", "browse_tag", "browse_tag_results", "browse_search", "browse_id", "browse_id_result",
     "browse_user", "more", "settings", "settings_input", "about", "voice", "voice0", "voice1",
     "external_in", "effects", "cv_matrix", "delay", "reverb", "filter", "distortion", "adsr", "preset",

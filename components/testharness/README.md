@@ -37,7 +37,7 @@ At start the harness says `TH> ready`.
 | `key:NAME` | presses a button of the text entry: `save`, `delete`, `cancel`, `abc`, `ABC`, `123`, `sym` |
 | `press`, `long` | short press; long press (held 0.4 s longer than Settings > Long Press asks for) |
 | `press2` | two short presses, the first one's long-press timer running out just as the second comes |
-| `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `slot`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
+| `tab:NAME` | to a main-menu tab from wherever the menus are: long presses back to the main menu, then to the tab (`play`, `sample`, `rec`, `preset`, `more`) and a press; `tab:main` only goes back. The main menu keeps its tab between visits, so a plain `fwd:N` from it depends on where it was left |
 | `wait:MS` | pause |
 | `state` | `TH> state {...}`: the firmware's state as JSON |
 | `shot[:FILE]` | the display's contents as the menus drew them (also while the screensaver shows); `th.py` saves them as FILE |
@@ -85,7 +85,7 @@ Unknown commands answer `TH> err unknown command '...'`. The encoder commands po
 same events into the UI queue as the encoder's GPIO driver, with the timing the UI loop
 expects (button edges at least 120 ms apart, 400 ms for a long press; `press:MS` holds it MS).
 
-`state` reports the active menu (`menu`, `menu_name`), the main menu's `tab` (0 Play .. 5 More), a text entry on the screen (`text_entry`: its `text`, and `at`, the key under the cursor: a character, `save`, `delete`, `cancel` or `group`), the Rec page's settings in `recorder` (`source`, `start`, `max_s`, `then_slot`), the sound preview (`preview`: `playing`, and `file`, the file played last, "" none; the Rec editor's, or Slot's lists' with Settings > Preview on), each voice's settings as the menus hold them (`voice_settings`: `volume`, `pitch`, `pan`, `playback_speed`, `drive`, `filter_base`), WiFi, the slots' files, bank,
+`state` reports the active menu (`menu`, `menu_name`), the main menu's `tab` (0 Play .. 4 More), a text entry on the screen (`text_entry`: its `text`, and `at`, the key under the cursor: a character, `save`, `delete`, `cancel` or `group`), the Rec page's settings in `recorder` (`source`, `start`, `max_s`, `then_slot`), the sound preview (`preview`: `playing`, and `file`, the file played last, "" none; the Rec editor's, or Slot's lists' with Settings > Preview on), each voice's settings as the menus hold them (`voice_settings`: `volume`, `pitch`, `pan`, `playback_speed`, `drive`, `filter_base`), WiFi, the slots' files, bank,
 preset and timezone, and the recorder (`recorder`: `state` idle/armed/recording/saving/done/
 error, `frames`, the saved file's `name`, `cut_short`, `error`, `monitor`: the input is heard now), the file browsers' and Preset > Banks' list's
 `browser` (`name`, `index`, `count`) and, in Rec > Edit's waveform view, `wave` (`name`,

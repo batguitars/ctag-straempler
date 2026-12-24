@@ -375,7 +375,6 @@ void menuTFTPrintVoiceMenu(){
     for(i=0; i<n_voice_menus; i++){
         if(i == VOICE_FIRST_SUB)
             TFT_drawFastHLine(2, voice_row_y(i) - VOICE_SUB_GAP / 2 + 1, _width - 2, TFT_WHITE);
-        _fg = dimmed(voice_menus, i) ? dim_colour : TFT_LIGHTGREY;
         TFT_print((char *)voice_menus[i], x, 3 + voice_row_y(i));
         _cur_row++;
     }
@@ -474,35 +473,6 @@ void menuTFTPrintMatrixMenu(){
     }
     
 
-}
-
-void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot){
-    if(_bbox_list != NULL) list_free(_bbox_list);
-    TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
-    _bg = TFT_BLACK;
-    menu_clear(_bg);
-    char s[64];
-    int i, x = 4;
-    _cur_el = activeSlot - 1;
-    _cur_row = 0;
-    _fg = TFT_LIGHTGREY;
-    _bbox_list = list_create();
-    cJSON *slots = cJSON_GetObjectItem(slotData, "slots");
-    for(i=0; i<2; i++){
-        cJSON *slotObj = cJSON_GetArrayItem(slots, i);
-        char *slot;
-        const cJSON *name = cJSON_GetObjectItemCaseSensitive(slotObj, "name");
-        slot = cJSON_IsString(name) ? name->valuestring : "";     // (CONFIG.JSN cannot be read)
-        snprintf(s, 64, "Voice %d: %s", i + 1, slot);
-        bbox_t *bbox = (bbox_t*)calloc(1, sizeof(bbox_t));
-        if(bbox == NULL) break;
-        bbox->x = 2; bbox->y = (TFT_getfontheight()+3)*_cur_row;
-        bbox->w = TFT_getStringWidth(s) + 4; bbox->h = TFT_getfontheight() + 4;
-        if(list_add_element(_bbox_list, (void*)bbox) == NULL) free(bbox);
-        TFT_print(s, x, 3 + (TFT_getfontheight() + 3) *_cur_row);
-        _cur_row++;
-    }
-    menuTFTHighlightNextEl();
 }
 
 void menuTFTPrintSettings(const cJSON *data){
@@ -993,7 +963,7 @@ void menuTFTPrintVoiceSound(int vid, int source){
     _bg = TFT_BLACK;
     TFT_fillRect(x, y, _width - x, y2 + h - y, _bg);
     fit_text(name, _width - x - 4);
-    _fg = dimmed(voice_menus, VOICE_FIRST_SUB) ? dim_colour : TFT_LIGHTGREY;
+    _fg = TFT_LIGHTGREY;
     TFT_print(name[0] ? name : "(none)", x, y);
     _fg = TFT_LIGHTGREY;
     TFT_print((char *)source_items[source < VOICE_SOURCES ? source : 0], x, y2);

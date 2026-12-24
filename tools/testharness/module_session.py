@@ -459,7 +459,15 @@ def step_voct(s, args):
             print(f"  VOCT_TONE over the web: HTTP {code} in {secs:.1f} s")
         else:
             s.do(f"put:/USR/VOCT_TONE.RAW={tone}", timeout=1200)
-        ok = browse_to(s, "tab:slot idle press idle fwd:1 press wait:800", "VOCT_TONE")
+        # Voice 1 > Sound opens on the kind the voice has: My sounds may be the other one
+        s.do("tab:play idle press idle fwd:8 press idle")
+        ok = False
+        for turn in ("", "fwd:1 "):
+            r = s.do(f"{turn}press wait:800 state")
+            if (r.states[-1].get("menu_name") if r.states else None) == "slot_user":
+                ok = browse_to(s, "wait:50", "VOCT_TONE")
+                break
+            s.do("long idle press idle")
         if ok:
             s.do("press wait:1000 long idle long idle")
         # Pitch CV two steps up from wherever it is: V/oct (it stops there)

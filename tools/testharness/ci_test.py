@@ -69,7 +69,7 @@ import th          # noqa: E402
 import compare     # noqa: E402
 
 OUT_RATE = 44100
-LEAVE = "long idle"                                             # leave the Slot menu (assigns the files)
+LEAVE = "long idle long idle"                                   # from a voice's page to the main menu
 
 failures = []
 HTTP_PORT = 0     # the simulator's web server (a free port, set in main)
@@ -325,22 +325,29 @@ def wait_menu(run, menu, secs):
     return False
 
 
+def open_sounds(run, voice, kind):
+    """from anywhere, Play > Voice > Sound and its Freesound or My sounds list (kind
+    "fs"/"user"): the state on it, or {}. The page opens on the kind the voice has, so the
+    list first opened may be the other one"""
+    want = "slot_filebrowser" if kind == "fs" else "slot_user"
+    run.do(f"tab:play idle {'fwd:1 ' if voice == 2 else ''}press idle fwd:8 press idle")
+    for turn in ("", "fwd:1 "):
+        res = run.do(f"{turn}press wait:800 state")       # (the lists animate: idle would not end)
+        st = res.states[-1] if res and res.states else {}
+        if st.get("menu_name") == want:
+            return st
+        run.do("long idle press idle")
+    return {}
+
+
 def choose_for_slot(run, slot, kind, name):
-    """from anywhere, chooses the sound name for slot (1, 2) in its Freesound or User
-    browser (kind "fs"/"user") and leaves to the main menu, checking each screen on the
-    way: (True, "") or (False, where it went astray). A Freesound sound may be decoded
-    first: that is waited for (up to 30 s) until the Slot menu is back."""
-    steps = [("tab:slot idle", "slot", None)]
-    if slot == 2:
-        steps.append(("fwd:1 idle", "slot", None))
-    steps.append(("press idle", "slot_typeselect", None))
-    # the file browsers animate, so idle would not end there: a fixed wait
-    steps.append(("press wait:800", "slot_filebrowser", None) if kind == "fs" else
-                 ("fwd:1 press wait:800", "slot_user", None))
-    ok, where = walk(run, steps)
-    if not ok:
-        return ok, where
-    browser = steps[-1][1]
+    """from anywhere, chooses the sound name for voice slot (1, 2) in its Freesound or My
+    sounds list (kind "fs"/"user") and leaves to the main menu (on Play): (True, "") or
+    (False, where it went astray). A Freesound sound may be decoded first: that is waited
+    for (up to 30 s) until the voice's page is back."""
+    browser = "slot_filebrowser" if kind == "fs" else "slot_user"
+    if not open_sounds(run, slot, kind):
+        return False, f"voice {slot}'s list {browser} did not open"
     res = run.do("state")
     for _ in range(80):        # the browser opens on the slot's sound: turn to name
         st = res.states[-1] if res and res.states else {}
@@ -353,8 +360,8 @@ def choose_for_slot(run, slot, kind, name):
     else:
         return False, f"{name} is not in the {browser} list"
     run.do("press wait:300")
-    if not wait_menu(run, "slot", 30):
-        return False, f"choosing {name} did not end in the Slot menu within 30 s"
+    if not wait_menu(run, "voice", 30):
+        return False, f"choosing {name} did not end on the voice's page within 30 s"
     return walk(run, [(LEAVE, "main", None)])
 
 
@@ -371,6 +378,11 @@ def browse_to(run, nav, name):
             return False
         r = run.do("fwd:1 wait:300 state")
     return False
+
+
+def browse_sounds(run, voice, kind, name):
+    """open_sounds, then turned to the sound name; False if it is not there"""
+    return bool(open_sounds(run, voice, kind)) and browse_to(run, "wait:50", name)
 
 
 def sounds(rows):
@@ -963,7 +975,9 @@ def direction_phase(sim):
                {f"SOUND_{i:04d}{'_WITH_A_LONG_NAME' if i % 2 else ''}.RAW": b"\0" * 64 for i in range(n)})
     r = Run(sim, img, "48-many", no_wifi=True)
     browser = lambda cmd: ((lambda s: s[-1] if s else {})((r.do(cmd + " state") or th.Result("")).states).get("browser") or {})
-    b = browser("wait:1500 idle tab:slot idle press idle fwd:1 press wait:800 bwd:1 wait:300")
+    r.do("wait:1500 idle")
+    open_sounds(r, 1, "user")
+    b = browser("bwd:1 wait:300")
     check(b.get("count") == n and b.get("index") == n - 1 and str(b.get("name")).startswith("SOUND_0599"), f"{n} sounds in the User list ({b})")
     b = browser("long idle long idle long idle tab:rec idle bwd:1 press wait:1500")
     check(b.get("count") == n + 2, f"and in Rec > Edit ({b})")
@@ -971,9 +985,9 @@ def direction_phase(sim):
 
     menu = lambda cmd: (lambda s: s[-1] if s else {})((r.do(cmd + " state") or th.Result("")).states).get("menu_name")
     r.do("tab:more idle press idle long idle tab:main idle mv:/CONFIG.JSN=/CONFIG.OLD")
-    got = [menu("tab:slot idle"), menu("fwd:1 idle press idle"), menu("long idle long idle tab:main idle"),
+    got = [menu("tab:play idle press idle fwd:8 press idle"), menu("long idle"), menu("tab:main idle"),
            menu("tab:more idle press idle"), menu("fwd:1 bwd:1 long idle"), menu("press idle"), menu("press idle")]
-    check(got == ["slot", "slot_typeselect", "main", "settings", "more", "settings", "more"],
+    check(got == ["slot_typeselect", "voice", "main", "settings", "more", "settings", "more"],
           f"CONFIG.JSN gone: Sound and Settings open and close ({got})")
     r.do("tab:main idle mv:/CONFIG.OLD=/CONFIG.JSN")
     got = [menu("tab:more idle press idle"), menu("press idle"), menu("long idle"), menu("long idle")]
@@ -1168,8 +1182,8 @@ def voice_sound_phase(sim):
     again = at("press idle press wait:800")
     check(lst[0] == "slot_filebrowser" and back and st[2][0] == lst[1] and again[:2] == ("slot_filebrowser", lst[1]),
           f"a Freesound sound, decoded, then the voice's page; Sound opens on it again ({lst[:2]}, {st[2]}, {again[:2]})")
-    tab = [at("long idle tab:slot idle press idle")[0], at("long idle")[0]]
-    check(tab == ["slot_typeselect", "slot"], f"from the Sound tab the lists go back to the Sound page ({tab})")
+    tabs = [at("tab:play idle tab:main idle fwd:4 press idle")[0], at("tab:play idle tab:main idle fwd:5 press idle")[0]]
+    check(tabs == ["more", "play"], f"the main menu has five tabs, without Sound ({tabs})")
     r.finish()
 
 
@@ -1918,15 +1932,14 @@ def main():
     r = Run(sim, img, "5a-key-browser")
     r.do("wait:2500 idle")
     check(search() == 200, "the key is there after a restart")
-    res = r.do("tab:slot idle press idle press wait:800 state")
-    menu = res.states[-1].get("menu_name") if res and res.states else None
+    menu = open_sounds(r, 1, "fs").get("menu_name")
     FAKE.key = API_KEY
     check(menu == "slot_filebrowser", f"slot 1's browser is open ({menu})")
     check(set_key(FAKE.key) == 200, "a key sent while a slot's browser is open")
     res = r.do("press wait:500 state")
     menu2 = res.states[-1].get("menu_name") if res and res.states else None
     r.finish()
-    check(menu2 == "slot" and config()["settings"]["apikey"] == API_KEY, f"is kept when a sound is chosen ({menu2})")
+    check(menu2 == "voice" and config()["settings"]["apikey"] == API_KEY, f"is kept when a sound is chosen ({menu2})")
 
     print("== 5b: the boot logo over the web page (PUT, GET, DELETE /api/bootlogo), shown at boot")
 
@@ -2064,7 +2077,7 @@ def main():
     # press on Record starts/stops, on the others it edits (encoder) and a press ends that
     r = Run(sim, img, "7-record", audio_in=tone)
     r.do("wait:2500 idle")
-    r.do("fwd:3 press idle state")                               # main -> Rec
+    r.do("fwd:2 press idle state")                               # main -> Rec
     r.do("press wait:1500 press wait:600 state")                # 1: press, 1.5 s, press
     r.do("fwd:2 press fwd:1 press bwd:2")                       # Start: Press -> Gate 0
     r.do("press wait:300 state")                                # armed
@@ -2155,7 +2168,7 @@ def main():
 
     r = Run(sim, img, "8-edit", audio_in=tone)
     r.do("wait:2500 idle")
-    r.do("fwd:3 press idle press wait:1000 press wait:600")      # Rec: a new recording, REC_0005
+    r.do("fwd:2 press idle press wait:1000 press wait:600")      # Rec: a new recording, REC_0005
     r.do("bwd:1 press idle state")                              # Edit (the last row): the list
     st_list = r.states()[-1] if r.states() else {}
     found = browse_to(r, "", "REC_0001")
@@ -2227,7 +2240,7 @@ def main():
 
     r = Run(sim, img, "9-slices", audio_in=tone)
     r.do("wait:2500 idle")
-    found = browse_to(r, "fwd:3 press idle bwd:1 press idle", "REC_0001")
+    found = browse_to(r, "fwd:2 press idle bwd:1 press idle", "REC_0001")
     r.do("press wait:500 idle state")                           # 0: REC_0001, all of it
     r.do("press fwd:5 press idle state")                        # 1: Grid 4
     r.do("fwd:10 idle")                                         # cursor at column 20 (slice 1)
@@ -2314,7 +2327,7 @@ def main():
         f.write(b"".join(out))
     r = Run(sim, img, "9-auto", audio_in=clicks)
     r.do("wait:2500 idle")
-    r.do("fwd:3 press idle press wait:1500 press wait:600")      # Rec: record 1.5 s of clicks
+    r.do("fwd:2 press idle press wait:1500 press wait:600")      # Rec: record 1.5 s of clicks
     r.do("bwd:1 press idle state")                              # Edit: the list on it
     r.do("press wait:500 idle")
     r.do("press fwd:9 press idle state")                        # Auto slices: more
@@ -2352,7 +2365,7 @@ def main():
     SLICE_MODE = "press idle press idle fwd:9 press idle fwd:1 press bwd:1 press idle long idle long idle long idle"
     r = Run(sim, img, "10-slice-mode", audio_in=steps)
     r.do("wait:2500 idle")
-    r.do("fwd:3 press idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
+    r.do("fwd:2 press idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
     res = r.do("bwd:1 press idle state")                         # Edit: the list on it
     name = ((res.states[-1].get("browser") or {}).get("name")) if res and res.states else None
     r.do("press wait:500 idle")
@@ -2360,7 +2373,6 @@ def main():
     marks = (r.states()[-1].get("wave") or {}) if r.states() else {}
     r.do("long idle long idle long idle")                        # back to main (on Rec)
     found, where = choose_for_slot(r, 1, "user", name or "?")
-    r.do("bwd:1 idle")                                           # main, from Slot to Play
     res = r.do(SLICE_MODE + " state")
     st_mode = res.states[-1]["voices"][0] if res and res.states else None
     n_sl = len(marks.get("slices", [])) + 1
@@ -2440,7 +2452,7 @@ def main():
             st = r.do("fwd:1 wait:300 state").states[-1]
         return r.do("press wait:500 idle state").states[-1]
     # delete REC_0002: the list (on Play) to "Delete the file" (15 on), No first, then Yes
-    pick("REC_0002", "fwd:3")
+    pick("REC_0002", "fwd:2")
     ask = r.do("press fwd:15 press idle state").states[-1]
     no = r.do("press idle state").states[-1]                      # No: back to the waveform
     r.do("press press idle state")                                 # the list opens on Delete again
@@ -2455,9 +2467,8 @@ def main():
     refused = r.do("press fwd:15 press idle state").states[-1]
     home()
     after = r.do("state").states[-1]
-    # Slot > User: a long press leaves without changing the slot
-    r.do("bwd:3 idle")                                             # main: from Rec to Play
-    r.do("fwd:1 press idle press idle fwd:1 press wait:800")
+    # Voice > Sound > My sounds: a long press leaves without changing the voice's sound
+    open_sounds(r, 1, "user")
     user = r.do("fwd:1 wait:300 state").states[-1]
     left = r.do("long idle state").states[-1]
     r.finish()
@@ -2481,9 +2492,9 @@ def main():
           f"{after.get('voices', [{}])[0]})")
     check((refused.get("wave") or {}).get("name") == slot_name + "X" and refused.get("menu_name") == "wave",
           "Delete is refused for a sound in a slot (it stays in the waveform view)")
-    check(user.get("menu_name") == "slot_user" and left.get("menu_name") == "slot" and
+    check(user.get("menu_name") == "slot_user" and left.get("menu_name") == "voice" and
           left.get("slots") == after.get("slots"),
-          f"a long press leaves Slot > User, the slot unchanged ({user.get('menu_name')} -> {left.get('menu_name')})")
+          f"a long press leaves My sounds, the slot unchanged ({user.get('menu_name')} -> {left.get('menu_name')})")
     d = export(sim, img, "card-11")
     usr = find(d, "USR") or os.path.join(d, "USR")
     files = {f.upper() for f in os.listdir(usr)} if os.path.isdir(usr) else set()
@@ -2520,11 +2531,13 @@ def main():
         ("long idle", "cv_matrix"),                     # the row released
         ("long idle", "play"),
         ("long idle", "main"),
-        ("fwd:1 press idle", "slot"),
-        ("press idle press wait:800", "slot_filebrowser"),
-        ("long idle", "slot"),                          # Freesound list: back, nothing chosen
+        ("press idle press idle", "voice"),
+        ("fwd:8 press idle", "slot_typeselect"),        # Sound
+        ("press wait:800", "slot_filebrowser"),
+        ("long idle", "voice"),                         # Freesound list: back, nothing chosen
+        ("long idle", "play"),
         ("long idle", "main"),
-        ("fwd:4 press idle", "more"),                   # Slot + 4 = More
+        ("fwd:4 press idle", "more"),                   # Play + 4 = More
         ("press idle", "settings"),
         ("press idle", "settings_wifi"),                # the SSID: the networks found
         ("press idle", "settings_input"),               # "Type the name"
@@ -2556,7 +2569,7 @@ def main():
     print("== 13: Rec > Monitor: the input in the output while the Rec screen is open (Source Input)")
     r = Run(sim, img, "13-monitor", audio_in=tone)
     r.do("wait:2500 idle")
-    r.do("fwd:3 press idle")                                     # main -> Rec (on Record)
+    r.do("fwd:2 press idle")                                     # main -> Rec (on Record)
     r.do("rec:500 audio state")                                  # Monitor off
     r.do("bwd:2 press fwd:1 press idle")                         # Monitor (2nd last row) on
     r.do("rec:500 audio state")
@@ -2752,16 +2765,16 @@ def main():
     with open(bare, "wb") as f:
         f.write(tone_raw(440, 0.2))
     r.do(f"put:/USR/no_jsn.RAW={bare}")
-    shown = browse_to(r, "tab:slot idle press idle press wait:800", "no_jsn")
+    shown = browse_sounds(r, 1, "user", "no_jsn")
     alive = bool(r.do("fwd:1 wait:300 long idle long idle state").states)
     r.do("rm:/USR/no_jsn.RAW")
     # anti-aliasing (PB_ANTIALIAS): a 15 kHz tone at twice its speed would be 30 kHz and
     # folds back to 14.1 kHz; averaging each step's two samples takes 6.3 dB off it
     code_hi = web("PUT", "/drop_sample", tone_raw(15000, 8), {"Name": "aa_tone"})[0]
-    hi_ok = browse_to(r, "tab:slot idle press idle press wait:800", "aa_tone")
+    hi_ok = browse_sounds(r, 1, "user", "aa_tone")
     if hi_ok:
         r.do("press wait:300")
-        hi_ok = wait_menu(r, "slot", 30)
+        hi_ok = wait_menu(r, "voice", 30)
         r.do(LEAVE)
 
     def level_at(v):
@@ -3590,9 +3603,8 @@ def main():
     r.do("long idle long idle")                                                     # Settings writes it back
     after = last("idle").get("slots", [{}, {}])
     # the list: by title, on the slot's sound; the user's sounds
-    fs_list = last("tab:slot idle press idle press wait:800").get("browser") or {}
-    r.do("long idle")
-    shown_list = last("press idle fwd:1 press wait:800").get("browser") or {}
+    fs_list = open_sounds(r, 1, "fs").get("browser") or {}
+    shown_list = open_sounds(r, 1, "user").get("browser") or {}
     r.do("long idle long idle long idle")
     r.finish()
     check(code0 == 200 and len((web0 or {}).get("slots", [])) == 2 and web0.get("decoding") is False,
@@ -3616,10 +3628,10 @@ def main():
     for f in sorted(os.listdir(usr)) if usr else []:
         if f.upper().endswith(".RAW"):
             r.do(f"rm:/USR/{f}")
-    empty = last("tab:slot idle press idle fwd:1 press wait:800")
+    empty = open_sounds(r, 1, "user")
     empty_back = last("press idle").get("menu_name")
     r.finish()
-    check(empty.get("menu_name") == "slot_user" and (empty.get("browser") or {}).get("count") == 0 and empty_back == "slot",
+    check(empty.get("menu_name") == "slot_user" and (empty.get("browser") or {}).get("count") == 0 and empty_back == "voice",
           f"User without sounds says so ({empty.get('menu_name')}, {empty.get('browser')}, {empty_back})")
 
     print("== 27: a negative amount in a preset; Settings > SSID: the networks found")
@@ -3676,7 +3688,7 @@ def main():
     heard = r.audio()
     refused = [edit("PUT", "name=ci_new&to=ci_two"), edit("DELETE", "name=ci_new"), edit("DELETE", "name=nope"),
                edit("PUT", "name=ci_two"), edit("PUT", "name=ci_two&to=..%2Fx"), edit("DELETE", "name=..%2FCONFIG")]
-    listed = last("tab:slot idle press idle fwd:1 press wait:800").get("browser") or {}
+    listed = open_sounds(r, 1, "user").get("browser") or {}
     gone = edit("DELETE", "name=ci_two")                 # while the module lists it
     listed2 = last("idle").get("browser") or {}
     r.do("long idle tab:rec idle bwd:1 press idle")      # Rec > Edit > a sound open in the editor
@@ -3975,7 +3987,7 @@ def main():
     # Settings > Preview: off, turning in Slot's Freesound list plays nothing; on, the framed
     # sound plays once the turning stops; a long press stops it
     def fs_list():
-        return last("tab:slot idle press idle press wait:800")
+        return open_sounds(r, 1, "fs")
 
     def toggle_preview():
         """Settings > Preview turned over and stored (the More list keeps its row: About, above)"""
