@@ -264,6 +264,16 @@ target_compile_options(sampler-test PRIVATE -w -include esp_attr.h)
 target_link_libraries(sampler-test PRIVATE m)
 add_test(NAME sampler COMMAND sampler-test)
 
+# the WORM's render task: the speed held to its core's time
+add_executable(worm-core-test tests/worm_core_test.c)
+add_dependencies(worm-core-test sdkconfig_gen)
+target_include_directories(worm-core-test PRIVATE $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET worm-core-test PROPERTY C_STANDARD 11)
+set_property(TARGET worm-core-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(worm-core-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_libraries(worm-core-test PRIVATE Threads::Threads m)
+add_test(NAME worm-core COMMAND worm-core-test)
+
 # saving JSON files with the power cut at every step
 add_executable(save-test tests/save_test.c ${FW}/components/util/list.c ${IDF_PATH}/components/json/cJSON/cJSON.c)
 add_dependencies(save-test sdkconfig_gen)

@@ -39,13 +39,15 @@ typedef struct {
     volatile uint32_t sum_us, max_us;   // the render task's, as all below
     int next;                       // the slot to render
     uint32_t have;                  // the text and values it has
-    uint32_t window_us, window_n;
-    uint32_t mean_us;               // of window_mode's last window; UINT32_MAX: none yet
+    uint32_t window_us, window_other, window_n;
+    float window_speed;             // the blocks' speeds, summed
+    uint32_t mean_us;               // of window_mode's last window, the other task's time in it; UINT32_MAX: none yet
     int window_mode;
     uint32_t other_at;              // the other task's time after this voice's last block
-    bool held;                      // that mode was held to its cap since the last trigger
+    float ask;                      // the speed it is to play at
+    float top;                      // the most it plays at, until the next trigger at least
 } voice_t;
-#define VOICE {.params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f}, .window_mode = -1, .mean_us = UINT32_MAX}
+#define VOICE {.params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f}, .window_mode = -1, .mean_us = UINT32_MAX, .top = 1e9f}
 static voice_t voice[2] = {VOICE, VOICE};
 static atomic_bool both;            // both voices are WORMs
 static TaskHandle_t task;
@@ -53,16 +55,19 @@ static atomic_int ready;            // the cores are set up
 
 // What a mode costs depends on its phrase, on the other voice (the Macro Osc renders on this
 // core, above this task) and on the memory the cores share: up to 1.5 times what it takes alone.
-// So the task times itself, adds all of the Macro Osc's time (between two blocks too), and holds the speed to what
-// leaves the core a fifth of its time (the menus would stand still). By the mean of 70 ms: some
-// modes' costs come in short bursts, which the blocks ahead ride out. Down at once; up again at
-// triggers only, so that a note does not drift. With two voices it is their times' sum, and what
-// each is held to is its own: it says nothing of a voice alone.
+// So the task times itself, a block's cost at speed 1 for each mode by means of 70 ms (some modes' costs come in
+// short bursts, which the blocks ahead ride out), and holds the speed to what leaves the core a fifth of its time (the
+// menus would stand still), all of the Macro Osc's time counted (between two blocks too). Two voices get
+// one speed between them that neither passes; what one asks less than that is the other's. Down at
+// once; up again at triggers only, so that a note does not drift.
 #define BUSY_US 580             // of a block's 725
 #define BESIDE_US 480            // beside a Macro Osc: at 580 the core had 3 % left for the menus and the web server
-#define ROOM_US 100             // less than that by so much: faster again
+#define TWO_US 540              // two WORMs, for the same reason
+#define AIM 0.95f               // of the limit: what the speed is worked out for
+#define SLOWEST 0.25f           // no slower than that for want of time
 #define WINDOW 96               // blocks
-static float speed_cap[2][WORM_MODES];
+static float cost[2][WORM_MODES];       // us a block at speed 1; 0: not known yet
+static float other_mean;                // us a block, the Macro Osc's
 static const volatile uint32_t none, *other_us = &none;
 static uint32_t busy_max;               // `wormbusy`: another limit, 0: as built
 static uint32_t beside_ms;              // when the other task last took some time
@@ -76,8 +81,9 @@ static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 static uint32_t busy_limit(void)
 {
-    if (busy_max > ROOM_US) return busy_max;
-    return beside_ms != 0 && now_ms() - beside_ms < 100 ? BESIDE_US : BUSY_US;
+    if (busy_max) return busy_max;
+    if (beside_ms != 0 && now_ms() - beside_ms < 100) return BESIDE_US;
+    return atomic_load_explicit(&both, memory_order_relaxed) ? TWO_US : BUSY_US;
 }
 
 bool worm_net_busy(void)
@@ -87,56 +93,66 @@ bool worm_net_busy(void)
     return sounded_ms != 0 && now - sounded_ms < NET_MS;
 }
 
-// the core's time a block for this voice and, if it is there, the other; UINT32_MAX: not known
-static uint32_t busy_us(int vid, bool two)
+// The speed no voice may pass, for a time of us a block; much more than any where all is well
+static float top_speed(int vid, float us, bool two)
 {
-    const uint32_t a = voice[vid].mean_us, b = two ? voice[1 - vid].mean_us : 0;
-    return a == UINT32_MAX || b == UINT32_MAX ? a : a + b;
+    const voice_t *v = &voice[vid], *o = &voice[1 - vid];
+    const float a = cost[vid][v->window_mode], b = two && o->window_mode >= 0 ? cost[1 - vid][o->window_mode] : 0.0f;
+    const float room = us - (two ? 0.0f : other_mean);
+    if (a * v->ask + b * o->ask <= room) return 1e9f;
+    float top = room / (a + b);
+    if (v->ask < top) top = (room - a * v->ask) / b;        // (what it leaves is the other's)
+    else if (b > 0.0f && o->ask < top) top = (room - b * o->ask) / a;
+    return top > SLOWEST ? top : SLOWEST;
 }
 
 static void hold_speed(int vid, worm_params_t *p, bool trigger, bool two)
 {
     voice_t *v = &voice[vid];
-    float *cap = &speed_cap[vid][p->mode];
     const float max = worm_max_speed(p->mode, two);
-    if (*cap == 0.0f) *cap = max;
+    v->ask = p->speed < max ? p->speed : max;
     if (p->mode != v->window_mode)          // (another mode's time says nothing of this one's)
     {
         v->window_mode = p->mode;
-        v->window_us = v->window_n = 0;
+        v->window_us = v->window_other = v->window_n = 0;
+        v->window_speed = 0.0f;
         v->mean_us = UINT32_MAX;
-        v->held = false;
+        trigger = true;
     }
-    // (room at a slower speed, one asked for, says nothing either)
-    if (trigger)
+    const float limit = busy_limit();
+    if (trigger) v->top = top_speed(vid, AIM * limit, two);
+    else if (top_speed(vid, limit, two) < v->top)       // within a note only where the limit itself is passed
     {
-        if (v->held && busy_us(vid, two) < busy_limit() - ROOM_US) *cap *= 1.1f;
-        v->held = false;
+        const float top = top_speed(vid, AIM * limit, two);
+        if (top < v->top) v->top = top;
     }
-    if (*cap > max) *cap = max;
-    if (p->speed > *cap)
-    {
-        p->speed = *cap;
-        v->held = true;
-    }
+    p->speed = v->ask < v->top ? v->ask : v->top;
 }
 
-static void time_block(int vid, const worm_params_t *p, uint32_t us, bool two)
+// towards a new mean: soon up, slowly down (what is dear now and then stays held)
+static float follow(float x, float mean) { return x == 0.0f ? mean : x + (mean - x) * (mean > x ? 0.5f : 0.125f); }
+
+// one block's time: us its own, other the other task's since the last one
+static void time_block(int vid, const worm_params_t *p, uint32_t us, uint32_t other, bool two)
 {
     voice_t *v = &voice[vid];
     const uint32_t now = now_ms();
     sounded_ms = now;
     if (net_ms != 0 && now - net_ms < NET_MS)       // (the page opened: WORMs at 4 times fell to half of it)
     {
-        v->window_us = v->window_n = 0;
+        v->window_us = v->window_other = v->window_n = 0;
+        v->window_speed = 0.0f;
         return;
     }
     v->window_us += us;
+    v->window_other += other;
+    v->window_speed += p->speed;
     if (++v->window_n < WINDOW) return;
-    v->mean_us = v->window_us / WINDOW;
-    v->window_us = v->window_n = 0;
-    const uint32_t busy = busy_us(vid, two);
-    if (busy != UINT32_MAX && busy > busy_limit() && p->speed > 0.25f) speed_cap[vid][p->mode] = p->speed * 0.95f * busy_limit() / busy;
+    v->mean_us = (v->window_us + v->window_other) / WINDOW;
+    if (v->window_speed > 0.0f) cost[vid][p->mode] = follow(cost[vid][p->mode], v->window_us / v->window_speed);
+    if (!two) other_mean = v->window_other ? follow(other_mean, (float)v->window_other / WINDOW) : 0.0f;
+    v->window_us = v->window_other = v->window_n = 0;
+    v->window_speed = 0.0f;
 }
 
 // ---- the text and the values: from the menu to whoever renders
@@ -196,7 +212,7 @@ static void render_slots(int vid, int n, bool two)
         if (since) beside_ms = now_ms();
         v->other_at = other1;
         if (since > 725) since = within;
-        if (!worm_silent(vid)) time_block(vid, &s->p, us - within + since, two);    // (silence says nothing of its cost)
+        if (!worm_silent(vid)) time_block(vid, &s->p, us - within, since, two);    // (silence says nothing of its cost)
         v->sum_us += us;
         if (us > v->max_us) v->max_us = us;
         atomic_store_explicit(&s->state, DONE, memory_order_release);
@@ -217,8 +233,7 @@ static void render_task(void *arg)
             const bool two = atomic_load_explicit(&both, memory_order_acquire);
             if (two != was_two)
             {
-                memset(speed_cap, 0, sizeof(speed_cap));
-                voice[0].mean_us = voice[1].mean_us = UINT32_MAX;
+                voice[0].mean_us = voice[1].mean_us = UINT32_MAX;       // (what the modes cost stays known)
                 was_two = two;
             }
             const int n[2] = {waiting(0), waiting(1)};
@@ -323,8 +338,7 @@ void worm_stats(int vid, worm_stats_t *s, bool reset)
     s->speed = v->params.speed;
     s->busy_us = v->mean_us == UINT32_MAX ? 0 : v->mean_us;
 #ifndef STRAEMPLER_SIM
-    const float cap = speed_cap[vid][v->params.mode];
-    if (cap > 0.0f && s->speed > cap) s->speed = cap;
+    if (v->window_mode == v->params.mode && s->speed > v->top) s->speed = v->top;
     if (task) s->stack_free = uxTaskGetStackHighWaterMark(task);
 #endif
     if (reset) v->renders = v->lates = v->late_run_max = v->sum_us = v->max_us = 0;

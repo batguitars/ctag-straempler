@@ -30,8 +30,14 @@ section.
   - 56+58: web 0.90 | 0.22 s (median), core 0 free 12 (at the least 0) | 23 %; speeds 1.00 and 1.06 | 0.5 to 1.0 (two runs each, medians).
   - Macro Osc + 56: core 0 free 12 | 39 %, web 0.19 | 0.27 s, speed 2.33 | 1.77. 1+44: 4 times in both, web 0.22 | 0.14 s.
   - A WORM block costs a little more with it on (avg_us of 1+44: 194 and 149 | 206 and 171; 56+58: 345 and 353 | 355 and 348). Why the held
-    speeds fall by more is not shown; likely `hold_speed` falls at once and rises only by a tenth a trigger. To look at first.
+    speeds fall by more is not shown; the speed limiter had a fault of its own (next entry). To be measured again with it.
   - No underrun, no block over 725 us. The page loaded over and over: 42 | 50 late WORM blocks. Not measured: an upload, an MP3 decode.
+- **The WORM's speed limiter rewritten (`hold_speed`, `top_speed`; the user: "yes, fix the speed limiter"), not on the module yet.** It cut
+  each of two voices in turn for the same excess (the other's old mean still in the sum) and raised them by a tenth only below the limit less
+  100: equal voices stayed unequal (0.77 and 0.65 times), and a voice asked for 1 times fell to 0.42 beside a dear one. Now each mode's cost
+  at speed 1 is kept, and two voices get one top speed that fits 0.95 of the limit; what one asks less than it is the other's. Up at
+  triggers only. Limits: 580, beside a Macro Osc 480, two WORMs 540 (new). ctest `worm-core` (10 cases on a clock of its own; the old
+  code fails 4), 13 of 13.
 - **Flashing:** after `--after no_reset` the next esptool call with `--before no_reset` does not restart the module at its end: the chip stays in the
   loader (frozen screen) until a reset. At 11:29 the serial connection dropped between the MAC check and the write: replugging USB
   and a power cycle brought it back, nothing had been written.
