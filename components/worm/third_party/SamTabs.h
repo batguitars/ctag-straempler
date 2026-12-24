@@ -2,13 +2,13 @@
 #define SAMTABS_H
 
 //tab40672
-unsigned char stressInputTable[] =
+static const unsigned char stressInputTable[] =
 {
 	'*', '1', '2', '3', '4', '5', '6', '7', '8'
 };
 
 //tab40682
-unsigned char signInputTable1[] ={
+static const unsigned char signInputTable1[] ={
 	' ', '.', '?', ',', '-', 'I', 'I', 'E',
 	'A', 'A', 'A', 'A', 'U', 'A', 'I', 'E',
 	'U', 'O', 'R', 'L', 'W', 'Y', 'W', 'R',
@@ -23,7 +23,7 @@ unsigned char signInputTable1[] ={
 };
 
 //tab40763
-unsigned char signInputTable2[]  =
+static const unsigned char signInputTable2[]  =
 {
 	'*', '*', '*', '*', '*', 'Y', 'H', 'H',
 	'E', 'A', 'H', 'O', 'H', 'X', 'X', 'R',
@@ -39,7 +39,7 @@ unsigned char signInputTable2[]  =
 };
 
 //loc_9F8C 
-unsigned char flags[81]  = {
+static const unsigned char flags[81]  = {
 	0x00 , 0x00 , 0x00 , 0x00 , 0x00 , 0xA4 , 0xA4 , 0xA4 ,
 	0xA4 , 0xA4 , 0xA4 , 0x84 , 0x84 , 0xA4 , 0xA4 , 0x84 ,
 	0x84 , 0x84 , 0x84 , 0x84 , 0x84 , 0x84 , 0x44 , 0x44 ,
@@ -57,7 +57,7 @@ unsigned char flags[81]  = {
 
 //??? flags overlap flags2
 //loc_9FDA
-unsigned char flags2[]  = 
+static const unsigned char flags2[]  = 
 {
 	0x80 , 0xC1 , 0xC1 , 0xC1 , 0xC1 , 0x00 , 0x00 , 0x00 ,
 	0x00 , 0x00 , 0x00 , 0x00 , 0x00 , 0x00 , 0x00 , 0x00 ,
@@ -74,7 +74,7 @@ unsigned char flags2[]  =
 
 
 //tab45616???
-unsigned char phonemeStressedLengthTable[]  = 
+static const unsigned char phonemeStressedLengthTable[]  = 
 {
 	0x00 , 0x12 , 0x12 , 0x12 , 8 ,0xB , 9 ,0xB ,
 	0xE ,0xF ,0xB , 0x10 ,0xC , 6 , 6 ,0xE ,
@@ -89,7 +89,7 @@ unsigned char phonemeStressedLengthTable[]  =
 };
 
 //tab45536???
-unsigned char phonemeLengthTable[] = 
+static const unsigned char phonemeLengthTable[] = 
 {
 	0 , 0x12 , 0x12 , 0x12 , 8 , 8 , 8 , 8 ,
 	8 ,0xB , 6 ,0xC ,0xA , 5 , 5 ,0xB ,

@@ -91,6 +91,15 @@ SECTIONS
     . = ALIGN(16); _worm_elements_data_start = .;
     *elements.c.o(.data .data.rel .data.rel.local)
     . = ALIGN(4); _worm_elements_data_end = .;
+    . = ALIGN(16); _worm_elements_2005_bss_start = .;
+    *elements_2005.c.o(.bss .bss.*)
+    . = ALIGN(4); _worm_elements_2005_bss_end = .;
+    . = ALIGN(16); _worm_elements_2005_common_start = .;
+    *elements_2005.c.o(COMMON)
+    . = ALIGN(4); _worm_elements_2005_common_end = .;
+    . = ALIGN(16); _worm_elements_2005_data_start = .;
+    *elements_2005.c.o(.data .data.rel .data.rel.local)
+    . = ALIGN(4); _worm_elements_2005_data_end = .;
     . = ALIGN(16); _worm_holmes_bss_start = .;
     *holmes.c.o(.bss .bss.*)
     . = ALIGN(4); _worm_holmes_bss_end = .;
@@ -100,6 +109,15 @@ SECTIONS
     . = ALIGN(16); _worm_holmes_data_start = .;
     *holmes.c.o(.data .data.rel .data.rel.local)
     . = ALIGN(4); _worm_holmes_data_end = .;
+    . = ALIGN(16); _worm_holmes_2005_bss_start = .;
+    *holmes_2005.c.o(.bss .bss.*)
+    . = ALIGN(4); _worm_holmes_2005_bss_end = .;
+    . = ALIGN(16); _worm_holmes_2005_common_start = .;
+    *holmes_2005.c.o(COMMON)
+    . = ALIGN(4); _worm_holmes_2005_common_end = .;
+    . = ALIGN(16); _worm_holmes_2005_data_start = .;
+    *holmes_2005.c.o(.data .data.rel .data.rel.local)
+    . = ALIGN(4); _worm_holmes_2005_data_end = .;
     . = ALIGN(16); _worm_opsynth_bss_start = .;
     *opsynth.c.o(.bss .bss.*)
     . = ALIGN(4); _worm_opsynth_bss_end = .;

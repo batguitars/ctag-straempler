@@ -10,13 +10,14 @@
 #include "resources.h"
 
 extern float _selx, _sely, _selz;
-extern float exy[240];
+#include "worm_each.h"
 extern char TTSinarray[];     // straempler: worm.c's
 u8 modus;
 u8 resetted=0;
 
-static char input[512];//={"KAX4MPYUX4TAH.\x9b"}; //tab39445 - shorten MAX size is 32
-static char tmpinput[257];
+extern char worm_sam_input[512], worm_sam_spoken[257];   // straempler: used only while a phrase is worked out: both voices'
+#define input worm_sam_input
+#define tmpinput worm_sam_spoken
 static const char* phoneme_list[56]={"IY", "IH", "EH", "AE", "AA", "AH", "AO", "OH", "UH", "UX", "ER", "AX", "IX", "EY", "AY", "OY", "AW", "OW", "UW", "R", "L", "W", "WH", "Y", "M", "N", "NX", "B", "D", "G", "J", "Z", "ZH", "V", "DH", "S", "SH", "F", "TH", "P", "T", "K", "CH", "/H", "YX", "WX", "RX", "LX", "/X", "DX", "UL", "UM", "UN", "Q", " ", "."}; // 56 elements!
 
 
@@ -55,9 +56,9 @@ unsigned char mem59=0;
 
 unsigned char A, X, Y;
 
-static unsigned char stress[256]; //numbers from 0 to 8
-static unsigned char phonemeLength[256]; //tab40160
-static unsigned char phonemeindex[256];
+#define stress (worm_each[worm_now].sam.stress)
+#define phonemeLength (worm_each[worm_now].sam.length)
+#define phonemeindex (worm_each[worm_now].sam.index)
 unsigned char phonemeIndexOutput[60]; //tab47296
 unsigned char stressOutput[60]; //tab47365
 unsigned char phonemeLengthOutput[60]; //tab47416

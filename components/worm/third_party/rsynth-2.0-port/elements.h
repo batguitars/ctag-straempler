@@ -14,7 +14,7 @@ enum Eparm_e
   nEparm
  };
 
-extern char *Ep_name[nEparm];
+extern char *const Ep_name[nEparm];
 
 typedef struct Elm_s
  {

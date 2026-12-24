@@ -30,6 +30,24 @@ static const char *TAG="REST-API";
 static void sound_first(void){
     if(worm_net_busy()) vTaskDelay(2);
 }
+
+// The page and long lists, status, type and headers set: in pieces of two packets, for the same reason. In one go
+// the page's 41 KB kept WiFi busy for longer than two WORMs are rendered ahead (8.7 ms)
+#define PIECE 2800
+static esp_err_t send_gently(httpd_req_t *req, const char *text){
+    size_t left = strlen(text);
+    if(left <= PIECE){
+        worm_net_busy();
+        return httpd_resp_send(req, text, left);
+    }
+    esp_err_t err = ESP_OK;
+    for(size_t n; err == ESP_OK && left > 0; text += n, left -= n){
+        n = MIN(left, PIECE);
+        sound_first();
+        err = httpd_resp_send_chunk(req, text, n);
+    }
+    return err == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : ESP_FAIL;
+}
 static httpd_handle_t server = NULL;
 static QueueHandle_t ui_ev_queue = NULL;
 
@@ -305,7 +323,7 @@ static esp_err_t send_json(httpd_req_t *req, const char *status, cJSON *obj){
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_send(req, s ? s : "{}", HTTPD_RESP_USE_STRLEN);
+    esp_err_t err = send_gently(req, s ? s : "{}");
     cJSON_free(s);
     return err;
 }
@@ -353,10 +371,9 @@ static bool get_query_param(httpd_req_t *req, const char *key, char *out, size_t
 }
 
 static esp_err_t page_handler(httpd_req_t *req){
-    worm_net_busy();
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, index_html_start, HTTPD_RESP_USE_STRLEN);
+    return send_gently(req, index_html_start);
 }
 
 // GET /api/state -> {"receive_mode": bool}

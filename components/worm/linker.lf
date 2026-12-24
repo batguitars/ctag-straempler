@@ -46,10 +46,18 @@ entries:
         bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_bss),
         common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_common),
         data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_elements_data)
+    elements_2005 (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_2005_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_elements_2005_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_elements_2005_data)
     holmes (worm_state);
         bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_bss),
         common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_common),
         data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_holmes_data)
+    holmes_2005 (worm_state);
+        bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_2005_bss),
+        common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_holmes_2005_common),
+        data -> dram0_data ALIGN(4, pre, post) SURROUND(worm_holmes_2005_data)
     opsynth (worm_state);
         bss -> extern_ram ALIGN(4, pre, post) SURROUND(worm_opsynth_bss),
         common -> extern_ram ALIGN(4, pre, post) SURROUND(worm_opsynth_common),

@@ -125,7 +125,49 @@ section.
   (a2bf47e on `synth-engines`, not in this branch yet). On the main screen the two live waveforms (UI, prio 11) took what the WORMs leave
   of core 0, so prio 5 (harness, web server) got nothing; the web page hung too. The table's runs were made with the main screen
   open (the screensaver came on in some): the WORM blocks late with the web page depend on that, to be measured again with the fix.
+- **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").**
+  **On the module since 19:16 (12b15fc, the user's yes), measured: 56+58 at 5 V, which asks for 2.0 times, plays at 1.9 to 2.0 (held notes: 0.75 before).**
+  - Late WORM blocks of both voices in 30 s (56+58, main screen; the page is `/`, loaded over and over or once a second):
+
+    | Speed | Notes | No page | Page each second | Page without a pause |
+    |---|---|---|---|---|
+    | 2.0 | held | 0 | 208 | 1015 |
+    | 2.0 | struck | 0 | 179 | 864 |
+    | 1.0 | held | 0 | not measured | 180 |
+    | 1.0 | struck | not measured | 0 | not measured |
+
+    The page: 0.16 to 0.38 s in the middle, 2.47 s at most, no failed request. With `/api/info` each second at 2.0: none late, screen 2.5 to 2.8
+    frames a second. A block of a voice 220 to 237 us on average, 4.0 ms at most. The task's stack: 1776 bytes free. No hang in about 14 minutes.
+    **Open: loading the page makes WORM blocks late at 2 times (WiFi, prio 23, goes before the WORM, 22).** See the next entry.
+  - Klatt (modes 54 to 58) renders in blocks. Only what a core must keep is exchanged between two voices: 6.8 KB for all families, 15.8 KB
+    before; the larger tables are there twice (`worm_each.h`). The Klatt, Rsynth and raw Klatt families are apart.
+  - The speed limiter: two WORMs go below 1.0 times only if they do not fit into 661 us a block even so (`NORMAL` 1.14 x 580).
+  - In QEMU, which counts instructions (the module takes 2 to 2.5 times as long), us a block, before | after:
+
+    | Mode | Alone | Two of them | The exchange in it |
+    |---|---|---|---|
+    | 54 Klatt List (the dearest) | 50.6 / 41.2 | 133.7 / 91.7 | 31.5 / 8.1 |
+    | 58 Klatt Wd Sing | 46.6 / 38.0 | 123.7 / 77.4 | 31.5 / 8.1 |
+    | 59 Klatt Raw | 33.9 / 33.9 | 99.4 / 72.2 | 31.5 / 4.1 |
+    | 30 Votrax Text | 33.8 / 32.8 | 79.5 / 70.3 | 11.4 / 4.2 |
+    | 43 SAM Phon Sing | 21.8 / 22.5 | 65.3 / 42.8 | 26.7 / 3.8 |
+    | 2 S&S Low Bit | 22.5 / 23.0 | 56.5 / 49.3 | 10.8 / 2.6 |
+
+    Two voices of the same mode: all 64 cheaper, by 7 % (60 NVP Phoneme) to 38 % (38 SAM Bank 2). One voice alone: many light modes 1 to 3 %
+    dearer. The output loop (`worm_render_now`) without calls in it gained next to nothing.
+  - Memory: internal 876 bytes less; the task's stack takes about 500 more. PSRAM: the two stores 8 KB each, not 16.
+  - The sound against the old code, desktop, 60 cases a mode of two voices each: modes 1 to 62 the same to 2 of 32768; Compost, which
+    plays on from what other cores left behind, differs in some cases, at the same level and brightness. Address and undefined-behaviour
+    sanitizers, all 64 modes: nothing. ctest 14 of 14; QEMU boot test ok. Full CI on 12b15fc: 852 ok, 0 failed.
+  - An old `build-qemu/sdkconfig` lacked `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`: the heap took the WORM's memory too, and `wormbench` crashed.
+    Delete an old one before a build.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
+- **The web page gives way to the WORMs (the user's yes to build and test it; not on the module yet, so not known to help there).** The page
+  (41 KB) went out in one go; now it and JSON answers over 2800 bytes go in pieces of 2800 (`send_gently`, rest-api.c), 10 to 20 ms before each
+  while a WORM sounds, as the logo, uploads and WAV downloads already did (4 KB). Simulator, the pauses forced on (it has no render task and no
+  WiFi): the page byte for byte the same, 0.31 s; off: as before; right after visits broken off half way too. ctest 14 of 14; full CI: 852 ok,
+  0 failed. **To measure on the module:** 56+58 with the page each second and without a pause, late blocks as in the table above. The old WORM
+  code, the other session's figure: 1422 late blocks in 40 s without a pause.
 - **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released").** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
   on nothing; 0.1 ignores a new preset's. Full CI on

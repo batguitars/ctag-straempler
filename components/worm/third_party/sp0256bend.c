@@ -44,7 +44,7 @@ extern const unsigned char m_rom12[] ;
 extern const unsigned char m_rom19[] ;
 extern const unsigned char m_rom003[] ;
 extern const unsigned char m_rom004[] ;
-extern float exy[240];
+#include "worm_each.h"
 extern float _selx, _sely, _selz;
 
 static const unsigned char *m_romm;

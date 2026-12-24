@@ -33,7 +33,7 @@
 
 float ampl;
 extern float _selx, _sely, _selz;
-extern u8 test_elm_rsynthy[108]; // straempler: was 106, the last two are read // as is just phon code and length... with lat stop
+#include "worm_each.h"
 
 #define MAXED(var, max) \
   if (var > (max)) {	\
@@ -274,18 +274,20 @@ void rsynth_newsay_elm()
 
 void worm_said(void);           // straempler: ../worm.c: the phrase has ended, it starts again
 
+// straempler: every mode's (each had its own: more to exchange between two voices)
+static float ep[nEparm];
+static slope_t start[nEparm];
+static slope_t end[nEparm];
+
 int16_t rsynth_get_sample(){
 
   static short samplenumber=0;
   static unsigned char newframe=0, dur;
   int16_t sample;
-  static float ep[nEparm];
   static Elm_ptr le = &Elementz[0];
   float speed = rsynth->speed;
   static float F0Hz;
   static Elm_ptr ce;
-  static slope_t start[nEparm];
-  static slope_t end[nEparm];
   static unsigned t=0;
   
   if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
@@ -401,13 +403,10 @@ int16_t rsynth_get_sample_sing(){
   static short samplenumber=0;
   static unsigned char newframe=0, dur;
   int16_t sample;
-  static float ep[nEparm];
   Elm_ptr le = &Elementz[0];
   float speed = rsynth->speed;
   static float F0Hz;
   static Elm_ptr ce;
-  static slope_t start[nEparm];
-  static slope_t end[nEparm];
   static unsigned t=0;
   
   if (i>nelm && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
@@ -523,13 +522,10 @@ int16_t rsynth_get_sample_single(){
   static short samplenumber=0;
   static unsigned char newframe=0, dur;
   int16_t sample;
-  static float ep[nEparm];
   Elm_ptr le = &Elementz[0];
   float speed = rsynth->speed;
   static float F0Hz;
   static Elm_ptr ce;
-  static slope_t start[nEparm];
-  static slope_t end[nEparm];
   static unsigned t=0;
 
   if (i>1 && nextelement==1){ worm_said();   // NEW utterance which means we hit nelm=0 in our cycling:
@@ -632,13 +628,10 @@ int16_t rsynth_get_sample_elm(){
   static short samplenumber=0;
   static unsigned char newframe=0, dur;
   int16_t sample;
-  static float ep[nEparm];
   Elm_ptr le = &Elementz[0];
   float speed = rsynth->speed;
   static float F0Hz;
   static Elm_ptr ce;
-  static slope_t start[nEparm];
-  static slope_t end[nEparm];
   static unsigned t=0;
   //  extent nextent={51,53.0f};
 

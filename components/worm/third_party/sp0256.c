@@ -1307,7 +1307,8 @@ return output;
  }
 
 extern char TTSinarray[];     // straempler: worm.c's, as long as the text is
-static u8 TTSoutarray[256];
+#include "worm_each.h"
+#define TTSoutarray (worm_each[worm_now].spoken)
 static u8 TTSindex=0;
 static u8 TTSlength=0;
 

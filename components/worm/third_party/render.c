@@ -8,7 +8,7 @@
 
 
 extern float _selx, _sely, _selz;
-extern float exy[240];
+#include "worm_each.h"
 extern u8 modus, resetted;
 
 //timetable for more accurate c64 simulation
@@ -68,19 +68,14 @@ extern unsigned char phonemeIndexOutput[60]; //tab47296
 extern unsigned char stressOutput[60]; //tab47365
 extern unsigned char phonemeLengthOutput[60]; //tab47416
 
-unsigned char pitches[256]; // tab43008
-
-unsigned char frequency1[256];
-unsigned char frequency2[256];
-unsigned char frequency3[256];
-
-unsigned char amplitude1[256];
-unsigned char amplitude2[256];
-unsigned char amplitude3[256];
-
-// we manipulate all of these so no const = 7x256=1792 bytes
-
-unsigned char sampledConsonantFlag[256]; // tab44800
+#define pitches (worm_each[worm_now].sam.pitches) // tab43008
+#define frequency1 (worm_each[worm_now].sam.frequency[0])
+#define frequency2 (worm_each[worm_now].sam.frequency[1])
+#define frequency3 (worm_each[worm_now].sam.frequency[2])
+#define amplitude1 (worm_each[worm_now].sam.amplitude[0])
+#define amplitude2 (worm_each[worm_now].sam.amplitude[1])
+#define amplitude3 (worm_each[worm_now].sam.amplitude[2])
+#define sampledConsonantFlag (worm_each[worm_now].sam.sampled) // tab44800
 
 
 void AddInflection(unsigned char mem48, unsigned char phase1);
@@ -1241,23 +1236,23 @@ pos48406:
 
 	// mouth formants (F1) 5..29
 
-	unsigned char mouthFormants5_29[30] = {
+	static const unsigned char mouthFormants5_29[30] = {
 		0, 0, 0, 0, 0, 10,
 		14, 19, 24, 27, 23, 21, 16, 20, 14, 18, 14, 18, 18,
 		16, 13, 15, 11, 18, 14, 11, 9, 6, 6, 6};
 
 	// throat formants (F2) 5..29
-	unsigned char throatFormants5_29[30] = {
+	static const unsigned char throatFormants5_29[30] = {
 	255, 255,
 	255, 255, 255, 84, 73, 67, 63, 40, 44, 31, 37, 45, 73, 49,
 	36, 30, 51, 37, 29, 69, 24, 50, 30, 24, 83, 46, 54, 86};
 
 	// there must be no zeros in this 2 tables
 	// formant 1 frequencies (mouth) 48..53
-	unsigned char mouthFormants48_53[6] = {19, 27, 21, 27, 18, 13};
+	static const unsigned char mouthFormants48_53[6] = {19, 27, 21, 27, 18, 13};
        
 	// formant 2 frequencies (throat) 48..53
-	unsigned char throatFormants48_53[6] = {72, 39, 31, 43, 30, 34};
+	static const unsigned char throatFormants48_53[6] = {72, 39, 31, 43, 30, 34};
 
 
 void SetMouthThroat(unsigned char mouth, unsigned char throat)
