@@ -21,7 +21,7 @@ section.
 
 ## Now (2026-12-24)
 
-- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Step 1 is written, not run yet; the plan: "Plan: the WORM's
+- **High priority (the user, 2026-12-24): the WORM's rendering on core 1.** Step 1 is written and runs in QEMU; the module next. The plan: "Plan: the WORM's
   rendering on core 1". It may also end the open problem below (Macro Osc beside a heavy WORM mode).
 - **Third code review: fixes and savings on `review-fixes-3`**, local, not merged, not on the module (Open issues).
 
@@ -1618,11 +1618,14 @@ whichever core reads: ESP-IDF's LOWHIGH mode.) A late audio block is a gap in al
 worse than slow menus. SAM works out a phrase at its trigger, 3.6 ms alone: beside the audio task over 5 of the 5.8 ms ahead.
 
 **Steps.**
-1. **Written 2026-12-24 (branch `worm-core1`, from 61fb60e; worktree `~/ctag-straempler-core1`; not run yet):** a harness command
+1. **Written 2026-12-24 (branch `worm-core1`, from 61fb60e; worktree `~/ctag-straempler-core1`; not on the module):** a harness command
    `wormcore:0|1` moves the task to the other core, also while it plays: the same build, patch and minute for both
    measurements. The default stays core 0. On core 1: priority 21, under the card readers; the speed is held at 620 us a
    block with the audio task's time in it (a first guess; `wormbusy` tries others); web traffic does not matter. `core1:<ms>`
-   measures what is left there. Next: QEMU, the CI, then the module at the user's yes.
+   measures what is left there. In QEMU two WORMs, and one beside a Macro Osc, moved seven times while playing: no crash, no late
+   block (it plays far under real speed: nothing about time). ctest `worm-core` (new, a clock of its own): on either core, with
+   one voice and two, the other task's time is counted once and the speed is held by it. Next: the full CI, then the module at the
+   user's yes.
 2. Measure on the module, each case on core 0 and on core 1, audio blocks (average, most, over 725), late WORM and Macro Osc
    blocks, the speed held, `core0`, ten web requests, a card load: modes 12, 33, 56, 58 at 1, 2 and 4 times; beside a
    sample, a Macro Osc (Granular too) and a second WORM; delay, reverb, filter and distortion on; one hour at the end.
