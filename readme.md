@@ -211,6 +211,8 @@ You can edit the source files using any IDE / text editor you like.
 - Either download the firmware from the Github release tab or use your own
 - Install [ESP Tool](https://github.com/espressif/esptool)
 - Adapt the [Firmware flash script](https://github.com/ctag-fh-kiel/ctag-straempler/blob/master/bin/flash.sh) to your system needs and flash the firmware
+- **Coming from a version before 0.1:** flash the partition table too, once (the app's partition grew from 2 to 4 MB). The script, and the command below, always do. Settings and sounds stay: they are on the SD card.
+- Or, in the folder with the release's three files, with your own port: ```python -m esptool --chip esp32 --port PORT -b 460800 write_flash --flash_mode dio --flash_freq 80m --flash_size 16MB 0x1000 bootloader.bin 0x8000 partition-table.bin 0x10000 ctag-straempler.bin```
 
 ## Hardware
 All hardware design can be found [https://github.com/ctag-fh-kiel/esp32-eurorack-audio](https://github.com/ctag-fh-kiel/esp32-eurorack-audio).
@@ -221,6 +223,7 @@ All hardware design can be found [https://github.com/ctag-fh-kiel/esp32-eurorack
 ## Licenses:
 - Hardware is licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 - Software licenses, see [license](LICENSE) file. The Macro Osc (Plaits), the reverb (Clouds) and the voice filter (stmlib) come from [Mutable Instruments](https://github.com/pichenettes/eurorack), the QR code from [Nayuki's generator](https://www.nayuki.io/page/qr-code-generator-library), all under the MIT license.
+- The WORM's speech synthesizers come from Martin Howse's ERD/WORM and are not all under the same terms (the NVP modes: GPL version 2 only; SAM and the speech data of the old chips: no licence known): see [its readme](components/worm/README.md).
 - Freesound license: [Freesound.org API terms](https://freesound.org/docs/api/terms_of_use.html) and [here](https://freesound.org/help/tos_api/) as well as the [freesound website terms of use](https://freesound.org/help/tos_web/).
 - Don't forget to obey the license of the respective sound files used in your music. License details are shown for the individual sound file in your CTAG Strämpler sound browser, including the sound file authors name.
 

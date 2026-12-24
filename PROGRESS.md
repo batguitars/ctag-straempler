@@ -21,6 +21,9 @@ section.
 
 ## Now (2026-12-24)
 
+- **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
+  on `synth-engines` once GitHub's tests have passed, with the release build's three files. Release notes: the partition table has to be flashed once.
+  `master` stays at 284026d until the user says.
 - **`synth-engines` = the merge of `review-fixes-3` (8b504bd, 2026-12-24, 10:46; the user's word):** full CI 849 ok, 0 failed, ctest 12 of 12, the QEMU
   boot test ok; test build: IRAM 2313 bytes free, static data 56308. On the module since 12:24 with the test
   switch `lightcore` in it, off (`light-core1`, a0c6072, full CI 849 ok; the user's yes). Internal heap 63.5 KB free, 55.8 at the lowest (55.3 and 48.7
