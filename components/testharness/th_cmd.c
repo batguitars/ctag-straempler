@@ -127,6 +127,28 @@ static int te_go(int item)
     return -1;
 }
 
+#ifndef STRAEMPLER_SIM
+typedef struct {
+    int ms;
+    int64_t own, took;
+    TaskHandle_t asked;
+} core0_t;
+
+static void core0_task(void *arg)
+{
+    core0_t *c = arg;
+    const int64_t from = esp_timer_get_time(), until = from + c->ms * 1000;
+    c->own = 0;
+    for (int64_t t = from, now; t < until; t = now) {
+        now = esp_timer_get_time();
+        if (now - t < 8) c->own += now - t;     // (longer: another task or an interrupt in between)
+    }
+    c->took = esp_timer_get_time() - from;
+    xTaskNotifyGive(c->asked);
+    vTaskDelete(NULL);
+}
+#endif
+
 int th_exec(const char *cmd, const char *val)
 {
     int n = val ? atoi(val) : 1;
@@ -462,18 +484,14 @@ int th_exec(const char *cmd, const char *val)
 #ifdef STRAEMPLER_SIM
         th_reply("err core0: on the module only");
 #else
-        const int ms = val ? atoi(val) : 1000;
-        const UBaseType_t prio = uxTaskPriorityGet(NULL);
-        int64_t own = 0;
-        vTaskPrioritySet(NULL, 1);
-        const int64_t from = esp_timer_get_time(), until = from + (ms < 10 ? 10 : ms > 10000 ? 10000 : ms) * 1000;
-        for (int64_t t = from, now; t < until; t = now) {
-            now = esp_timer_get_time();
-            if (now - t < 8) own += now - t;        // (longer: another task or an interrupt in between)
+        // (in a task of its own: this one is on either core)
+        core0_t c = {.ms = val ? atoi(val) : 1000, .asked = xTaskGetCurrentTaskHandle()};
+        c.ms = c.ms < 10 ? 10 : c.ms > 10000 ? 10000 : c.ms;
+        if (xTaskCreatePinnedToCore(core0_task, "th_core0", 2048, &c, 1, NULL, 0) != pdPASS) th_reply("err core0: no task");
+        else {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            th_reply("core0 free_pct=%.1f ms=%d", 100.0 * c.own / c.took, (int)(c.took / 1000));
         }
-        const int64_t took = esp_timer_get_time() - from;
-        vTaskPrioritySet(NULL, prio);
-        th_reply("core0 free_pct=%.1f ms=%d", 100.0 * own / took, (int)(took / 1000));
 #endif
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does

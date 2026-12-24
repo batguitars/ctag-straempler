@@ -35,9 +35,16 @@ section.
 - **Open: Macro Osc beside a heavy WORM mode at 4 times leaves the menus and the web server next to no time** (found 2026-12-24 in a
   test; not the web fix's). Mode 56 at 4 times, voice 2 a Macro Osc: held to 3.1 to 3.2 times only, WORM blocks 500 to 533 us on
   average, the harness answered after more than 20 s, a web request took 4.4 s; no late WORM block, no crash. Mode 12: 325 us, fine.
-  Likely (read, not shown): the Macro Osc's time was in `busy_us` only where it ran within a WORM block, not between two.
-  **Fix written, not on the module (ask first), not shown to help yet:** all of it counted (`worm_shares_core`). ctest worm 2/2, CI phases 19, 20, 44 and 54 without a failure (the full CI: before a push). To measure it there: `core0:ms`
-  (the free part of core 0), `wormstats` (busy_us), `wormcount:0` (as before) and `:1`. Until then: such a mode at 2 times beside a Macro Osc.
+  **Cause not found.**
+  First guess: the Macro Osc's time was in `busy_us` only where it ran within a WORM block. All of it is counted since d5599f2 (on the
+  module since 01:08; ctest worm, CI phases 19, 20, 44, 54 without a failure), **but measured (01:10), it changes nothing here:** mode 56 at 4 times
+  beside a Macro Osc (130 us a block): counted 3.18 and 2.94 times, busy 523 and 521; as before (`wormcount:0`) 3.16 times, busy 512. With the WORM on
+  voice 1 the Macro Osc runs within its blocks anyway; with the voices the other way round: not measured. No late block.
+  The web server's answer in mode 56: 0.5 to 1.9 s, mode 58: 3.0 s; modes 12 and 33: 0.17 s (one request each). The stall of 20 s
+  did not come again; the harness's task is on either core, so its answers say little. `core0`'s 46 to 48 % free in that run are the
+  other core's: void; the command measures core 0 since then (not on the module yet).
+  Next: `core0` in modes 12, 33, 56, 58, voices both ways round, web requests ten times each; then perhaps a lower `BUSY_US`
+  beside a Macro Osc.
   Also not looked into: 95 late WORM blocks in the first 14 s after one start with both at 4 times (7 after the next).
 - **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed; **on the module
   since 23:46**, 81d2ab3, the user's yes). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
