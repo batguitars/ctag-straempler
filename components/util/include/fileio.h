@@ -38,6 +38,8 @@ bool putFileInPlace(const char *part, const char *file);     // <name>.UPL, comp
  */
 bool writeJSONFile(const char *fileName, const char* data);
 bool writeJSONObject(const char *fileName, const cJSON *obj);
+// before reading one outside the folders checkSDStructure looks through: finishes a save the power cut
+void recoverJSONFile(const char *fileName);
 
 /**
  * @brief 

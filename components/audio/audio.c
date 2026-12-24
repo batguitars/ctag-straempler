@@ -743,6 +743,22 @@ bool audioReadersShort(void)
 }
 
 uint32_t audioUnstaged(int vid) { return vid >= 0 && vid < 2 ? unstaged[vid] : 0; }
+
+bool audioSamplePlaying(void)
+{
+    for (int vid = 0; vid < 2; vid++)
+    {
+        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
+        // a one-shot read to its end can be held for as long as one likes: it needs nothing more from the card
+        const voice_play_mode_t *pe = &voice[vid].playback_engine;
+        const uint32_t at = audio_files[vid].fpos;
+        const bool over = (pe->mode == SINGLE || pe->mode == SLICE) && !restart_pending[vid] &&
+                          (pe->is_playback_direction_forward ? at >= pe->loop_end : at <= pe->sample_start);
+        if (!over) return true;
+    }
+    return false;
+}
+
 uint32_t audioFifoDry(int vid) { return vid >= 0 && vid < 2 ? fifo_dry[vid] : 0; }
 
 static const char *mutex_holder(SemaphoreHandle_t m)

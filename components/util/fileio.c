@@ -19,7 +19,6 @@ static int print_list_elements(list_item_t* it){
 }
 */
 
-static void recoverJSONFile(const char *fileName);
 static void recoverDir(const char *directory);
 
 static void createSilenceFile(){
@@ -309,7 +308,7 @@ bool writeJSONFile(const char *fileName, const char* data){     // false: not wr
 
 // At start-up, for a <file>.NEW left behind: it becomes the file if that is missing and the
 // .NEW is complete, else it goes.
-static void recoverJSONFile(const char *fileName){
+void recoverJSONFile(const char *fileName){
     char tmp[160];
     struct stat st;
     if(snprintf(tmp, sizeof(tmp), "%s" NEW_EXT, fileName) >= (int)sizeof(tmp) || stat(tmp, &st) != 0) return;

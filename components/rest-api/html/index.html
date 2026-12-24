@@ -197,6 +197,13 @@
             .catch(function () { setText("status_line", "No answer from the module", "error"); });
     }
 
+    // the module takes no uploads and gives no WAV files while it plays a sample: then() with whether it does
+    var PLAYING = "The module is playing. Try again when it has stopped";
+    function isPlaying() {
+        return fetch("/api/info").then(function (r) { return r.json(); })
+            .then(function (d) { return d.playing === true; }).catch(function () { return false; });
+    }
+
     /* ---------- playing a sound in this browser: one at a time ---------- */
 
     var player = new Audio(), playingBtn = null;
@@ -210,7 +217,13 @@
     }
     player.addEventListener("ended", stopPlaying);
     player.addEventListener("error", function () {
-        if (playingBtn && player.getAttribute("src")) { playingBtn.textContent = "✕"; playingBtn.title = "Cannot play it"; }
+        if (playingBtn && player.getAttribute("src")) {
+            var b = playingBtn;
+            b.textContent = "✕";
+            b.title = "Cannot play it";
+            if (/^\/api\/sounds/.test(player.getAttribute("src")))
+                isPlaying().then(function (yes) { if (yes) { b.title = PLAYING; setText("sounds_status", PLAYING, "error"); } });
+        }
         playingBtn = null;
     });
 
@@ -555,7 +568,13 @@
         var ajax = new XMLHttpRequest();
         ajax.upload.addEventListener("progress", progressHandler, false);
         ajax.addEventListener("load", completeHandler, false);
-        ajax.addEventListener("error", function () { uploadEnded(); setText("status", "Upload failed: no answer from the module", "error"); }, false);
+        ajax.addEventListener("error", function () {
+            uploadEnded();
+            // (refused or given up while the data was still on its way: the browser drops the answer)
+            isPlaying().then(function (yes) {
+                setText("status", yes ? "Not uploaded: " + PLAYING : "Upload failed: no answer from the module", "error");
+            });
+        }, false);
         ajax.addEventListener("abort", function () { uploadEnded(); setText("status", "Upload aborted", "error"); }, false);
         ajax.open("PUT", "/drop_sample");
         ajax.setRequestHeader("Content-Type", "audio/raw");
@@ -571,7 +590,11 @@
         ajax.setRequestHeader("Tags", _("tags").value);
         if (converted && converted.slices.length) ajax.setRequestHeader("Slices", converted.slices.join(","));
         // the module writes the body to the card as it is: the converted audio, or the raw file
-        ajax.send(body);
+        isPlaying().then(function (yes) {
+            if (!yes) { ajax.send(body); return; }
+            uploadEnded();
+            setText("status", "Not uploaded: " + PLAYING, "error");
+        });
     });
 
     function progressHandler(event) {
@@ -725,6 +748,15 @@
                     a.href = "/api/sounds/wav?name=" + encodeURIComponent(s.name);
                     a.download = s.name + ".wav";
                     a.textContent = "Download WAV";
+                    a.addEventListener("click", function (e) {
+                        if (a.dataset.free) { delete a.dataset.free; return; }     // (asked: go on)
+                        e.preventDefault();
+                        isPlaying().then(function (yes) {
+                            if (yes) { setText("sounds_status", PLAYING, "error"); return; }
+                            a.dataset.free = "1";
+                            a.click();
+                        });
+                    });
                     act.append(a, " ", editButton("Rename", function () { renameSound(s.name); }), " ",
                                editButton("Delete", function () { deleteSound(s.name); }));
                     var put = document.createElement("td");
