@@ -2,6 +2,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <string.h>
+#include "esp_attr.h"
 #include <ctype.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -156,7 +157,7 @@ static matrix_event_t matrix_event;
 static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 // the settings as last loaded or saved: while they differ, the preset's name carries a *
-static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[MTX_SOURCES]; } saved_settings;
+EXT_RAM_BSS_ATTR static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[MTX_SOURCES]; } saved_settings;
 
 static void settings_saved(void){
     memcpy(saved_settings.data, data, sizeof(data));
@@ -655,11 +656,9 @@ static int rec_copy_def_handler(int it_id, int event, void* event_data){
             namesFromDir(&usr, "/sdcard/usr");
             for(int i = 0; i < fs.count; i++){
                 char lab[96];
-                snprintf(jsn, sizeof(jsn), "/sdcard/POOL/%s.JSN", fs.items[i]);
-                cJSON *j = readJSONFileAsCJSON(jsn);
-                cJSON *nm = cJSON_GetObjectItemCaseSensitive(j, "name");
-                snprintf(lab, sizeof(lab), "%s %s", fs.items[i], cJSON_IsString(nm) ? nm->valuestring : "");
-                cJSON_Delete(j);
+                char title[80];
+                poolTitle(fs.items[i], title, sizeof(title));
+                snprintf(lab, sizeof(lab), "%.14s %s", fs.items[i], title);
                 namesAdd(&labels, lab);
                 snprintf(lab, sizeof(lab), "F%s", fs.items[i]);
                 namesAdd(&ids, lab);
@@ -2034,7 +2033,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
     static int vid = 0;
     static int selected = 0;
     const bool worm = data[_state_voice ? 1 : 0].macro.source == VOICE_SOURCE_WORM;
-    const char **rows = worm ? worm_menus : macro_menus;
+    const char *const *rows = worm ? worm_menus : macro_menus;
     const int items = worm ? n_worm_menus : n_macro_menus;
     const int sid = menu_pos == 0 ? SID_SOURCE : (worm ? SID_WORM_MODE : SID_MO_MODEL) + menu_pos - 1;
 
@@ -2070,7 +2069,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos == 0 && worm != (source == VOICE_SOURCE_WORM)){     // other rows
                     macroDim(vid);
                     const bool now_worm = !worm;
-                    const char **now_rows = now_worm ? worm_menus : macro_menus;
+                    const char *const *now_rows = now_worm ? worm_menus : macro_menus;
                     const int *now_items = now_worm ? &n_worm_menus : &n_macro_menus;
                     menuTFTPrintMenu(now_rows, now_items);
                     menuTFTSelectMenuItem(&menu_pos, selected, now_rows, now_items);
@@ -2949,7 +2948,7 @@ static void delayDim(void){
 }
 
 // an effect that is off: every row but its switch grey
-static void effectDim(const char **items, bool on){
+static void effectDim(const char *const *items, bool on){
     menuTFTSetDimRows(items, on ? 0 : ~1u);
 }
 
@@ -3400,7 +3399,6 @@ static struct { names_t ids, labels; int sel, slot; bool fs; } sl;
 
 // a Freesound sound's title; for a user sound its name
 static void slot_list_load(bool fs){
-    char path[96];
     namesFree(&sl.ids);
     namesFree(&sl.labels);
     sl.fs = fs;
@@ -3414,11 +3412,9 @@ static void slot_list_load(bool fs){
     list_free(l);
     if(sl.ids.count) qsort(sl.ids.items, sl.ids.count, sizeof(char *), namesCmp);
     for(int i = 0; i < sl.ids.count; i++){
-        snprintf(path, sizeof(path), "/sdcard/POOL/%s.JSN", sl.ids.items[i]);
-        cJSON *info = readJSONFileAsCJSON(path);
-        const cJSON *title = cJSON_GetObjectItemCaseSensitive(info, "name");
-        namesAdd(&sl.labels, cJSON_IsString(title) && title->valuestring[0] ? title->valuestring : sl.ids.items[i]);
-        cJSON_Delete(info);
+        char title[96];
+        poolTitle(sl.ids.items[i], title, sizeof(title));
+        namesAdd(&sl.labels, title[0] ? title : sl.ids.items[i]);
     }
     if(sl.labels.count != sl.ids.count) return;     // (no memory: the list shows the ids)
     for(int i = 1; i < sl.ids.count; i++)           // by title
@@ -3592,13 +3588,18 @@ static int decoding_def_handler(int it_id, int event, void* event_data){
             id = (char*) _state_data;
             menuTFTPrintDecoding();
             menuTFTUpdateProgress("Decoding", 0);
-            decodeMP3File(id);
+            if(!decodeMP3File(id)){         // (no memory for it now: the slot has no sound yet)
+                free(_state_data);
+                _state_data = NULL;
+                return slot_back();
+            }
             break;
         case EV_DECODING_PROGRESS:
             menuTFTUpdateProgress("Decoding", (int) event_data);
             break;
         case EV_DECODING_DONE:
             free(_state_data);
+            _state_data = NULL;
             return slot_back();
             break;
         default:
@@ -4786,7 +4787,11 @@ int menuSetSlot(const set_slot_t *s){
             if(raw) releaseAudioFile(path);
             web_slot = *s;
             web_decoding = true;
-            decodeMP3File(s->name);
+            if(!decodeMP3File(s->name)){
+                web_decoding = false;
+                slot_changed();         // (a released file opens again)
+                return SLOT_FAILED;
+            }
             return SLOT_DECODING;
         }
     }

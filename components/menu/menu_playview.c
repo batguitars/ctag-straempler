@@ -204,9 +204,11 @@ int playViewReady(int vid)
 // playhead) and each strip sent once: every pixel goes out once (it was filled, then each
 // column's background drawn again, then its waveform)
 #define PV_STRIP 8
-static color_t pv_strip[PV_STRIP * PV_H];   // internal RAM: the SPI driver sends it by DMA
+#if defined(__XTENSA__) && TFT_COLOR_BITS != 16
+#error "24 bit pixels go to the panel by DMA from here: pv_strip, display.c's row, menutft.c's strip in internal RAM"
+#endif
+EXT_RAM_BSS_ATTR static color_t pv_strip[PV_STRIP * PV_H];   // (the library converts it into DMA buffers of its own)
 
-// column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
 // the rows a Macro Osc voice's live waveform covers in column c (none: top PV_H, bot -1)
 static void pv_scope_rows(int vid, int c, int *top, int *bot)
 {
@@ -218,6 +220,7 @@ static void pv_scope_rows(int vid, int c, int *top, int *bot)
     if (*bot > PV_H - 1) *bot = PV_H - 1;
 }
 
+// column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
 static void pv_build_column(int vid, int c, color_t *strip, int sc, int w)
 {
     int top = PV_H, bot = -1;                       // the waveform's rows (none)

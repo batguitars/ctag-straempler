@@ -10,9 +10,9 @@
 #include "menu_utils.h"
 
 //Printing menu functions
-void menuTFTPrintMenu(const char** items, const int* n_items);
-void menuTFTPrintMenuH(const char** items, const int* n_items);
-void menuTFTPrintMenuHSpaced(const char** items, const int* n_items);
+void menuTFTPrintMenu(const char *const *items, const int* n_items);
+void menuTFTPrintMenuH(const char *const *items, const int* n_items);
+void menuTFTPrintMenuHSpaced(const char *const *items, const int* n_items);
 void menuTFTPrintMainMenus();
 void menuTFTPrintAbout(int page, bool full);   // page 0: the module, 1: the system
 void menuTFTPrintVoiceMenu();
@@ -21,7 +21,7 @@ void menuTFTPrintPlaymodeMenu();
 void menuTFTPrintMatrixMenu();
 void menuTFTPrintSlotMenu(const cJSON *slotData, int activeSlot);
 void menuTFTPrintSettings(const cJSON *data);
-void menuTFTPrintPresetMenu(const char** items, const int* n_items);
+void menuTFTPrintPresetMenu(const char *const *items, const int* n_items);
 void menuTFTPrintPresetLayout();
 void menuTFTPrintPresetList(cJSON* bank, print_ids_t action);
 void menuTFTPrintBankList(list_t* list, print_ids_t action);
@@ -29,9 +29,9 @@ void menuTFTPrintUserFileMenu();
 
 
 //Selecting menu item functions
-void menuTFTSelectMenuItem(int* activeSlot, int selected, const char** items, const int* n_items);
-void menuTFTSelectMenuItemH(int* activeSlot, int selected, const char** items, const int* n_items);
-void menuTFTSelectMenuItemHSpaced(int* activeSlot, int selected, const char** items, const int* n_items);
+void menuTFTSelectMenuItem(int* activeSlot, int selected, const char *const *items, const int* n_items);
+void menuTFTSelectMenuItemH(int* activeSlot, int selected, const char *const *items, const int* n_items);
+void menuTFTSelectMenuItemHSpaced(int* activeSlot, int selected, const char *const *items, const int* n_items);
 void menuTFTSelectMainMenu(int, int);
 void menuTFTSelectVoiceMenu(int, int);
 void menuTFTSelectMatrixItem(int active, int select, int column);
@@ -82,8 +82,8 @@ void menuTFTPrintExtInValues(const effect_data_t *fx, int);
 
 //Additional UI
 void menuTFTPrintTime(void);
-void menuTFTPrintTimezone(const char** items, const int* n_items, const char *label);
-void menuTFTPrintSettingValue(const char** items, const int* n_items, const char *row, const char *label);
+void menuTFTPrintTimezone(const char *const *items, const int* n_items, const char *label);
+void menuTFTPrintSettingValue(const char *const *items, const int* n_items, const char *row, const char *label);
 void menuTFTPrintRecordMeter(int first_row, float peak_l, float peak_r, int force);
 void menuTFTPrintRecordStatus(int first_row, const char *text, int error);
 // Rec > Edit
@@ -106,7 +106,7 @@ void menuTFTPrintMatrixRowIndicator(int select, int row);
 void menuTFTInitAdsrCurve();
 void menuTFTPrintCurrentSettings(param_data_t*);
 void menuTFTPrintCurrentPresetSettings(char* title, char* data);
-void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char** items, const int* n_items, int state);
+void menuTFTFeedbackMenuItemHSpaced(int *cnt, int* pos, const char *const *items, const int* n_items, int state);
 
 //Utility
 void menuTFTUpdateProgress(char *text, int progress);
@@ -124,10 +124,10 @@ void menuTFTPrintMessage(const char *line1, const char *line2, const char *line3
 int menuTFTPrintSearchResults(list_t *results);
 
 // rows of an item list that have no effect now: drawn dim, still selectable (bit n: row n)
-void menuTFTSetDimRows(const char **items, uint32_t rows);
+void menuTFTSetDimRows(const char *const *items, uint32_t rows);
 // long lines that do not fit scroll while they show; a turn or press stops them
 void menuTFTScrollStop(void);
 void menuTFTListForget(void);      // the next list drawing draws it whole
 bool menuTFTScrolling(void);
 void menuTFTScrollTick(void);       // the UI task, every 50 ms or so while menuTFTScrolling()
-void menuTFTPrintRowLabel(const char **items, int row);
+void menuTFTPrintRowLabel(const char *const *items, int row);

@@ -17,11 +17,12 @@
 #include <stdlib.h> 
 #include <string.h>
 #include "menusys.h"
+#include "list.h"       // ext_realloc: PSRAM (some 200 small pieces, 2.7 KB)
 #include "esp_log.h"
 
 
 menusys_t *menusys_create(){
-    menusys_t *ms = (menusys_t*)malloc(sizeof(menusys_t));
+    menusys_t *ms = (menusys_t*)ext_realloc(NULL, sizeof(menusys_t));
     ms->n_menus = 0;
     ms->items_array = NULL;
     ms->active_item = NULL;
@@ -38,13 +39,13 @@ void menusys_free(menusys_t *ms){
 }
 
 void menusys_new_item(menusys_t *ms, int id){
-    menusys_item_t *it = (menusys_item_t*)malloc(sizeof(menusys_item_t));
+    menusys_item_t *it = (menusys_item_t*)ext_realloc(NULL, sizeof(menusys_item_t));
     it->id = id;
     it->cb_array = NULL;
     it->n_callbacks = 0;
     it->cb_default = NULL;
     ms->n_menus++;
-    ms->items_array = (menusys_item_t**)realloc(ms->items_array, ms->n_menus * sizeof(menusys_item_t*));
+    ms->items_array = (menusys_item_t**)ext_realloc(ms->items_array, ms->n_menus * sizeof(menusys_item_t*));
     ms->items_array[ms->n_menus - 1] = it;
 }
 
@@ -52,11 +53,11 @@ void menusys_item_set_ev_cb(menusys_t *ms, int id, int ev, _f_ptr cbf){
     for(int i=0;i<ms->n_menus;i++){
         if(ms->items_array[i]->id == id){
             menusys_item_t *it = ms->items_array[i];
-            menusys_cb_t *cb = (menusys_cb_t*)malloc(sizeof(menusys_cb_t));
+            menusys_cb_t *cb = (menusys_cb_t*)ext_realloc(NULL, sizeof(menusys_cb_t));
             cb->ev = ev;
             cb->cbf = cbf;
             it->n_callbacks++;
-            it->cb_array = (menusys_cb_t**)realloc(it->cb_array, it->n_callbacks * sizeof(menusys_cb_t*));
+            it->cb_array = (menusys_cb_t**)ext_realloc(it->cb_array, it->n_callbacks * sizeof(menusys_cb_t*));
             it->cb_array[it->n_callbacks - 1] = cb;
             break;
         }
@@ -134,11 +135,11 @@ void menusys_set_active_item(menusys_t *ms, int id){
 void menusys_all_set_ev_cb(menusys_t *ms, int ev, _f_ptr cbf){
     for(int i=0;i<ms->n_menus;i++){
         menusys_item_t *it = ms->items_array[i];
-        menusys_cb_t *cb = (menusys_cb_t*)malloc(sizeof(menusys_cb_t));
+        menusys_cb_t *cb = (menusys_cb_t*)ext_realloc(NULL, sizeof(menusys_cb_t));
         cb->ev = ev;
         cb->cbf = cbf;
         it->n_callbacks++;
-        it->cb_array = (menusys_cb_t**)realloc(it->cb_array, it->n_callbacks * sizeof(menusys_cb_t*));
+        it->cb_array = (menusys_cb_t**)ext_realloc(it->cb_array, it->n_callbacks * sizeof(menusys_cb_t*));
         it->cb_array[it->n_callbacks - 1] = cb;
     }
 }

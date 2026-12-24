@@ -205,8 +205,8 @@ void display_blit(int x1, int y1, int x2, int y2, color_t *buf)
 void display_restore(void)
 {
     if (!fb_ready()) return;
-    /* row by row through internal RAM: the SPI driver sends by DMA, which cannot read PSRAM */
-    static color_t row[DISPLAY_FB_MAX];
+    /* row by row (in PSRAM: the TFT library converts to 16 bit pixels in DMA buffers of its own) */
+    EXT_RAM_BSS_ATTR static color_t row[DISPLAY_FB_MAX];
     int w, h;
     display_fb_size(&w, &h);
     for (int y = 0; y < h; y++) {
