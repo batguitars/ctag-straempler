@@ -514,7 +514,7 @@ const Rule X_rules[]  = {{{Anything, "X",Anything},{20,26,-1}},
 const Rule Z_rules[]  = {{{Anything, "Z",Anything},{27,-1}},
 {{Anything, 0, Anything}, {-2}}};
 
-const Rule *Rules[]  =
+const Rule *const Rules[]  =
 	{
 	punct_rules,
 	A_rules, B_rules, C_rules, D_rules, E_rules, F_rules, G_rules, 

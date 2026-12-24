@@ -48,7 +48,7 @@ typedef struct{
 
 #define MAX_LENGTH 128
 
-extern Rule *Rules[];	/* An array of pointers to rules */
+extern Rule *const Rules[];	/* An array of pointers to rules */
 
 extern char output_array[]; /*Array of ints to output*/
 extern int output_count; /*Count of ints currently in output array*/

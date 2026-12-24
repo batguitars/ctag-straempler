@@ -10,11 +10,11 @@
 #include "audio_events.h"
 #include "esp_timer.h"
 
-#define ESP_INTR_FLAG_DEFAULT 0
+#define ESP_INTR_FLAG_DEFAULT 0     // (not ESP_INTR_FLAG_IRAM: the handlers need not be in IRAM)
 
 static QueueHandle_t ui_event_queue = NULL;
 
-static void IRAM_ATTR gpio_isr_handler_encoder1(void* arg)
+static void gpio_isr_handler_encoder1(void* arg)
 {
     ui_ev_ts_t ev;
     uint32_t pin = (uint32_t) arg;
@@ -46,7 +46,7 @@ static void IRAM_ATTR gpio_isr_handler_encoder1(void* arg)
     return;
 }
 
-static void IRAM_ATTR gpio_isr_handler_encoder1_btn1(void* arg)
+static void gpio_isr_handler_encoder1_btn1(void* arg)
 {
     ui_ev_ts_t ev;
     static ui_ev_t state = EV_ENC1_BT_UP;

@@ -22,8 +22,8 @@ namespace {
 // turn takes it whole, so only the largest matters)
 const size_t kWorkBuffer = 20480;
 const int kRender = plaits::kMaxBlockSize;   // frames per Plaits render: our block, 32
-const int kStrikeLowRenders = 1;
-const int kLateWaitUs = 100;        // how long the audio task waits for a render not ready    // renders the gate is held low at a strike: a rising edge
+const int kStrikeLowRenders = 1;    // renders the gate is held low at a strike: a rising edge
+const int kLateWaitUs = 100;        // how long the audio task waits for a render not ready
 
 // Plaits' order (its Voice::Init); the menu's names
 const char *const kModelNames[MACRO_OSC_MODELS] = {
