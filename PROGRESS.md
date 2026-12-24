@@ -34,7 +34,7 @@ section.
 
     The page: 0.16 to 0.38 s in the middle, 2.47 s at most, no failed request. With `/api/info` each second at 2.0: none late, screen 2.5 to 2.8
     frames a second. A block of a voice 220 to 237 us on average, 4.0 ms at most. The task's stack: 1776 bytes free. No hang in about 14 minutes.
-    **Open: loading the page makes WORM blocks late at 2 times (WiFi, prio 23, goes before the WORM, 22).** See the next entry.
+    **Open: loading the page makes WORM blocks late at 2 times (WiFi, prio 23, goes before the WORM, 22).** Solved, see the next entry.
   - Klatt (modes 54 to 58) renders in blocks. Only what a core must keep is exchanged between two voices: 6.8 KB for all families, 15.8 KB
     before; the larger tables are there twice (`worm_each.h`). The Klatt, Rsynth and raw Klatt families are apart.
   - The speed limiter: two WORMs go below 1.0 times only if they do not fit into 661 us a block even so (`NORMAL` 1.14 x 580).
@@ -58,12 +58,14 @@ section.
   - An old `build-qemu/sdkconfig` lacked `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`: the heap took the WORM's memory too, and `wormbench` crashed.
     Delete an old one before a build.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
-- **The web page gives way to the WORMs (the user's yes to build and test it; not on the module yet, so not known to help there).** The page
+- **The web page gives way to the WORMs (the user's yes), on the module since 20:25 (98b17a8), measured: no late block.** The page
   (41 KB) went out in one go; now it and JSON answers over 2800 bytes go in pieces of 2800 (`send_gently`, rest-api.c), 10 to 20 ms before each
   while a WORM sounds, as the logo, uploads and WAV downloads already did (4 KB). Simulator, the pauses forced on (it has no render task and no
   WiFi): the page byte for byte the same, 0.31 s; off: as before; right after visits broken off half way too. ctest 14 of 14; full CI: 852 ok,
-  0 failed. **To measure on the module:** 56+58 with the page each second and without a pause, late blocks as in the table above. The old WORM
-  code, the other session's figure: 1422 late blocks in 40 s without a pause.
+  0 failed. Module, 56+58, 30 s a case, `/` each second and without a pause, held and struck, at 2 times;
+  at 1 time held both ways, struck without a pause: **0 late blocks in every case** (up to 1015 before, table above), speed as asked. The price: the
+  page takes 0.8 to 1.2 s in the middle, 2.97 s at most (0.16 to 0.38 before), no failed request; with the WORMs silent 0.23 s (0.39 at most). The
+  other session's figure for the old WORM code: 1422 late blocks in 40 s without a pause.
 - **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released").** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
   on nothing; 0.1 ignores a new preset's. Full CI on
