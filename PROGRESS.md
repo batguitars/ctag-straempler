@@ -2087,7 +2087,7 @@ Left: a new sound's slices read while the web page writes them (very unlikely); 
 one (260 ms, as those presets sounded); the network task's 4 KB stack without WiFi; the WORM's render on core 1 (an
 experiment of its own). **To do on the module:** heap and stacks (`tasks`), screens looked at, lists with many sounds.
 
-ctest 12 of 12; the firmware builds. The full CI: running (started 2026-12-24, 01:20).
+ctest 12 of 12; the full CI: **849 ok, 0 failed** (56 phases, 2116 s, on 7ee0a43). The test build compiles.
 
 ### Second code review of 2026-12-23, after the merge (afb2ea1)
 
