@@ -74,6 +74,7 @@ At start the harness says `TH> ready`.
 | `wormstats[:reset]` | the same of the WORM's render task, a line for each voice; `speed` it plays at, `busy_us` the core's time a block with the Macro Osc's in it |
 | `wormbusy:<us>` | the core's time a block (of 725) above which the WORM's speed is held; 0: as built |
 | `core0:<ms>` | the part of core 0 that is left for tasks of priority 1 (`free_pct`), measured for that long; on the module only |
+| `core0watch:<s>` | for that many seconds, a line a second (`W> ...`): how many of 100 samples each task had core 0, the screen's queue, the live waveforms' frames, the WORM's late blocks and speed; goes on while the harness itself gets no time; on the module only |
 | `readfail:N` | voice N's (1 or 2) next card read fails as a card error does (FatFS's error flag set on its file): the voice reopens the file and reads again; `state`'s `voices[].reader` counts `read_errors` and `reopens` |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |
 | `reboot:nowifi` | the same, but this one start uses a network that cannot exist (the card's settings stay as they are): tests the start-up without WiFi |

@@ -35,6 +35,8 @@ void audioI2sPrefill(void);
 #include "macro_osc.h"
 #include "worm.h"
 #include "textentry.h"
+#include "menu_playview.h"
+#include "esp_rom_sys.h"
 
 // "wifistress": restarts the radio once a second (a calibration and a connect attempt each
 // time), counting what the audio side saw meanwhile
@@ -133,6 +135,36 @@ typedef struct {
     int64_t own, took;
     TaskHandle_t asked;
 } core0_t;
+
+// which task has core 0, sampled from core 1 a hundred times a second, a line a second. Printed past the
+// console's driver and its lock: what holds up the rest of core 0 does not hold up this
+static void watch_task(void *arg)
+{
+    const int secs = (int)(intptr_t)arg;
+    for (int s = 0; s < secs; s++) {
+        struct { TaskHandle_t h; char name[12]; int n; } who[12] = {0};
+        int others = 0;
+        for (int k = 0; k < 100; k++) {
+            vTaskDelay(1);
+            TaskHandle_t h = xTaskGetCurrentTaskHandleForCore(0);
+            int i = 0;
+            while (i < 12 && who[i].h && who[i].h != h) i++;
+            if (i == 12) { others++; continue; }
+            if (!who[i].h) { who[i].h = h; snprintf(who[i].name, sizeof(who[i].name), "%s", pcTaskGetName(h)); }
+            who[i].n++;
+        }
+        worm_stats_t w[2];
+        worm_stats(0, &w[0], false);
+        worm_stats(1, &w[1], false);
+        esp_rom_printf("\nW> %d", s + 1);
+        for (int i = 0; i < 12 && who[i].h; i++) esp_rom_printf(" %s=%d", who[i].name, who[i].n);
+        esp_rom_printf(" others=%d | uiq=%d frames=%u/%u renders=%u/%u late=%u/%u busy=%u/%u speed=%d/%d stage=%s\n", others,
+                       ui_queue ? (int)uxQueueMessagesWaiting(ui_queue) : -1, playViewScopeFrames(0), playViewScopeFrames(1), (unsigned)w[0].renders, (unsigned)w[1].renders,
+                       (unsigned)w[0].lates, (unsigned)w[1].lates, w[0].busy_us, w[1].busy_us, (int)(w[0].speed * 100), (int)(w[1].speed * 100), th_stage);
+    }
+    esp_rom_printf("\nW> end\n");
+    vTaskDelete(NULL);
+}
 
 static void core0_task(void *arg)
 {
@@ -492,6 +524,14 @@ int th_exec(const char *cmd, const char *val)
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             th_reply("core0 free_pct=%.1f ms=%d", 100.0 * c.own / c.took, (int)(c.took / 1000));
         }
+#endif
+    } else if (strcmp(cmd, "core0watch") == 0) {
+#ifdef STRAEMPLER_SIM
+        th_reply("err core0watch: on the module only");
+#else
+        const int secs = val ? atoi(val) : 60;
+        if (secs < 1 || secs > 3600 || xTaskCreatePinnedToCore(watch_task, "th_watch", 3072, (void *)(intptr_t)secs, 22, NULL, 1) != pdPASS)
+            th_reply("err core0watch: no task");
 #endif
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
