@@ -23,6 +23,14 @@ section.
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
+- **Opening the web page changed the sound (the user, 2026-12-23, just before midnight): fixed in the code, NOT on the module yet, not
+  measured there (ask first).** Two WORMs at 4 times (5 V on both Pitch CVs): `hold_speed` took them to 2.4 and 1.9 times, as
+  `time_block` counts the time that WiFi (above the render task, same core) takes; 15 late blocks each in 3 s. The boot logo
+  (230 KB at each opening) kept WiFi busy for 2 s. Not new: from the WORM, only measured at normal speed. Now:
+  `worm_net_busy()` (its windows not counted within 300 ms of web traffic), logo, uploads and WAV downloads in 4 KB pieces, 20 ms
+  between them while a WORM sounds, and the page fetches the logo only with Setup open. Full CI: 848 ok, 0 failed; the
+  simulator does not run the render task, so **only the module can show it**: two WORMs at 4 times while the page and the
+  logo load (speed, late blocks), and a heavy mode chosen at 4 times beside the Macro Osc during a long upload.
 - **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed; **on the module
   since 23:46**, 81d2ab3, the user's yes). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of
   the check (it counted 50 ms windows partly filled as full ones; the notes were 125.1 ms, as before the merge). It now adds up

@@ -61,6 +61,17 @@ static atomic_int ready;            // the cores are set up
 #define ROOM_US 480
 #define WINDOW 96               // blocks
 static float speed_cap[2][WORM_MODES];
+#define NET_MS 300              // after a piece of web traffic: what a block took is not the mode's
+static volatile uint32_t net_ms, sounded_ms;
+
+static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+bool worm_net_busy(void)
+{
+    const uint32_t now = now_ms();
+    net_ms = now;
+    return sounded_ms != 0 && now - sounded_ms < NET_MS;
+}
 
 // the core's time a block for this voice and, if it is there, the other; UINT32_MAX: not known
 static uint32_t busy_us(int vid, bool two)
@@ -99,6 +110,13 @@ static void hold_speed(int vid, worm_params_t *p, bool trigger, bool two)
 static void time_block(int vid, const worm_params_t *p, uint32_t us, bool two)
 {
     voice_t *v = &voice[vid];
+    const uint32_t now = now_ms();
+    sounded_ms = now;
+    if (net_ms != 0 && now - net_ms < NET_MS)       // (the page opened: WORMs at 4 times fell to half of it)
+    {
+        v->window_us = v->window_n = 0;
+        return;
+    }
     v->window_us += us;
     if (++v->window_n < WINDOW) return;
     v->mean_us = v->window_us / WINDOW;

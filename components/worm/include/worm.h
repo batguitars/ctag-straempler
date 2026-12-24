@@ -61,6 +61,9 @@ void worm_voice_set(int vid, const worm_params_t *p);
 uint32_t worm_extras_set(int vid, const worm_extras_t *e);
 void worm_voice_trigger(int vid);
 bool worm_voice_render(int vid, float *out, int frames);    // false: late, the block silent
+// The web server's and the downloads', at each piece they move: WiFi goes before the render task on its
+// core, and that time says nothing of what a mode costs. True: a WORM sounds, leave it some time
+bool worm_net_busy(void);
 int worm_late_run(int vid);                            // late blocks in a row
 
 typedef struct {

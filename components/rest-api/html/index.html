@@ -835,7 +835,8 @@
     loadInfo();
     showKeyState();
     drawLogo();
-    showCurrentLogo();
+    // (230 KB: only when it is to be seen)
+    _("setup").addEventListener("toggle", function () { if (this.open && _("logo_now").hidden) showCurrentLogo(); });
     loadSounds();
     </script>
 </body>

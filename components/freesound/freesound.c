@@ -19,6 +19,7 @@
 #include "list.h"
 #include "freesound.h"
 #include "testharness.h"
+#include "worm.h"
 
 static const char *TAG = "FREESOUND";
 
@@ -153,6 +154,7 @@ static char *https_get(const char *url, int max_len, int *status, char *err, siz
             buf = nb;
             cap = new_cap;
         }
+        worm_net_busy();
         int r = esp_http_client_read(client, buf + total, cap - total);
         if (r < 0) {
             snprintf(err, err_sz, "read error");
@@ -329,6 +331,7 @@ static void download_task(void *pvParameters)
     while (total < content_length) {
         int to_read = content_length - total > 512 ? 512 : (int)(content_length - total);
         TH_STAGE("dl receive");
+        worm_net_busy();
         int read_len = esp_http_client_read(client, buffer, to_read);
         TH_STAGE("dl card write");
         if (read_len <= 0) {

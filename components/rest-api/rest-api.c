@@ -20,9 +20,15 @@
 #include "cJSON.h"
 #include "wifi.h"
 #include "sysinfo.h"
+#include "worm.h"
 #include "strampler_version.h"
 
 static const char *TAG="REST-API";
+
+// at each 4 KB moved: a WORM that sounds is rendered on this core, below WiFi. It gets 10 to 20 ms
+static void sound_first(void){
+    if(worm_net_busy()) vTaskDelay(2);
+}
 static httpd_handle_t server = NULL;
 static QueueHandle_t ui_ev_queue = NULL;
 
@@ -192,6 +198,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
     remaining = content_len;
     while (remaining > 0) {
         /* Read the data for the request */
+        sound_first();
         if ((ret = httpd_req_recv(req, buf, MIN(remaining, 4096))) <= 0) {
             if (ret == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 10) {
                 ESP_LOGW(TAG, "Socket Timeout, retrying");
@@ -351,6 +358,7 @@ static bool get_query_param(httpd_req_t *req, const char *key, char *out, size_t
 }
 
 static esp_err_t page_handler(httpd_req_t *req){
+    worm_net_busy();
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, index_html_start, HTTPD_RESP_USE_STRLEN);
@@ -553,9 +561,13 @@ static esp_err_t logo_get_handler(httpd_req_t *req){
     }
     httpd_resp_set_type(req, "image/bmp");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_send(req, buf, size);
+    esp_err_t err = ESP_OK;
+    for(long at = 0; err == ESP_OK && at < size; at += 4096){
+        sound_first();
+        err = httpd_resp_send_chunk(req, buf + at, MIN(size - at, 4096));
+    }
     heap_caps_free(buf);
-    return err;
+    return err == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : ESP_FAIL;
 }
 
 // PUT /api/bootlogo (body: the BMP) -> checked, written as bootlogo.tmp, then renamed
@@ -571,6 +583,7 @@ static esp_err_t logo_put_handler(httpd_req_t *req){
     while(got < len){
         // the header first (54 bytes), checked before anything is written
         int want = got < 54 ? 54 - got : MIN(len - got, 4096);
+        sound_first();
         ret = httpd_req_recv(req, buf + (got < 54 ? got : 0), want);
         if(ret <= 0){
             if(ret == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 10) continue;
@@ -723,6 +736,7 @@ static esp_err_t sound_wav_handler(httpd_req_t *req){
         size_t n = fread(buf, 1, left < 4096 ? left : 4096, f);
         if(n == 0) break;
         left -= n;
+        sound_first();
         err = httpd_resp_send_chunk(req, buf, n);
     }
     fclose(f);
