@@ -85,7 +85,23 @@ section.
 
     `slowblock`: the time is in `v0_block`/`v1_block` (53 us on average, 11 before; up to 1086): `buffer_mutex`, which the reader now took
     for every read. Changed after that: the counts of buffers begun and read are atomic, the lock is left for the first
-    buffer. ctest 15 of 15, full CI 852 ok, 0 failed; to be measured again.
+    buffer. ctest 15 of 15, full CI 852 ok, 0 failed. Measured again
+    on the module, 82afb79 (without worm-fast), 40 s a run: **better, but still over 725 us at +2 octaves; still not to be merged.**
+
+    | Voices | Tape | Ran dry | Slowest block | Over 725 us | Other |
+    |---|---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 0 | 837 us | 103 | |
+    | | 2 + take | 0 | 974 | 410 | |
+    | | 4 + take | 0 | 876 | 644 | |
+    | | none, web page | 0 | 976 | 667 | 2 underruns |
+    | | 4 + take, web page | 0 | 953 | 3015 | 1 underrun; the tape itself ran dry (37009), 5 lost |
+    | 2 samples, normal pitch | none / 2 / 4 | 0 | 557 / 597 / 573 | 0 | |
+    | | none / 4, web page | 0 | 670 / 756 | 0 / 5 | |
+    | WORMs 56+58 | none / 2 / 4 | - | 543 / 562 / 598 | 0 | none late |
+    | | none / 4, web page | - | 578 / 616 | 0 | 1422 / 655 late; 1 / 0 underruns |
+
+    The waits of a millisecond are gone, but `v0_block`/`v1_block` still take 52-54 us on average and up to 190 (11 on average before the
+    read-ahead). Not proven: the copy out of the buffers in PSRAM.
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
