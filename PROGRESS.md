@@ -21,6 +21,16 @@ section.
 
 ## Now (2026-12-24)
 
+- **The tape, step 1: its storage (`components/audio/tape.c`, branch `tape`; the user: "yes, merge it and start step 1"). No sound, no page, not
+  used by the firmware yet.** `/TAPE/<name>/`: `POOL.RAW` (up to 30 minutes, laid out in one piece, at least 5) and `TAPE.JSN` (clips, loop, BPM,
+  mixer). Takes, 8 undo steps, redo; a take goes to the pool's end, never over what can still be heard.
+  - `sim/tests/tape_test.c`, on a 1 GB card image with the firmware's FatFS: 2 x 4000 random edits as a plain model, nothing written over; the
+    power cut at each write of a take (23), an undo (9), a save (9), the making of a tape (167): always the old tape or the new one, and it
+    goes on; a full card, a card in pieces, damaged files, 511 clips. Address sanitizer.
+  - Found by it: `f_expand` misses a free piece that lies across its search's start (and counts one on past the card's end): `last_clst` is
+    set to the beginning first.
+  - Left for later: copying the clips in use to a new pool when it is full; the pool's waveform file.
+  - The sample voices' changes on `tape` went into `synth-engines` with 4ee15f1 (local; the user's yes), after 0.1.1.
 - **Branch `tape` (from 8633b0d, release 0.1): a tape on the SD card, step 0 of its plan: can the card carry it beside the
   voices?** (The user: "yes, your suggestions are fine, start step 0".) Harness command
   `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`. **Measured on the module 2026-12-24

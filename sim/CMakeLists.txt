@@ -299,6 +299,20 @@ target_compile_options(save-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(save-test PRIVATE Threads::Threads m)
 add_test(NAME save COMMAND save-test)
 
+# the tape's storage on a card image, the power cut at every write
+add_executable(tape-test tests/tape_test.c ${AU}/tape.c ${FW}/components/util/fileio.c ${FW}/components/util/list.c
+    src/sdcard_sim.c ${IDF_SRCS})
+add_dependencies(tape-test sdkconfig_gen)
+target_include_directories(tape-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET tape-test PROPERTY C_STANDARD 11)
+set_property(TARGET tape-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(tape-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_options(tape-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_write
+    -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
+    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
+target_link_libraries(tape-test PRIVATE Threads::Threads m)
+add_test(NAME tape COMMAND tape-test)
+
 # characters, cut lines and the name entry's text (what is not used of the sources left out)
 add_executable(text-test tests/text_test.c ${TFTLIB}/DefaultFont.c)
 file(GLOB TEXT_FONTS ${TFTLIB}/*.c)
