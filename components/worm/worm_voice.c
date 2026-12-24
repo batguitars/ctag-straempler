@@ -41,6 +41,7 @@ typedef struct {
     uint32_t have;                  // the text and values it has
     uint32_t window_us, window_other, window_n;
     float window_speed;             // the blocks' speeds, summed
+    bool window_asked;              // some of them were not held
     uint32_t mean_us;               // of window_mode's last window, the other task's time in it; UINT32_MAX: none yet
     int window_mode;
     uint32_t other_at;              // the other task's time after this voice's last block
@@ -116,6 +117,7 @@ static void hold_speed(int vid, worm_params_t *p, bool trigger, bool two)
         v->window_mode = p->mode;
         v->window_us = v->window_other = v->window_n = 0;
         v->window_speed = 0.0f;
+        v->window_asked = false;
         v->mean_us = UINT32_MAX;
         trigger = true;
     }
@@ -142,17 +144,25 @@ static void time_block(int vid, const worm_params_t *p, uint32_t us, uint32_t ot
     {
         v->window_us = v->window_other = v->window_n = 0;
         v->window_speed = 0.0f;
+        v->window_asked = false;
         return;
     }
     v->window_us += us;
     v->window_other += other;
     v->window_speed += p->speed;
+    if (p->speed >= v->ask) v->window_asked = true;
     if (++v->window_n < WINDOW) return;
     v->mean_us = (v->window_us + v->window_other) / WINDOW;
-    if (v->window_speed > 0.0f) cost[vid][p->mode] = follow(cost[vid][p->mode], v->window_us / v->window_speed);
+    // A block has a part that does not go with the speed. At a slow speed that was asked for it is most of the time,
+    // and says little of what a higher one takes: only that it takes no less
+    const float mean = (float)v->window_us / WINDOW, speed = v->window_speed / WINDOW;
+    float *c = &cost[vid][p->mode];
+    if (speed >= 1.0f || (!v->window_asked && speed > 0.0f)) *c = follow(*c, mean / speed);
+    else if (mean > *c) *c = follow(*c, mean);
     if (!two) other_mean = v->window_other ? follow(other_mean, (float)v->window_other / WINDOW) : 0.0f;
     v->window_us = v->window_other = v->window_n = 0;
     v->window_speed = 0.0f;
+    v->window_asked = false;
 }
 
 // ---- the text and the values: from the menu to whoever renders

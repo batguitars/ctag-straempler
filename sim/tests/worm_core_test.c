@@ -1,5 +1,5 @@
 // How the WORM's render task holds the speed to what its core has time for (worm_voice.c), on a clock of its
-// own. The cores are a stand-in: a block takes its mode's cost times the speed, with noise where asked.
+// own. The cores are a stand-in: a block takes a fixed part and its mode's cost times the speed, with noise where asked.
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +13,9 @@ static long long clock_us;
 
 static volatile uint32_t macro_us;
 static float cost_of[2], noise, played[2];  // a block at speed 1; the part it varies by; the speed of the last block
+static float fixed;                     // a block's time that no speed changes
+static int inside, web;                 // the Macro Osc within each block; what WiFi takes of each while a page loads
+static bool strikes = true;
 static float lowest[2], highest[2], load_sum; // of the blocks looked at
 static int load_n, failed;
 
@@ -27,8 +30,10 @@ void worm_render(int vid, const worm_params_t *p, bool trigger, float *out, int 
     static float now[2];
     static int left[2];
     if (left[vid]-- <= 0) left[vid] = 140, now[vid] = 1.0f + noise * (2.0f * rand() / (float)RAND_MAX - 1.0f);
-    const float us = cost_of[vid] * p->speed * now[vid];
-    clock_us += (long long)us;
+    const float us = fixed + cost_of[vid] * p->speed * now[vid];
+    clock_us += (long long)us + inside + web;
+    macro_us += inside;
+    if (web) worm_net_busy();
     load_sum += us;
     played[vid] = p->speed;
     if (p->speed < lowest[vid]) lowest[vid] = p->speed;
@@ -54,7 +59,7 @@ static void play(int n, bool two, int other)
         clock_us += other;
         macro_us += other;
         for (int v = 0; v <= two; v++) {
-            if (i % 400 == 0) worm_voice_trigger(v);
+            if (strikes && i % 400 == 0) worm_voice_trigger(v);
             worm_voice_render(v, out, BLOCK);
         }
         static bool started;
@@ -98,9 +103,8 @@ static void check(bool ok, const char *name, int other)
 static float load(int other) { return load_sum / load_n + other; }
 static bool near(float a, float b, float part) { return a > b * (1 - part) && a < b * (1 + part); }
 
-int main(void)
+static void cases(void)
 {
-    worm_shares_core(&macro_us);
     case_t c = {{150, 0}, 0, {1, 1}, 0};
     set(&c, false); play(3000, false, 0); look(2000, false, 0);
     check(lowest[0] == 1 && highest[0] == 1, "one voice with room: as asked", 0);
@@ -120,7 +124,7 @@ int main(void)
     c = (case_t){{100, 300}, 0, {1, 4}, 0};
     set(&c, true); play(4000, true, 0); look(2000, true, 0);
     check(played[0] == 1 && load(0) > 0.88f * TWO_US && load(0) <= TWO_US, "a slow one beside a fast one: only that held", 0);
-    c = (case_t){{250, 250}, 0, {1, 1}, 0};
+    c = (case_t){{200, 200}, 0, {1, 1}, 0};
     set(&c, true); play(3000, true, 0); look(2000, true, 0);
     check(lowest[0] == 1 && lowest[1] == 1, "two with room: as asked", 0);
 
@@ -142,8 +146,40 @@ int main(void)
     worm_stats_t s[2];
     worm_stats(0, &s[0], false); worm_stats(1, &s[1], false);
     check(s[0].lates + s[1].lates == 0 && load(0) <= TWO_US, "back to a dear mode: no late block", 0);
-    // what the web server takes is not the mode's
-    worm_stats(0, &s[0], true);
+
+    // the Macro Osc goes before it within a block too: counted once
+    inside = 60;
+    c = (case_t){{150, 0}, 70, {4, 4}, 0};
+    set(&c, false); play(3000, false, 70); look(2000, false, 70);
+    check(load(130) > 0.88f * BESIDE_US && load(130) <= BESIDE_US, "a Macro Osc within the blocks too", 130);
+    inside = 0;
+
+    // what WiFi takes while a page loads is not the mode's
+    c = (case_t){{150, 0}, 0, {2, 2}, 0};
+    set(&c, false); play(2000, false, 0);
+    web = 300; look(1000, false, 0); web = 0; play(1000, false, 0);
+    check(lowest[0] == 2 && played[0] == 2, "a page loads: the speed stays", 0);
+
+    // far below normal speed a block's fixed part is most of it: nothing to judge a higher speed by
+    c = (case_t){{100, 100}, 0, {0.05f, 1}, 0};
+    for (int two = 0; two < 2; two++) {
+        set(&c, two); play(2000, two, 0);
+        strikes = false;
+        worm_params_t p = {.mode = next_mode - 1, .speed = 2};
+        worm_voice_set(0, &p);
+        play(WORM_AHEAD_TWO + 1, two, 0); look(1000, two, 0);
+        check(lowest[0] == 2 && (!two || lowest[1] == 1), two ? "slow, then twice, no trigger; beside another" : "slow, then twice within the note", 0);
+        strikes = true;
+    }
+}
+
+int main(void)
+{
+    worm_shares_core(&macro_us);
+    for (fixed = 0; fixed <= 40; fixed += 40) {
+        printf("a block's fixed part: %.0f us\n", fixed);
+        cases();
+    }
     printf("%d failed\n", failed);
     return failed != 0;
 }
