@@ -52,6 +52,8 @@
 #define BIT_VOICE_TRIG(v) (0x01 << (v))
 #define BIT_VOICE_SLICES(v) (0x04 << (v))   // read the starts of the slices
 #define BIT_CONTROL_DATA 0x04
+#include "read_ahead.h"
+#include "read_stage.h"
 #define SAMPLE_RATE 44100
 #define FRACTION_MASK 0x1ff
 #define BUF_SZ 64
@@ -70,7 +72,6 @@
 #define PB_ANTIALIAS 1
 #endif
 #define VOICE_FIFO_SZ ((BUF_SZ / 2) * (1 << PB_MAX_OCTAVES) + 1)   // a block's frames at the most, and the next one
-// fill_FiFo moves to the next SD buffer at most once a block
 _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed must fit in one SD buffer");
 #define DELAY_MAX_LENGTH_MS 1500.0f
 // Using Q16 Unsigned Fixed Point Notation for ENV_LUT
@@ -80,7 +81,9 @@ _Static_assert((VOICE_FIFO_SZ - 1) * 4 <= SD_BUF_SZ, "a block at the top speed m
 #define DIVISOR 0.0000000004656612873077392578125f // is 1.0f/2^31
 
 static audio_f_t audio_files[2];
-static audio_b_t audio_buffers[6];
+// a voice's buffers: [0] its first (the sound's start, ready for a trigger), then READ_BUFS it reads
+// into in turn, READ_AHEAD_MAX of them ahead of the one that plays (read_ahead.h)
+static audio_b_t audio_buffers[2][1 + READ_BUFS];
 static voice_t voice[2];
 static fifo_t voice_fifos[2];
 static matrix_row_t matrix[MTX_SOURCES];
@@ -124,10 +127,22 @@ static QueueHandle_t m_event_queue = NULL;
 // reload task handles
 static TaskHandle_t file_reader_task_handle[2] = {NULL};
 static TaskHandle_t audio_task_h;
-static SemaphoreHandle_t counter_mutex[2] = {NULL};
 static SemaphoreHandle_t file_mutex[2] = {NULL};
 static SemaphoreHandle_t buffer_mutex[2] = {NULL};
-static uint32_t buf_count[2];  // a voice's buffer switches since the sound's start: the next of its two
+// since the sound's start: the buffers after the first that were begun (the audio task counts them) and that
+// were read (the reader does). No lock: a buffer is the audio task's from the moment it is counted as read
+// until the next one is begun. With one, taken for each read, the audio task waited up to a millisecond for a
+// reader interrupted on the other core. At a restart the reader sets both to 0, the audio task keeping off
+// (restart_pending)
+static _Atomic uint32_t bufs_begun[2], bufs_read[2];
+// what the voice plays next, in internal RAM (read_stage.h). gen: raised whenever a buffer's number comes to
+// mean other sound
+static read_stage_t stages[2];
+static _Atomic uint32_t stage_gen[2];
+static volatile uint32_t unstaged[2];           // pieces the audio task had to read from PSRAM
+static TaskHandle_t stage_task_h;
+static volatile float voice_speed[2];           // the sampler's, at its last block
+static volatile int read_ahead_ms = READ_AHEAD_MS;
 TaskHandle_t file_manipulation_task_handle = NULL;
 
 // trig mode, usin stdatomic here as the variable may be changed from another thread / core
@@ -169,7 +184,7 @@ static inline int position_on_bar(const audio_f_t *f)
 // Where each voice's reader task is (the test harness's state, for a voice whose reader
 // stopped): what it waits for, and how often it woke, switched buffers, found a request
 // stale, and restarted the sound
-enum { RS_WAIT, RS_BUF_LOCK, RS_COUNTER, RS_READ, RS_RT_COUNTER, RS_RT_BUF, RS_RT_JUMP, RS_N };
+enum { RS_WAIT, RS_READ, RS_RT_BUF, RS_RT_JUMP, RS_N };
 static volatile uint8_t reader_stage[2];
 static volatile int64_t sd_read_at;     // when a card read last started (the codec repair's log)
 static volatile uint32_t reader_wakes[2], reader_switches[2], reader_stale[2], reader_retrigs[2];
@@ -177,88 +192,89 @@ static volatile uint8_t manip_stage;            // the file manipulation task: 0
 static QueueHandle_t ui_ev_queue = NULL;
 
 // a restart the reader has not taken up yet: its buffers hold the old sound
-static volatile bool restart_pending[2];
+static atomic_bool restart_pending[2];
 
-// A voice's file reader (one task per voice, its index as the argument): reads the next
-// buffer when the one in use is empty, and the sound's start again on a restart. The
-// voice's buffers: audio_buffers[vid * 3] its first (the sound's start, ready for a
-// trigger), then the two it reads into in turn.
+static int read_ahead_want(int vid);
+
+// A voice's file reader (one task per voice, its index as the argument): reads the sound's start again
+// on a restart, and the next buffers, one at a time, until there are as many as the voice's speed asks for.
+// The audio task begins them (fill_FiFo) and calls when there are fewer.
 static void file_reader_task(void *pvParams)
 {
     const int vid = (int)(intptr_t)pvParams;
-    audio_b_t *bufs = &audio_buffers[vid * 3];
-    uint32_t uxBits;
+    audio_b_t *bufs = audio_buffers[vid];
     ui_ev_ts_t ev;
     bool first_old = false;     // the first buffer does not hold the sound's start (it was moved)
+    bool more = false;          // perhaps another one to read
+    uint32_t shown = 0;         // the buffer the position bar was drawn for
 
     for (;;)
     {
-        // wait for need to switch buffers
-        xTaskNotifyWait(0x00,           /* Don't clear any notification bits on entry. */
-                        ULONG_MAX,      /* Reset the notification value to 0 on exit. */
-                        &uxBits,        /* Notified value pass out in
-                                              ulNotifiedValue. */
-                        portMAX_DELAY); /* Block indefinitely. */
+        uint32_t uxBits = 0;
+        xTaskNotifyWait(0x00, ULONG_MAX, &uxBits, more ? 0 : portMAX_DELAY);
         reader_wakes[vid]++;
 
-        // switch audio buffers
-        if (uxBits & BIT_VOICE(vid))
+        // the sound from its start: before anything else, what is read ahead is the old one's
+        if (uxBits & BIT_VOICE_RETRIG(vid))
         {
-            reader_stage[vid] = RS_BUF_LOCK;
+            reader_retrigs[vid]++;
+            reader_stage[vid] = RS_RT_BUF;
             xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
-            // a stale request: fill_FiFo asks again every block while the current buffer is
-            // empty, so a request can arrive after this task has already switched; switching
-            // again would skip the rest of the new buffer (heard as a jump). Switch only when
-            // the buffer in use really is empty
-            if (voice[vid].voice_buffer->len > 0)
+            shown = 0;
+            atomic_store(&bufs_begun[vid], 0);
+            atomic_store(&bufs_read[vid], 0);
+            voice[vid].voice_buffer = &bufs[0];
+            bufs[0].rpos = 0;
+            // from before: not to be played, neither now nor if the first runs out early
+            for (int i = 0; i <= READ_BUFS; i++) bufs[i].len = 0;
+            const bool cached = slice_first_buffer(vid);
+            xSemaphoreGive(buffer_mutex[vid]);
+            atomic_store(&restart_pending[vid], false);     // (after the lock: the audio task does not wait for it)
+            reader_stage[vid] = RS_RT_JUMP;
+            first_old = jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid], cached,
+                                      first_bytes(read_ahead_want(vid)));
+            more = bufs[1].len > 0;
+            if (more) atomic_store_explicit(&bufs_read[vid], 1, memory_order_release);
+            reader_stage[vid] = RS_WAIT;
+            continue;
+        }
+
+        const bool restart = atomic_load(&restart_pending[vid]);      // (its call is on the way)
+        const uint32_t begun = atomic_load(&bufs_begun[vid]), read = atomic_load(&bufs_read[vid]);
+        more = !restart && (int)(read - begun) < read_ahead_want(vid);
+        if (!more)
+        {
+            reader_stale[vid]++;
+            // enough ahead: more of the start for the next trigger
+            if (!restart && !first_old && bufs[0].buf == first_buf_orig[vid])
+                more = extend_first_buf(&voice[vid].playback_engine, &bufs[0], &audio_files[vid], &file_mutex[vid],
+                                        first_bytes(read_ahead_want(vid)));
+        }
+        else
+        {
+            // (the audio task touches it only once it is counted)
+            audio_b_t *next = &bufs[1 + read % READ_BUFS];
+            reader_stage[vid] = RS_READ;
+            sd_read_at = esp_timer_get_time();
+            int64_t th_t0 = TH_SD_READ_START();
+            fill_audio_buffer(&voice[vid].playback_engine, next, &audio_files[vid], &file_mutex[vid]);
+            TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
+            more = next->len > 0;       // (the card failed: tried again when the audio task calls)
+            if (more) atomic_store_explicit(&bufs_read[vid], read + 1, memory_order_release);
+            // time now: the first one for the next trigger (Slice mode has its own)
+            if (begun > 0)
             {
-                reader_stale[vid]++;
-                xSemaphoreGive(buffer_mutex[vid]);
-            }
-            else
-            {
-                reader_switches[vid]++;
-                reader_stage[vid] = RS_COUNTER;
-                xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
-                voice[vid].voice_buffer = &bufs[(buf_count[vid]++ % 2) + 1];
-                int buf_num = (buf_count[vid] % 2) + 1;
-                xSemaphoreGive(counter_mutex[vid]);
-                xSemaphoreGive(buffer_mutex[vid]);
-                ev.event = vid ? EV_UPDATE_V1_POS : EV_UPDATE_V0_POS;
-                ev.event_data = (void*) position_on_bar(&audio_files[vid]);
-                xQueueSend(ui_ev_queue, &ev, 0);
-                reader_stage[vid] = RS_READ;
-                sd_read_at = esp_timer_get_time();
-                int64_t th_t0 = TH_SD_READ_START();
-                fill_audio_buffer(&voice[vid].playback_engine, &bufs[buf_num], &audio_files[vid], &file_mutex[vid]);
-                TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
-                // a whole buffer's time now: the first one for the next trigger (Slice mode
-                // has its own)
                 if (first_old && bufs[0].buf == first_buf_orig[vid])
                     refill_first_buf(&voice[vid].playback_engine, &bufs[0], &audio_files[vid], &file_mutex[vid]);
                 first_old = false;
             }
         }
-
-        // refill buffers when sample is retriggered
-        if (uxBits & BIT_VOICE_RETRIG(vid))
+        if (begun != shown)
         {
-            reader_retrigs[vid]++;
-            reader_stage[vid] = RS_RT_COUNTER;
-            xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
-            buf_count[vid] = 0;
-            xSemaphoreGive(counter_mutex[vid]);
-            reader_stage[vid] = RS_RT_BUF;
-            xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
-            voice[vid].voice_buffer = &bufs[0];
-            voice[vid].voice_buffer->rpos = 0;
-            // from before: not to be played, neither now nor if the first runs out early
-            bufs[0].len = bufs[1].len = 0;
-            const bool cached = slice_first_buffer(vid);
-            restart_pending[vid] = false;
-            xSemaphoreGive(buffer_mutex[vid]);
-            reader_stage[vid] = RS_RT_JUMP;
-            first_old = jump_to_start(&voice[vid].playback_engine, &bufs[0], &bufs[1], &audio_files[vid], &file_mutex[vid], cached);
+            shown = begun;
+            ev.event = vid ? EV_UPDATE_V1_POS : EV_UPDATE_V0_POS;
+            ev.event_data = (void*) position_on_bar(&audio_files[vid]);
+            xQueueSend(ui_ev_queue, &ev, 0);
         }
         reader_stage[vid] = RS_WAIT;
     }
@@ -284,8 +300,8 @@ static void file_manipulation_task(void *pvParams)
                 manip_stage = vid + 1;
                 slice_own_first_buffer(vid);
                 // (while it plays it stays: the next trigger finds that it does not match)
-                if (voice[vid].voice_buffer != &audio_buffers[vid * 3] || voice[vid].voice_buffer->len == 0)
-                    refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid * 3], &audio_files[vid], &file_mutex[vid]);
+                if (voice[vid].voice_buffer != &audio_buffers[vid][0] || voice[vid].voice_buffer->len == 0)
+                    refill_first_buf(&voice[vid].playback_engine, &audio_buffers[vid][0], &audio_files[vid], &file_mutex[vid]);
             }
         }
         for (int vid = 0; vid < 2; vid++)
@@ -295,6 +311,47 @@ static void file_manipulation_task(void *pvParams)
                 fill_slice_cache(vid);
             }
         manip_stage = 0;
+    }
+}
+
+// Copies what the voices play next to internal RAM, when the audio task calls. On its core: the copies take
+// the time between blocks, and never run beside its delay and reverb (in PSRAM too).
+static void stage_voice(int vid)
+{
+    const uint32_t gen = atomic_load(&stage_gen[vid]);
+    if (atomic_load(&restart_pending[vid])) return;         // (the buffers hold the old sound)
+    const uint32_t begun = atomic_load(&bufs_begun[vid]), read = atomic_load(&bufs_read[vid]);
+    uint32_t used = 0;          // the places taken by what plays sooner
+    for (uint32_t seq = begun; (int32_t)(read - seq) >= 0; seq++)
+    {
+        const volatile audio_b_t *b = &audio_buffers[vid][seq ? 1 + (seq - 1) % READ_BUFS : 0];
+        // (in this order: the audio task may play on meanwhile, first len, then rpos)
+        const uint32_t at = b->rpos, end = at + b->len;
+        for (uint32_t piece = at / STAGE_SZ; piece * STAGE_SZ < end; piece++)
+        {
+            const uint32_t place = 1u << piece % STAGE_N, from = piece * STAGE_SZ;
+            if (used & place) return;
+            used |= place;
+            if (stage_has(&stages[vid], gen, seq, piece)) continue;
+            const uint32_t len = end - from < STAGE_SZ ? end - from : STAGE_SZ;
+            // a slice's start in the cache: that can be freed
+            const bool cache = seq == 0 && b->buf != first_buf_orig[vid];
+            if (cache) xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
+            if (gen == atomic_load(&stage_gen[vid]))
+                stage_put(&stages[vid], gen, seq, piece, (const uint8_t *)b->buf + from, len);
+            if (cache) xSemaphoreGive(buffer_mutex[vid]);
+        }
+    }
+}
+
+static void stage_task(void *pvParams)
+{
+    for (;;)
+    {
+        uint32_t vids = 0;
+        xTaskNotifyWait(0, ULONG_MAX, &vids, portMAX_DELAY);
+        for (int vid = 0; vid < 2; vid++)
+            if (vids & BIT_VOICE(vid)) stage_voice(vid);
     }
 }
 
@@ -318,7 +375,8 @@ static inline void resetBufferToStart(int vid)
     }
 
     fifo_drop_samples(&voice_fifos[vid], voice_fifos[vid].size - voice_fifos[vid].free_slots);
-    restart_pending[vid] = true;
+    atomic_fetch_add(&stage_gen[vid], 1);
+    atomic_store(&restart_pending[vid], true);
     xTaskNotify(file_reader_task_handle[vid], BIT_VOICE_RETRIG(vid), eSetBits);
 }
 
@@ -349,48 +407,66 @@ static int gate_frames[2];                  // since the gate went high
 
 static inline void fill_FiFo(int vid)
 {
-    if (restart_pending[vid]) return;
+    if (atomic_load(&restart_pending[vid])) return;
 
     fifo_t *fifo = &voice_fifos[vid];
-    int samples_to_write = fifo->free_slots; // evaluate how many samples need to be written to FiFo
+    int wanted = fifo->free_slots;
+    uint32_t begun = atomic_load_explicit(&bufs_begun[vid], memory_order_relaxed), read;
+    const uint32_t gen = atomic_load_explicit(&stage_gen[vid], memory_order_relaxed);
+    bool next = false, stage = false;
 
+    // (for the first buffer, which can point into a slice's cache: held only for a moment, when that changes)
     xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
-    audio_b_t *voice_buf = voice[vid].voice_buffer;
-
-    int voice_buf_len = (voice_buf->len / 4); // how many int32_t samples are available?
-
-    if (voice_buf_len >= samples_to_write) // check if enough samples are available in buffer
+    for (;;)
     {
-        fifo_write(fifo, (int32_t *)(voice_buf->buf + voice_buf->rpos), samples_to_write); // write samples to FiFo
-        voice_buf->len -= (samples_to_write * 4);                                          // len stored in bytes
-        voice_buf->rpos += (samples_to_write * 4);                                         // rpos stored in bytes
+        audio_b_t *b = voice[vid].voice_buffer;
+        const int have = b->len / 4;
+        int n = have < wanted ? have : wanted;
+        if (n > 0)
+        {
+            const uint32_t piece = b->rpos / STAGE_SZ, in = b->rpos % STAGE_SZ;
+            const int left = (STAGE_SZ - in) / 4;
+            if (n >= left) n = left, stage = true;      // done with it: room for one more
+            const uint8_t *from = stage_get(&stages[vid], gen, begun, piece);
+            if (!from)
+            {
+                from = (const uint8_t *)b->buf + piece * STAGE_SZ;
+                unstaged[vid]++;
+                stage = true;
+            }
+            fifo_write(fifo, (const int32_t *)(from + in), n);
+            b->len -= n * 4;
+            b->rpos += n * 4;
+            wanted -= n;
+            if (wanted > 0 && b->len >= 4) continue;
+        }
+        // empty: the next one, if it is there (it can be short: the sound's end)
+        read = atomic_load_explicit(&bufs_read[vid], memory_order_acquire);
+        if (b->len >= 4 || begun == read) break;
+        voice[vid].voice_buffer = &audio_buffers[vid][1 + begun % READ_BUFS];
+        atomic_store_explicit(&bufs_begun[vid], ++begun, memory_order_release);
+        reader_switches[vid]++;
+        next = true;
     }
-    else // not enough samples in buffer, need to switch to new buffer
-    {
-        audio_b_t *temp_buf = NULL;
-        int num_samples_old_buf = voice_buf_len;                                              // how many samples need to be read from old buffer
-        fifo_write(fifo, (int32_t *)(voice_buf->buf + voice_buf->rpos), num_samples_old_buf); // read remaining samples from old buffer to FiFo
-        samples_to_write -= voice_buf_len;                                                    // how many samples need to be read from new buffer
-        voice_buf->len -= (num_samples_old_buf * 4);                                          // len stored in bytes
-        voice_buf->rpos += (num_samples_old_buf * 4);                                         // rpos stored in bytes
-        xSemaphoreTake(counter_mutex[vid], portMAX_DELAY);
-        temp_buf = &audio_buffers[vid * 3 + (buf_count[vid] % 2) + 1]; // the voice's next buffer
-        xSemaphoreGive(counter_mutex[vid]);
-        // the next buffer can be short (end marker / end of file): never take more than it
-        // holds, len is unsigned and would wrap, sending later reads past the buffer
-        int samples_next_buf = temp_buf->len / 4;
-        if (samples_to_write > samples_next_buf)
-            samples_to_write = samples_next_buf;
-        fifo_write(fifo, (int32_t *)(temp_buf->buf + temp_buf->rpos), samples_to_write); // read last samples from next buffer to fill FiFo
-        temp_buf->len -= (samples_to_write * 4);
-        temp_buf->rpos += (samples_to_write * 4);
-    }
-
     xSemaphoreGive(buffer_mutex[vid]);
+    if (stage || next) xTaskNotify(stage_task_h, BIT_VOICE(vid), eSetBits);
 
-    if (voice_buf->len <= 0) // check if we need to switch buffer pointers for next run
-        xTaskNotify(file_reader_task_handle[vid], BIT_VOICE(vid), eSetBits);
+    // one more to read: the reader goes on by itself until there are enough (called each block it was woken
+    // for nothing); with none left also when its last read failed
+    if ((next || begun == read) && (int)(read - begun) < read_ahead_want(vid)) xTaskNotify(file_reader_task_handle[vid], BIT_VOICE(vid), eSetBits);
 }
+
+// The buffers to have ready behind the one that plays. With a CV on Speed as few as can be: it turns the
+// sound round, and what was read ahead still plays the old way first
+static IRAM_ATTR int read_ahead_want(int vid)
+{
+    const int row = dst_row[mtx_dst(vid, MTX_V0_PB_SPEED)];
+    if (row >= 0 && row < CV_JACKS && matrix[row].amt != 0.0f) return 1;
+    return read_ahead_bufs(voice_speed[vid], read_ahead_ms);
+}
+
+// a tape: a card write can take longer than the voices have in hand
+void audioReadAhead(bool tape) { read_ahead_ms = tape ? READ_AHEAD_TAPE_MS : READ_AHEAD_MS; }
 
 // Pitch CV (CV 1 for voice 0, CV 2 for voice 1): V/oct through the jack's calibration
 // (cv_cal.h), worked out once a block. A one-pole low-pass (about 7 ms) takes out the ADC's
@@ -626,6 +702,7 @@ static IRAM_ATTR float speed_mod_factor(int vid, const uint16_t *ctrl_data)
 }
 
 static bool voice_engine_is_macro(int vid);
+static bool voice_engine_is_worm(int vid);
 
 // The way a sampler voice plays: as a CV on Speed says (below its middle backwards), else as
 // the menu says. Once a block, before the triggers and also while the voice is silent, so
@@ -655,6 +732,17 @@ static IRAM_ATTR void update_direction(int vid, const uint16_t *ctrl_data)
 // output samples a voice played with its FIFO run dry (the file reader behind, or the
 // sound's end): the test harness's state
 static uint32_t fifo_dry[2];
+// a sample voice sounds and has less than half of what it should in hand: a tape lets it read first
+bool audioReadersShort(void)
+{
+    for (int vid = 0; vid < 2; vid++)
+        if (voice[vid].adsr.adsr_state != OFF && !voice_engine_is_macro(vid) && !voice_engine_is_worm(vid) &&
+            (restart_pending[vid] || 2 * (int)(bufs_read[vid] - bufs_begun[vid]) < read_ahead_want(vid)))
+            return true;
+    return false;
+}
+
+uint32_t audioUnstaged(int vid) { return vid >= 0 && vid < 2 ? unstaged[vid] : 0; }
 uint32_t audioFifoDry(int vid) { return vid >= 0 && vid < 2 ? fifo_dry[vid] : 0; }
 
 static const char *mutex_holder(SemaphoreHandle_t m)
@@ -665,8 +753,7 @@ static const char *mutex_holder(SemaphoreHandle_t m)
 
 void audioReaderDiag(int vid, audio_reader_diag_t *d)
 {
-    static const char *const stages[RS_N] = {"wait", "buffer_lock", "counter_lock", "read",
-                                             "retrig_counter_lock", "retrig_buffer_lock", "retrig_jump"};
+    static const char *const stages[RS_N] = {"wait", "read", "retrig_buffer_lock", "retrig_jump"};
     memset(d, 0, sizeof(*d));
     if (vid < 0 || vid > 1) return;
     TaskHandle_t t = file_reader_task_handle[vid];
@@ -679,12 +766,13 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->manip_stage = manip_stage;
     d->file_lock = mutex_holder(file_mutex[vid]);
     d->buffer_lock = mutex_holder(buffer_mutex[vid]);
-    d->counter_lock = mutex_holder(counter_mutex[vid]);
-    d->buf_index = (int)(voice[vid].voice_buffer - audio_buffers);
+    d->buf_index = (int)(voice[vid].voice_buffer - audio_buffers[vid]);
     d->buf_len = voice[vid].voice_buffer->len;
     d->buf_rpos = voice[vid].voice_buffer->rpos;
-    for (int i = 0; i < 3; i++) d->bufs_len[i] = audio_buffers[vid * 3 + i].len;
-    d->b = buf_count[vid];
+    for (int i = 0; i <= READ_BUFS; i++) d->bufs_len[i] = audio_buffers[vid][i].len;
+    d->b = bufs_begun[vid];
+    d->ahead = bufs_read[vid] - bufs_begun[vid];
+    d->ahead_want = read_ahead_want(vid);
     d->fifo_free = voice_fifos[vid].free_slots;
     d->fifo_size = voice_fifos[vid].size;
     d->adsr_state = voice[vid].adsr.adsr_state;
@@ -1122,6 +1210,7 @@ static IRAM_ATTR void sampler_block(int vid, const uint16_t *ctrl)
 static IRAM_ATTR void sampler_render(int vid, float *left, float *right, int frames, const uint16_t *ctrl)
 {
     const float speed = sampler_speed(vid, ctrl);
+    voice_speed[vid] = speed;
     voice_pitch_oct[vid] = speed > 0.0f ? fast_log2f(speed) : -10.0f;
     if (note_wait[vid] >= 0)
     {
@@ -1868,7 +1957,7 @@ static void audio_monitor_task(void *arg)
         }
 #ifndef STRAEMPLER_SIM
         // The WORM's renders: under the Macro Osc's (24) and WiFi, so a long one never makes the
-        // other voice late; over the card readers (22 waits for the card most of the time).
+        // other voice late; over the card readers (21 waits for the card most of the time).
         // Started once a voice wants it: its stack is scarce internal RAM.
         // (No memory: tried again after 5 s.)
         static int worm_wait;
@@ -2025,8 +2114,11 @@ static IRAM_ATTR void audio_task(void *pvParams)
     matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
     // create file interaction tasks
+    xTaskCreatePinnedToCore(stage_task, "stage_task", 2560, NULL, 22, &stage_task_h, 1);
+    // The readers on either core: kept on this one, two octaves up the audio task left them too little time and
+    // the card fell behind. Below stage_task, which has the more urgent work, and above a tape's (20)
     for (int vid = 0; vid < 2; vid++)
-        xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 22, &file_reader_task_handle[vid]);
+        xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 21, &file_reader_task_handle[vid]);
     xTaskCreate(file_manipulation_task, "file_manipulation_task", 4096, NULL, 22, &file_manipulation_task_handle);
     // mode control data
     play_state_data_t play_state_data;
@@ -2036,7 +2128,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         macro_osc_ok[v] = macro_osc_init(v);
 #ifndef STRAEMPLER_SIM
     // Plaits renders on core 0, MACRO_OSC_AHEAD blocks ahead: off this core's time and cache (each core
-    // has its own). Above the UI (11), the card readers (22, not pinned: at their level it
+    // has its own). Above the UI (11), the card readers (then 22 and not pinned: at their level it
     // waited its turn behind them and was late) and WiFi (23: level with it, the two took
     // 10 ms turns while the radio started, longer than the renders ahead, and the voices went
     // silent for a moment at start-up and at each radio restart). The simulator renders in
@@ -2350,7 +2442,7 @@ IRAM_ATTR static int slice_choose(int vid, const uint16_t *ctrl)
 // the slice's cached start (true); otherwise the voice's own buffer
 static bool slice_first_buffer(int vid)
 {
-    audio_b_t *first = &audio_buffers[vid * 3];
+    audio_b_t *first = &audio_buffers[vid][0];
     int k = slice_cur[vid];
     if (voice[vid].playback_engine.mode == SLICE && slice_cache[vid] && k >= 0 && k < slice_n[vid])
     {
@@ -2365,7 +2457,8 @@ static bool slice_first_buffer(int vid)
 static void slice_own_first_buffer(int vid)
 {
     xSemaphoreTake(buffer_mutex[vid], portMAX_DELAY);
-    if (first_buf_orig[vid]) audio_buffers[vid * 3].buf = first_buf_orig[vid];
+    if (first_buf_orig[vid]) audio_buffers[vid][0].buf = first_buf_orig[vid];
+    atomic_fetch_add(&stage_gen[vid], 1);
     xSemaphoreGive(buffer_mutex[vid]);
 }
 
@@ -2376,7 +2469,8 @@ static void load_slices(int i)
     // nothing may point into the old cache any more
     xSemaphoreTake(buffer_mutex[i], portMAX_DELAY);
     slice_n[i] = 0;
-    if (first_buf_orig[i]) audio_buffers[i * 3].buf = first_buf_orig[i];
+    if (first_buf_orig[i]) audio_buffers[i][0].buf = first_buf_orig[i];
+    atomic_fetch_add(&stage_gen[i], 1);
     xSemaphoreGive(buffer_mutex[i]);
     heap_caps_free(slice_cache[i]);
     slice_cache[i] = NULL;
@@ -2571,7 +2665,8 @@ static void open_voice_file(int i, const char *filename)
         voice[i].playback_engine.loop_end = ui_params[i].loop_end = loop_end;
 
         slice_own_first_buffer(i);
-        open_first_buf(&voice[i].playback_engine, &audio_buffers[i * 3], &audio_files[i]);
+        open_first_buf(&voice[i].playback_engine, &audio_buffers[i][0], &audio_files[i]);
+        atomic_fetch_add(&stage_gen[i], 1);
         load_slices(i);
     }
     xSemaphoreGive(file_mutex[i]);
@@ -2621,19 +2716,30 @@ static void initAudioStructs()
 {
     // init audio file structures
     bzero(audio_files, sizeof(audio_f_t) * 2);
-    bzero(audio_buffers, sizeof(audio_b_t) * 6);
+    bzero(audio_buffers, sizeof(audio_buffers));
     bzero(voice, sizeof(voice_t) * 2);
     bzero(voice_fifos, sizeof(fifo_t) * 2);
-    for (int i = 0; i < 6; i++)
+    for (int vid = 0; vid < 2; vid++)
     {
-        audio_buffers[i].buf = heap_caps_calloc(SD_BUF_SZ, 1, SD_BUF_CAPS);
-        if (audio_buffers[i].buf == NULL)
+        // all in PSRAM: what plays next is copied to stages[]
+        stages[vid].data = heap_caps_calloc(STAGE_N, STAGE_SZ, MALLOC_CAP_INTERNAL);
+        if (stages[vid].data == NULL)
         {
-            ESP_LOGE("AUDIO", "Failed allocating audio buffer %d", i);
+            ESP_LOGE("AUDIO", "Voice %d: no memory for its stage", vid);
+            abort();
         }
+        for (int i = 0; i <= READ_BUFS; i++)
+        {
+            audio_b_t *b = &audio_buffers[vid][i];
+            b->buf = heap_caps_calloc(SD_BUF_SZ, i ? 1 : FIRST_BUFS, MALLOC_CAP_SPIRAM);
+            if (b->buf == NULL)
+            {
+                ESP_LOGE("AUDIO", "Voice %d: no memory for buffer %d", vid, i);
+                abort();
+            }
+        }
+        first_buf_orig[vid] = audio_buffers[vid][0].buf;
     }
-    first_buf_orig[0] = audio_buffers[0].buf;
-    first_buf_orig[1] = audio_buffers[3].buf;
 
     //Init matrix - every source/amount/destination to 0
     for (int j = 0; j < MTX_SOURCES; j++)
@@ -2652,7 +2758,7 @@ static void initAudioStructs()
 
     for (int i = 0; i < 2; i++)
     {
-        voice[i].voice_buffer = &audio_buffers[i * 3];
+        voice[i].voice_buffer = &audio_buffers[i][0];
         init_adsr(&voice[i].adsr);
         init_ui_params(&ui_params[i]);
         init_play_mode(&voice[i].playback_engine);
@@ -2695,13 +2801,6 @@ void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle
         if (!buffer_mutex[i])
             ESP_LOGE("AUDIO", "Couldn't create mutex for audio buffer struct");
     }
-    for (int i = 0; i < 2; i++)
-    {
-        counter_mutex[i] = xSemaphoreCreateMutex();
-        if (!counter_mutex[i])
-            ESP_LOGE("AUDIO", "Couldn't create mutex for buffer position counter");
-    }
-
     // 1, overwritten: with more waiting, the ULP a little faster than the blocks kept it full and
     // every CV that many blocks late
     control_queue = xQueueCreate(1, sizeof(uint16_t) * 8);

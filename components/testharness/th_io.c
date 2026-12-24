@@ -112,6 +112,7 @@ static atomic_bool recording;
 
 IRAM_ATTR void th_audio_hook(const int32_t *out, int n_samples)
 {
+    th_tape_block(n_samples);
     if (!recording) return;
     size_t pos = rec_pos, n = (size_t)n_samples / 2;
     if (pos + n > rec_frames) n = rec_frames - pos;

@@ -1,6 +1,7 @@
 // The sampler's reading order (fill_buffer.c) and its envelope (adsr.c), from the firmware's
 // sources. The sound is a ramp, frame i holding i, so what was read shows where from.
 #include "fill_buffer.h"
+#include "read_ahead.h"
 #include "adsr.h"
 #include "modulation.h"
 #include <math.h>
@@ -37,12 +38,24 @@ static int expected(int pipo, int fwd, int start, int ls, int le, int i)
     return i < len ? le - 1 - i : ls + i - len;
 }
 
+// the sound's start in the first buffer: one card read of it, and up to most bytes
+static uint32_t most = SD_BUF_SZ;
+static void load_start(voice_play_mode_t *p, audio_b_t *b, audio_f_t *f, SemaphoreHandle_t *m)
+{
+    refill_first_buf(p, b, f, m);
+    const uint32_t pos = f->fpos;
+    int reads = 0;
+    while (extend_first_buf(p, b, f, m, most) && reads < 100) reads++;
+    if (reads > (int)(most / SD_BUF_SZ) || b->held > FIRST_BUFS * SD_BUF_SZ || f->fpos != pos)
+        check(0, "the start", "too many reads, too long, or the play position moved");
+}
+
 // a trigger (jump_to_start), then buffers in turn as the reader task fills them
 static void run_loop(const char *name, int pipo, int fwd, int start, int ls, int le)
 {
     voice_play_mode_t p;
     audio_f_t f;
-    static uint8_t mem[2][SD_BUF_SZ];
+    static uint8_t mem[2][FIRST_BUFS * SD_BUF_SZ];
     audio_b_t first = {.buf = mem[0]}, buf = {.buf = mem[1]};
     SemaphoreHandle_t m = NULL;
     char what[160];
@@ -56,11 +69,11 @@ static void run_loop(const char *name, int pipo, int fwd, int start, int ls, int
     p.turn_fade = 0;            // (the order alone; the turns: run_turns)
     memset(&f, 0, sizeof(f));
     f.fsize = card_size;
-    refill_first_buf(&p, &first, &f, &m);
+    load_start(&p, &first, &f, &m);
 
     int n = 0, bad = 0, short_bufs = 0;
     card_reads = 0;
-    if (jump_to_start(&p, &first, &buf, &f, &m, false)) check(0, name, "the first buffer does not hold the start");
+    if (jump_to_start(&p, &first, &buf, &f, &m, false, most)) check(0, name, "the first buffer does not hold the start");
     memcpy(out, mem[0], first.len);
     n = first.len / 4;
     for (int b = 0; b < 60; b++) {
@@ -75,7 +88,7 @@ static void run_loop(const char *name, int pipo, int fwd, int start, int ls, int
             snprintf(what, sizeof(what), " (first: frame %d played %d, not %d)", i, (int)out[i], expected(pipo, fwd, start, ls, le, i));
     char msg[256];
     snprintf(msg, sizeof(msg), "%d of %d frames wrong%s, %d buffers not full", bad, n, what, short_bufs);
-    check(bad == 0 && short_bufs == 0 && n > 60 * SD_BUF_SZ / 4 - 1, name, msg);
+    check(bad == 0 && short_bufs == 0 && n > 60 * (int)SD_BUF_SZ / 4 - 1, name, msg);
     snprintf(msg, sizeof(msg), "%u card reads for 61 buffers", (unsigned)card_reads);
     check(card_reads <= 61 * 4, name, msg);
 }
@@ -84,7 +97,7 @@ static void run_loop(const char *name, int pipo, int fwd, int start, int ls, int
 // again, and the next one, after it: both play from the new start
 static void run_moved(int mode, int fwd)
 {
-    static uint8_t mem[2][SD_BUF_SZ];
+    static uint8_t mem[2][FIRST_BUFS * SD_BUF_SZ];
     audio_b_t first = {.buf = mem[0]}, buf = {.buf = mem[1]};
     voice_play_mode_t p;
     audio_f_t f;
@@ -99,24 +112,24 @@ static void run_moved(int mode, int fwd)
     p.is_playback_direction_forward = fwd;
     p.loop_end = card_size;
     p.turn_fade = 0;
-    refill_first_buf(&p, &first, &f, &m);
+    load_start(&p, &first, &f, &m);
     p.sample_start = p.loop_start = 40000 * 4;
-    p.loop_end = 45000 * 4;
+    p.loop_end = 60000 * 4;
     int at_once[2];
     for (int t = 0; t < 2; t++) {
         p.is_pipo_playback_forward = fwd;
         f.fpos = 77 * 4;            // (wherever it was playing)
-        const bool again = jump_to_start(&p, &first, &buf, &f, &m, false);
+        const bool again = jump_to_start(&p, &first, &buf, &f, &m, false, most);
         at_once[t] = first.len > 0;
         memcpy(out, mem[0], first.len);
         memcpy((uint8_t *)out + first.len, mem[1], buf.len);
         int bad = 0;
         for (int i = 0; i < (int)(first.len + buf.len) / 4; i++)
-            if (out[i] != (fwd ? 40000 + i : 44999 - i)) bad++;
+            if (out[i] != (fwd ? 40000 + i : 59999 - i)) bad++;
         snprintf(msg, sizeof(msg), "trigger %d: %d of %u frames wrong", t + 1, bad, (first.len + buf.len) / 4);
         check(bad == 0 && buf.len > 0 && again == (t == 0), name, msg);
         const uint32_t pos = f.fpos;
-        refill_first_buf(&p, &first, &f, &m);
+        load_start(&p, &first, &f, &m);
         check(f.fpos == pos, name, "loading the first buffer leaves the play position");
     }
     check(!at_once[0] && at_once[1], name, "the second trigger plays at once");
@@ -126,7 +139,7 @@ static void run_moved(int mode, int fwd)
 // wherever a buffer ends; away from a turn the sound is untouched. fade 0: as it was
 static void run_turns(int start, int ls, int le, int fwd, float period)
 {
-    static uint8_t mem[2][SD_BUF_SZ];
+    static uint8_t mem[2][FIRST_BUFS * SD_BUF_SZ];
     static int16_t y[MAX_OUT / 4][2];
     audio_f_t f;
     SemaphoreHandle_t m = NULL;
@@ -152,8 +165,8 @@ static void run_turns(int start, int ls, int le, int fwd, float period)
         p.loop_end = le * 4;
         memset(&f, 0, sizeof(f));
         f.fsize = card_size;
-        refill_first_buf(&p, &first, &f, &m);
-        jump_to_start(&p, &first, &buf, &f, &m, false);
+        load_start(&p, &first, &f, &m);
+        jump_to_start(&p, &first, &buf, &f, &m, false, most);
         memcpy(y, mem[0], first.len);
         int n = first.len / 4;
         while (n < 60000) {
@@ -217,7 +230,7 @@ static void run_envelope(float ms)
 // still says what the voice's own buffer has. own: that is the slice's end, backwards
 static void run_slice(int fwd, int own)
 {
-    static uint8_t mem[3][SD_BUF_SZ];
+    static uint8_t mem[3][FIRST_BUFS * SD_BUF_SZ];
     audio_b_t first = {.buf = mem[0]}, buf = {.buf = mem[1]};
     voice_play_mode_t p;
     audio_f_t f;
@@ -230,10 +243,10 @@ static void run_slice(int fwd, int own)
     p.is_playback_direction_forward = fwd;
     p.sample_start = p.loop_start = 20000 * 4;
     p.loop_end = 30000 * 4;
-    if (own) refill_first_buf(&p, &first, &f, &m);
+    if (own) load_start(&p, &first, &f, &m);
     memcpy(mem[2], card_data + 20000, SD_BUF_SZ);
     first.buf = mem[2];
-    jump_to_start(&p, &first, &buf, &f, &m, true);
+    jump_to_start(&p, &first, &buf, &f, &m, true, most);
     memcpy(out, first.buf, first.len);
     memcpy((uint8_t *)out + first.len, mem[1], buf.len);
     const int n = (first.len + buf.len) / 4;
@@ -314,6 +327,10 @@ int main(void)
         {"3 frames", 700, 700, 703},
         {"1 frame", 700, 700, 701},
     };
+    static const int starts[] = {1, 2, FIRST_BUFS};     // card reads of the sound's start kept
+    for (int l = 0; l < 3; l++) {
+    most = starts[l] * SD_BUF_SZ;
+    printf("-- %d of the start kept\n", starts[l]);
     for (size_t i = 0; i < sizeof(loops) / sizeof(loops[0]); i++)
         for (int k = 0; k < 4; k++) {
             char name[80];
@@ -323,6 +340,9 @@ int main(void)
     for (int mode = SINGLE; mode <= PIPO; mode++)
         for (int fwd = 0; fwd < 2; fwd++) run_moved(mode, fwd);
     for (int k = 0; k < 4; k++) run_slice(k >> 1, k & 1);
+    }
+    for (int l = 0; l < 3; l++) {
+    most = starts[l] * SD_BUF_SZ;
     for (int fwd = 0; fwd < 2; fwd++) {
         run_turns(0, 0, 22000, fwd, 100);
         run_turns(3000, 10010, 31000, fwd, 100);
@@ -334,6 +354,7 @@ int main(void)
         run_turns(10000, 10000, 21130, fwd, 800);       // low
         run_turns(10000, 10000, 21003, fwd, 12);        // and high
         run_turns(10010, 10010, 10310, fwd, 200);
+    }
     }
     static const float ms[] = {1, 2, 5, 10, 12, 50, 500};
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) run_envelope(ms[i]);

@@ -36,6 +36,8 @@ float audioTempo(int *clock);
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
 // output samples voice vid played with its FIFO run dry (the file reader behind, or the end)
 uint32_t audioFifoDry(int vid);
+// pieces of 1 KB a sample voice read from PSRAM in the audio task: not in internal RAM in time (read_stage.h)
+uint32_t audioUnstaged(int vid);
 // the voice's engine ("Sampler", "Macro Osc", "WORM") and the Macro Osc's note (MIDI, 60 = C4)
 const char *audioEngineName(int vid);
 // the play screen's live waveform of a Macro Osc voice: its last n (at most AUDIO_SCOPE_LEN)
@@ -74,12 +76,14 @@ void audioWormValues(int vid, float v[4]);
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
 // the buffer in use and the three buffers' lengths, the FIFO, envelope and the last read
 typedef struct {
-    const char *stage, *file_lock, *buffer_lock, *counter_lock;
+    const char *stage, *file_lock, *buffer_lock;
     int task_state, manip_stage, buf_index, adsr_state, fade_state, last_fr;
-    uint32_t wakes, switches, stale, retrigs, buf_len, buf_rpos, bufs_len[3], b, fifo_free, fifo_size, last_n, reads;
+    uint32_t wakes, switches, stale, retrigs, buf_len, buf_rpos, bufs_len[9], b, ahead, ahead_want, fifo_free, fifo_size, last_n, reads;
     uint32_t read_errors, reopens;
 } audio_reader_diag_t;
 void audioReaderDiag(int vid, audio_reader_diag_t *d);
+void audioReadAhead(bool tape);         // the sample voices read further ahead, for a tape beside them
+bool audioReadersShort(void);           // a sounding sample voice needs the card first
 void audioInjectReadError(int vid);     // test builds: the voice's next card read fails
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);

@@ -59,6 +59,7 @@ file(GLOB FW_SRCS
     ${FW}/components/testharness/th_fb.c
     ${FW}/components/testharness/th_io.c     # trigger/CV inputs and audio recording, as on the module
     ${FW}/components/testharness/th_sd.c     # the card's speed while the voices play (sdbench)
+    ${FW}/components/testharness/th_tape.c   # a tape beside the voices (tapebench)
     ${FW}/components/testharness/th_file.c   # get/put: files to and from the card
     ${FW}/components/display/*.c             # copy of the screen, screensaver
     ${FW}/components/freesound/freesound.c   # over src/http_client_sim.c (curl)
@@ -279,6 +280,14 @@ add_executable(scope-share-test tests/scope_share_test.c)
 target_include_directories(scope-share-test PRIVATE ${FW}/components/menu/include)
 set_property(TARGET scope-share-test PROPERTY C_STANDARD 11)
 add_test(NAME scope-share COMMAND scope-share-test)
+add_executable(read-ahead-test tests/read_ahead_test.c)
+target_include_directories(read-ahead-test PRIVATE ${AU}/include)
+set_property(TARGET read-ahead-test PROPERTY C_STANDARD 11)
+add_test(NAME read-ahead COMMAND read-ahead-test)
+add_executable(read-stage-test tests/read_stage_test.c ${AU}/sampler_fifo.c)
+target_include_directories(read-stage-test PRIVATE ${AU}/include tests/stubs)
+set_property(TARGET read-stage-test PROPERTY C_STANDARD 11)
+add_test(NAME read-stage COMMAND read-stage-test)
 
 # saving JSON files with the power cut at every step
 add_executable(save-test tests/save_test.c ${FW}/components/util/list.c ${IDF_PATH}/components/json/cJSON/cJSON.c)

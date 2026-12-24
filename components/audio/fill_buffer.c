@@ -190,21 +190,23 @@ static void turn_round(voice_play_mode_t *pe, int16_t (*x)[2], int n)
 // Where the sound starts, and how much of it the first buffer plays before the file goes on
 typedef struct { bool backward, loops; uint32_t at, len; } sound_start_t;
 
-static sound_start_t sound_start(const voice_play_mode_t *pe)
+// (most: no more of it than that)
+static sound_start_t sound_start(const voice_play_mode_t *pe, uint32_t most)
 {
     sound_start_t s = {.backward = !pe->is_playback_direction_forward, .loops = pe->mode == LOOP || pe->mode == PIPO};
     // not past the end: a short slice would play what follows it, a short loop what is outside
     // it. Backwards the sound starts at loop_end and ends at its start (or its loop's)
     uint32_t from = s.backward && s.loops ? pe->loop_start : pe->sample_start, end = pe->loop_end;
     if (end < from) end = from;
-    s.len = (end - from) < SD_BUF_SZ ? (end - from) : SD_BUF_SZ;
+    s.len = (end - from) < most ? (end - from) : most;
     s.at = s.backward ? end : from;
     return s;
 }
 
+// (one card read of it is enough to start with)
 static bool holds_start(const audio_b_t *b, const sound_start_t *s)
 {
-    return b->held > 0 && b->held >= s->len && b->held_at == s->at && b->held_backward == s->backward;
+    return b->held > 0 && b->held >= (s->len < SD_BUF_SZ ? s->len : SD_BUF_SZ) && b->held_at == s->at && b->held_backward == s->backward;
 }
 
 // The first buffer from the card, as it is in the file (its play position stays)
@@ -226,14 +228,15 @@ static void load_first(audio_b_t *b, audio_f_t *file, const sound_start_t *s)
 // a slice's start); otherwise (Start was moved, by a CV for instance) the second one starts the
 // sound, a card read later. True: the first buffer should be loaded again (refill_first_buf),
 // best when there is time for it.
-bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached){
+bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached, uint32_t most){
     xSemaphoreTake(*mutex, portMAX_DELAY);
-    const sound_start_t s = sound_start(playback_engine);
+    const sound_start_t s = sound_start(playback_engine, cached ? SD_BUF_SZ : most);
     // (cached: the pointer is on the slice's start; held says what the voice's own buffer has)
     const bool ready = cached ? !s.backward : holds_start(first_buffer, &s);
     // a very short loop: less in the first buffer than the card may need for the second, a
     // gap just after the attack. The second buffer starts it as well
-    const uint32_t len = ready && !(s.loops && s.len < SD_BUF_SZ / 4) ? s.len : 0;
+    const uint32_t have = cached || first_buffer->held > s.len ? s.len : first_buffer->held;
+    const uint32_t len = ready && !(s.loops && s.len < SD_BUF_SZ / 4) ? have : 0;
     first_buffer->rpos = 0;
     first_buffer->len = len;
     file->fpos = s.backward ? s.at - len : s.at + len;
@@ -246,13 +249,36 @@ bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer,a
 
 void refill_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex){
     xSemaphoreTake(*mutex, portMAX_DELAY);
-    const sound_start_t s = sound_start(playback_engine);
+    const sound_start_t s = sound_start(playback_engine, SD_BUF_SZ);
     if (!holds_start(buffer, &s)) load_first(buffer, file, &s);
     xSemaphoreGive(*mutex);
 }
 
+// One card read more of the sound's start behind what the first buffer has of it, up to most bytes
+// (the note that plays from it has its length already). True: there is still more to read
+bool extend_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex, uint32_t most){
+    xSemaphoreTake(*mutex, portMAX_DELAY);
+    const sound_start_t s = sound_start(playback_engine, most);
+    bool more = false;
+    if (holds_start(buffer, &s) && buffer->held < s.len)
+    {
+        const uint32_t left = s.len - buffer->held, len = left < SD_BUF_SZ ? left : SD_BUF_SZ;
+        uint8_t *to = (uint8_t *)buffer->buf + buffer->held;
+        UINT n = 0;
+        f_lseek(&(file->fil), s.backward ? s.at - buffer->held - len : s.at + buffer->held);
+        if (fb_read(file, to, len, &n) == FR_OK && n == len)
+        {
+            if (s.backward) reverseBuffer32(n / 4, (int32_t *)to);
+            buffer->held += n;
+            more = buffer->held < s.len;
+        }
+    }
+    xSemaphoreGive(*mutex);
+    return more;
+}
+
 void open_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file){
-    const sound_start_t s = sound_start(playback_engine);
+    const sound_start_t s = sound_start(playback_engine, SD_BUF_SZ);
     load_first(buffer, file, &s);
     buffer->rpos = 0;
     buffer->len = buffer->held < s.len ? buffer->held : s.len;

@@ -28,6 +28,148 @@ section.
   start in green and the loop in red: the play screen's columns (`playViewMarks`, menu_playview.c), so nothing more is read from the card. A
   turned marker sends the columns that change only. Sound stays on the Voice page. Full CI before the merge with the tape: 854 ok, 0 failed
   (two new checks in phase 22). Not on the module yet.
+- **Branch `tape` (from 8633b0d, release 0.1): a tape on the SD card, step 0 of its plan: can the card carry it beside the
+  voices?** (The user: "yes, your suggestions are fine, start step 0".) Harness command
+  `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`. **Measured on the module 2026-12-24
+  (90f59ee flashed; the script's core 1 runs and late-answer warning added after that): the card carries 4 tracks and a take. The tape's
+  task belongs on core 1, below the audio task (prio 20).** 40 s a run, a block has 725 us:
+
+  | Voices | Tape | Least read-ahead | Slowest block | Over 725 us |
+  |---|---|---|---|---|
+  | WORMs 56+58 at 5 V | 2 tracks + take, core 1 | 2826 ms | 557 us | 0 |
+  | | 4 + take, core 1 | 2802 | 642 | 0 |
+  | | 4 + take, core 1, web page loading | 2839 | 642 | 0 (224 WORM blocks late) |
+  | | 4 + take, core 0 | 2813 | 767 | 5 |
+  | 2 samples, normal pitch | 2 + take, core 1 | 2812 | 561 | 0 |
+  | | 4 + take, core 1 | 2801 | 583 | 0 |
+  | | 4 + take, core 1, web page loading (6 s only) | 2831 | 662 | 0 |
+  | | 4 + take, core 0 (6 s only) | 2852 | 850 | 48 |
+
+  No gap, lost or wrong block, no underrun in any; the tape costs the audio task 23 to 25 us a block for 2 tracks and a take, 33 to 40
+  for 4. On core 0 the slowest block showed the time in the delay and reverb (both in PSRAM), so probably contention for it.
+  (That day's last run, core 0 with samples, was not valid: the voices had been changed.)
+
+  **Second round, 2026-12-24 evening (8f2758d: a2bf47e and 81c5114 merged in), task on core 1, 40 s a run. Step 0's rule is not met at
+  +2 octaves: the sample voices run dry with a tape, without one never.**
+
+  | Voices | Tape | Least read-ahead | Slowest block | Voices' slowest read | Voices ran dry (samples, each) | Other |
+  |---|---|---|---|---|---|---|
+  | 2 samples, +2 octaves | none | - | 559 us | 7 ms | 0 | |
+  | | 2 + take | 2812 ms | 583 | 45 | **1309, 1632** | |
+  | | 4 + take | 2803 | 592 | 34 | **1614, 1376** | |
+  | | none, web page | - | 719 | 9 | 0 | 2 output underruns |
+  | | 4 + take, web page | 2783 | 737 | 24 | **6702, 7648** | 1 block over, 3 underruns |
+  | 2 samples, normal pitch | none | - | 517 | 7 | 0 | |
+  | | 2 + take | 2812 | 550 | 42 | 0 | |
+  | | 4 + take | 2790 | 584 | 36 | 0 | take's slowest write 60 ms |
+  | | none, web page | - | 647 | 7 | 0 | |
+  | | 4 + take, web page | 2810 | 741 | 28 | 0 | 1 over, 2 underruns |
+  | WORMs 56+58 at 5 V | none | - | 530 | - | - | |
+  | | 2 + take | 2852 | 650 | - | - | |
+  | | 4 + take | 2790 | 665 | - | - | |
+  | | none, web page | - | 569 | - | - | 3657 WORM blocks late |
+  | | 4 + take, web page | 2839 | 651 | - | - | 1502 late |
+
+  Reading it: the card has the speed, the voices have too little in hand. A voice's 8 KB buffer lasts 46 ms at normal pitch and 12 ms at
+  +2 octaves; a tape write takes 6 to 8 ms and now and then 28 to 65. To do before the tape: its task lets the voices' reads go
+  first (it has 3 s in hand), and the voices get more in hand at high speed (a write under way cannot be cut short). Then measure
+  again. The late WORM blocks come from the web page loaded without a pause, not from the tape. The underruns are few and come
+  with that load, once without a tape too.
+- **The sample voices read further ahead (for the tape; the user: "yes, build the fix").** Measured on the module 2026-12-24, 8f8a28f:
+    **the voices no longer run dry, but the audio blocks pass 725 us at +2 octaves; not to be merged as it is.** 40 s a run:
+
+    | Voices | Tape | Ran dry | Slowest block | Over 725 us | Other |
+    |---|---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 0 | 1569 us (559 before) | 75 (0) | |
+    | | 2 + take | 0 (1309, 1632 before) | 1590 | 326 | |
+    | | 4 + take | 0 (1614, 1376) | 1580 | 491 | |
+    | | none, web page | 0 | 2667 | 742 | 10 underruns |
+    | | 4 + take, web page | 0 (6702, 7648) | 3819 | 2381 | 14 underruns; the tape itself ran dry |
+    | 2 samples, normal pitch | none / 2 / 4 | 0 | 543 / 588 / 589 | 0 | |
+    | | none / 4, web page | 0 | 1593 / 1336 | 4 / 4 | 2 / 3 underruns |
+    | WORMs 56+58 | none / 2 / 4 | - | 538 / 570 / 626 | 0 | 0 / 2 / 0 WORM blocks late |
+    | | none / 4, web page | - | 596 / 625 | 0 | 3113 / 1104 late; 0 / 3 underruns |
+
+    `slowblock`: the time is in `v0_block`/`v1_block` (53 us on average, 11 before; up to 1086): `buffer_mutex`, which the reader now took
+    for every read. Changed after that: the counts of buffers begun and read are atomic, the lock is left for the first
+    buffer. ctest 15 of 15, full CI 852 ok, 0 failed. Measured again
+    on the module, 82afb79 (without worm-fast), 40 s a run: **better, but still over 725 us at +2 octaves; still not to be merged.**
+
+    | Voices | Tape | Ran dry | Slowest block | Over 725 us | Other |
+    |---|---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 0 | 837 us | 103 | |
+    | | 2 + take | 0 | 974 | 410 | |
+    | | 4 + take | 0 | 876 | 644 | |
+    | | none, web page | 0 | 976 | 667 | 2 underruns |
+    | | 4 + take, web page | 0 | 953 | 3015 | 1 underrun; the tape itself ran dry (37009), 5 lost |
+    | 2 samples, normal pitch | none / 2 / 4 | 0 | 557 / 597 / 573 | 0 | |
+    | | none / 4, web page | 0 | 670 / 756 | 0 / 5 | |
+    | WORMs 56+58 | none / 2 / 4 | - | 543 / 562 / 598 | 0 | none late |
+    | | none / 4, web page | - | 578 / 616 | 0 | 1422 / 655 late; 1 / 0 underruns |
+
+    The waits of a millisecond are gone, but `v0_block`/`v1_block` still take 52-54 us on average and up to 190 (11 on average before the
+    read-ahead). Not proven: the copy out of the buffers in PSRAM.
+  - **Next version (the user: "yes, write the fix, test it, then flash and measure"):** a task below the audio task and on its core
+    copies the next 8 KB of each voice to internal RAM (`read_stage.h`, `stage_task`, prio 22); a piece not there in time is read from PSRAM as
+    before (`unstaged` in `tapebench` and `state`). The readers are pinned to core 1, prio 21. `fifo_write` copies in one go. All buffers in
+    PSRAM: 32 KB internal less, 16 KB for the stages and 2.5 KB of stack more. ctest 16 of 16, full CI 852 ok, 0 failed; with the
+    simulator's slow card no voice ran dry, 2 % of the pieces unstaged.
+    **Measured on the module, 9f84305, 40 s a run: no block over 725 us in any of the 15 runs, no underrun, no late WORM block, but at +2
+    octaves the card's reads fall behind; not to be merged as it is.**
+
+    | Voices | Tape | Slowest block | Voices ran dry | The tape |
+    |---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 507 us | 0 | |
+    | | 2 + take | 570 | 0 | ran dry (35642 blocks), 1845 lost |
+    | | 4 + take | 564 | 0 | ran dry (133776), 2287 lost |
+    | | none, web page | 573 | **30331, 49760** (0 with 82afb79) | |
+    | | 4 + take, web page | 584 | **42222, 39392** (0) | ran dry (201204), 48509 lost; a write of 5.2 s |
+    | 2 samples, normal pitch | none / 2 / 4 | 498 / 524 / 541 | 0 | 2782 ms at least |
+    | | none / 4, web page | 563 / 660 | 0 | 2756 |
+    | WORMs 56+58 | none / 2 / 4 | 520 / 552 / 558 | - | 2798 |
+    | | none / 4, web page | 509 / 573 | - | 2828 |
+
+    A voice's block from its buffers: 11-14 us on average (52-54 before): the PSRAM was the cause. Internal RAM 14 KB more free. The likely
+    cause of the slow reads, not proven: the readers pinned to core 1, where at +2 octaves the audio task leaves too little time for them.
+    After the flash the USB serial adapter hung once more (reset, the module kept running).
+  - **Next version (the user's yes): the readers on either core again, prio 21; the copy to internal RAM stays.** ctest 16 of 16, full CI
+    852 ok, 0 failed. **Measured on the module, 3d077dc, 40 s a run: 14 of 15 runs clean; step 0 of the tape passes, but for the page loaded
+    without a pause beside 4 tracks and samples at +2 octaves.** No block over 725 us, no underrun, no late WORM block in any run.
+
+    | Voices | Tape | Slowest block | Voices ran dry | Least read-ahead |
+    |---|---|---|---|---|
+    | 2 samples, +2 octaves | none / 2 / 4 | 526 / 579 / 593 us | 0 | 2808 / 2774 ms |
+    | | none, web page | 547 | 0 | |
+    | | 4 + take, web page | 612 | **454, 32 samples** | **0: dry 64331 blocks, 16 lost** |
+    | 2 samples, normal pitch | none / 2 / 4 | 512 / 546 / 558 | 0 | 2841 / 2828 |
+    | | none / 4, web page | 537 / 700 | 0 | 2804 |
+    | WORMs 56+58 | none / 2 / 4 | 529 / 538 / 606 | - | 2853 / 2816 |
+    | | none / 4, web page | 528 / 581 | - | 2840 |
+
+    The page gives way (`sound_first`) only to a WORM so far. The USB serial adapter hung after this flash too (reset).
+  - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
+    of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
+    With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
+  - The audio task begins the next buffer itself (`fill_FiFo`); the reader did, so a slow read held up what was already there.
+  - The first buffer has room for 48 KB of the sound's start (8 before), filled when there is time (`extend_first_buf`), as much
+    played from it as is read ahead: a write under way at the trigger leaves a voice only that.
+  - The tape's task lets a voice with less than half its share read first while every stream has a second in hand (`audioReadersShort`).
+  - Memory: 176 KB of PSRAM more, 16 KB of internal RAM less, by the sizes of the buffers.
+  - Simulator: `SIM_SD_SLOW=READ,WRITE,EVERY,STALL` makes the card slow. With 2600,6500,20,60000 (us), samples at +2 octaves, 30 s a run:
+    before 3456+2240 samples dry (2 tracks) and 1792+5184 (4), now 0 in both. ctest `read-ahead` new, `sampler` with 1, 2
+    and 6 card reads of the start.
+  - Full CI (with dacc059 merged in): 849 ok, 3 failed, all in phase 48 while the other session was building on this 2-core
+    computer (the simulator's output stood still for up to 296 ms). That group of phases again on a quiet machine: 268 ok, 0 failed;
+    phase 48 alone five times without a failure. ctest 15 of 15.
+  - Known limits beside a tape at high speed: a CV on Speed, and Slice mode (a slice's start stays 8 KB).
+- **Open: the harness was silent again for about 2 minutes (8f2758d, 17:36:41 to 17:38:42)**, after the WORM runs, no web page
+  loading, main screen; `state` not answered within 60 s, nor the next command. The screensaver came on in that time (log). So a2bf47e
+  and 81c5114 may not cure it wholly; seen once, cause not looked for.
+- **The USB adapter hung after the flash at 17:21** (module fine, serial silent, a restart by its lines had no effect on the output): USBDEVFS_RESET on that adapter brought it back.
+- **The harness got no answer for minutes with WORMs 56+58 sounding (90f59ee, 2026-12-24): cause found and fixed by the other session**
+  (a2bf47e on `synth-engines`, not in this branch yet). On the main screen the two live waveforms (UI, prio 11) took what the WORMs leave
+  of core 0, so prio 5 (harness, web server) got nothing; the web page hung too. The table's runs were made with the main screen
+  open (the screensaver came on in some): the WORM blocks late with the web page depend on that, to be measured again with the fix.
 - **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").**
   **On the module since 19:16 (12b15fc, the user's yes), measured: 56+58 at 5 V, which asks for 2.0 times, plays at 1.9 to 2.0 (held notes: 0.75 before).**
   - Late WORM blocks of both voices in 30 s (56+58, main screen; the page is `/`, loaded over and over or once a second):
