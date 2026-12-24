@@ -39,6 +39,7 @@ section.
   triggers only. A cost is learned from blocks at normal speed or faster and from held ones; from slower ones that were asked for only that
   it is no less, unless the core has too much already (a block's fixed part; both found by the other session's reading of 97b004c). Limits: 580, beside a Macro Osc 480, two WORMs 540
   (new). ctest `worm-core` (15 cases on a clock of its own, each with and without a fixed part; the code before fails 4 of the first 10).
+  **Full CI on f7d6054 (13:13): 849 ok, 0 failed, 56 of 56 phases;** ctest 13 of 13; QEMU boot test ok. To be measured on the module: `limiter.py`'s cases.
 - **Flashing:** after `--after no_reset` the next esptool call with `--before no_reset` does not restart the module at its end: the chip stays in the
   loader (frozen screen) until a reset. At 11:29 the serial connection dropped between the MAC check and the write: replugging USB
   and a power cycle brought it back, nothing had been written.
