@@ -160,6 +160,11 @@ static void cases(void)
     web = 300; look(1000, false, 0); web = 0; play(1000, false, 0);
     check(lowest[0] == 2 && played[0] == 2, "a page loads: the speed stays", 0);
 
+    // dear ones (as modes 60 to 62) asked for below normal speed: more than there is time for all the same
+    c = (case_t){{470, 470}, 0, {0.7f, 0.7f}, 0};
+    set(&c, true); play(4000, true, 0); look(2000, true, 0);
+    check(load(0) > 0.88f * TWO_US && load(0) <= TWO_US && near(played[0], played[1], 0.03f), "two dear ones, slower: held too", 0);
+
     // far below normal speed a block's fixed part is most of it: nothing to judge a higher speed by
     c = (case_t){{100, 100}, 0, {0.05f, 1}, 0};
     for (int two = 0; two < 2; two++) {

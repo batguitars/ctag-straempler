@@ -154,10 +154,12 @@ static void time_block(int vid, const worm_params_t *p, uint32_t us, uint32_t ot
     if (++v->window_n < WINDOW) return;
     v->mean_us = (v->window_us + v->window_other) / WINDOW;
     // A block has a part that does not go with the speed. At a slow speed that was asked for it is most of the time,
-    // and says little of what a higher one takes: only that it takes no less
+    // and says little of what a higher one takes: only that it takes no less. (Too much at that speed already: held)
     const float mean = (float)v->window_us / WINDOW, speed = v->window_speed / WINDOW;
     float *c = &cost[vid][p->mode];
-    if (speed >= 1.0f || (!v->window_asked && speed > 0.0f)) *c = follow(*c, mean / speed);
+    const uint32_t other_voice = two && voice[1 - vid].mean_us != UINT32_MAX ? voice[1 - vid].mean_us : 0;
+    const bool too_much = speed > SLOWEST && v->mean_us + other_voice > busy_limit();
+    if (speed >= 1.0f || (speed > 0.0f && (!v->window_asked || too_much))) *c = follow(*c, mean / speed);
     else if (mean > *c) *c = follow(*c, mean);
     if (!two) other_mean = v->window_other ? follow(other_mean, (float)v->window_other / WINDOW) : 0.0f;
     v->window_us = v->window_other = v->window_n = 0;

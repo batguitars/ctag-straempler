@@ -37,8 +37,8 @@ section.
   100: equal voices stayed unequal (0.77 and 0.65 times), and a voice asked for 1 times fell to 0.42 beside a dear one. Now each mode's cost
   at speed 1 is kept, and two voices get one top speed that fits 0.95 of the limit; what one asks less than it is the other's. Up at
   triggers only. A cost is learned from blocks at normal speed or faster and from held ones; from slower ones that were asked for only that
-  it is no less (a block's fixed part; found by the other session's reading of 97b004c). Limits: 580, beside a Macro Osc 480, two WORMs 540
-  (new). ctest `worm-core` (14 cases on a clock of its own, each with and without a fixed part; the code before fails 4 of the first 10).
+  it is no less, unless the core has too much already (a block's fixed part; both found by the other session's reading of 97b004c). Limits: 580, beside a Macro Osc 480, two WORMs 540
+  (new). ctest `worm-core` (15 cases on a clock of its own, each with and without a fixed part; the code before fails 4 of the first 10).
 - **Flashing:** after `--after no_reset` the next esptool call with `--before no_reset` does not restart the module at its end: the chip stays in the
   loader (frozen screen) until a reset. At 11:29 the serial connection dropped between the MAC check and the write: replugging USB
   and a power cycle brought it back, nothing had been written.
