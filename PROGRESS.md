@@ -40,9 +40,38 @@ section.
 
   No gap, lost or wrong block, no underrun in any; the tape costs the audio task 23 to 25 us a block for 2 tracks and a take, 33 to 40
   for 4. On core 0 the slowest block showed the time in the delay and reverb (both in PSRAM), so probably contention for it.
-  Not measured: samples at +2 octaves; samples with the web page for longer than 6 s; the late WORM blocks with the web page but no
-  tape (so not known whether the tape has a part in them). The last run was cut off when the module was power-cycled at 16:08:57; the
-  core 0 run before it is not valid (the voices had been changed). `/TAPEBNCH.TMP` may be left on the card; the next run removes it.
+  (That day's last run, core 0 with samples, was not valid: the voices had been changed.)
+
+  **Second round, 2026-12-24 evening (8f2758d: a2bf47e and 81c5114 merged in), task on core 1, 40 s a run. Step 0's rule is not met at
+  +2 octaves: the sample voices run dry with a tape, without one never.**
+
+  | Voices | Tape | Least read-ahead | Slowest block | Voices' slowest read | Voices ran dry (samples, each) | Other |
+  |---|---|---|---|---|---|---|
+  | 2 samples, +2 octaves | none | - | 559 us | 7 ms | 0 | |
+  | | 2 + take | 2812 ms | 583 | 45 | **1309, 1632** | |
+  | | 4 + take | 2803 | 592 | 34 | **1614, 1376** | |
+  | | none, web page | - | 719 | 9 | 0 | 2 output underruns |
+  | | 4 + take, web page | 2783 | 737 | 24 | **6702, 7648** | 1 block over, 3 underruns |
+  | 2 samples, normal pitch | none | - | 517 | 7 | 0 | |
+  | | 2 + take | 2812 | 550 | 42 | 0 | |
+  | | 4 + take | 2790 | 584 | 36 | 0 | take's slowest write 60 ms |
+  | | none, web page | - | 647 | 7 | 0 | |
+  | | 4 + take, web page | 2810 | 741 | 28 | 0 | 1 over, 2 underruns |
+  | WORMs 56+58 at 5 V | none | - | 530 | - | - | |
+  | | 2 + take | 2852 | 650 | - | - | |
+  | | 4 + take | 2790 | 665 | - | - | |
+  | | none, web page | - | 569 | - | - | 3657 WORM blocks late |
+  | | 4 + take, web page | 2839 | 651 | - | - | 1502 late |
+
+  Reading it: the card has the speed, the voices have too little in hand. A voice's 8 KB buffer lasts 46 ms at normal pitch and 12 ms at
+  +2 octaves; a tape write takes 6 to 8 ms and now and then 28 to 65. To do before the tape: its task lets the voices' reads go
+  first (it has 3 s in hand), and the voices get more in hand at high speed (a write under way cannot be cut short). Then measure
+  again. The late WORM blocks come from the web page loaded without a pause, not from the tape. The underruns are few and come
+  with that load, once without a tape too.
+- **Open: the harness was silent again for about 2 minutes (8f2758d, 17:36:41 to 17:38:42)**, after the WORM runs, no web page
+  loading, main screen; `state` not answered within 60 s, nor the next command. The screensaver came on in that time (log). So a2bf47e
+  and 81c5114 may not cure it wholly; seen once, cause not looked for.
+- **The USB adapter hung after the flash at 17:21** (module fine, serial silent, a restart by its lines had no effect on the output): USBDEVFS_RESET on that adapter brought it back.
 - **The harness got no answer for minutes with WORMs 56+58 sounding (90f59ee, 2026-12-24): cause found and fixed by the other session**
   (a2bf47e on `synth-engines`, not in this branch yet). On the main screen the two live waveforms (UI, prio 11) took what the WORMs leave
   of core 0, so prio 5 (harness, web server) got nothing; the web page hung too. The table's runs were made with the main screen
