@@ -106,7 +106,25 @@ section.
     copies the next 8 KB of each voice to internal RAM (`read_stage.h`, `stage_task`, prio 22); a piece not there in time is read from PSRAM as
     before (`unstaged` in `tapebench` and `state`). The readers are pinned to core 1, prio 21. `fifo_write` copies in one go. All buffers in
     PSRAM: 32 KB internal less, 16 KB for the stages and 2.5 KB of stack more. ctest 16 of 16, full CI 852 ok, 0 failed; with the
-    simulator's slow card no voice ran dry, 2 % of the pieces unstaged. To be measured.
+    simulator's slow card no voice ran dry, 2 % of the pieces unstaged.
+    **Measured on the module, 9f84305, 40 s a run: no block over 725 us in any of the 15 runs, no underrun, no late WORM block, but at +2
+    octaves the card's reads fall behind; not to be merged as it is.**
+
+    | Voices | Tape | Slowest block | Voices ran dry | The tape |
+    |---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 507 us | 0 | |
+    | | 2 + take | 570 | 0 | ran dry (35642 blocks), 1845 lost |
+    | | 4 + take | 564 | 0 | ran dry (133776), 2287 lost |
+    | | none, web page | 573 | **30331, 49760** (0 with 82afb79) | |
+    | | 4 + take, web page | 584 | **42222, 39392** (0) | ran dry (201204), 48509 lost; a write of 5.2 s |
+    | 2 samples, normal pitch | none / 2 / 4 | 498 / 524 / 541 | 0 | 2782 ms at least |
+    | | none / 4, web page | 563 / 660 | 0 | 2756 |
+    | WORMs 56+58 | none / 2 / 4 | 520 / 552 / 558 | - | 2798 |
+    | | none / 4, web page | 509 / 573 | - | 2828 |
+
+    A voice's block from its buffers: 11-14 us on average (52-54 before): the PSRAM was the cause. Internal RAM 14 KB more free. The likely
+    cause of the slow reads, not proven: the readers pinned to core 1, where at +2 octaves the audio task leaves too little time for them.
+    After the flash the USB serial adapter hung once more (reset, the module kept running).
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
