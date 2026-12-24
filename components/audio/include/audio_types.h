@@ -170,38 +170,6 @@ typedef struct{
 } voice_play_mode_t;
 
 typedef struct{
-    float a1, a2, b0, b1, b2;
-} BiQuadCoeffs_t;
-
-typedef enum {lowpass, highpass} filtertype_t;
-
-typedef struct{
-    float cutoff;
-    float resonance;
-    float sample_rate;
-    float z1, z2;
-    int type;
-    BiQuadCoeffs_t* coeffs;
-}  BiQuad_t;
-
-typedef struct{
-    float amp_fator_positive;
-    float amp_fator_negative;
-    int is_active;
-} WaveShaper_t;
-
-typedef struct{
-    BiQuad_t* filter_left;
-    BiQuad_t* filter_right;
-    int is_active;
-} Filter_t;
-
-typedef struct{
-    float position;
-    float angle;
-} PanPos_t;
-
-typedef struct{
     float attack_time, decay_time, sustain_level, release_time, last_val;
     float adsr_phase, adsr_increment;
     int adsr_state;
@@ -217,8 +185,7 @@ typedef struct
 {
     audio_b_t *voice_buffer;
     adsr_t adsr;
-    Filter_t* lowpass_filter;
-    Filter_t* highpass_filter;
+    bool filter_on;             // Filter > Active
     voice_play_mode_t playback_engine;
     fade_t fade[2];
 } voice_t;

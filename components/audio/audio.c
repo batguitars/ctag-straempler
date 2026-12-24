@@ -114,8 +114,6 @@ static bool slice_first_buffer(int vid);
 static void slice_own_first_buffer(int vid);
 static void fill_slice_cache(int vid);
 
-int controlData[3][8];
-
 static QueueHandle_t control_queue = NULL;
 static QueueHandle_t ui_parameter_queue[2] = {NULL};
 static QueueHandle_t effect_parameter_queue = NULL;
@@ -1577,7 +1575,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
     uint32_t th_c0 = TH_PART_T();
 
     // the voice's own matrix destinations (voice 1's filter width used voice 0's until 2026-12)
-    if (voice[vid].lowpass_filter->is_active)
+    if (voice[vid].filter_on)
         modulateFilterParameter(vid, ctrl_data);
 
     modulate_adsr_parameter(vid, ctrl_data);
@@ -1679,7 +1677,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         const int m = fade_block(&voice[vid].fade[0], g0, n);
         fade_block(&voice[vid].fade[1], g1, m);
         {
-            const bool filter_on = voice[vid].lowpass_filter->is_active;   // (Active, modulation.c)
+            const bool filter_on = voice[vid].filter_on;   // (Active, modulation.c)
             float wet = filter_wet[vid];
             float *const Rf = eng->mono ? NULL : R;
             const bool shape_xf = filter_shape_xf[vid] > 0 && wet > 0.0f;
@@ -2652,11 +2650,7 @@ static void initAudioStructs()
         voice[i].voice_buffer = &audio_buffers[i * 3];
         init_adsr(&voice[i].adsr);
         init_ui_params(&ui_params[i]);
-        voice[i].lowpass_filter = (Filter_t *)heap_caps_malloc(sizeof(Filter_t), MALLOC_CAP_INTERNAL);
-        voice[i].highpass_filter = (Filter_t *)heap_caps_malloc(sizeof(Filter_t), MALLOC_CAP_INTERNAL);
         init_play_mode(&voice[i].playback_engine);
-        init_filter(voice[i].lowpass_filter, lowpass);
-        init_filter(voice[i].highpass_filter, highpass);
         init_fade(&voice[i]);
         fifo_init(&voice_fifos[i], (int32_t *)heap_caps_calloc(VOICE_FIFO_SZ, sizeof(int32_t), MALLOC_CAP_INTERNAL), VOICE_FIFO_SZ);
     }
@@ -2664,8 +2658,6 @@ static void initAudioStructs()
     for (int n = 1; n <= (1 << PB_MAX_OCTAVES); n++)
         aa_scale[n] = 1.0f / (32768.0f * (float)n);
 #endif
-
-    bzero(controlData, sizeof(unsigned int) * 8);
 }
 
 void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t eff_queue, 

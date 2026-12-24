@@ -2,6 +2,7 @@
 // sources. The sound is a ramp, frame i holding i, so what was read shows where from.
 #include "fill_buffer.h"
 #include "adsr.h"
+#include "modulation.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -244,6 +245,55 @@ static void run_slice(int fwd, int own)
                                  : (own ? "slice backward, own buffer loaded" : "slice backward"), msg);
 }
 
+// the menu's settings (modulation.c): a stage already running goes on at its new time
+static param_data_t sent;
+static int waiting;
+int uxQueueMessagesWaitingFromISR(QueueHandle_t q) { (void)q; return waiting; }
+int xQueueReceive(QueueHandle_t q, void *item, int ticks)
+{
+    (void)q; (void)ticks;
+    waiting = 0;
+    memcpy(item, &sent, sizeof(sent));
+    return pdTRUE;
+}
+
+static void run_moved_envelope(void)
+{
+    static voice_t v;
+    static ui_param_holder_t ui;
+    static param_data_t got;
+    QueueHandle_t q = NULL;
+    char msg[160];
+    init_adsr(&v.adsr);
+    sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 10000;
+    sent.adsr.sustain = 50;
+    int took[3] = {0};
+    float step = 0;
+    for (int stage = 0; stage < 3; stage++) {
+        const int state = stage == 0 ? A : stage == 1 ? D : R;
+        sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 10000;
+        waiting = 1;
+        parse_voice_param_data(&q, &v, &ui, &got);
+        if (stage != 1) update_eg_state(&v.adsr, stage == 0 ? 1 : 2);
+        else { update_eg_state(&v.adsr, 1); v.adsr.adsr_state = D; calculate_adsr_phase_increment(&v.adsr); }
+        float g, prev = 0;
+        for (int i = 0; i < 44100; i++) adsr_block(&v.adsr, &prev, 1);      // a second of the ten
+        sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 100;
+        waiting = 1;
+        parse_voice_param_data(&q, &v, &ui, &got);
+        while (v.adsr.adsr_state == state && took[stage] < 1000000) {
+            adsr_block(&v.adsr, &g, 1);
+            if (fabsf(g - prev) > step) step = fabsf(g - prev);
+            prev = g;
+            took[stage]++;
+        }
+        if (stage == 1) v.adsr.last_val = 0.5f;
+    }
+    snprintf(msg, sizeof(msg), "from 10 s to 100 ms after 1 s: the rest of the attack %d, decay %d, release %d samples, steps to %.4f",
+             took[0], took[1], took[2], step);
+    check(took[0] < 4500 && took[1] < 4500 && took[2] < 4500 && took[0] > 3000 && step < 0.01f, "envelope times moved during a stage", msg);
+}
+
 int main(void)
 {
     card_size = FRAMES * 4;
@@ -287,6 +337,7 @@ int main(void)
     }
     static const float ms[] = {1, 2, 5, 10, 12, 50, 500};
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) run_envelope(ms[i]);
+    run_moved_envelope();
     free(card_data);
     printf("%d failed\n", failed);
     return failed != 0;

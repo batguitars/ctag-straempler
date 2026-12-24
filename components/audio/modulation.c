@@ -1,6 +1,7 @@
 #include "esp_attr.h"
 #include "modulation.h"
 #include "vfilter.h"
+#include "adsr.h"
 #include "audio_luts.h"
 
 void init_ui_params(ui_param_holder_t* params){
@@ -70,6 +71,7 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
             voice->adsr.decay_time = ui_params->decay_time * 44.1f;
             voice->adsr.sustain_level = ui_params->sustain_level * 0.01f;
             voice->adsr.release_time = ui_params->release_time * 44.1f;
+            calculate_adsr_phase_increment(&voice->adsr);       // (heard at once, in the stage it is in)
             
             ui_params->dist_type = params->dist_type;
             ui_params->dist_step = params->dist_drive;
@@ -80,8 +82,7 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
 
 
 
-            voice->highpass_filter->is_active = params->filter.is_active;
-            voice->lowpass_filter->is_active = voice->highpass_filter->is_active;
+            voice->filter_on = params->filter.is_active;
             ui_params->filter_type = params->filter.type < VF_TYPES ? params->filter.type : VF_LP;
             ui_params->filter_slope24 = params->filter.slope24;
             ui_params->filter_hz = poti_vals[params->filter.cutoff < 512 ? params->filter.cutoff : 511];
