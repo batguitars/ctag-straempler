@@ -45,11 +45,25 @@ section.
   75 s: no hang (three of three before), core 0 18 % free (least 3), web 0.20 s (most 0.32), 0.74 times both, each waveform 2.1 frames a
   second; struck: 14 % (3), web 0.23 s, 0.99 times. No late WORM block, no underrun. The 0.9 s of the web page with 56+58 (above) were the
   waveforms' too.
-- **Sound and display before the web page (the user: "slow webpage is more preferable to slow worm or display"), not on the module yet.** The
+- **Sound and display before the web page (the user: "slow webpage is more preferable to slow worm or display"), on the module since 17:49.** The
   waveforms' rest is a quarter of the frame's time (it was all of it: 2.1 frames a second with 56+58), and two WORMs may take 580 us again
   (540 since the new limiter; 0.87 times instead of 1). By ctest `scope-share` at 80 % above the screen: 2.5 frames a second each, 6 % left for
   the page. A voice that waits always gets its turn (a stopped one's flat line could fall into every rest). Beside a Macro Osc it stays 480:
-  at 580 the core had 3 % left, for the menus too. To be measured on the module.
+  at 580 the core had 3 % left, for the menus too. Full CI on 2e047d0
+  (17:46): 852 ok, 0 failed; ctest 14 of 14; QEMU boot test ok. (After it only `core0watch`, a harness command: ctest ok, no full CI.)
+- **The hang, looked for again with `core0watch` (which task has core 0, a line a second, past the console's lock): none.** The other session
+  had seen the harness silent for 2 minutes with the first fix (8f2758d, 17:36), the WORMs then probably mostly silent; the USB adapter had hung
+  15 minutes before, so perhaps the serial side; cause not shown. cc5c86e, 56+58 at 5 V on the main screen, the page asked each second:
+  - Held for 584 s: core 0 never without idle time for more than 1 s in a row. A second run, 80 s a case, core 0's share in %, medians:
+
+  | Case | WORM | Screen | Idle | Speed | Frames a second each | Web median / most |
+  |---|---|---|---|---|---|---|
+  | held | 75 | 8 | 10 | 0.75 | 2.5 | 0.24 / 0.48 s |
+  | struck | 73 | 7 | 14 | 0.90 | 2.1 | 0.34 / 0.65 s |
+  | struck, no page | 82 | 5 | 9 | 1.04 | 1.8 | - |
+  | silent | 0 | 1 | 92 | - | 0 | 0.13 / 0.57 s |
+
+  No page request failed, no block over 725 us, no late block, no underrun. In a held note the speed goes down only (0.77 to 0.68 in 8 minutes).
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
