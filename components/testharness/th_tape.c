@@ -7,7 +7,7 @@
  *       into it, as the tape will do it: a task reads each track 3 s ahead into PSRAM and
  *       writes the take from there, in 8 KB blocks; the audio task takes a block of each
  *       track, mixes it (heard nowhere) and hands over a block of the take.
- *       t: both voices struck in turn, each every 250 ms. The task's core (default 0) and
+ *       t: both voices struck in turn, each every 250 ms and held for 218. The task's core (default 0) and
  *       priority (default 12).
  *
  * Replies: "tapebench made ..." (the pool written, how fast), blocktime's lines over the run, then
@@ -111,12 +111,12 @@ IRAM_ATTR void th_tape_block(int n_samples)
     mix_cycles += c;
     if (c > mix_max) mix_max = c;
     mix_blocks++;
-    if (strike) {                       /* 250 ms are 344 blocks: voice 1 on 0, voice 2 on 172, 10 ms each */
+    if (strike) {                       /* 344 blocks are 250 ms: each voice held for 300, voice 2 half a turn later */
         const uint32_t p = blocks++ % 344;
         if (p == 0) th_trig_set(0, 1);
-        if (p == 14) th_trig_set(0, 0);
+        if (p == 300) th_trig_set(0, 0);
         if (p == 172) th_trig_set(1, 1);
-        if (p == 186) th_trig_set(1, 0);
+        if (p == 128) th_trig_set(1, 0);
     }
 }
 

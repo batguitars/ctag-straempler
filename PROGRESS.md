@@ -28,6 +28,16 @@ section.
   (`cv:1=`, `cv:2=` first), two heavy WORMs (56+58). Go on if no read-ahead falls below 1 s, no voice runs dry and no block
   passes 725 us. Tried in the simulator (it says nothing about the card's speed): right data, no gap; with a card made to take 40 ms
   a read and to spoil one block in 20 it reports the gaps and the bad blocks. Test build ok, 652 bytes of IRAM more.
+- **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
+- **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released"), not on the module yet.** `LFOS` 8; the matrix has 16 rows, its
+  queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
+  on nothing; 0.1 ignores a new preset's. To be measured on the module: all eight striking the voices (four: 17 us on average, 28 at most).
+- **A scroll bar (the user: "consider adding scrolling indicators on long screens"):** 3 pixels at the right edge of every list longer than
+  the screen (`print_name_list`) and of the CV Matrix; `scroll_bar` in menutft.c. The pages with fixed rows all fit. CI phase 52 checks it.
+- **Voice > Source shows only Source for a sample** (the user: it showed the Macro Osc's rows greyed out). `sourcePage` draws all three kinds.
+- Phase 31 run by itself (`--phases 31`) fails two Preview checks, in 0.1 too; in the full CI it passes.
+- **Bluetooth MIDI is on hold** (the user, 2026-12-24).
+
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
   on `synth-engines` once GitHub's tests have passed, with the release build's three files. Release notes: the partition table has to be flashed once.
   `master` stays at 284026d until the user says.

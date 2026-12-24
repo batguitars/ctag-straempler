@@ -1304,7 +1304,8 @@ def lfo_phase(sim):
             ("CLOCK", rows((-50, VOL)), [lfo(shape=4, unipolar=1, clocked=1, div=3)]),
             ("PITCH", rows((0, 0), (100, PITCH2)), [lfo(), lfo(shape=4, hz100=100)]),
             ("BAD", rows((100, CLOCK)), [lfo(shape=99, hz100=99999, div=77, restart=9, phase=999)]),
-            ("PHASE", rows(), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)])]
+            ("PHASE", rows(), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)]),
+            ("LAST", rows(*[(0, 0)] * 7, (-50, VOL)), [lfo()] * 7 + [lfo(shape=4, unipolar=1, hz100=200)])]
     img = lfo_card(sim, 52, bank)
     r = Run(sim, img, "52-lfo", no_wifi=True)
     BACK = "long wait:300 long wait:300 long wait:300 tab:main idle"     # (the matrix page is not still)
@@ -1347,7 +1348,19 @@ def lfo_phase(sim):
     begun = [reading(state(f"wait:{w} gate:1=off wait:20 gate:1=on wait:20")) for w in (130, 310, 470)]
     apart = load(5)
     apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])[:2]] for st in [apart] + [state("wait:300") for _ in range(3)]]
-    mine = load(6)
+    last, last_st = load(6), levels()
+    mine = load(7)
+    # the matrix's rows and a long list scroll, a short list does not: the bar at the right edge
+    def bar(cmd):
+        """top and bottom of the bar's light part, None without a bar"""
+        res = r.do(f"{cmd} wait:300 shot")
+        if not res or not res.shots: return None
+        s = res.shots[-1][1]
+        col = [s.rgb[(y * s.w + s.w - 2) * 3] for y in range(s.h)]
+        light = [y for y in range(44, s.h) if 180 <= col[y] < 230]
+        return (light[0], light[-1]) if light and col.count(48) > 20 else None
+    bars = [bar("tab:play idle bwd:1 press"), bar("fwd:15"), bar("press fwd:2 press idle"), bar("fwd:1 press idle"), bar("fwd:12")]
+    r.do(BACK)
     r.finish()
     a, b = (st0.get("lfos") or [{}, {}])[:2]
     check(a.get("shape") == "Sine" and a.get("hz100") == 100 and not a.get("unipolar") and a.get("restart") == 0 and b == dict(a, reading=b.get("reading"))
@@ -1368,6 +1381,10 @@ def lfo_phase(sim):
           f"a preset with impossible values: held to the range ({x})")
     check(all(0 <= v < 300 for v in begun), f"a trigger begins the cycle ({begun})")
     check(all(abs((y - x) % 4095 - 1024) < 60 for x, y in apart), f"Phase 90: a quarter of the cycle ahead of the other one ({apart})")
+    check(len(last.get("lfos") or []) == 8 and abs(last_st[0] - 0.5) < 0.04 and abs(last_st[1] - 1) < 0.04 and last_st[2] in (3, 4, 5),
+          f"the eighth LFO, from a preset, on Volume ({last_st})")
+    check(bars[0] and bars[1] and bars[1][0] > bars[0][0] + 40 and bars[1][1] > bars[0][1] + 40, f"the matrix: a bar shows where its rows are ({bars[:2]})")
+    check(bars[2] is None and bars[3] and bars[4] and bars[3] != bars[4], f"a long list has a bar, the short one of the groups none ({bars[2:]})")
     m = (mine.get("lfos") or [{}])[0]
     check(m.get("shape") == "Square" and m.get("hz100") == 200, f"saved with the preset ({m})")
 
@@ -3897,16 +3914,18 @@ def main():
     check(dims.count(False) == 1 and dims[0] == dims[5],
           f"Rec: Threshold dimmed with every Start but Threshold ({dims})")
 
-    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Macro Osc page's rows but
-    # Source dimmed for a sample
+    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Source page
+    # has other rows than Source for the Macro Osc only, none dimmed
     st = last("tab:play idle fwd:1 press idle")
     macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
     vdim = count(screen("idle"), DIM) > 0
-    mdim = count(screen("fwd:9 press idle"), DIM) > 0
+    page = screen("fwd:9 press idle")
+    mdim = count(page, DIM) > 0
+    below = count(page, (192, 192, 192), 0, 42, 320, 180) > 0
     r.do("long idle long idle long idle")
-    check(vdim == macro and mdim == (not macro),
+    check(vdim == macro and not mdim and below == macro,
           f"voice 2 ({'Macro Osc' if macro else 'sample'}): rows without effect dimmed "
-          f"(Voice page {vdim}, Macro Osc page {mdim})")
+          f"(Voice page {vdim}, Source page {mdim}); Source has rows below it: {below}")
 
     # CV Matrix: CV 1 and 2 (set in Voice) dimmed
     check(count(screen("tab:play idle bwd:1 press idle"), DIM) > 0, "CV Matrix: CV 1 and 2 dimmed (set in Voice)")

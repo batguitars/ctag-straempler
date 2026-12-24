@@ -1916,12 +1916,11 @@ static void wormPrintExtras(int vid){
     menuTFTPrintValueFit(6, s);
 }
 
-static void macroDim(int vid){
-    if(data[vid].macro.source == VOICE_SOURCE_WORM){
-        wormRows(vid);
-        return;
-    }
-    menuTFTSetDimRows(macro_menus, data[vid].macro.source == VOICE_SOURCE_MACRO_OSC ? 0 : ~1u);
+// Voice > Source: the rows of what the voice plays; a sample has none but Source
+static const char *const *sourceRows(int vid, int *n){
+    const int source = data[vid].macro.source;
+    *n = source == VOICE_SOURCE_WORM ? n_worm_menus : source == VOICE_SOURCE_MACRO_OSC ? n_macro_menus : 1;
+    return source == VOICE_SOURCE_WORM ? worm_menus : macro_menus;
 }
 
 static int slot_from = M_SLOT;      // the page the sound lists go back to: Sound, or a voice's
@@ -2025,6 +2024,22 @@ static void wormPrintValues(int vid, int row){
     menuTFTPrintWormValues(&data[vid], row, data[1 - vid].macro.source == VOICE_SOURCE_WORM);
 }
 
+static void sourcePage(int vid, int *menu_pos, int selected){
+    int items;
+    const char *const *rows = sourceRows(vid, &items);
+    const int source = data[vid].macro.source;
+    if(*menu_pos >= items) *menu_pos = 0;       // (another voice's page had more)
+    if(source == VOICE_SOURCE_WORM) wormRows(vid);
+    menuTFTPrintMenu(rows, &items);
+    menuTFTSelectMenuItem(menu_pos, selected, rows, &items);
+    if(source == VOICE_SOURCE_WORM){
+        wormPrintValues(vid, PRINT_ALL);
+        wormPrintExtras(vid);
+    }
+    else menuTFTPrintMacroValues(&data[vid].macro, source == VOICE_SOURCE_MACRO_OSC ? PRINT_ALL : SID_SOURCE);
+    menuTFTPrintVoiceTitle(vid);
+}
+
 // Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and the Macro Osc's
 // or the WORM's settings (other rows). Like the Filter page: press selects a row, turning changes
 // it, press again or a long press releases it; a long press goes back to the Voice page.
@@ -2033,24 +2048,15 @@ static int macro_def_handler(int it_id, int event, void* event_data){
     static int vid = 0;
     static int selected = 0;
     const bool worm = data[_state_voice ? 1 : 0].macro.source == VOICE_SOURCE_WORM;
-    const char *const *rows = worm ? worm_menus : macro_menus;
-    const int items = worm ? n_worm_menus : n_macro_menus;
+    int items;
+    const char *const *rows = sourceRows(_state_voice ? 1 : 0, &items);
     const int sid = menu_pos == 0 ? SID_SOURCE : (worm ? SID_WORM_MODE : SID_MO_MODEL) + menu_pos - 1;
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            if(menu_pos >= items) menu_pos = 0;     // (another voice's page had more)
             vid = (int) _state_voice;
-            macroDim(vid);
-            menuTFTPrintMenu(rows, &items);
-            menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
-            if(worm){
-                wormPrintValues(vid, PRINT_ALL);
-                wormPrintExtras(vid);
-            }
-            else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
-            menuTFTPrintVoiceTitle(vid);
+            sourcePage(vid, &menu_pos, selected);
             break;
         case EV_FWD:
         case EV_BWD:
@@ -2060,24 +2066,13 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 if(menu_pos < 0) menu_pos = items - 1;
                 menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             }else{
-                const int dir = event == EV_FWD ? 1 : -1;
+                const int dir = event == EV_FWD ? 1 : -1, was = data[vid].macro.source;
                 for(int k = encoderSteps(sid); k > 0; k--){
                     if(worm && menu_pos > 0) stepWormValue(&data[vid].worm, sid, dir);
                     else stepMacroValue(&data[vid].macro, sid, dir);
                 }
-                const int source = data[vid].macro.source;
-                if(menu_pos == 0 && worm != (source == VOICE_SOURCE_WORM)){     // other rows
-                    macroDim(vid);
-                    const bool now_worm = !worm;
-                    const char *const *now_rows = now_worm ? worm_menus : macro_menus;
-                    const int *now_items = now_worm ? &n_worm_menus : &n_macro_menus;
-                    menuTFTPrintMenu(now_rows, now_items);
-                    menuTFTSelectMenuItem(&menu_pos, selected, now_rows, now_items);
-                    if(now_worm){
-                        wormPrintValues(vid, PRINT_ALL);
-                        wormPrintExtras(vid);
-                    }
-                    else menuTFTPrintMacroValues(&data[vid].macro, PRINT_ALL);
+                if(menu_pos == 0){
+                    if(data[vid].macro.source != was) sourcePage(vid, &menu_pos, selected);     // other rows
                 }else if(worm){
                     if(sid == SID_WORM_MODE){       // X, Y and Z: the new mode's
                         wormRows(vid);
@@ -2092,17 +2087,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                         wormPrintValues(vid, SID_WORM_ONCE);
                     }
                     wormPrintValues(vid, sid);
-                }else{
-                    if(menu_pos == 0){      // Source: the other rows' dimming changes
-                        macroDim(vid);
-                        for(int row = 1; row < items; row++){
-                            menuTFTPrintRowLabel(macro_menus, row);
-                            menuTFTPrintMacroValues(&data[vid].macro, SID_SOURCE + row);
-                        }
-                    }
-                    menuTFTPrintMacroValues(&data[vid].macro, sid);
-                }
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
+                }else menuTFTPrintMacroValues(&data[vid].macro, sid);
                 xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             }
             break;
