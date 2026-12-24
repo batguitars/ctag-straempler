@@ -35,7 +35,7 @@ section.
   from Play is one less.
 - **All of it together (56c4062: Source page, no Sound tab, the tape's step 1, the limit on uploads) is on the module since 2026-12-24, 23:14.**
   ctest 17 of 17, full CI 867 ok, 0 failed (56 phases). On the module: starts, every main-menu page and Voice > Sound > My sounds open, the web page
-  answers. Not listened to yet; the waveform in Source not looked at on the module's screen. It says "unsaved" after a start when the voices kept
+  answers. The user tried Voice > Source on it, the loop markers too: "it works". It says "unsaved" after a start when the voices kept
   other sounds than the preset's: by design (menu.c, at the start). Not pushed.
 - **Uploads and WAV downloads wait for the samples (branch `web-play-limit`; the user: "go with your recommendation").** While a voice reads a
   sample from the card (`audioSamplePlaying`; not once a one-shot is read to its end, nor for the WORM or the Macro Osc) the web server
