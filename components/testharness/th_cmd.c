@@ -36,7 +36,9 @@ void audioI2sPrefill(void);
 #include "worm.h"
 #include "textentry.h"
 #include "menu_playview.h"
+#ifndef STRAEMPLER_SIM
 #include "esp_rom_sys.h"
+#endif
 
 // "wifistress": restarts the radio once a second (a calibration and a connect attempt each
 // time), counting what the audio side saw meanwhile
