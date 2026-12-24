@@ -20,6 +20,8 @@ section.
 
 ## Now (2026-12-23, 18:00)
 
+- **Full CI on 61fb60e (2026-12-24, 02:18): 848 ok, 0 failed, 56 of 56 phases;** ctest 11 of 11; QEMU boot test ok. Not on the module yet.
+
 - **`master` = 284026d, on GitHub, published as pre-release `bleeding-edge-284026d`** (2026-12-23,
   00:34, with notes; the user: "publish it"). Its firmware was compiled and boots in QEMU; on the
   module only the test build of the same code has run. The display library is pushed up to 3ee85a7.
