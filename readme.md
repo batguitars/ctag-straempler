@@ -82,7 +82,7 @@ See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of th
 ## Using the encoder
 Turn to move, press to open or select, hold (0.4 s; More > Settings > Long Press: 0.25 to 1 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
 
-A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc or the WORM, the Macro Osc rows but Source while it plays a sample, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
+A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc or the WORM, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
 
 The bars beside the clock show the WiFi signal (all grey: not connected).
 
@@ -172,7 +172,7 @@ On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 
 Sound > Voice 1/2 > Freesound or My sounds lists the sounds; a press gives the framed one to the voice. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the voice keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
 
 ## Macro Osc
-Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **Osc Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source; the settings below it appear with the Macro Osc). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **Osc Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
 
 ## WORM
 The third choice of Play > Voice 1/2 > Source is the **WORM**: 64 modes of old speech synthesizers (Speak & Spell, Intellivision, Votrax, SAM, Digitalker, Rsynth, Klatt, NVP), from Martin Howse's ERD/WORM. Both voices can play it, each with its own settings.

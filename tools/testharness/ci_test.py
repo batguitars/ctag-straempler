@@ -3914,16 +3914,18 @@ def main():
     check(dims.count(False) == 1 and dims[0] == dims[5],
           f"Rec: Threshold dimmed with every Start but Threshold ({dims})")
 
-    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Macro Osc page's rows but
-    # Source dimmed for a sample
+    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Source page
+    # has other rows than Source for the Macro Osc only, none dimmed
     st = last("tab:play idle fwd:1 press idle")
     macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
     vdim = count(screen("idle"), DIM) > 0
-    mdim = count(screen("fwd:9 press idle"), DIM) > 0
+    page = screen("fwd:9 press idle")
+    mdim = count(page, DIM) > 0
+    below = count(page, (192, 192, 192), 0, 42, 320, 180) > 0
     r.do("long idle long idle long idle")
-    check(vdim == macro and mdim == (not macro),
+    check(vdim == macro and not mdim and below == macro,
           f"voice 2 ({'Macro Osc' if macro else 'sample'}): rows without effect dimmed "
-          f"(Voice page {vdim}, Macro Osc page {mdim})")
+          f"(Voice page {vdim}, Source page {mdim}); Source has rows below it: {below}")
 
     # CV Matrix: CV 1 and 2 (set in Voice) dimmed
     check(count(screen("tab:play idle bwd:1 press idle"), DIM) > 0, "CV Matrix: CV 1 and 2 dimmed (set in Voice)")
