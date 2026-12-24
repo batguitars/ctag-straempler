@@ -43,10 +43,10 @@ section.
   Not measured: samples at +2 octaves; samples with the web page for longer than 6 s; the late WORM blocks with the web page but no
   tape (so not known whether the tape has a part in them). The last run was cut off when the module was power-cycled at 16:08:57; the
   core 0 run before it is not valid (the voices had been changed). `/TAPEBNCH.TMP` may be left on the card; the next run removes it.
-- **Open: the harness got no answer for minutes with WORMs 56+58 sounding (seen once, 2026-12-24, 90f59ee).** `tapebench:60=0t` (no
-  tape running) took more than 3 minutes to answer; the audio went on. Harness and web server both have prio 5 on core 0, so
-  the web page may hang in the same way. Not reproduced in five tries (15 s twice, 12 s and 60 s after a restart, samples first). It may have
-  ended when the screensaver came on (from the log's times, not certain): look at the screen's drawing first.
+- **The harness got no answer for minutes with WORMs 56+58 sounding (90f59ee, 2026-12-24): cause found and fixed by the other session**
+  (a2bf47e on `synth-engines`, not in this branch yet). On the main screen the two live waveforms (UI, prio 11) took what the WORMs leave
+  of core 0, so prio 5 (harness, web server) got nothing; the web page hung too. The table's runs were made with the main screen
+  open (the screensaver came on in some): the WORM blocks late with the web page depend on that, to be measured again with the fix.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
 - **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released"), not on the module yet.** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
