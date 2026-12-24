@@ -68,7 +68,23 @@ section.
   first (it has 3 s in hand), and the voices get more in hand at high speed (a write under way cannot be cut short). Then measure
   again. The late WORM blocks come from the web page loaded without a pause, not from the tape. The underruns are few and come
   with that load, once without a tape too.
-- **The sample voices read further ahead (for the tape; the user: "yes, build the fix").** Not on the module yet.
+- **The sample voices read further ahead (for the tape; the user: "yes, build the fix").** Measured on the module 2026-12-24, 8f8a28f:
+    **the voices no longer run dry, but the audio blocks pass 725 us at +2 octaves; not to be merged as it is.** 40 s a run:
+
+    | Voices | Tape | Ran dry | Slowest block | Over 725 us | Other |
+    |---|---|---|---|---|---|
+    | 2 samples, +2 octaves | none | 0 | 1569 us (559 before) | 75 (0) | |
+    | | 2 + take | 0 (1309, 1632 before) | 1590 | 326 | |
+    | | 4 + take | 0 (1614, 1376) | 1580 | 491 | |
+    | | none, web page | 0 | 2667 | 742 | 10 underruns |
+    | | 4 + take, web page | 0 (6702, 7648) | 3819 | 2381 | 14 underruns; the tape itself ran dry |
+    | 2 samples, normal pitch | none / 2 / 4 | 0 | 543 / 588 / 589 | 0 | |
+    | | none / 4, web page | 0 | 1593 / 1336 | 4 / 4 | 2 / 3 underruns |
+    | WORMs 56+58 | none / 2 / 4 | - | 538 / 570 / 626 | 0 | 0 / 2 / 0 WORM blocks late |
+    | | none / 4, web page | - | 596 / 625 | 0 | 3113 / 1104 late; 0 / 3 underruns |
+
+    `slowblock`: the time is in `v0_block`/`v1_block` (53 us on average, 11 before; up to 1086): `buffer_mutex`, which the reader now took
+    for every read. Being changed: the counts of buffers begun and read are atomic, the lock is left for the first buffer.
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
