@@ -84,7 +84,8 @@ void fill_audio_buffer(voice_play_mode_t* playback_engine, audio_b_t* buffer, au
  * @param file audio file from where data should be read
  */
 
-bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached);
+bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, audio_b_t* second_buffer, audio_f_t* file, SemaphoreHandle_t* mutex, bool cached, uint32_t most);
+// (most: the bytes of the sound's start the first buffer plays, if it holds as many)
 
 
 /**
@@ -97,6 +98,9 @@ bool jump_to_start(voice_play_mode_t* playback_engine, audio_b_t* first_buffer, 
  */
 
 void refill_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex);
+
+// a card read more of the sound's start into the first buffer, up to most bytes; true: more is left to read
+bool extend_first_buf(voice_play_mode_t* playback_engine, audio_b_t* buffer, audio_f_t* file, SemaphoreHandle_t* mutex, uint32_t most);
 
 // for a file just opened: fast seeking, if its fragments fit in the table
 void fast_seek_on(audio_f_t* file);

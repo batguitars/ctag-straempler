@@ -39,9 +39,23 @@ static int mounted;
 DSTATUS disk_status(BYTE pdrv) { return (pdrv == 0 && img_fd >= 0) ? 0 : STA_NOINIT; }
 DSTATUS disk_initialize(BYTE pdrv) { return disk_status(pdrv); }
 
+/* SIM_SD_SLOW=READ,WRITE,EVERY,STALL: a card as slow as a real one, in us for 8 KB read and written; every
+ * EVERYth write of 4 KB or more takes STALL us instead (a card stops to tidy up now and then) */
+static unsigned slow[4];
+
+static void card_takes(int write, UINT count)
+{
+    static unsigned writes;
+    if (!slow[0]) return;
+    unsigned us = slow[write] * count / 16;
+    if (write && count >= 8 && slow[2] && ++writes % slow[2] == 0) us = slow[3];
+    usleep(us);
+}
+
 DRESULT disk_read(BYTE pdrv, BYTE *buf, LBA_t sector, UINT count)
 {
     if (pdrv != 0 || img_fd < 0) return RES_NOTRDY;
+    card_takes(0, count);
     ssize_t n = pread(img_fd, buf, (size_t)count * SECTOR, (off_t)sector * SECTOR);
     return n == (ssize_t)count * SECTOR ? RES_OK : RES_ERROR;
 }
@@ -49,6 +63,7 @@ DRESULT disk_read(BYTE pdrv, BYTE *buf, LBA_t sector, UINT count)
 DRESULT disk_write(BYTE pdrv, const BYTE *buf, LBA_t sector, UINT count)
 {
     if (pdrv != 0 || img_fd < 0) return RES_NOTRDY;
+    card_takes(1, count);
     ssize_t n = pwrite(img_fd, buf, (size_t)count * SECTOR, (off_t)sector * SECTOR);
     return n == (ssize_t)count * SECTOR ? RES_OK : RES_ERROR;
 }
@@ -92,6 +107,7 @@ void ff_memfree(void *p) { free(p); }
 
 int sim_sd_open(const char *image_path, unsigned new_size_mb)
 {
+    if (getenv("SIM_SD_SLOW")) sscanf(getenv("SIM_SD_SLOW"), "%u,%u,%u,%u", &slow[0], &slow[1], &slow[2], &slow[3]);
     int created = 0;
     img_fd = open(image_path, O_RDWR);
     if (img_fd < 0 && errno == ENOENT) {

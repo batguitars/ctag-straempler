@@ -68,6 +68,22 @@ section.
   first (it has 3 s in hand), and the voices get more in hand at high speed (a write under way cannot be cut short). Then measure
   again. The late WORM blocks come from the web page loaded without a pause, not from the tape. The underruns are few and come
   with that load, once without a tape too.
+- **The sample voices read further ahead (for the tape; the user: "yes, build the fix").** Not on the module yet.
+  - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
+    of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
+    With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
+  - The audio task begins the next buffer itself (`fill_FiFo`); the reader did, so a slow read held up what was already there.
+  - The first buffer has room for 48 KB of the sound's start (8 before), filled when there is time (`extend_first_buf`), as much
+    played from it as is read ahead: a write under way at the trigger leaves a voice only that.
+  - The tape's task lets a voice with less than half its share read first while every stream has a second in hand (`audioReadersShort`).
+  - Memory: 176 KB of PSRAM more, 16 KB of internal RAM less, by the sizes of the buffers.
+  - Simulator: `SIM_SD_SLOW=READ,WRITE,EVERY,STALL` makes the card slow. With 2600,6500,20,60000 (us), samples at +2 octaves, 30 s a run:
+    before 3456+2240 samples dry (2 tracks) and 1792+5184 (4), now 0 in both. ctest `read-ahead` new, `sampler` with 1, 2
+    and 6 card reads of the start.
+  - Full CI (with dacc059 merged in): 849 ok, 3 failed, all in phase 48 while the other session was building on this 2-core
+    computer (the simulator's output stood still for up to 296 ms). That group of phases again on a quiet machine: 268 ok, 0 failed;
+    phase 48 alone five times without a failure. ctest 15 of 15.
+  - Known limits beside a tape at high speed: a CV on Speed, and Slice mode (a slice's start stays 8 KB).
 - **Open: the harness was silent again for about 2 minutes (8f2758d, 17:36:41 to 17:38:42)**, after the WORM runs, no web page
   loading, main screen; `state` not answered within 60 s, nor the next command. The screensaver came on in that time (log). So a2bf47e
   and 81c5114 may not cure it wholly; seen once, cause not looked for.

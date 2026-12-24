@@ -13,7 +13,7 @@
  * Replies: "tapebench made ..." (the pool written, how fast), blocktime's lines over the run, then
  *   TH> tapebench tracks=N take=0|1 core=C prio=P low_ms=A,B.. dry=N wbehind_ms=W lost=N reads=N ravg_ms=A
  *       rmax_ms=M writes=N wavg_ms=A wmax_ms=M mix_us=A mix_max_us=M bad=N stack_left=B
- *   TH> tapevoices over_blocks=N late_blocks=N underruns=N fifo_dry=A,B vreads=N vrmax_ms=M
+ *   TH> tapevoices over_blocks=N late_blocks=N underruns=N fifo_dry=A,B vreads=N vrmax_ms=M held=N
  * low_ms: each track's least read-ahead (3 s is all); dry: blocks a track had no sound for; wbehind_ms: the
  * most of the take that waited for the card (3 s is all); lost: blocks of it dropped; mix_us: the audio
  * task's own part a block; bad: blocks read back other than written (the take too, at the end);
@@ -53,7 +53,7 @@ static uint32_t dry, lost;              /* the audio task's */
 static uint64_t mix_cycles;
 static uint32_t mix_max, mix_blocks;
 static FIL *pool;
-static unsigned reads, writes, bad;     /* the tape task's */
+static unsigned reads, writes, bad, held;   /* the tape task's; held: it let a voice read first */
 static int64_t rsum, rmax, wsum, wmax;
 static int err;
 static unsigned stack_left;
@@ -147,6 +147,13 @@ static void tape_task(void *arg)
         }
         const uint32_t wait = atomic_load(&take.head) - atomic_load(&take.tail);
         if (with_take && wait >= BLOCK && RING - wait < (last ? RING : least + BLOCK)) which = TB_TRACKS;
+        /* a voice needs the card: it goes first while every stream has a second in hand */
+        if (which >= 0 && !last && atomic_load(&prefilled) && least > RATE &&
+            (!with_take || RING - wait > RATE) && audioReadersShort()) {
+            held++;
+            vTaskDelay(1);
+            continue;
+        }
         if (which < 0) {
             if (last) break;
             atomic_store(&prefilled, true);
@@ -241,9 +248,9 @@ static void run(int secs, int core, int prio)
              n_trk, with_take, core, prio, low, (unsigned)dry, (unsigned)(take.low * 1000ull / RATE), (unsigned)lost,
              nr, nr ? rs / 1000.0 / nr : 0.0, rm / 1000.0, nw, nw ? ws / 1000.0 / nw : 0.0, wm / 1000.0,
              mix_blocks ? th_cycles_us(mix_cycles) / mix_blocks : 0.0, th_cycles_us(mix_max), bad, stack_left);
-    th_reply("tapevoices over_blocks=%u late_blocks=%u underruns=%u fifo_dry=%u,%u vreads=%u vrmax_ms=%lld",
+    th_reply("tapevoices over_blocks=%u late_blocks=%u underruns=%u fifo_dry=%u,%u vreads=%u vrmax_ms=%lld held=%u",
              (unsigned)(over1 - over), (unsigned)(late1 - late), (unsigned)(und1 - und), (unsigned)(dryb0 - dry0),
-             (unsigned)(dryb1 - dry1), vreads, vmax / 1000);
+             (unsigned)(dryb1 - dry1), vreads, vmax / 1000, held);
 }
 
 void th_tapebench(const char *val)
@@ -272,7 +279,7 @@ void th_tapebench(const char *val)
     memset(&take, 0, sizeof(take));
     dry = lost = mix_max = mix_blocks = 0;
     mix_cycles = 0;
-    reads = writes = bad = 0;
+    reads = writes = bad = held = 0;
     err = 0;
     atomic_store(&stop, false); atomic_store(&prefilled, false); atomic_store(&ended, false);
     pool = calloc(1, sizeof(FIL));
@@ -283,7 +290,9 @@ void th_tapebench(const char *val)
     }
     if (with_take) ok = (take.ring = heap_caps_malloc(RING * 2, MALLOC_CAP_SPIRAM)) != NULL && ok;
     if (ok) {
+        audioReadAhead(n_trk || with_take);
         run(secs, core, prio);
+        audioReadAhead(false);
         if (pool->obj.fs) f_close(pool);
         f_unlink(TB_FILE);
     } else th_reply("err tapebench: no memory (%d KB of PSRAM)", (n_trk + with_take) * RING / 512);

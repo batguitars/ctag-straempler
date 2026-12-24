@@ -521,6 +521,7 @@ def step_sdread(s, args):
 
 
 TAPE_LOW_MS = 1000       # the read-ahead must not fall below this (3 s is all of it)
+TAPE_RUNS = None         # (a script's own choice of runs)
 
 
 def step_tape(s, args):
@@ -528,7 +529,7 @@ def step_tape(s, args):
     label, _, secs = (args.arg or "patch").partition(" ")
     secs = int(secs or 60)
     rows = []
-    for what, web in [("0t", 0), ("2wtc1p20", 0), ("4wtc1p20", 0)] + ([("0t", 1), ("4wtc1p20", 1)] if s.host else []):
+    for what, web in TAPE_RUNS or [("0t", 0), ("2wtc1p20", 0), ("4wtc1p20", 0)] + ([("0t", 1), ("4wtc1p20", 1)] if s.host else []):
         over, times = threading.Event(), []
 
         def load_page():

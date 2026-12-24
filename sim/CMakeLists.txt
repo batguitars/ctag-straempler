@@ -280,6 +280,10 @@ add_executable(scope-share-test tests/scope_share_test.c)
 target_include_directories(scope-share-test PRIVATE ${FW}/components/menu/include)
 set_property(TARGET scope-share-test PROPERTY C_STANDARD 11)
 add_test(NAME scope-share COMMAND scope-share-test)
+add_executable(read-ahead-test tests/read_ahead_test.c)
+target_include_directories(read-ahead-test PRIVATE ${AU}/include)
+set_property(TARGET read-ahead-test PROPERTY C_STANDARD 11)
+add_test(NAME read-ahead COMMAND read-ahead-test)
 
 # saving JSON files with the power cut at every step
 add_executable(save-test tests/save_test.c ${FW}/components/util/list.c ${IDF_PATH}/components/json/cJSON/cJSON.c)

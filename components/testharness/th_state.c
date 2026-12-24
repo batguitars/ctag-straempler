@@ -232,13 +232,14 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rd, "manip_stage", d.manip_stage);
         cJSON_AddStringToObject(rd, "file_lock", d.file_lock);
         cJSON_AddStringToObject(rd, "buffer_lock", d.buffer_lock);
-        cJSON_AddStringToObject(rd, "counter_lock", d.counter_lock);
         cJSON_AddNumberToObject(rd, "buf", d.buf_index);
         cJSON_AddNumberToObject(rd, "buf_len", d.buf_len);
         cJSON_AddNumberToObject(rd, "buf_rpos", d.buf_rpos);
         cJSON *bl = cJSON_AddArrayToObject(rd, "bufs_len");
-        for (int i = 0; i < 3; i++) cJSON_AddItemToArray(bl, cJSON_CreateNumber(d.bufs_len[i]));
+        for (unsigned i = 0; i < sizeof(d.bufs_len) / sizeof(d.bufs_len[0]); i++) cJSON_AddItemToArray(bl, cJSON_CreateNumber(d.bufs_len[i]));
         cJSON_AddNumberToObject(rd, "b", d.b);
+        cJSON_AddNumberToObject(rd, "ahead", d.ahead);
+        cJSON_AddNumberToObject(rd, "ahead_want", d.ahead_want);
         cJSON_AddNumberToObject(rd, "fifo_free", d.fifo_free);
         cJSON_AddNumberToObject(rd, "fifo_size", d.fifo_size);
         cJSON_AddNumberToObject(rd, "adsr", d.adsr_state);
