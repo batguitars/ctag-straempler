@@ -298,8 +298,10 @@ void playViewScope(int vid, int on_screen)
     audioScopeDone(vid);
     if (!on_screen) return;
     const bool sounds[2] = {audioScopeOn(0), audioScopeOn(1)};
-    vid = scope_share_next(&share, vid, sounds, from);
-    if (vid < 0 || !pv[vid].macro[0]) return;
+    const int draw = scope_share_next(&share, vid, sounds, from);
+    if (draw != vid) audioScopeAgain(vid);
+    if (draw < 0 || !pv[draw].macro[0]) return;
+    vid = draw;
     const int on = audioScopeRead(vid, s, AUDIO_SCOPE_LEN, &period);
     int win = period > 0.0f ? (int)(8.0f * period + 0.5f) : 2048;
     if (win < PV_COLS) win = PV_COLS;                  // very high notes: some cycles more

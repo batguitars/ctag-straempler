@@ -13,13 +13,10 @@ typedef struct {
     bool waits[2];                  // its frame came in a rest
 } scope_share_t;
 
-// a frame of vid's is there; on: which voices sound. The voice to draw now, -1: none
+// a frame of vid's is there; on: which voices sound. The voice to draw now, -1: none. (Another than vid: a
+// silent vid's flat line has to be asked for again, a sounding voice's next frame comes by itself)
 static inline int scope_share_next(scope_share_t *s, int vid, const bool on[2], int64_t now)
 {
-    if (!on[vid]) {                 // its last one, the flat line: no other will come
-        s->waits[vid] = false;
-        return vid;
-    }
     if (now < s->rest_until) {
         s->waits[vid] = true;
         return -1;

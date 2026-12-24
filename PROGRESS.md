@@ -38,7 +38,8 @@ section.
   the sound went on, the network's ping too (34 to 111 ms). Measured on the main screen with 56+64: the WORMs 246 + 255 us of a block's 725
   (69 %; their limit is 74 %), 0.6 to 10 % left; on the CV Matrix page 31 %, on the Voice page 48 %. Two waveforms at 5 frames a second take
   about 28 ms of the core each. **Fix (the user: "fix it when you are ready and flash it"):** `scope_share.h`: a frame that took over 40 ms
-  is followed by a rest as long, then the voice drawn longer ago comes. By ctest `scope-share`: 17 % left where the old way left 0; on a
+  is followed by a rest as long, then the voice drawn longer ago comes. A silent
+  voice's flat line keeps to it and to the 0.2 s too (with short notes each stop drew one at once; found by the other session's reading). By ctest `scope-share`: 17 % left where the old way left 0; on a
   free core every frame is drawn as before. To be measured on the module: `hang.py`'s case.
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 

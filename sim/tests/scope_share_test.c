@@ -14,49 +14,60 @@ static void check(bool ok, const char *what, float left, const int *frames)
     failed += !ok;
 }
 
-// busy: the part of the core above the screen; stop: voice 1 stops sounding after 10 s. rule: with the share or without
-static float run(float busy, bool stop, bool rule, int frames[2], int *last_flat)
+// busy: the part of the core above the screen; stop: voice 1 stops sounding after 10 s; notes: both sound for 100 ms,
+// then not for 50. rule: with the share or without
+static float run(float busy, bool stop, bool notes, bool rule, int frames[2], int *last_flat)
 {
     scope_share_t s = {0};
     int64_t now = 0, posted[2] = {-POST_US, -POST_US + 1000}, drawing = 0;
-    bool on[2] = {true, true}, was_on[2] = {true, true};
+    bool on[2] = {true, true}, flat[2] = {false, false}, shown_on[2] = {false, false};
     frames[0] = frames[1] = 0;
-    *last_flat = 0;
-    while (now < 20000000) {
-        if (stop && now >= 10000000) on[1] = false;
+    for (int64_t t = 0; now < 20000000; ) {
+        for (; t <= now; t += 1000)
+            for (int k = 0; k < 2; k++) {   // (audio.c scope_push)
+                const bool sounds = notes && t < 19000000 ? (t + k * 40000) % 150000 < 100000 : !notes && !(stop && k == 1 && t >= 10000000);
+                if (on[k] && !sounds) flat[k] = true;
+                on[k] = sounds;
+            }
         int vid = -1;
         for (int k = 0; k < 2; k++) {       // the frame that waits longest
-            const bool due = on[k] ? now - posted[k] >= POST_US : was_on[k];
+            const bool due = (on[k] || flat[k]) && now - posted[k] >= POST_US;
             if (due && (vid < 0 || posted[k] < posted[vid])) vid = k;
         }
         if (vid < 0) { now += 1000; continue; }
         posted[vid] = now;
-        was_on[vid] = on[vid];
+        flat[vid] = false;
         const int draw = rule ? scope_share_next(&s, vid, on, now) : vid;
+        if (draw != vid && !on[vid]) flat[vid] = true;      // (audioScopeAgain)
         if (draw < 0) continue;
         const int64_t from = now, took = CPU_US / (1.0f - busy);
+        shown_on[draw] = on[draw];
         now += took;
         drawing += took;
         frames[draw]++;
-        if (!on[draw]) *last_flat = 1;
         scope_share_drawn(&s, draw, from, now);
     }
+    *last_flat = shown_on[0] == on[0] && shown_on[1] == on[1];     // what the screen shows at the end is so
     return (1.0f - busy) * (1.0f - (float)drawing / now);
 }
 
 int main(void)
 {
     int f[2], flat;
-    float left = run(0.0f, false, true, f, &flat);
+    float left = run(0.0f, false, false, true, f, &flat);
     check(f[0] >= 95 && f[1] >= 95, "a free core: every frame", left, f);
-    left = run(0.74f, false, false, f, &flat);
+    left = run(0.74f, false, false, false, f, &flat);
     check(left < 0.01f, "(without the rule: nothing left)", left, f);
-    left = run(0.74f, false, true, f, &flat);
+    left = run(0.74f, false, false, true, f, &flat);
     check(left > 0.11f && f[0] > 30 && f[1] > 30 && f[0] - f[1] < 4 && f[1] - f[0] < 4, "two heavy WORMs: half of the rest", left, f);
-    left = run(0.90f, false, true, f, &flat);
+    left = run(0.90f, false, false, true, f, &flat);
     check(left > 0.04f && f[0] > 10 && f[1] > 10, "heavier still", left, f);
-    left = run(0.74f, true, true, f, &flat);
+    left = run(0.74f, true, false, true, f, &flat);
     check(flat && f[0] > f[1] + 15, "a voice that stops: its flat line", left, f);
+    left = run(0.74f, false, true, true, f, &flat);
+    check(flat && left > 0.11f && f[0] > 25 && f[1] > 25, "short notes on both, then silence", left, f);
+    left = run(0.0f, false, true, true, f, &flat);
+    check(flat && left > 0.5f && f[0] > 60, "short notes on a free core", left, f);
     printf("%d failed\n", failed);
     return failed != 0;
 }
