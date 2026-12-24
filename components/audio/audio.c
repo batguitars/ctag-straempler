@@ -1181,6 +1181,7 @@ uint32_t audioLateBlocks(void) { return load_late_blocks; }
 static int16_t *scope_buf[2];
 static volatile uint32_t scope_pos[2];          // samples written (the next index, mod LEN)
 static volatile bool scope_on[2], scope_pending[2];
+static volatile bool scope_flat[2];             // it fell silent: the flat line is still to be drawn
 static uint32_t scope_blocks[2], scope_posted_at[2];
 
 static void scope_push(int vid, const float *x, int frames, bool sounding)
@@ -1195,15 +1196,17 @@ static void scope_push(int vid, const float *x, int frames, bool sounding)
     }
     scope_pos[vid] = p + frames;
     const uint32_t b = ++scope_blocks[vid];
-    const bool was_on = scope_on[vid];
+    if (scope_on[vid] && !sounding) scope_flat[vid] = true;
     scope_on[vid] = sounding;
-    // while sounding a frame every ~0.2 s; once when it falls silent (the flat line)
-    const bool due = sounding ? (b - scope_posted_at[vid] >= SCOPE_POST_BLOCKS) : was_on;
+    // a frame every ~0.2 s while sounding, and one after it fell silent (the flat line; short notes: not
+    // one for each)
+    const bool due = (sounding || scope_flat[vid]) && b - scope_posted_at[vid] >= SCOPE_POST_BLOCKS;
     const bool stale = scope_pending[vid] && b - scope_posted_at[vid] >= SCOPE_STALE_BLOCKS;
     if (due && (!scope_pending[vid] || stale) && ui_ev_queue) {
         ui_ev_ts_t ev = {.event = EV_SCOPE_READY, .event_data = (void *)(intptr_t)vid};
         if (xQueueSend(ui_ev_queue, &ev, 0) == pdTRUE) {
             scope_pending[vid] = true;
+            scope_flat[vid] = false;
             scope_posted_at[vid] = b;
         }
     }
@@ -1222,6 +1225,10 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
     }
     return scope_on[vid];
 }
+
+bool audioScopeOn(int vid) { return scope_on[vid]; }
+
+void audioScopeAgain(int vid) { if (!scope_on[vid]) scope_flat[vid] = true; }
 
 void audioScopeDone(int vid)
 {

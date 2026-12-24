@@ -20,7 +20,9 @@
 #include "audio.h"
 #include "wave.h"
 #include "ui_events.h"
+#include "esp_timer.h"
 #include "menu_playview.h"
+#include "scope_share.h"
 #include "display.h"
 #include "cJSON.h"
 #include "fileio.h"
@@ -291,9 +293,16 @@ void playViewScope(int vid, int on_screen)
     if (!s) s = malloc(AUDIO_SCOPE_LEN * sizeof(int16_t));
     if (!s) return;
     float period = 0.0f;
-    const int on = audioScopeRead(vid, s, AUDIO_SCOPE_LEN, &period);
+    static scope_share_t share;
+    const int64_t from = esp_timer_get_time();
     audioScopeDone(vid);
-    if (!on_screen || !pv[vid].macro[0]) return;
+    if (!on_screen) return;
+    const bool sounds[2] = {audioScopeOn(0), audioScopeOn(1)};
+    const int draw = scope_share_next(&share, vid, sounds, from);
+    if (draw != vid) audioScopeAgain(vid);
+    if (draw < 0 || !pv[draw].macro[0]) return;
+    vid = draw;
+    const int on = audioScopeRead(vid, s, AUDIO_SCOPE_LEN, &period);
     int win = period > 0.0f ? (int)(8.0f * period + 0.5f) : 2048;
     if (win < PV_COLS) win = PV_COLS;                  // very high notes: some cycles more
     if (win > AUDIO_SCOPE_LEN * 3 / 4) win = AUDIO_SCOPE_LEN * 3 / 4;
@@ -356,6 +365,7 @@ void playViewScope(int vid, int on_screen)
         }
     }
     xSemaphoreGive(pv_lock);
+    scope_share_drawn(&share, vid, from, esp_timer_get_time());
 }
 
 unsigned playViewScopeFrames(int vid)

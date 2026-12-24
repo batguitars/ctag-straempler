@@ -48,13 +48,29 @@ section.
   of core 0, so prio 5 (harness, web server) got nothing; the web page hung too. The table's runs were made with the main screen
   open (the screensaver came on in some): the WORM blocks late with the web page depend on that, to be measured again with the fix.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
-- **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released"), not on the module yet.** `LFOS` 8; the matrix has 16 rows, its
+- **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released").** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
-  on nothing; 0.1 ignores a new preset's. To be measured on the module: all eight striking the voices (four: 17 us on average, 28 at most).
+  on nothing; 0.1 ignores a new preset's. Full CI on
+  83d3834 (15:20): 852 ok, 0 failed; ctest 13 of 13; QEMU boot test ok. **On the module since 15:33 (the user's yes), measured:** two WORMs
+  (modes 1 and 44, 1 times), audio block of 725 us, average / most: LFO 1 and 2 (7 and 7.4 Hz) on V1 and V2 Trigger 322 / 526; the other
+  six too, at 4 to 9 Hz on WORM X, Pan and Cutoff of both voices, 323 / 519. No late or over-budget block, no underrun, no late WORM block.
+  Internal heap 63.0 KB free (63.5 before). (A voice's Trigger takes one source, so two LFOs can strike.) Not measured: heavier modes with it.
 - **A scroll bar (the user: "consider adding scrolling indicators on long screens"):** 3 pixels at the right edge of every list longer than
   the screen (`print_name_list`) and of the CV Matrix; `scroll_bar` in menutft.c. The pages with fixed rows all fit. CI phase 52 checks it.
 - **Voice > Source shows only Source for a sample** (the user: it showed the Macro Osc's rows greyed out). `sourcePage` draws all three kinds.
 - Phase 31 run by itself (`--phases 31`) fails two Preview checks, in 0.1 too; in the full CI it passes.
+- **The module "hung" with two heavy WORMs on the main screen: the live waveforms left core 0 nothing (found first by the other session).**
+  WORMs 56+58, 5 V, notes held: the harness and the web server (both prio 5, core 0) got no answer for 299 s, 60 s and more than 8 minutes;
+  the sound went on, the network's ping too (34 to 111 ms). Measured on the main screen with 56+64: the WORMs 246 + 255 us of a block's 725
+  (69 %; their limit is 74 %), 0.6 to 10 % left; on the CV Matrix page 31 %, on the Voice page 48 %. Two waveforms at 5 frames a second take
+  about 28 ms of the core each. **Fix (the user: "fix it when you are ready and flash it"):** `scope_share.h`: a frame that took over 40 ms
+  is followed by a rest as long, then the voice drawn longer ago comes. A silent
+  voice's flat line keeps to it and to the 0.2 s too (with short notes each stop drew one at once; found by the other session's reading). By ctest `scope-share`: 17 % left where the old way left 0; on a
+  free core every frame is drawn as before. Full CI on 81c5114 (17:09):
+  852 ok, 0 failed; ctest 14 of 14; QEMU boot test ok. **On the module since 17:10, measured with 56+58, 5 V, on the main screen:** held for
+  75 s: no hang (three of three before), core 0 18 % free (least 3), web 0.20 s (most 0.32), 0.74 times both, each waveform 2.1 frames a
+  second; struck: 14 % (3), web 0.23 s, 0.99 times. No late WORM block, no underrun. The 0.9 s of the web page with 56+58 (above) were the
+  waveforms' too.
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`

@@ -275,6 +275,12 @@ target_compile_options(worm-core-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE
 target_link_libraries(worm-core-test PRIVATE Threads::Threads m)
 add_test(NAME worm-core COMMAND worm-core-test)
 
+# the live waveforms leave core 0 some time
+add_executable(scope-share-test tests/scope_share_test.c)
+target_include_directories(scope-share-test PRIVATE ${FW}/components/menu/include)
+set_property(TARGET scope-share-test PROPERTY C_STANDARD 11)
+add_test(NAME scope-share COMMAND scope-share-test)
+
 # saving JSON files with the power cut at every step
 add_executable(save-test tests/save_test.c ${FW}/components/util/list.c ${IDF_PATH}/components/json/cJSON/cJSON.c)
 add_dependencies(save-test sdkconfig_gen)
