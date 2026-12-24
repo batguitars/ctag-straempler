@@ -2039,6 +2039,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // silent for a moment at start-up and at each radio restart). The simulator renders in
     // this task: its timing stays deterministic.
     macro_osc_start_task(0, 24);
+    worm_shares_core(macro_osc_total_us());
 #endif
     // effects data
     effect_data_t effectData;

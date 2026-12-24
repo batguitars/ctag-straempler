@@ -42,6 +42,7 @@ typedef struct {
     uint32_t window_us, window_n;
     uint32_t mean_us;               // of window_mode's last window; UINT32_MAX: none yet
     int window_mode;
+    uint32_t other_at;              // the other task's time after this voice's last block
     bool held;                      // that mode was held to its cap since the last trigger
 } voice_t;
 #define VOICE {.params = {.x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f}, .window_mode = -1, .mean_us = UINT32_MAX}
@@ -52,7 +53,7 @@ static atomic_int ready;            // the cores are set up
 
 // What a mode costs depends on its phrase, on the other voice (the Macro Osc renders on this
 // core, above this task) and on the memory the cores share: up to 1.5 times what it takes alone.
-// So the task times itself, the Macro Osc's time in it included, and holds the speed to what
+// So the task times itself, adds all of the Macro Osc's time (between two blocks too), and holds the speed to what
 // leaves the core a fifth of its time (the menus would stand still). By the mean of 70 ms: some
 // modes' costs come in short bursts, which the blocks ahead ride out. Down at once; up again at
 // triggers only, so that a note does not drift. With two voices it is their times' sum, and what
@@ -61,6 +62,11 @@ static atomic_int ready;            // the cores are set up
 #define ROOM_US 480
 #define WINDOW 96               // blocks
 static float speed_cap[2][WORM_MODES];
+static const volatile uint32_t none, *other_us = &none;
+static bool count_other = true;
+
+void worm_shares_core(const volatile uint32_t *us) { other_us = us; }
+void worm_count_other(bool on) { count_other = on; }
 #define NET_MS 300              // after a piece of web traffic: what a block took is not the mode's
 static volatile uint32_t net_ms, sounded_ms;
 
@@ -170,11 +176,18 @@ static void render_slots(int vid, int n, bool two)
     {
         slot_t *s = &v->slot[v->next];
         const int64_t t0 = esp_timer_get_time();
+        const uint32_t other0 = *other_us;
         take_extras(vid, s->p.extras);
         hold_speed(vid, &s->p, s->trigger, two);
         worm_render(vid, &s->p, s->trigger, s->out, BLOCK);
         const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
-        if (!worm_silent(vid)) time_block(vid, &s->p, us, two);     // (silence says nothing of its cost)
+        // the Macro Osc goes before this task: what it took within this block is in us, what it took
+        // since the last one is not (more than a block's time: no block of ours for a while)
+        const uint32_t other1 = *other_us, within = other1 - other0;
+        uint32_t since = other1 - v->other_at;
+        v->other_at = other1;
+        if (since > 725 || !count_other) since = within;
+        if (!worm_silent(vid)) time_block(vid, &s->p, us - within + since, two);    // (silence says nothing of its cost)
         v->sum_us += us;
         if (us > v->max_us) v->max_us = us;
         atomic_store_explicit(&s->state, DONE, memory_order_release);
@@ -299,6 +312,7 @@ void worm_stats(int vid, worm_stats_t *s, bool reset)
     s->avg_us = v->renders ? (float)v->sum_us / v->renders : 0.0f;
     s->stack_free = 0;
     s->speed = v->params.speed;
+    s->busy_us = v->mean_us == UINT32_MAX ? 0 : v->mean_us;
 #ifndef STRAEMPLER_SIM
     const float cap = speed_cap[vid][v->params.mode];
     if (cap > 0.0f && s->speed > cap) s->speed = cap;

@@ -53,6 +53,7 @@ float worm_max_speed(int mode, bool two);    // the fastest it plays, and with b
 // the voice is silent. False: no memory. The simulator starts none: worm_voice_render renders.
 bool worm_start_task(int core, int priority);
 bool worm_started(void);
+void worm_shares_core(const volatile uint32_t *us);     // with this task: the time it takes, summed (the Macro Osc)
 // (the audio task's:)
 void worm_voice_both(bool two);         // both voices are WORMs
 void worm_voice_set(int vid, const worm_params_t *p);
@@ -69,6 +70,7 @@ int worm_late_run(int vid);                            // late blocks in a row
 typedef struct {
     unsigned renders, lates, late_run_max, max_us;
     float avg_us;
+    unsigned busy_us;           // the core's time a block, the other task's in it; 0: not known
     float speed;                // what it plays at now: held to what the core has time for
     unsigned stack_free;        // the render task's, at the least (bytes)
 } worm_stats_t;
@@ -77,6 +79,7 @@ void worm_stats(int vid, worm_stats_t *s, bool reset);
 // Test builds (`wormbench` harness command): the time of each mode on the module, on core 0,
 // `blocks` blocks of 32 frames at `speed`; only mode `only` if >= 0
 void worm_bench(int blocks, float speed, int only);
+void worm_count_other(bool on);          // `wormcount`: 0: the other task's time as before 2026-12-24
 void worm_bench_pair(int blocks, float speed, int only, int other, int turn);  // two voices
 
 #ifdef __cplusplus

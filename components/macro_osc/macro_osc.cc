@@ -88,6 +88,7 @@ struct Async {
 };
 
 Async async[2];
+volatile uint32_t total_us;         // both voices'
 TaskHandle_t render_task;           // NULL: rendering in the caller (the simulator, before start)
 
 #if CONFIG_STRAEMPLER_TEST_HARNESS
@@ -192,6 +193,7 @@ void render_task_main(void *)
                 render_now(o, sl.req.note, sl.req.gate, sl.out, sl.aux, kRender);
                 const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
                 a.sum_us += us;
+                total_us = total_us + us;
                 if (us > a.max_us) a.max_us = us;
                 sl.state.store(kDone, std::memory_order_release);
                 a.next = (a.next + 1) % kSlots;
@@ -337,6 +339,8 @@ extern "C" IRAM_ATTR int macro_osc_late_run(int vid)
 {
     return vid >= 0 && vid < 2 ? (int)async[vid].late_run : 0;
 }
+
+extern "C" const volatile uint32_t *macro_osc_total_us(void) { return &total_us; }
 
 extern "C" void macro_osc_stats(int vid, macro_osc_stats_t *s, bool reset)
 {

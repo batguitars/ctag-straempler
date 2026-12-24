@@ -31,12 +31,13 @@ section.
   between them while a WORM sounds, and the page fetches the logo only with Setup open. Full CI: 848 ok, 0 failed (the
   simulator does not run the render task). On the module, the user's patch, two WORMs at 4 times struck by their sequencer:
   page, logo and lists: both stay at 4 times, 1 late block (30 before), the logo takes 4.3 s (2.0 before); an upload of 2.4 MB (44 s):
-  4 times, no late block in the 2 x 3 s measured. httpd's stack: 5132 free at the least so far.
+  4 times, no late block in the 2 x 3 s measured. The user, refreshing the page: "no change in sound". httpd's stack: 5132 free at the least so far.
 - **Open: Macro Osc beside a heavy WORM mode at 4 times leaves the menus and the web server next to no time** (found 2026-12-24 in a
   test; not the web fix's). Mode 56 at 4 times, voice 2 a Macro Osc: held to 3.1 to 3.2 times only, WORM blocks 500 to 533 us on
   average, the harness answered after more than 20 s, a web request took 4.4 s; no late WORM block, no crash. Mode 12: 325 us, fine.
-  Likely (read, not shown): the Macro Osc renders first and the WORM's block is timed from after it, so `busy_us` does not have its
-  time. To do: add the Macro Osc's time to it. Until then: such a mode at 2 times beside a Macro Osc.
+  Likely (read, not shown): the Macro Osc's time was in `busy_us` only where it ran within a WORM block, not between two.
+  **Fix written, not on the module (ask first), not shown to help yet:** all of it counted (`worm_shares_core`). ctest worm 2/2, CI phases 19, 20, 44 and 54 without a failure (the full CI: before a push). To measure it there: `core0:ms`
+  (the free part of core 0), `wormstats` (busy_us), `wormcount:0` (as before) and `:1`. Until then: such a mode at 2 times beside a Macro Osc.
   Also not looked into: 95 late WORM blocks in the first 14 s after one start with both at 4 times (7 after the next).
 - **`review-fixes-2` merged into `synth-engines`** (c15ae58, 2026-12-23, 22:55, the user's yes; local, not pushed; **on the module
   since 23:46**, 81d2ab3, the user's yes). ctest 11/11; full CI 847 ok, 1 failed: phase 53's "each a quarter of the cycle long", a fault of

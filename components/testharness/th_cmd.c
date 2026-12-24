@@ -451,9 +451,30 @@ int th_exec(const char *cmd, const char *val)
         for (int v = 0; v < 2; v++) {
         worm_stats_t w;
         worm_stats(v, &w, reset);
-        th_reply("wormstats voice=%d started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u",
-                 v, worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free);
+        th_reply("wormstats voice=%d started=%d renders=%u late=%u late_run_max=%u avg_us=%.1f max_us=%u speed=%.3f stack_free=%u busy_us=%u",
+                 v, worm_started(), w.renders, w.lates, w.late_run_max, w.avg_us, w.max_us, w.speed, w.stack_free, w.busy_us);
         }
+    } else if (strcmp(cmd, "wormcount") == 0 && val) {
+        worm_count_other(atoi(val) != 0);
+        th_reply("wormcount %d", atoi(val) != 0);
+    } else if (strcmp(cmd, "core0") == 0) {
+        // the part of core 0 that nothing above priority 1 takes, over val ms (this task there meanwhile)
+#ifdef STRAEMPLER_SIM
+        th_reply("err core0: on the module only");
+#else
+        const int ms = val ? atoi(val) : 1000;
+        const UBaseType_t prio = uxTaskPriorityGet(NULL);
+        int64_t own = 0;
+        vTaskPrioritySet(NULL, 1);
+        const int64_t from = esp_timer_get_time(), until = from + (ms < 10 ? 10 : ms > 10000 ? 10000 : ms) * 1000;
+        for (int64_t t = from, now; t < until; t = now) {
+            now = esp_timer_get_time();
+            if (now - t < 8) own += now - t;        // (longer: another task or an interrupt in between)
+        }
+        const int64_t took = esp_timer_get_time() - from;
+        vTaskPrioritySet(NULL, prio);
+        th_reply("core0 free_pct=%.1f ms=%d", 100.0 * own / took, (int)(took / 1000));
+#endif
     } else if (strcmp(cmd, "readfail") == 0 && val && (val[0] == '1' || val[0] == '2') && !val[1]) {
         // the voice's next card read fails as a card error does
         audioInjectReadError(val[0] - '1');
