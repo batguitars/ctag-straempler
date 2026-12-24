@@ -32,14 +32,20 @@ section.
   - A WORM block costs a little more with it on (avg_us of 1+44: 194 and 149 | 206 and 171; 56+58: 345 and 353 | 355 and 348). Why the held
     speeds fall by more is not shown; the speed limiter had a fault of its own (next entry). To be measured again with it.
   - No underrun, no block over 725 us. The page loaded over and over: 42 | 50 late WORM blocks. Not measured: an upload, an MP3 decode.
-- **The WORM's speed limiter rewritten (`hold_speed`, `top_speed`; the user: "yes, fix the speed limiter"), not on the module yet.** It cut
+- **The WORM's speed limiter rewritten (`hold_speed`, `top_speed`; the user: "yes, fix the speed limiter").** It cut
   each of two voices in turn for the same excess (the other's old mean still in the sum) and raised them by a tenth only below the limit less
   100: equal voices stayed unequal (0.77 and 0.65 times), and a voice asked for 1 times fell to 0.42 beside a dear one. Now each mode's cost
   at speed 1 is kept, and two voices get one top speed that fits 0.95 of the limit; what one asks less than it is the other's. Up at
   triggers only. A cost is learned from blocks at normal speed or faster and from held ones; from slower ones that were asked for only that
   it is no less, unless the core has too much already (a block's fixed part; both found by the other session's reading of 97b004c). Limits: 580, beside a Macro Osc 480, two WORMs 540
   (new). ctest `worm-core` (15 cases on a clock of its own, each with and without a fixed part; the code before fails 4 of the first 10).
-  **Full CI on f7d6054 (13:13): 849 ok, 0 failed, 56 of 56 phases;** ctest 13 of 13; QEMU boot test ok. To be measured on the module: `limiter.py`'s cases.
+  **Full CI on f7d6054 (13:13): 849 ok, 0 failed, 56 of 56 phases;** ctest 13 of 13; QEMU boot test ok.
+  **On the module since 13:18 (the user's yes), measured** (struck three times a second; medians of 6; core 0's free part, mean and least; web median):
+  - 56+58, 5 V: 0.87 and 0.86 times (1.00 and 1.06 before), 20 % (0), web 0.89 s (0.90 before: the lower limit does not help it; `lightcore:1` did, 0.22).
+  - 1+44, 5 V: 4 times both, 16 % (10), 0.18 s. Macro Osc + 56: 2.34 times (2.33), 13 % (7), 0.27 s.
+  - 60+62: at 5 V twice both (the most with two), 8 % (6), 0.20 s; asked for 0.75 and 1: as asked, 19 and 17 %.
+  - 56 swept by the CV within a held note: 0.53 to 2.00, never held; 44 beside it kept its speed but was silent for most of it.
+  - No late WORM block in any, no underrun, no block over 725 us. Heap 63.5 KB free.
 - **Flashing:** after `--after no_reset` the next esptool call with `--before no_reset` does not restart the module at its end: the chip stays in the
   loader (frozen screen) until a reset. At 11:29 the serial connection dropped between the MAC check and the write: replugging USB
   and a power cycle brought it back, nothing had been written.
