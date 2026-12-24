@@ -21,8 +21,20 @@ section.
 
 ## Now (2026-12-24)
 
-- **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").
-  Branch `worm-fast`; not on the module yet, so its speeds there are not known.**
+- **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").**
+  **On the module since 19:16 (12b15fc, the user's yes), measured: 56+58 at 5 V, which asks for 2.0 times, plays at 1.9 to 2.0 (held notes: 0.75 before).**
+  - Late WORM blocks of both voices in 30 s (56+58, main screen; the page is `/`, loaded over and over or once a second):
+
+    | Speed | Notes | No page | Page each second | Page without a pause |
+    |---|---|---|---|---|
+    | 2.0 | held | 0 | 208 | 1015 |
+    | 2.0 | struck | 0 | 179 | 864 |
+    | 1.0 | held | 0 | not measured | 180 |
+    | 1.0 | struck | not measured | 0 | not measured |
+
+    The page: 0.16 to 0.38 s in the middle, 2.47 s at most, no failed request. With `/api/info` each second at 2.0: none late, screen 2.5 to 2.8
+    frames a second. A block of a voice 220 to 237 us on average, 4.0 ms at most. The task's stack: 1776 bytes free. No hang in about 14 minutes.
+    **Open: loading the page makes WORM blocks late at 2 times (WiFi, prio 23, goes before the WORM, 22).**
   - Klatt (modes 54 to 58) renders in blocks. Only what a core must keep is exchanged between two voices: 6.8 KB for all families, 15.8 KB
     before; the larger tables are there twice (`worm_each.h`). The Klatt, Rsynth and raw Klatt families are apart.
   - The speed limiter: two WORMs go below 1.0 times only if they do not fit into 661 us a block even so (`NORMAL` 1.14 x 580).
@@ -42,7 +54,7 @@ section.
   - Memory: internal 876 bytes less; the task's stack takes about 500 more. PSRAM: the two stores 8 KB each, not 16.
   - The sound against the old code, desktop, 60 cases a mode of two voices each: modes 1 to 62 the same to 2 of 32768; Compost, which
     plays on from what other cores left behind, differs in some cases, at the same level and brightness. Address and undefined-behaviour
-    sanitizers, all 64 modes: nothing. ctest 14 of 14; QEMU boot test ok. Full CI: not run yet.
+    sanitizers, all 64 modes: nothing. ctest 14 of 14; QEMU boot test ok. Full CI on 12b15fc: 852 ok, 0 failed.
   - An old `build-qemu/sdkconfig` lacked `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`: the heap took the WORM's memory too, and `wormbench` crashed.
     Delete an old one before a build.
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
