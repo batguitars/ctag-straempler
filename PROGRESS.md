@@ -40,7 +40,11 @@ section.
   about 28 ms of the core each. **Fix (the user: "fix it when you are ready and flash it"):** `scope_share.h`: a frame that took over 40 ms
   is followed by a rest as long, then the voice drawn longer ago comes. A silent
   voice's flat line keeps to it and to the 0.2 s too (with short notes each stop drew one at once; found by the other session's reading). By ctest `scope-share`: 17 % left where the old way left 0; on a
-  free core every frame is drawn as before. To be measured on the module: `hang.py`'s case.
+  free core every frame is drawn as before. Full CI on 81c5114 (17:09):
+  852 ok, 0 failed; ctest 14 of 14; QEMU boot test ok. **On the module since 17:10, measured with 56+58, 5 V, on the main screen:** held for
+  75 s: no hang (three of three before), core 0 18 % free (least 3), web 0.20 s (most 0.32), 0.74 times both, each waveform 2.1 frames a
+  second; struck: 14 % (3), web 0.23 s, 0.99 times. No late WORM block, no underrun. The 0.9 s of the web page with 56+58 (above) were the
+  waveforms' too.
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
