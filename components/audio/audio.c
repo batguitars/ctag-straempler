@@ -1226,9 +1226,7 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
     return scope_on[vid];
 }
 
-bool audioScopeOn(int vid) { return scope_on[vid]; }
-
-void audioScopeAgain(int vid) { if (!scope_on[vid]) scope_flat[vid] = true; }
+void audioScopeFlat(int vid, bool wanted) { if (!scope_on[vid]) scope_flat[vid] = wanted; }
 
 void audioScopeDone(int vid)
 {

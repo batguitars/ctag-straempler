@@ -63,7 +63,7 @@ static atomic_int ready;            // the cores are set up
 // once; up again at triggers only, so that a note does not drift.
 #define BUSY_US 580             // of a block's 725
 #define BESIDE_US 480            // beside a Macro Osc: at 580 the core had 3 % left for the menus and the web server
-#define TWO_US 540              // two WORMs, for the same reason
+#define TWO_US BUSY_US          // two WORMs: as one (540 made them slower, the web page no quicker)
 #define AIM 0.95f               // of the limit: what the speed is worked out for
 #define SLOWEST 0.25f           // no slower than that for want of time
 #define WINDOW 96               // blocks
