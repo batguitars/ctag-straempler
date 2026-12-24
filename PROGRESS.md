@@ -22,9 +22,13 @@ section.
 ## Now (2026-12-24)
 
 - **0.1 released 2026-12-24, tag v0.1 = 8633b0d, master moved to it (the user's yes), GitHub's tests passed.**
-- **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released"), not on the module yet.** `LFOS` 8; the matrix has 16 rows, its
+- **Eight LFOs (the user: "yes, add the four LFOs once 0.1 is released").** `LFOS` 8; the matrix has 16 rows, its
   queue 18 places (10 before: a preset sends every row). Static memory 360 bytes more, IRAM 44. Presets of 0.1 load with LFO 5 to 8 as new,
-  on nothing; 0.1 ignores a new preset's. To be measured on the module: all eight striking the voices (four: 17 us on average, 28 at most).
+  on nothing; 0.1 ignores a new preset's. Full CI on
+  83d3834 (15:20): 852 ok, 0 failed; ctest 13 of 13; QEMU boot test ok. **On the module since 15:33 (the user's yes), measured:** two WORMs
+  (modes 1 and 44, 1 times), audio block of 725 us, average / most: LFO 1 and 2 (7 and 7.4 Hz) on V1 and V2 Trigger 322 / 526; the other
+  six too, at 4 to 9 Hz on WORM X, Pan and Cutoff of both voices, 323 / 519. No late or over-budget block, no underrun, no late WORM block.
+  Internal heap 63.0 KB free (63.5 before). (A voice's Trigger takes one source, so two LFOs can strike.) Not measured: heavier modes with it.
 - **A scroll bar (the user: "consider adding scrolling indicators on long screens"):** 3 pixels at the right edge of every list longer than
   the screen (`print_name_list`) and of the CV Matrix; `scroll_bar` in menutft.c. The pages with fixed rows all fit. CI phase 52 checks it.
 - **Voice > Source shows only Source for a sample** (the user: it showed the Macro Osc's rows greyed out). `sourcePage` draws all three kinds.
