@@ -5,7 +5,11 @@
 #include "menu_shapes.h"
 #include "list.h"
 #include "menu_envelope.h"
-#include "menu_playmode.h"
+#include <stdbool.h>
+#include "menu_shapes.h"
+#include "menutft_utils.h"
+#include "tft.h"
+#include "menu_types.h"
 #include "timer_utils.h"
 #include "menu_utils.h"
 
@@ -98,8 +102,7 @@ void menuTFTWaveColumn(int col, const int16_t *mins, const int16_t *maxs, int cu
 enum { WAVE_K_IN, WAVE_K_OUT, WAVE_K_SLICE, WAVE_K_EDGE };
 void menuTFTWaveMarks(const uint8_t *kinds, int play_col);    // play_col -1: no playhead
 void menuTFTPrintChoice(int row, const char *text, int selected);
-void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int);
-void menuTFTInitPlaymodeIndicators();
+void menuTFTPrintPlaymodeIndicators(int vid, const play_state_data_t* data, bool all);
 void menuTFTPrintPlaymodeSlice();
 void menuTFTPrintADSRCurve(adsr_data_t* data);
 void menuTFTPrintMatrixRowIndicator(int select, int row);

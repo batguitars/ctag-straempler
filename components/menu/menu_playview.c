@@ -28,8 +28,8 @@
 #include "fileio.h"
 
 #define PV_X 10
-#define PV_COLS 301             // as the playhead's positions (audio.c: position_on_bar, 0-300)
-#define PV_H 76
+#define PV_COLS PLAYVIEW_COLS             // as the playhead's positions (audio.c: position_on_bar, 0-300)
+#define PV_H PLAYVIEW_H
 #define SCOPE_FULL_EVERY 10     // the live waveform: every 10th frame (2 s) all columns
 static const int pv_y[2] = {46, 148};
 
@@ -222,16 +222,23 @@ static void pv_scope_rows(int vid, int c, int *top, int *bot)
     if (*bot > PV_H - 1) *bot = PV_H - 1;
 }
 
+// Voice > Source with a sample: the same waveform with these over it, not the playhead
+static int marks[PLAYVIEW_MARKS] = {-1, -1, -1};    // their columns (-1 none)
+
 // column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
-static void pv_build_column(int vid, int c, color_t *strip, int sc, int w)
+static void pv_build_column(int vid, int c, color_t *strip, int sc, int w, bool marked)
 {
     int top = PV_H, bot = -1;                       // the waveform's rows (none)
     const int mid = PV_H / 2, half = PV_H / 2 - 2;
     color_t line = PV_BG;
-    if (pv[vid].macro[0]) {                         // the Macro Osc: its live waveform, full scale
+    if (marked && (c == marks[0] || c == marks[1] || c == marks[2])) {
+        top = 0;
+        bot = PV_H - 1;
+        line = c == marks[0] ? TFT_GREEN : TFT_RED;
+    } else if (!marked && pv[vid].macro[0]) {       // the Macro Osc: its live waveform, full scale
         pv_scope_rows(vid, c, &top, &bot);
         if (bot >= 0) line = PV_WAVE;
-    } else if (c == pv[vid].pos) {                  // the playhead: the whole column
+    } else if (!marked && c == pv[vid].pos) {                  // the playhead: the whole column
         top = 0;
         bot = PV_H - 1;
         line = TFT_WHITE;
@@ -250,14 +257,31 @@ static void pv_build_column(int vid, int c, color_t *strip, int sc, int w)
     }
 }
 
-// columns c0 .. c0+n-1 of voice vid to the panel (pv_lock held)
-static void pv_send_columns(int vid, int c0, int n)
+// columns c0 .. c0+n-1 of voice vid to its panel, or with the marks to y (pv_lock held)
+static void pv_send_columns_to(int vid, int c0, int n, int y, bool marked)
 {
     for (int c = c0; c < c0 + n; c += PV_STRIP) {
         const int w = c + PV_STRIP <= c0 + n ? PV_STRIP : c0 + n - c;
-        for (int i = 0; i < w; i++) pv_build_column(vid, c + i, pv_strip, i, w);
-        display_blit(PV_X + c, pv_y[vid], PV_X + c + w - 1, pv_y[vid] + PV_H - 1, pv_strip);
+        for (int i = 0; i < w; i++) pv_build_column(vid, c + i, pv_strip, i, w, marked);
+        display_blit(PV_X + c, y, PV_X + c + w - 1, y + PV_H - 1, pv_strip);
     }
+}
+static void pv_send_columns(int vid, int c0, int n) { pv_send_columns_to(vid, c0, n, pv_y[vid], false); }
+
+void playViewMarks(int vid, int y, const int at[PLAYVIEW_MARKS], bool all)
+{
+    if (vid < 0 || vid > 1 || !pv_lock) return;
+    int was[PLAYVIEW_MARKS];
+    memcpy(was, marks, sizeof(was));
+    memcpy(marks, at, sizeof(marks));
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    if (all) pv_send_columns_to(vid, 0, PV_COLS, y, true);
+    for (int i = 0; i < PLAYVIEW_MARKS && !all; i++) {
+        if (was[i] == at[i]) continue;
+        if (was[i] >= 0) pv_send_columns_to(vid, was[i], 1, y, true);
+        if (at[i] >= 0) pv_send_columns_to(vid, at[i], 1, y, true);
+    }
+    xSemaphoreGive(pv_lock);
 }
 
 void playViewSetMacro(int vid, const char *model)

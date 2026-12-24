@@ -1881,12 +1881,11 @@ static void turn_percent(uint8_t *v, int n){
     *v = w < 0 ? 0 : w > 100 ? 100 : w;
 }
 
-// a voice's rows with no effect: Sound and Play Mode for a Macro Osc or WORM voice; on its Source
-// page, everything but Source for a sample voice
+// a voice's row with no effect: Sound for a Macro Osc or WORM voice
 static void voiceDim(int vid){
     unsigned rows = 0;
     for(int i = 0; i < n_voice_menus; i++)
-        if(strcmp(voice_menus[i], "Play Mode") == 0 || strcmp(voice_menus[i], "Sound") == 0) rows |= 1u << i;
+        if(strcmp(voice_menus[i], "Sound") == 0) rows |= 1u << i;
     menuTFTSetDimRows(voice_menus, data[vid].macro.source != VOICE_SOURCE_SAMPLE ? rows : 0);
 }
 
@@ -1916,11 +1915,20 @@ static void wormPrintExtras(int vid){
     menuTFTPrintValueFit(6, s);
 }
 
-// Voice > Source: the rows of what the voice plays; a sample has none but Source
+// Voice > Source: the rows of what the voice plays. A sample's in Slice mode: Source and Mode, the
+// others have no effect
 static const char *const *sourceRows(int vid, int *n){
-    const int source = data[vid].macro.source;
-    *n = source == VOICE_SOURCE_WORM ? n_worm_menus : source == VOICE_SOURCE_MACRO_OSC ? n_macro_menus : 1;
-    return source == VOICE_SOURCE_WORM ? worm_menus : macro_menus;
+    switch(data[vid].macro.source){
+        case VOICE_SOURCE_WORM: *n = n_worm_menus; return worm_menus;
+        case VOICE_SOURCE_MACRO_OSC: *n = n_macro_menus; return macro_menus;
+        default: *n = data[vid].play_state.mode == SLICE ? 2 : n_playmode_menus; return playmode_menus;
+    }
+}
+
+// the setting in a row of that page
+static int sourceSid(int source, int row){
+    if(row == 0) return SID_SOURCE;
+    return (source == VOICE_SOURCE_WORM ? SID_WORM_MODE : source == VOICE_SOURCE_MACRO_OSC ? SID_MO_MODEL : SID_MODE) + row - 1;
 }
 
 static int slot_from = M_SLOT;      // the page the sound lists go back to: Sound, or a voice's
@@ -1933,7 +1941,7 @@ static int slot_back(void){
 }
 
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_SLOT_TYPESELECT, M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION, M_PLAYMODE};
+    const int menu_states[] = {M_SLOT_TYPESELECT, M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION};
     const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
@@ -2030,33 +2038,58 @@ static void sourcePage(int vid, int *menu_pos, int selected){
     const int source = data[vid].macro.source;
     if(*menu_pos >= items) *menu_pos = 0;       // (another voice's page had more)
     if(source == VOICE_SOURCE_WORM) wormRows(vid);
-    menuTFTPrintMenu(rows, &items);
+    if(rows == playmode_menus) menuTFTPrintPlaymodeMenu();
+    else menuTFTPrintMenu(rows, &items);
     menuTFTSelectMenuItem(menu_pos, selected, rows, &items);
     if(source == VOICE_SOURCE_WORM){
         wormPrintValues(vid, PRINT_ALL);
         wormPrintExtras(vid);
     }
     else menuTFTPrintMacroValues(&data[vid].macro, source == VOICE_SOURCE_MACRO_OSC ? PRINT_ALL : SID_SOURCE);
+    if(rows == playmode_menus) menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
     menuTFTPrintVoiceTitle(vid);
+    if(rows == playmode_menus){
+        if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
+        else menuTFTPrintPlaymodeIndicators(vid, &data[vid].play_state, true);
+    }
 }
 
-// Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and the Macro Osc's
-// or the WORM's settings (other rows). Like the Filter page: press selects a row, turning changes
+// a sample's Mode, Start and loop, turned
+static void turnPlaymode(int vid, int sid, int dir, int *menu_pos, int selected){
+    play_state_data_t *p = &data[vid].play_state;
+    QueueHandle_t q = vid ? mode_queue_v1 : mode_queue_v0;
+    const bool was_slice = p->mode == SLICE;
+    for(int k = encoderSteps(sid); k > 0; k--) (dir > 0 ? incPlaymodeValue : decPlaymodeValue)(p, sid, q);
+    if(was_slice != (p->mode == SLICE)) sourcePage(vid, menu_pos, selected);    // other rows
+    else{
+        menuTFTPrintPlaymodeValues(p, sid);
+        if(p->mode != SLICE) menuTFTPrintPlaymodeIndicators(vid, p, false);
+    }
+    xQueueOverwrite(q, p);
+}
+
+// Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and its settings: a
+// sample's play mode, the Macro Osc's or the WORM's (other rows). Like the Filter page: press selects a row, turning changes
 // it, press again or a long press releases it; a long press goes back to the Voice page.
 static int macro_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0;
     static int vid = 0;
     static int selected = 0;
-    const bool worm = data[_state_voice ? 1 : 0].macro.source == VOICE_SOURCE_WORM;
+    const int source = data[_state_voice ? 1 : 0].macro.source;
+    const bool worm = source == VOICE_SOURCE_WORM;
     int items;
     const char *const *rows = sourceRows(_state_voice ? 1 : 0, &items);
-    const int sid = menu_pos == 0 ? SID_SOURCE : (worm ? SID_WORM_MODE : SID_MO_MODEL) + menu_pos - 1;
+    const int sid = sourceSid(source, menu_pos);
 
     switch(event){
         case EV_ENTERED_MENU:
             { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
             vid = (int) _state_voice;
             sourcePage(vid, &menu_pos, selected);
+            break;
+        case EV_WAVE_READY:         // the sample's waveform: worked out, or another sound's
+            if((int)(intptr_t)event_data == vid && rows == playmode_menus && data[vid].play_state.mode != SLICE)
+                menuTFTPrintPlaymodeIndicators(vid, &data[vid].play_state, true);
             break;
         case EV_FWD:
         case EV_BWD:
@@ -2067,6 +2100,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             }else{
                 const int dir = event == EV_FWD ? 1 : -1, was = data[vid].macro.source;
+                if(rows == playmode_menus && menu_pos > 0){
+                    turnPlaymode(vid, sid, dir, &menu_pos, selected);
+                    break;
+                }
                 for(int k = encoderSteps(sid); k > 0; k--){
                     if(worm && menu_pos > 0) stepWormValue(&data[vid].worm, sid, dir);
                     else stepMacroValue(&data[vid].macro, sid, dir);
@@ -2457,121 +2494,6 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
         menuTFTInitAdsrCurve(a);
         menuTFTPrintADSRCurve(a);
     }
-    return 0;
-}
-
-static int playmode_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_MODE, SID_START, SID_LSTART, SID_LEND, SID_LPOSITION};
-    const int items = sizeof(menu_items)/sizeof(int);
-    static int menu_pos = 0; 
-    static int vid = 0; //pass current voice state to next handler
-    static int selected = 0;
-    const int was_slice = data[vid].play_state.mode == SLICE;
-
-    switch(event){
-        case EV_ENTERED_MENU:
-            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            vid = (int) _state_voice;
-            if(data[vid].play_state.mode == SLICE) menu_pos = 0;
-            menuTFTPrintPlaymodeMenu();
-            menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-
-            menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
-            menuTFTPrintVoiceTitle(vid);
-            menuTFTInitPlaymodeIndicators();
-            menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
-            if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
-            break;
-        case EV_FWD:
-           if(!selected && was_slice){
-                // Slice mode: only Mode can be set
-           }else if(!selected){
-                menu_pos++;
-                if(menu_pos >= items) menu_pos = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-            }else{
-                //Increment value
-                if(vid){
-                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                        incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
-                }
-                else
-                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                        incPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
-                //Reprint values
-                menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
-                //Push data into queue
-                if(vid){
-                    xQueueOverwrite(mode_queue_v1, &data[vid].play_state);
-                }else{
-                    xQueueOverwrite(mode_queue_v0, &data[vid].play_state);
-                }
-            }
-            break;
-        case EV_BWD:
-            if(!selected && was_slice){
-                // Slice mode: only Mode can be set
-            }else if(!selected){
-                menu_pos--;
-                if(menu_pos < 0) menu_pos = items - 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-            }else{
-                //Decrement value
-                if(vid){
-                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                        decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v1);
-                }
-                else
-                    for(int k = encoderSteps(menu_items[menu_pos]); k > 0; k--)
-                        decPlaymodeValue(&data[vid].play_state, menu_items[menu_pos], mode_queue_v0);
-                //Reprint values
-                menuTFTPrintPlaymodeValues(&data[vid].play_state, menu_items[menu_pos]);
-                if(menu_pos == 0) menuTFTPrintVoiceTitle(vid);
-                menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
-                //Push data into queue
-                
-                if(vid){
-                    xQueueOverwrite(mode_queue_v1, &data[vid].play_state);
-                }else{
-                    xQueueOverwrite(mode_queue_v0, &data[vid].play_state);
-                }
-
-            }
-            break;
-        case EV_SHORT_PRESS:
-            if(!selected)
-            {
-                selected = 1;
-                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-            }else{
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-            }
-            break;
-        case EV_LONG_PRESS:
-            if(selected){       // one step back: release the value first
-                selected = 0;
-                menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-                break;
-            }
-            return M_VOICE;
-            break;
-        default:
-            break;
-    }
-    // into or out of Slice mode: the whole page again
-    if((event == EV_FWD || event == EV_BWD) && was_slice != (data[vid].play_state.mode == SLICE)){
-        menuTFTPrintPlaymodeMenu();
-        menuTFTSelectMenuItem(&menu_pos, selected, playmode_menus, &n_playmode_menus);
-        menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
-        menuTFTPrintVoiceTitle(vid);
-        menuTFTInitPlaymodeIndicators();
-        menuTFTPrintPlaymodeIndicators(&data[vid].play_state, menu_items[menu_pos]);
-        if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
-    }
-
     return 0;
 }
 
@@ -5506,8 +5428,6 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
                 menusys_item_set_default_cb(_ms, M_FILTER, filter_def_handler);
                 menusys_new_item(_ms, M_ADSR);
                 menusys_item_set_default_cb(_ms, M_ADSR, adsr_def_handler);
-                menusys_new_item(_ms, M_PLAYMODE);
-                menusys_item_set_default_cb(_ms, M_PLAYMODE, playmode_def_handler);
                 menusys_new_item(_ms, M_MACRO_OSC);
                 menusys_item_set_default_cb(_ms, M_MACRO_OSC, macro_def_handler);
                     menusys_new_item(_ms, M_WORM_TEXT);

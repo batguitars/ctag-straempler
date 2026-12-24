@@ -82,7 +82,7 @@ See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of th
 ## Using the encoder
 Turn to move, press to open or select, hold (0.4 s; More > Settings > Long Press: 0.25 to 1 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
 
-A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Play Mode while it plays the Macro Osc or the WORM, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
+A page keeps its cursor row while you stay in its main-menu tab (into Filter and back to Voice, say); going back to the main menu starts each page at its top again. Rows that have no effect with the current settings are grey: Threshold unless Rec > Start is Threshold, a voice's Sound while it plays the Macro Osc or the WORM, and CV 1 and 2 in the CV Matrix (they are set in Voice > Pitch CV).
 
 The bars beside the clock show the WiFi signal (all grey: not connected).
 
@@ -94,7 +94,9 @@ Hold the button on the main screen to open it; hold it again to go back. It has 
 - **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
 
 ## The Voice page and the sends
-Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (a sample or the Macro Osc), **Filter**, **Envelope**, **Distortion** and **Play Mode**.
+Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (what the voice plays, a sample, the Macro Osc or the WORM, and its settings), **Filter**, **Envelope** and **Distortion**.
+
+With a sample, Source has its play mode: **Mode** (Single Shot, Loop, Ping Pong or Slice), **Start**, **Loop Start**, **Loop End** and **Loop Position**, with their markers in the frame below.
 - The **sends** set how much of the voice goes into the delay and the reverb. Turn the effects themselves on under Play > Effects; while one is off, the send says so: `40 % (Delay off)`. External In has the same two sends, and the Delay and Reverb pages show all three of theirs (V1, V2 and In Send).
 - **Tempo** (Play > Tempo): **BPM** (20 to 300), or press **Tap** in time. With a CV on **Tempo Clock** in the CV Matrix (Destination > Tempo) the tempo follows the pulses at that input instead (0 to 5 V; a pulse begins above about 1 V; the amount plays no part); **Pulses a Beat** says how many a quarter note has (1, 2, 4 or 24). The page shows the tempo, the clock's input and whether it runs; when it stops, its last tempo stays. The BPM and the clock's input belong to the preset, the pulses to the module.
 - **Delay > Note** sets the delay's time in note values, from 1/32 to 1/2 with dotted notes and triplets; Off: **Time** in ms, as before. The delay holds 1.5 s: a note that would last longer is halved until it fits, and the page says which one plays (`1/2 (as 1/4)`).
@@ -142,7 +144,7 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 - **Grid: 4, 8 or 16 slices** (equal parts), **Auto slices: few, more or many** (at the sound's attacks).
 - **Trim to a new file** (start to end, slices kept), **Rename the file**, **Delete the file**.
 
-A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Play Mode > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
+A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Source > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
 
 ## LFOs
 Play > LFOs has eight LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 8** have rows below the CVs (turn on past CV 8: the page scrolls).
@@ -172,7 +174,7 @@ On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 
 Sound > Voice 1/2 > Freesound or My sounds lists the sounds; a press gives the framed one to the voice. With **More > Settings > Preview: On**, the framed sound plays as you turn (its first 3 seconds, once you stop turning for a moment), mixed into the output while the voice keeps playing its own; a press or hold stops it. A Freesound sound plays this way once it has been decoded, i.e. after it has been in a slot. A damaged MP3 plays on after the damage; one without any sound that can be decoded is reported as failed.
 
 ## Macro Osc
-Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source; the settings below it appear with the Macro Osc). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **Osc Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
+Each voice plays a sample or the **Macro Osc**, a macro-oscillator with 24 models (Play > Voice 1/2 > Source; its settings are below it on that page). In the CV Matrix, **V1/V2 Harmonics**, **Timbre**, **Morph**, **Osc Decay** and **Model** move its settings: 0 V (or a pot's middle) leaves the menu's value, a positive or negative CV adds to or takes from it, as far as the row's amount allows. **Model** is taken at each trigger; at 100 % a full-scale CV reaches all the models above or below the one set in the menu.
 
 ## WORM
 The third choice of Play > Voice 1/2 > Source is the **WORM**: 64 modes of old speech synthesizers (Speak & Spell, Intellivision, Votrax, SAM, Digitalker, Rsynth, Klatt, NVP), from Martin Howse's ERD/WORM. Both voices can play it, each with its own settings.

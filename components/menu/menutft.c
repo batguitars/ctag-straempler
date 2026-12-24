@@ -61,8 +61,6 @@ int _cur_row = 0, _cur_el = -1;
 list_t *_bbox_list = NULL;
 
 //definitions for general menu elements
-static uint16_t loopMarker[3]; 
-static uint16_t prevLoopMarker[3];
 
 static vec2d_t adsrStartPoint;
 static vec2d_t curAdsrPoints[4];
@@ -402,7 +400,7 @@ void menuTFTPrintPlaymodeMenu(){
         _cur_row++;
     }
 
-    TFT_drawRect(4, (TFT_getfontheight() * 7) + 9, _width - 8, TFT_getfontheight() * 4 , TFT_WHITE);
+    TFT_drawRect(4, (TFT_getfontheight() * 8) + 12, _width - 8, PLAYVIEW_H + 6, TFT_WHITE);     // (menuTFTPrintPlaymodeIndicators, or Slice's note)
 }
 
 // at the right edge of rows that scroll: where the shown ones are among all; nothing where all are shown
@@ -1333,7 +1331,7 @@ void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all){
 }
 
 void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
-    int y = 0;
+    int y = 1;      // (Source is above)
     char tmp[16];   // must hold the longest playmode name ("Single Shot" = 12 incl. NUL)
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
@@ -1349,74 +1347,74 @@ void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
     {
         case SID_MODE:
             snprintf(tmp, sizeof(tmp), "%s", playmode_modes[data->mode]);
-            menuTFTFlush(0, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 0);
+            menuTFTFlush(1, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-                menuTFTFlush(2, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+                menuTFTFlush(3, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
                 
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-                menuTFTFlush(4, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
+                menuTFTFlush(5, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
             }
             break;
         case SID_START:
 
             snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-            menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
+            menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-                menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+                menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
 
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-                menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
+                menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
             }
             break;
         case SID_LSTART:
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-            menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+            menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-            menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
+            menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-                menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
+                menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             } 
             break;
         case SID_LEND:
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
-            menuTFTFlushValue(data->loop_end, 3, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+            menuTFTFlushValue(data->loop_end, 4, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
             break;
         
         case SID_LPOSITION: ;
             //Reprint LoopStart/LoopEnd/LoopPosition
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-            menuTFTFlushValue(data->loop_start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+            menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
 
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
-            menuTFTFlushValue(data->loop_end, 3, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+            menuTFTFlushValue(data->loop_end, 4, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
             
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-            menuTFTFlushValue(data->loop_position, 4, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4); 
+            menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-                menuTFTFlushValue(data->start, 1, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
+                menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
             }   
             break;
 
@@ -1624,47 +1622,32 @@ void menuTFTPrintSettingValue(const char *const *items, const int* n_items, cons
     _fg = TFT_WHITE;
 }
 
-void menuTFTPrintPlaymodeIndicators(play_state_data_t* data, int ind){
-    int x1 = 10;
-    int x2 = x1 + 300;
-    int y1 = (TFT_getfontheight() * 9) + 16;
-    int y2 = (y1 + TFT_getfontheight() * 4) - 23;
-    const int width = x2 - x1;
-    const int height = y2 - y1;
-    TFT_resetclipwin();
-    TFT_setclipwin(x1, y1, x2, y2);
-    _bg = TFT_BLACK;
-
-    updateStart(data, loopMarker, prevLoopMarker, &width, &height);
-    updateLoopStart(data, loopMarker, prevLoopMarker, &width, &height, ind);
-    updateLoopEnd(data, loopMarker, prevLoopMarker, &width, &height);
-
-    updatePrevLoopMarker(loopMarker, prevLoopMarker);
-
-    if(ind == SID_MODE && data->mode == SINGLE) clearLStartMarker(loopMarker, &width, &height);
+// the sample's waveform with the start and the loop over it; all: not only what moved
+void menuTFTPrintPlaymodeIndicators(int vid, const play_state_data_t* data, bool all){
+    const int at[PLAYVIEW_MARKS] = {
+        menuTFTScaleToWidth(data->start, 800, PLAYVIEW_COLS - 1),
+        data->mode == SINGLE ? -1 : menuTFTScaleToWidth(data->loop_start, 800, PLAYVIEW_COLS - 1),
+        menuTFTScaleToWidth(data->loop_end, 800, PLAYVIEW_COLS - 1),
+    };
+    playViewMarks(vid, TFT_getfontheight() * 9 + 24, at, all);
 }
 
-// Slice mode: Start and the loop fields have no effect; their values and the marker
-// display give way to a note
+// Slice mode: Start and the loop fields have no effect; their values and the waveform
+// give way to a note
 void menuTFTPrintPlaymodeSlice(){
     TFT_resetclipwin();
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_DARKGREY;
-    for(int r = 1; r < 5; r++){
+    for(int r = 2; r < 6; r++){
         menuTFTFlush(r, &_bg);
         TFT_print("-", _width/2, 3 + (TFT_getfontheight() + 3) * r);
     }
-    int x1 = 10, y1 = (TFT_getfontheight() * 9) + 16 - (TFT_getfontheight() + 9);
-    TFT_fillRect(x1, y1, 302, TFT_getfontheight() * 4 - 23, TFT_BLACK);
+    int x1 = 10, y1 = (TFT_getfontheight() * 10) + 19 - (TFT_getfontheight() + 9);
     _fg = TFT_LIGHTGREY;
     TFT_print("One slice per trigger, or a CV", x1, y1);
     TFT_print("picks it. Slices: Rec > Edit", x1, y1 + TFT_getfontheight() + 3);
     _fg = TFT_LIGHTGREY;
-}
-
-void menuTFTInitPlaymodeIndicators(){
-    resetPrevLoopMarker(prevLoopMarker);
 }
 
 void menuTFTPrintADSRCurve(adsr_data_t* data){

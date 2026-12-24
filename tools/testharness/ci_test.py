@@ -2348,9 +2348,8 @@ def main():
             v = int(12000 * math.sin(2 * math.pi * tones[k] * j / 44100)) if j < 8820 else 0
             out.append(struct.pack("<hh", v, v))
         f.write(b"".join(out))
-    # Play > Voice 1 > Play Mode (the last row), Mode one step back: Single -> Slice
-    # (two rows back from the top: the last row is Macro Osc since 2026-12)
-    SLICE_MODE = "press idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle"
+    # Play > Voice 1 > Source, its second row, Mode, one step back: Single -> Slice
+    SLICE_MODE = "press idle press idle fwd:9 press idle fwd:1 press bwd:1 press idle long idle long idle long idle"
     r = Run(sim, img, "10-slice-mode", audio_in=steps)
     r.do("wait:2500 idle")
     r.do("fwd:3 press idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
@@ -2505,9 +2504,13 @@ def main():
         ("long idle", "main"),
         ("press idle", "play"),                         # a short press opens the tab
         ("press idle", "voice"),
-        ("bwd:1 press idle", "playmode"),               # (the last row)
-        ("press idle", "playmode"),                     # Mode selected for turning
-        ("long idle", "playmode"),                      # released, still on the page
+        ("bwd:1 press idle", "distortion"),             # (the last row)
+        ("press idle", "distortion"),                   # Type selected for turning
+        ("long idle", "distortion"),                    # released, still on the page
+        ("long idle", "voice"),
+        ("bwd:3 press idle", "macro_osc"),              # Source
+        ("fwd:1 press idle", "macro_osc"),              # a sample's Mode selected
+        ("long idle", "macro_osc"),
         ("long idle", "voice"),
         ("long idle", "play"),
         ("bwd:1 press idle", "cv_matrix"),
@@ -2663,7 +2666,7 @@ def main():
     w = (res.states[-1].get("wave") or {}) if res and res.states else {}
     kit = w.get("name") or "?"
     found, where = choose_for_slot(r, 1, "user", kit)
-    r.do("tab:play idle press idle bwd:1 press idle press bwd:1 press idle long idle long idle long idle")   # Playmodes: Slice
+    r.do("tab:play idle press idle fwd:9 press idle fwd:1 press bwd:1 press idle long idle long idle long idle")   # Source > Mode: Slice
     matrix_set(r, 3, "Voice 1", "V1 Slice", 100)
     picked = []
     for k in (2, 0, 1):
@@ -3181,7 +3184,7 @@ def main():
 
     TITLE = (262, 22, 320, 38)                      # the right of the first row
     titles = {}
-    for page, row in (("voice", 0), ("macro_osc", 9), ("filter", 10), ("adsr", 11), ("distortion", 12), ("playmode", 13)):
+    for page, row in (("voice", 0), ("macro_osc", 9), ("filter", 10), ("adsr", 11), ("distortion", 12)):
         for v in (0, 1):
             go = "tab:play idle " + (f"fwd:{v} " if v else "") + "press idle"
             if row:
@@ -3206,9 +3209,25 @@ def main():
     f2, _ = choose_for_slot(r, 2, "user", long_name)
     names = play_names()
     r.do(f"shot:{OUT}/22-play-screen.png")
+
+    # Voice > Source with a sample: its waveform, the start (green) and the loop (red) over it
+    BOX = (10, 141, 311, 217)                       # 301 columns
+    def column(box, x, colour):
+        return box is not None and all(box[(y * 301 + x) * 3:(y * 301 + x) * 3 + 3] == bytes(colour) for y in range(76))
+    GREEN, RED, WAVE = (0, 255, 0), (252, 0, 0), bytes((90, 150, 210))
+    single = area("tab:play idle press idle fwd:9 press idle", *BOX)
+    loop = area("fwd:1 press fwd:1 press fwd:1 press fwd:80 press fwd:1 idle", *BOX)     # Mode: Loop, Start 10 %
+    moved = area(f"press fwd:320 idle shot:{OUT}/22-source-sample.png", *BOX)            # Loop Start 40 %
+    back = area("bwd:320 idle", *BOX)
+    r.do("press idle bwd:1 press bwd:80 press bwd:1 press bwd:1 press idle long idle long idle long idle")
+    waves = sum(single[i:i + 3] == WAVE for i in range(0, len(single), 3)) if single else 0
     r.finish()
+    check(waves > 300 and column(single, 0, GREEN) and column(single, 300, RED),
+          f"Voice > Source with a sample: its waveform ({waves} pixels), the start and the loop's end over it")
+    check(column(loop, 30, GREEN) and moved is not None and moved != loop and any(column(moved, x, RED) for x in range(1, 300))
+          and back == loop, "the loop's start moves over the waveform, which is whole again behind it")
     check(t0 and t1 and t0 != t1 and any(t0) and same,
-          "each page of a voice says which: Voice, Filter, ADSR, Playmodes, Macro Osc, also after its first value turns "
+          "each page of a voice says which: Voice, Source, Filter, ADSR, Distortion, also after its first value turns "
           f"({[k for k in titles if not titles[k][1] or titles[k][0] != (t1 if k[1] else t0)]})")
     check(plain is not None and any(plain) and plain not in (t0, t1), "the Delay page has a title of its own")
     check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
@@ -3915,18 +3934,18 @@ def main():
     check(dims.count(False) == 1 and dims[0] == dims[5],
           f"Rec: Threshold dimmed with every Start but Threshold ({dims})")
 
-    # voice 2: Play Mode dimmed on the Voice page for Macro Osc; the Source page
-    # has other rows than Source for the Macro Osc only, none dimmed
+    # voice 2: Sound dimmed on the Voice page for Macro Osc; the Source page, nothing dimmed: six rows
+    # for a sample (its play mode, a frame below them), nine for the Macro Osc
     st = last("tab:play idle fwd:1 press idle")
     macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
     vdim = count(screen("idle"), DIM) > 0
     page = screen("fwd:9 press idle")
     mdim = count(page, DIM) > 0
-    below = count(page, (192, 192, 192), 0, 42, 320, 180) > 0
+    sixth, ninth = (count(page, (192, 192, 192), 8, y, 150, y + 14) > 0 for y in (104, 152))
     r.do("long idle long idle long idle")
-    check(vdim == macro and not mdim and below == macro,
+    check(vdim == macro and not mdim and sixth and ninth == macro,
           f"voice 2 ({'Macro Osc' if macro else 'sample'}): rows without effect dimmed "
-          f"(Voice page {vdim}, Source page {mdim}); Source has rows below it: {below}")
+          f"(Voice page {vdim}, Source page {mdim}); Source has a sixth row: {sixth}, a ninth: {ninth}")
 
     # CV Matrix: CV 1 and 2 (set in Voice) dimmed
     check(count(screen("tab:play idle bwd:1 press idle"), DIM) > 0, "CV Matrix: CV 1 and 2 dimmed (set in Voice)")
@@ -3935,7 +3954,7 @@ def main():
     # a page keeps its row while the menus stay in its tab; the main menu forgets it
     at3 = cursor_row(screen("tab:play idle press idle fwd:3 idle"))
     kept = cursor_row(screen("long idle press idle"))
-    low = screen("bwd:4 idle")                                  # from row 3 round to the last row, Play Mode
+    low = screen("bwd:4 idle")                                  # from row 3 round to the last row, Distortion
     ys = [y for y in range(24, 240) if low and near(px(low, 2, y), CYAN)]
     check(len(ys) == 15 and ys[-1] < 239, f"the Voice page's last row is whole on the screen ({ys[:1]} to {ys[-1:]})")
     forgot = cursor_row(screen("tab:main idle tab:play idle press idle"))

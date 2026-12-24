@@ -21,6 +21,13 @@ section.
 
 ## Now (2026-12-24)
 
+- **Release 0.1.1 ("Forestcaver 0.1.1", the user: "move master and release 0.1.1 once the tests pass"):** tag v0.1.1 = 6832438, `master` moved to it,
+  GitHub's tests passed (sim, qemu), 2026-12-24, 22:05. The files are GitHub's build of `master`; partition table as in 0.1.
+- **Voice > Source has a sample's play mode, with its waveform (the user's wish); the Play Mode page is gone.** With a sample its rows are Source, Mode,
+  Start, Loop Start, Loop End, Loop Position (Slice: only the first two can be chosen); under them the sample's waveform, 301 x 76, with the
+  start in green and the loop in red: the play screen's columns (`playViewMarks`, menu_playview.c), so nothing more is read from the card. A
+  turned marker sends the columns that change only. Sound stays on the Voice page. Full CI before the merge with the tape: 854 ok, 0 failed
+  (two new checks in phase 22). Not on the module yet.
 - **The WORM's cores faster and smaller (the user: "WORM should be 1.0x at least", "optimise the CPU and RAM usage for the other WORM modes").**
   **On the module since 19:16 (12b15fc, the user's yes), measured: 56+58 at 5 V, which asks for 2.0 times, plays at 1.9 to 2.0 (held notes: 0.75 before).**
   - Late WORM blocks of both voices in 30 s (56+58, main screen; the page is `/`, loaded over and over or once a second):

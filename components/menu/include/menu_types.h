@@ -32,7 +32,6 @@ typedef enum{
     M_FILTER,
     M_DISTORTION,
     M_ADSR,
-    M_PLAYMODE,
     M_PRESET,
     M_PRESET_P,
     M_PRESET_B,

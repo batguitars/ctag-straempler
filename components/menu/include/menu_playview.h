@@ -1,5 +1,6 @@
 // menu_playview.h: the play screen's waveforms with the voices' playheads (menu_playview.c)
 #pragma once
+#include <stdbool.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
@@ -14,6 +15,12 @@ void playViewNameNow(int vid, char *name, size_t size);
 // UI task only (they draw):
 void playViewDraw(int vid);                 // the voice's panel, waveform and playhead
 void playViewPlayhead(int vid, int pos);    // the playhead to pos (0-300; -1: where it was)
+// Voice > Source: the voice's sample across the page from y, with its start (green) and its loop's
+// start and end (red) in the columns at[], 0-300, -1: none; all: the whole, else only what moved
+#define PLAYVIEW_COLS 301
+#define PLAYVIEW_H 76
+#define PLAYVIEW_MARKS 3
+void playViewMarks(int vid, int y, const int at[PLAYVIEW_MARKS], bool all);
 int playViewLabelY(int vid);                // y of the line above the voice's panel
 // the voice plays the Macro Osc: its panel shows the model's name (NULL: the sample's
 // waveform and playhead again)
