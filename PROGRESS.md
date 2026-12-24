@@ -126,7 +126,20 @@ section.
     cause of the slow reads, not proven: the readers pinned to core 1, where at +2 octaves the audio task leaves too little time for them.
     After the flash the USB serial adapter hung once more (reset, the module kept running).
   - **Next version (the user's yes): the readers on either core again, prio 21; the copy to internal RAM stays.** ctest 16 of 16, full CI
-    852 ok, 0 failed. To be measured. Meanwhile the main line (98b17a8) was on the module.
+    852 ok, 0 failed. **Measured on the module, 3d077dc, 40 s a run: 14 of 15 runs clean; step 0 of the tape passes, but for the page loaded
+    without a pause beside 4 tracks and samples at +2 octaves.** No block over 725 us, no underrun, no late WORM block in any run.
+
+    | Voices | Tape | Slowest block | Voices ran dry | Least read-ahead |
+    |---|---|---|---|---|
+    | 2 samples, +2 octaves | none / 2 / 4 | 526 / 579 / 593 us | 0 | 2808 / 2774 ms |
+    | | none, web page | 547 | 0 | |
+    | | 4 + take, web page | 612 | **454, 32 samples** | **0: dry 64331 blocks, 16 lost** |
+    | 2 samples, normal pitch | none / 2 / 4 | 512 / 546 / 558 | 0 | 2841 / 2828 |
+    | | none / 4, web page | 537 / 700 | 0 | 2804 |
+    | WORMs 56+58 | none / 2 / 4 | 529 / 538 / 606 | - | 2853 / 2816 |
+    | | none / 4, web page | 528 / 581 | - | 2840 |
+
+    The page gives way (`sound_first`) only to a WORM so far. The USB serial adapter hung after this flash too (reset).
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
