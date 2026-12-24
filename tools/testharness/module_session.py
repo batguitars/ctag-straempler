@@ -30,8 +30,8 @@ Steps:
                         could keep up with, per block size. Voices idle
   tape LABEL [SECONDS]  can the card carry a tape beside the voices (the tape's step 0): the patch
                         as it is, both voices struck in turn: nothing, 2 and 4 tracks with
-                        a take, the task on core 1 below the audio task; 4 with it on
-                        core 0; 4 on core 1 while the web page is loaded over and over
+                        a take, the task on core 1 below the audio task; then nothing and
+                        4 again while the web page is loaded over and over
                         (needs --host); SECONDS each (default 60). LABEL names the patch
   clean                 deletes the files these steps made (SESSION_*, their kits)
 
@@ -528,7 +528,7 @@ def step_tape(s, args):
     label, _, secs = (args.arg or "patch").partition(" ")
     secs = int(secs or 60)
     rows = []
-    for what, web in [("0t", 0), ("2wtc1p20", 0), ("4wtc1p20", 0), ("4wt", 0)] + ([("4wtc1p20", 1)] if s.host else []):
+    for what, web in [("0t", 0), ("2wtc1p20", 0), ("4wtc1p20", 0)] + ([("0t", 1), ("4wtc1p20", 1)] if s.host else []):
         over, times = threading.Event(), []
 
         def load_page():
