@@ -72,7 +72,7 @@ At start the harness says `TH> ready`.
 | `drawstats[:reset]` | the display's drawing since the last reset (module only; the simulator replies zeros): `drawstats panel_ms= copy_ms= pixels= pixel_calls= data_calls= rep_calls=` (panel: the TFT library's sending, which waits for each SPI transfer; copy: the screen copy's writes) |
 | `mostats[:reset]` | the Macro Osc render task (core 0): `mostats async= v0_renders= v0_late= v0_waits= v0_avg_us= v0_max_us= v1_...` (blocks rendered, late ones (silent), ones the audio task waited for, its time per block, `late_run_max` the longest run of late blocks, `start_max_us` the longest from a request to its render's start); `reset` counts from now |
 | `wormstats[:reset]` | the same of the WORM's render task, a line for each voice; `speed` it plays at, `busy_us` the core's time a block with the Macro Osc's in it |
-| `wormcount:0` / `wormcount:1` | the Macro Osc's time between two WORM blocks: not counted (as before 2026-12-24) / counted |
+| `wormbusy:<us>` | the core's time a block (of 725) above which the WORM's speed is held; 0: as built |
 | `core0:<ms>` | the part of core 0 that is left for tasks of priority 1 (`free_pct`), measured for that long; on the module only |
 | `readfail:N` | voice N's (1 or 2) next card read fails as a card error does (FatFS's error flag set on its file): the voice reopens the file and reads again; `state`'s `voices[].reader` counts `read_errors` and `reopens` |
 | `reboot` | restart the module; `th.py` waits for `TH> ready` (last command on its line) |

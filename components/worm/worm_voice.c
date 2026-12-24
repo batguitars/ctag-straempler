@@ -59,18 +59,26 @@ static atomic_int ready;            // the cores are set up
 // triggers only, so that a note does not drift. With two voices it is their times' sum, and what
 // each is held to is its own: it says nothing of a voice alone.
 #define BUSY_US 580             // of a block's 725
-#define ROOM_US 480
+#define BESIDE_US 480            // beside a Macro Osc: at 580 the core had 3 % left for the menus and the web server
+#define ROOM_US 100             // less than that by so much: faster again
 #define WINDOW 96               // blocks
 static float speed_cap[2][WORM_MODES];
 static const volatile uint32_t none, *other_us = &none;
-static bool count_other = true;
+static uint32_t busy_max;               // `wormbusy`: another limit, 0: as built
+static uint32_t beside_ms;              // when the other task last took some time
 
 void worm_shares_core(const volatile uint32_t *us) { other_us = us; }
-void worm_count_other(bool on) { count_other = on; }
+void worm_busy_max(int us) { busy_max = us > 0 ? us : 0; }
 #define NET_MS 300              // after a piece of web traffic: what a block took is not the mode's
 static volatile uint32_t net_ms, sounded_ms;
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static uint32_t busy_limit(void)
+{
+    if (busy_max > ROOM_US) return busy_max;
+    return beside_ms != 0 && now_ms() - beside_ms < 100 ? BESIDE_US : BUSY_US;
+}
 
 bool worm_net_busy(void)
 {
@@ -102,7 +110,7 @@ static void hold_speed(int vid, worm_params_t *p, bool trigger, bool two)
     // (room at a slower speed, one asked for, says nothing either)
     if (trigger)
     {
-        if (v->held && busy_us(vid, two) < ROOM_US) *cap *= 1.1f;
+        if (v->held && busy_us(vid, two) < busy_limit() - ROOM_US) *cap *= 1.1f;
         v->held = false;
     }
     if (*cap > max) *cap = max;
@@ -128,7 +136,7 @@ static void time_block(int vid, const worm_params_t *p, uint32_t us, bool two)
     v->mean_us = v->window_us / WINDOW;
     v->window_us = v->window_n = 0;
     const uint32_t busy = busy_us(vid, two);
-    if (busy != UINT32_MAX && busy > BUSY_US && p->speed > 0.25f) speed_cap[vid][p->mode] = p->speed * 0.95f * BUSY_US / busy;
+    if (busy != UINT32_MAX && busy > busy_limit() && p->speed > 0.25f) speed_cap[vid][p->mode] = p->speed * 0.95f * busy_limit() / busy;
 }
 
 // ---- the text and the values: from the menu to whoever renders
@@ -185,8 +193,9 @@ static void render_slots(int vid, int n, bool two)
         // since the last one is not (more than a block's time: no block of ours for a while)
         const uint32_t other1 = *other_us, within = other1 - other0;
         uint32_t since = other1 - v->other_at;
+        if (since) beside_ms = now_ms();
         v->other_at = other1;
-        if (since > 725 || !count_other) since = within;
+        if (since > 725) since = within;
         if (!worm_silent(vid)) time_block(vid, &s->p, us - within + since, two);    // (silence says nothing of its cost)
         v->sum_us += us;
         if (us > v->max_us) v->max_us = us;
