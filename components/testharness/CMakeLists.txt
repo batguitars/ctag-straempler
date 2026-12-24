@@ -3,7 +3,7 @@
 # (The requirements must not depend on the config: ESP-IDF resolves them before it.)
 set(srcs)
 if(CONFIG_STRAEMPLER_TEST_HARNESS)
-    set(srcs th_cmd.c th_state.c th_fb.c th_io.c th_uart.c th_sd.c th_file.c)
+    set(srcs th_cmd.c th_state.c th_fb.c th_io.c th_uart.c th_sd.c th_tape.c th_file.c)
 endif()
 idf_component_register(SRCS ${srcs}
         INCLUDE_DIRS "./include"

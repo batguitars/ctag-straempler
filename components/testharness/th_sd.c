@@ -53,6 +53,16 @@ uint32_t th_cycles(void)
 IRAM_ATTR uint32_t th_cycles(void) { return esp_cpu_get_cycle_count(); }
 #endif
 
+double th_cycles_us(uint64_t cycles) { return (double)cycles / TH_CYCLES_PER_US; }
+
+void th_sd_reads(unsigned *n, long long *max_us)
+{
+    const unsigned r = atomic_exchange(&reads, 0);
+    const long long m = atomic_exchange(&rmax_us, 0);
+    if (n) *n = r;
+    if (max_us) *max_us = m;
+}
+
 void th_sd_read_hook(int64_t t0)
 {
     int64_t d = esp_timer_get_time() - t0;

@@ -72,6 +72,7 @@ void th_rec_save(const char *path);
 void th_freq_report(void);   /* "freq": each channel's frequency of the recording, precisely */
 void th_sdbench(const char *val);      /* th_sd.c: "sdbench" */
 void th_sdread(const char *val);       /* th_sd.c: "sdread" */
+void th_tapebench(const char *val);    /* th_tape.c: "tapebench" */
 void th_blocktime(const char *val);    /* th_sd.c: "blocktime" */
 void th_slowblock(const char *val);    /* th_sd.c: "slowblock" */
 void th_file_get(const char *path);     /* th_file.c: "get", "put", "putdata", "putend" */
@@ -135,6 +136,8 @@ void th_tone_hook(int32_t *out, int n_samples);
 /* the voices' card reads (file reader tasks), timed for "sdbench" */
 int64_t th_now_us(void);
 void th_sd_read_hook(int64_t t0);
+void th_sd_reads(unsigned *n, long long *max_us);   /* since the last call; NULL: only from here on */
+void th_tape_block(int n_samples);      /* "tapebench": the audio task's part (from th_audio_hook) */
 #define TH_SD_READ_START() th_now_us()
 #define TH_SD_READ_END(t0) th_sd_read_hook(t0)
 /* the audio task's work per block (after reading the input, before writing the output),
@@ -158,6 +161,7 @@ enum { TH_P_PRE, TH_P_V0_BLOCK, TH_P_V0_RENDER, TH_P_V0_CHAIN, TH_P_V1_BLOCK, TH
        TH_P_MOD_Q, TH_P_MOD_PM, TH_P_MOD_PITCH, TH_P_N };
 #define TH_P_SUB_FIRST TH_P_CH_SETUP
 uint32_t th_cycles(void);
+double th_cycles_us(uint64_t cycles);
 void th_part_hook(int part, uint32_t t0);
 #define TH_PART_T() th_cycles()
 #define TH_PART(part, t0) th_part_hook((part), (t0))

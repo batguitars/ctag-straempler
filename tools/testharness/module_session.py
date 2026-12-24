@@ -28,6 +28,10 @@ Steps:
                         0): two readers in 8, 16, 32 KB blocks into internal RAM and PSRAM,
                         one reader in 8 KB, SECONDS each (default 10); the speed both voices
                         could keep up with, per block size. Voices idle
+  tape LABEL [SECONDS]  can the card carry a tape beside the voices (the tape's step 0): the patch
+                        as it is, both voices struck in turn: nothing, 2 and 4 tracks with
+                        a take, then 2 and 4 again while the web page is loaded over and
+                        over (needs --host); SECONDS each (default 60). LABEL names the patch
   clean                 deletes the files these steps made (SESSION_*, their kits)
 
   module_session.py --port /dev/ttyUSB0 --host <module address> input unplugged
@@ -39,6 +43,7 @@ import os
 import re
 import struct
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -514,6 +519,59 @@ def step_sdread(s, args):
     s.save("sdread", {"seconds": secs, "margin": SDREAD_MARGIN, "runs": rows})
 
 
+TAPE_LOW_MS = 1000       # the read-ahead must not fall below this (3 s is all of it)
+
+
+def step_tape(s, args):
+    """a tape beside the voices: read-ahead, the audio task's time, what the voices notice"""
+    label, _, secs = (args.arg or "patch").partition(" ")
+    secs = int(secs or 60)
+    rows = []
+    for what, web in [("0t", 0), ("2wt", 0), ("4wt", 0)] + ([("2wt", 1), ("4wt", 1)] if s.host else []):
+        over, times = threading.Event(), []
+
+        def load_page():
+            while not over.is_set():
+                try:
+                    times.append(s.http("GET", "/", timeout=20)[2])
+                except OSError:
+                    times.append(20.0)
+        page = threading.Thread(target=load_page)
+        if web:
+            page.start()
+        try:
+            r = s.do(f"tapebench:{secs}={what}", timeout=secs + 120)
+        finally:
+            over.set()
+            if web:
+                page.join()
+        f, bt = {}, {}
+        for rep in r.replies:
+            if rep.startswith(("tapebench tracks=", "tapevoices ")):
+                f |= dict(kv.split("=", 1) for kv in rep.split()[1:])
+            elif rep.startswith("blocktime "):
+                bt = dict(kv.split("=", 1) for kv in rep.split()[1:])
+        name = what[:-1] + (" + web page" if web else "")
+        if "low_ms" not in f or "vreads" not in f or not bt:
+            print(f"  {name}: no result")
+            rows.append({"run": name, "error": r.replies[-1] if r.replies else "no reply"})
+            continue
+        low = [int(x) for x in f["low_ms"].split(",") if x != "-"]
+        bad = [k for k in ("dry", "lost", "bad", "over_blocks", "late_blocks", "underruns") if int(f[k])]
+        if any(int(x) for x in f["fifo_dry"].split(",")):
+            bad.append("fifo_dry")
+        if low and min(low) < TAPE_LOW_MS:
+            bad.append("low_ms")
+        web_s = sorted(times)[len(times) // 2] if times else None
+        rows.append({"run": name, **f, "block_avg_us": float(bt["avg_us"]), "block_max_us": int(bt["max_us"]),
+                     "web_median_s": web_s, "web_loads": len(times), "problems": bad})
+        print(f"  {name:14s} least read-ahead {min(low) if low else '-'} ms, take waited {f['wbehind_ms']} ms; card reads avg "
+              f"{f['ravg_ms']}, slowest {f['rmax_ms']} ms, writes {f['wavg_ms']}, {f['wmax_ms']}; tape {f['mix_us']} us of a "
+              f"block, all {bt['avg_us']}, slowest {bt['max_us']}; voices' slowest read {f['vrmax_ms']} ms"
+              + (f"; page {web_s:.2f} s" if web_s else "") + " -> " + (", ".join(f"{k} {f[k]}" for k in bad) or "OK"))
+    s.save("tape", {"label": label, "seconds": secs, "runs": rows})
+
+
 def step_clean(s, args):
     names = ["SESSION_1MB", "SESSION_cues", "SESSION_ka", "SESSION_kb", "VOCT_TONE"]
     kp = os.path.join(s.args.out, "kits.txt")
@@ -532,7 +590,7 @@ def step_clean(s, args):
 
 STEPS = {"check": step_check, "input": step_input, "codec": step_codec, "i2s": step_i2s, "monitor": step_monitor,
          "web": step_web, "freesound": step_freesound, "kit": step_kit, "cv": step_cv, "voct": step_voct,
-         "sdread": step_sdread, "clean": step_clean}
+         "sdread": step_sdread, "tape": step_tape, "clean": step_clean}
 
 
 def main():

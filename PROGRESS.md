@@ -21,6 +21,13 @@ section.
 
 ## Now (2026-12-24)
 
+- **Branch `tape` (from 8633b0d, release 0.1): a tape on the SD card, step 0 of its plan: can the card carry it beside the
+  voices?** (The user: "yes, your suggestions are fine, start step 0".) Written, not measured on the module yet: harness command
+  `tapebench` (`th_tape.c`; testharness README) and `module_session.py ... tape LABEL [SECONDS]`, which runs nothing, 2 and 4 tracks
+  with a take, then both again while the web page loads. To measure: both voices as samples at normal pitch, at +2 octaves
+  (`cv:1=`, `cv:2=` first), two heavy WORMs (56+58). Go on if no read-ahead falls below 1 s, no voice runs dry and no block
+  passes 725 us. Tried in the simulator (it says nothing about the card's speed): right data, no gap; with a card made to take 40 ms
+  a read and to spoil one block in 20 it reports the gaps and the bad blocks. Test build ok, 652 bytes of IRAM more.
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
   on `synth-engines` once GitHub's tests have passed, with the release build's three files. Release notes: the partition table has to be flashed once.
   `master` stays at 284026d until the user says.
