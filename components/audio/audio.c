@@ -2114,11 +2114,11 @@ static IRAM_ATTR void audio_task(void *pvParams)
     matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
     // create file interaction tasks
-    // (on this core: on the other one their copies to PSRAM held up the delay and reverb; below stage_task,
-    // which has the more urgent work, and above a tape's)
     xTaskCreatePinnedToCore(stage_task, "stage_task", 2560, NULL, 22, &stage_task_h, 1);
+    // The readers on either core: kept on this one, two octaves up the audio task left them too little time and
+    // the card fell behind. Below stage_task, which has the more urgent work, and above a tape's (20)
     for (int vid = 0; vid < 2; vid++)
-        xTaskCreatePinnedToCore(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 21, &file_reader_task_handle[vid], 1);
+        xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 21, &file_reader_task_handle[vid]);
     xTaskCreate(file_manipulation_task, "file_manipulation_task", 4096, NULL, 22, &file_manipulation_task_handle);
     // mode control data
     play_state_data_t play_state_data;

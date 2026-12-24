@@ -125,6 +125,8 @@ section.
     A voice's block from its buffers: 11-14 us on average (52-54 before): the PSRAM was the cause. Internal RAM 14 KB more free. The likely
     cause of the slow reads, not proven: the readers pinned to core 1, where at +2 octaves the audio task leaves too little time for them.
     After the flash the USB serial adapter hung once more (reset, the module kept running).
+  - **Next version (the user's yes): the readers on either core again, prio 21; the copy to internal RAM stays.** ctest 16 of 16, full CI
+    852 ok, 0 failed. To be measured. Meanwhile the main line (98b17a8) was on the module.
   - Each voice has 8 buffers of 8 KB behind its first (2 before), and reads as many ahead as its speed asks for (`read_ahead.h`): 40 ms
     of sound, 80 beside a tape. At normal speed without a tape that is one, as before, so a moved loop or end is heard as soon.
     With a CV on Speed always one: it turns the sound round, and what was read ahead still plays the old way first.
