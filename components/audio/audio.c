@@ -1223,6 +1223,8 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
     return scope_on[vid];
 }
 
+bool audioScopeOn(int vid) { return scope_on[vid]; }
+
 void audioScopeDone(int vid)
 {
     if (vid >= 0 && vid < 2) scope_pending[vid] = false;

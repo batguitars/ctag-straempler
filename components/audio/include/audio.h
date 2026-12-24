@@ -44,6 +44,7 @@ const char *audioEngineName(int vid);
 #define AUDIO_SCOPE_LEN 4096
 bool audioScopeRead(int vid, int16_t *dst, int n, float *period);
 void audioScopeDone(int vid);       // the screen drew it: the next frame may be posted
+bool audioScopeOn(int vid);         // the voice sounds (as its last block said)
 // the load monitor: blocks whose work ran past the block's time, and Macro Osc blocks late
 // (silent) since start-up; both should stay 0
 uint32_t audioOverBlocks(void);

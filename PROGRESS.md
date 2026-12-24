@@ -33,6 +33,13 @@ section.
   the screen (`print_name_list`) and of the CV Matrix; `scroll_bar` in menutft.c. The pages with fixed rows all fit. CI phase 52 checks it.
 - **Voice > Source shows only Source for a sample** (the user: it showed the Macro Osc's rows greyed out). `sourcePage` draws all three kinds.
 - Phase 31 run by itself (`--phases 31`) fails two Preview checks, in 0.1 too; in the full CI it passes.
+- **The module "hung" with two heavy WORMs on the main screen: the live waveforms left core 0 nothing (found first by the other session).**
+  WORMs 56+58, 5 V, notes held: the harness and the web server (both prio 5, core 0) got no answer for 299 s, 60 s and more than 8 minutes;
+  the sound went on, the network's ping too (34 to 111 ms). Measured on the main screen with 56+64: the WORMs 246 + 255 us of a block's 725
+  (69 %; their limit is 74 %), 0.6 to 10 % left; on the CV Matrix page 31 %, on the Voice page 48 %. Two waveforms at 5 frames a second take
+  about 28 ms of the core each. **Fix (the user: "fix it when you are ready and flash it"):** `scope_share.h`: a frame that took over 40 ms
+  is followed by a rest as long, then the voice drawn longer ago comes. By ctest `scope-share`: 17 % left where the old way left 0; on a
+  free core every frame is drawn as before. To be measured on the module: `hang.py`'s case.
 - **Bluetooth MIDI is on hold** (the user, 2026-12-24).
 
 - **Release 0.1 (the user: "push it all to GitHub; make this a 0.1 release").** `synth-engines` and the display library's a405ed8 pushed; tag `v0.1`
