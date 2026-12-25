@@ -59,8 +59,17 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
-- **The tape's peaks: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator"). **Not yet on the module:
-  whether the peaks of 250 to 300 us are gone is still to be measured** (the simulator has no flash cache).
+- **The tape's peaks are gone: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator", "yes, flash
+  it and measure again"). On the module 2026-12-25 (0f4bfe7), as the runs below, slowest block before -> after (none over 725 us any more):
+
+  | Voices | 2 tracks play | + take | + overdub, Tape page | + web page loading |
+  |---|---|---|---|---|
+  | WORMs 56+58 at 5 V | 679 -> 510 us | 708 -> 549 | 765 -> 520 | 789 -> 581 |
+  | 2 samples, normal pitch | 580 -> 529 | 692 -> 520 | 705 -> 540 | 740 -> 629 |
+  | 2 samples, +2 octaves | 617 -> 551 | 705 -> 542 | 730 -> 555 | 762 -> 598 |
+
+  - The tape's part (`post`) in the slowest blocks: 144 to 298 us before, 32 to 77 now (18 without a tape). No underrun, no voice or track dry, no take cut
+    short, no WORM block late.
   - `deck_block` with the take's part, `go` and `deck_wants` (one call in place of three): 1.9 KB, built for size, without memory barriers for what only the
     audio task writes. In flash still: a take's or segment's start and end, a tape that stands. Checked in the built program: nothing else a block calls or
     reads is in flash; its sound is in PSRAM as before.
