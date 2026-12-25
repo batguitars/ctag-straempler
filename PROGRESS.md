@@ -126,7 +126,7 @@ section.
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4
      beside both voices, for clicks and gaps; Loop > set start and end, whether it feels right; a slice played in Rec > Edit while a tape is open.
      **2026-12-25, the user: "tape sound is good"** (heard on `mod-matrix` ec7a598, which has the same tape). Not said which of these were tried.
-     **2026-12-25, the user: "loop fade is ok".** Left: tracks 3 and 4, the loop's start and end, a slice in Rec > Edit with a tape open.
+     **2026-12-25, the user: "loop fade is ok", "loop start and end is ok".** Left: tracks 3 and 4, a slice in Rec > Edit with a tape open.
   2. The input's delay: two cables from the outputs to the inputs (the user), then measure how late a take from Input lies and set
      `deck_input_delay` (0 now).
   3. Start on the beat with an external clock at a CV jack.
