@@ -64,6 +64,29 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **Branch `tape-4` (from the merge 59ffac7; worktree `~/ctag-straempler-tape4`): four tracks, a loop set in one go, the loop's crossfade** (the user:
+  "yes, build the 4-track tape in a new branch", "also review how you step through the tape to set loop points", "yes, add the loop crossfade as a
+  setting"). On the module since 2026-12-25 (9ca8ac5). Merged into `synth-engines` the same day (the user: "merge tape-4 into synth-engines when the tests
+  pass"), not pushed; the slice preview beside a tape is not tried on the module yet.
+  - **Tracks:** `DECK_TRACKS` 4; tapes made before open as they are. Each track has 2.2 s in hand instead of 3 (960 KB of PSRAM with the take's; 320 KB
+    left with a tape open). Set: **Mixer** chooses the track that Level and Pan are of. A white bar marks the track Rec goes to.
+  - **Loop > set start and end:** turn, press, turn, press, by beats or bars; the page follows; a long press gives up. Before: 8 presses between Go and Loop.
+    "In here" and "out here" stay, for setting it while it plays. A new loop starts at the bar where the tape stands.
+  - **Loop fade** (Set; Off, 10, 25, 50, 100 ms): the loop's end fades over into what lies before its start, so the first beat keeps its attack. Made as it
+    plays: Add does not record it. In the mix down too.
+  - **The web page waits for a tape that runs low** (`deck_runs_low`; up to 0.3 s a piece of 2.8 KB). Before: with samples at +2 octaves, an overdub and the
+    page loaded again and again, the tape ran dry after about 30 s (dry 298 to 452 blocks, a take cut short). Now 2 x 60 s: least 0.83 s, page 0.8 s.
+  - Smaller: a clip that ends on a column's edge was drawn a column too wide; the slice preview plays beside an open tape (it wanted 1 MB or nothing).
+  - Measured as below, 20 s a run, fade 50 ms (slowest block; none over 725 us, nothing dry but the case above, WORMs never late):
+
+    | Voices | 4 tracks play | + take | + overdub, Tape page | + web page loading |
+    |---|---|---|---|---|
+    | WORMs 56+58 at 5 V (213c911) | 549 us | 582 | 598 | 651 |
+    | 2 samples, normal pitch (9ca8ac5) | 575 | 559 | 590 | 716 |
+    | 2 samples, +2 octaves (213c911; the last 9ca8ac5, 2 x 60 s) | 595 | 581 | 608 | 669, 718 |
+
+  - Tests (9ca8ac5): CI 901 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
+  - IRAM: test build 129 bytes free (`dist_set` and `recorder_audio_block` are built for size now).
 - **The tape's peaks are gone: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator", "yes, flash
   it and measure again"). On the module 2026-12-25 (0f4bfe7), as the runs below, slowest block before -> after (none over 725 us any more):
 
