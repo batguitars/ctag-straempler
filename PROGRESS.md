@@ -37,7 +37,8 @@ section.
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
 - **Branch `tape-fixes` (from `synth-engines` 99ec234; worktree `~/ctag-straempler-tape4`), release 0.2 waits for it** (the user, 2026-12-25: "there is a
-  pause at the end point of the tape loop before the start plays"; "yes, build all four in tape-fixes"). Not flashed, not merged.
+  pause at the end point of the tape loop before the start plays"; "yes, build all four in tape-fixes"). On the module since 2026-12-25 17:30
+  (3aa7339); not merged.
   - The pause was silence recorded at the tape's start (0.10 to 0.15 s; the loop began at 0, the voice came after Rec), not a gap in the playing.
   - **Loop > trim by 10 ms** (as set start and end, in small steps) and **start at the sound** (the user: "yes, add start at the sound to tape-fixes"): the
     loop, as long as it is, moves to 2.9 ms before the first sound over -42 dB in the tracks heard. Snapping to zero-crossings was looked at and left out:
@@ -50,7 +51,11 @@ section.
   - **Loop fade:** a track without sound all through the fade's length before the loop does not fade (it fell silent: a gap at each pass).
   - **A long press in Go stops the tape** (the user could not stop it: a press only leaves Go), and the Play screen says **Triggers: tape** while Set > Buttons is
     Tape and a tape is open (the user: "I cant play voice 1 or 2 with triggers on the play screen").
-  - IRAM: test build 113 bytes free. Tests: CI_RESULT
+  - IRAM: test build 113 bytes free. Tests (3aa7339): CI 906 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
+  - **Measured** (2 samples at +2 octaves, 4 tracks, overdub, web page; nothing connected, preset 2; 8 runs of 60 s after a restart; the timer without
+    the block's first part, 22 us): slowest blocks 712, 707, 714, 690, 660, 736, 696, 693 us (1 block over 725), no underrun, no late block, tape never dry,
+    least 0.95 s, no fault. **The voices' samples ran dry in the last run** (fifo_dry 2973 and 1344), without a read error: so that is not `mod-matrix`'
+    alone (there 2 of 6 such runs). Rare, and only seen in this worst case; cause to be found.
   - **Go while the tape plays: one jump, 0.25 s after the last click** (each click was a seek, a short stop and four tracks read again). Perhaps what the user
     saw at 16:17 ("module is slowing down", on `mod-matrix`); not confirmed. The audio task was at 192 us on average then.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
