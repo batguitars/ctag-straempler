@@ -157,9 +157,9 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Play**: starts and stops. The first press, with no tape yet, opens the list: **New tape** makes `TAPE_01`, `TAPE_02` and so on.
 - **Rec**: records onto the chosen track, and starts the tape if it stands. Pressed again while it plays, it punches out and the tape goes on.
 - **<<**: back to the loop's start, or the tape's.
-- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press.
+- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press. While the tape plays it jumps once, when the turning has ended. A long press stops the tape and leaves Go.
 - **Trk**: the next track for Rec; a white bar on the left marks it.
-- **Loop**: press, turn to **on**, **off**, **set start and end**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
+- **Loop**: press, turn to **on**, **off**, **set start and end**, **trim by 10 ms**, **start at the sound**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. Trim goes the same way in steps of 10 ms (turned fast: bigger ones), for a silence at the start of a recording, say. Start at the sound does that by itself: the loop, as long as it is, moves on to where its first sound starts (in the tracks that are not muted; not while it records). A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
 - **Undo**, **Redo**: the last eight takes; in a loop each pass is one. Not while it records.
 - **Set**: the settings below.
 
@@ -167,13 +167,13 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Source**: Voice 1, Voice 2, Input, or Mix (all that is heard but the tape).
 - **Record**: **Replace**, or **Add** (overdub: the new sound on top of what is on the track).
 - **Mixer**: the track that **Level** and **Pan** below it are of (at first the one Rec goes to). Level turned below 0 mutes the track.
-- **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix.
-- **Start**: at once, or on the beat (of the clock, or the tempo).
-- **Loop fade**: **Off**, or 10 to 100 ms: the loop's end fades over into what lies on the tape before its start, for pads and held notes. The first beat keeps its attack. (Off: a jump still does not click.) Mix down has the fade too.
+- **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix, and the Play screen says **Triggers: tape** in its last line.
+- **Start**: at once, on the beat (of the clock, or the tempo), or **Rec: on a trigger**: Rec waits for the next trigger of the voice it records (Input and Mix: of either voice), so that the recording begins with the sound. If the tape stands, it starts with it. Trigger 2 as the tape's button records at once all the same.
+- **Loop fade**: **Off**, or 10 to 100 ms: the loop's end fades over into what lies on the tape before its start, for pads and held notes. The first beat keeps its attack. A track with nothing recorded there, or a loop from the tape's very start, does not fade: it would only fall silent. (Off: a jump still does not click.) Mix down has the fade too.
 - **Mix down**: the loop, or without one all of the tape, as a stereo sound `TAPE_0001`, `TAPE_0002` ... in My sounds. **Mix down to** puts it into a voice at once. Pressed again: stops it.
 - **Tapes**: open another, make a new one, close or delete the one that is open.
 
-The tape stands still while it mixes down. If the page says that the card was too slow, there were gaps or a take ended early; what was recorded until then is kept.
+The tape stands still while it mixes down. A card read or write that fails is tried again while there is sound in hand; if the card goes on failing the tape stops, and the page says so. If it says that the card was too slow, there were gaps or a take ended early; what was recorded until then is kept.
 
 ## LFOs
 Play > LFOs has eight LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 8** have rows below the CVs (turn on past CV 8: the page scrolls).

@@ -1815,7 +1815,7 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
     playViewDraw(1);
 }
 
-void menuTFTPrintPlayPreset(const char *name, int unsaved){
+void menuTFTPrintPlayPreset(const char *name, int unsaved, int tape){
     char s[32];
     snprintf(s, sizeof(s), "Preset: %s%s", name, unsaved ? "*" : "");
     TFT_saveClipWin();
@@ -1825,8 +1825,9 @@ void menuTFTPrintPlayPreset(const char *name, int unsaved){
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
     TFT_print(s, 10, y);
-    _fg = TFT_DARKGREY;
-    TFT_print("Hold: Live", _width - 10 - TFT_getStringWidth("Hold: Live"), y);
+    char *right = tape ? "Triggers: tape" : "Hold: Live";
+    _fg = tape ? TFT_ORANGE : TFT_DARKGREY;
+    TFT_print(right, _width - 10 - TFT_getStringWidth(right), y);
     _fg = TFT_WHITE;
     TFT_restoreClipWin();
 }

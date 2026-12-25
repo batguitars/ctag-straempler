@@ -23,11 +23,12 @@ typedef struct
     tape_err_t err;             // of the last request or take
     bool playing, recording;
     bool armed;                 // Rec is on: it records when it plays
-    bool waiting;               // for the beat it starts on
+    bool waiting;               // for the beat or the trigger it starts on
+    bool for_trigger;           // Rec is on, and records from the next trigger on
     uint32_t pos;               // samples from the tape's start
     int track;
     deck_src_t src;
-    bool add, on_beat;
+    bool add, on_beat, on_trigger;
     bool loop;
     uint32_t loop_in, loop_out;
     tape_track_t mix[DECK_TRACKS];
@@ -40,6 +41,7 @@ typedef struct
     // since it was opened: blocks a track had no sound for, takes the card ended early, the least read-ahead
     // while playing (samples)
     uint32_t dry, cut_short, least;
+    uint32_t faults;            // card reads and writes that failed (most of them tried again, unheard)
 } deck_status_t;
 
 // The memory (0.8 MB of PSRAM) and the task's work are there only while a tape is open. false: no memory, or
@@ -49,12 +51,17 @@ void deck_close(void);
 bool deck_delete(void);         // the open tape
 void deck_play(bool on);
 void deck_on_beat(bool on);     // it starts with the next beat (Play > Tempo, or the clock at a CV jack)
+// Rec begins with the next trigger of the voice it records (Input, Mix: of either), and the tape with it if it stands
+void deck_on_trigger(bool on);
 void deck_record(bool on);      // while it plays: punch in and out; stopped: when it plays
 void deck_target(int track, deck_src_t src);        // for the next take
 void deck_add(bool on);         // a take is added to what the track has; off: replaces it
 bool deck_seek(uint32_t pos);
 bool deck_loop(bool on, uint32_t in, uint32_t out);
-// a loop's last ms fade over into what lies before its start; at the most 100, 0: off (the jump only does not click)
+// the loop from in to out, moved to where its first sound (of the tracks heard) starts. TAPE_NOTHING: none, or it records
+bool deck_loop_onset(uint32_t in, uint32_t out);
+// a loop's last ms fade over into what lies before its start; at the most 100, 0: off (the jump only does not click). A track
+// without sound there does not fade
 void deck_loop_fade(int ms);
 bool deck_undo(void);           // refused (TAPE_NOTHING) while recording. In a loop each pass is a take
 bool deck_redo(void);
@@ -72,8 +79,9 @@ const char *deck_src_name(deck_src_t s);
 // ---- the audio task only
 int deck_wants(void);           // a bit for each deck_src_t that deck_block is to get
 // sum: the mix, n samples (two a frame), the tape is added to it; in: the codec's input or NULL; voice: the
-// voices' signals where wanted, or NULL; beat: one begins in this block
-void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, bool beat);
+// voices' signals where wanted, or NULL; what: DECK_AT_*, what begins in this block
+enum { DECK_AT_BEAT = 1, DECK_AT_TRIG1 = 2, DECK_AT_TRIG2 = 4 };
+void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what);
 // a trigger button as the tape's (0: play and stop, 1: records while down), at its edges
 void deck_button(int which, bool down);
 bool deck_moving(void);         // plays or records: it needs the card

@@ -75,7 +75,7 @@ void menuTFTLivePreset(const char *text, const char *right, int frame, bool aler
 void menuTFTLiveVoice(int vid, const char *sound);
 void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all);
 void menuTFTCutoffText(int cutoff, char *t, size_t n);
-void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
+void menuTFTPrintPlayPreset(const char *name, int unsaved, int tape);   // the play screen's last line; tape: it has the trigger buttons
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
 #define MATRIX_CV_W 38

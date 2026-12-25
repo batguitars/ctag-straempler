@@ -29,17 +29,24 @@ static void check(int ok, const char *what)
 }
 
 static atomic_int slow_us, no_write;
+static atomic_int bad_reads, bad_writes;        // as many of the next ones fail
+static bool fails(atomic_int *n)
+{
+    int x = atomic_load(n);
+    while (x > 0 && !atomic_compare_exchange_weak(n, &x, x - 1)) ;
+    return x > 0;
+}
 DRESULT __real_ff_disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n);
 DRESULT __wrap_ff_disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n)
 {
     if (atomic_load(&slow_us)) usleep(atomic_load(&slow_us));
-    return atomic_load(&no_write) ? RES_ERROR : __real_ff_disk_write(d, b, at, n);
+    return atomic_load(&no_write) || fails(&bad_writes) ? RES_ERROR : __real_ff_disk_write(d, b, at, n);
 }
 DRESULT __real_ff_disk_read(BYTE d, BYTE *b, LBA_t at, UINT n);
 DRESULT __wrap_ff_disk_read(BYTE d, BYTE *b, LBA_t at, UINT n)
 {
     if (atomic_load(&slow_us)) usleep(atomic_load(&slow_us));
-    return __real_ff_disk_read(d, b, at, n);
+    return fails(&bad_reads) ? RES_ERROR : __real_ff_disk_read(d, b, at, n);
 }
 
 // ---- the audio task
@@ -48,6 +55,8 @@ static float out[2 * N], mix_in[2 * N];
 static int32_t codec[2 * N];
 static uint32_t now;                    // blocks so far
 static bool beat;
+static int trig;                        // DECK_AT_TRIG*: in the next block
+static int trouble;                     // in every so many blocks the card fails once or twice
 static int in_late;                     // the input comes this many samples late
 static deck_status_t st;
 
@@ -74,7 +83,9 @@ static void block(void)
     const int wants = deck_wants();
     float *const voice[2] = {wants >> DECK_SRC_VOICE1 & 1 ? v0 : NULL, wants >> DECK_SRC_VOICE2 & 1 ? v1 : NULL};
     memcpy(out, mix_in, sizeof(out));
-    deck_block(out, wants >> DECK_SRC_INPUT & 1 ? codec : NULL, voice, 2 * N, beat);
+    if (trouble && now % trouble == 0) atomic_store(now / trouble & 4 ? &bad_writes : &bad_reads, 1 + (now / trouble & 1));
+    deck_block(out, wants >> DECK_SRC_INPUT & 1 ? codec : NULL, voice, 2 * N, beat | trig);
+    trig = 0;
     for (int i = 0; i < 2 * N; i++) out[i] -= mix_in[i];        // (the tape alone)
     for (int i = 0; i < N; i++)
     {
@@ -389,7 +400,7 @@ int main(void)
     deck_play(true);
     blocks(1000);
     atomic_store(&no_write, 1);
-    blocks(1500);
+    blocks(8000);
     check(!st.recording && !st.playing && st.err == TAPE_CARD, "a card that fails stops it");
     atomic_store(&no_write, 0);
     blocks(8000);
@@ -398,6 +409,37 @@ int main(void)
     show("after");
     check(st.open && st.err == TAPE_OK && st.undo == 1 && st.dry == 0, "what was written of the take is kept, and it goes on");
     deck_close();
+    settle();
+
+    // ---- a card that fails once or twice now and then: nobody hears of it, playing or recording
+    memset(&m, 0, sizeof(m));
+    deck_open("FAULTS", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    settle();
+    trouble = 700;
+    take(0, DECK_SRC_MIX, 0, 9000, 3, false);
+    take(1, DECK_SRC_VOICE1, 3200, 9000, 6, true);
+    const uint32_t f1 = st.faults;
+    show("faults");
+    same("a card that fails now and then: the takes are whole, and play without a gap");
+    printf("      %u faults, %u of them while recording, %u cut\n", (unsigned)st.faults, (unsigned)f1, (unsigned)st.cut_short);
+    check(f1 > 5 && st.faults > f1 + 1 && st.cut_short == 0 && st.err == TAPE_OK && st.clips == 2, "each was tried again");
+    trouble = 0;
+    atomic_store(&bad_reads, 0);
+    atomic_store(&bad_writes, 0);
+    deck_seek(0);
+    settle();
+    deck_play(true);
+    blocks(200);
+    atomic_store(&bad_reads, 1000000);
+    int until = 0;
+    while (st.playing && until++ < 20000) block();
+    check(until > 1000 && until < 20000 && st.dry == 0 && st.err == TAPE_CARD, "one that goes on failing: it plays what is in hand, and stops before a gap");
+    atomic_store(&bad_reads, 0);
+    blocks(8000);
+    same("and plays again when the card does");
+    deck_delete();              // (the card has room for four)
     settle();
 
     // ---- loops: what a pass records the next one hears; Add; many passes
@@ -519,13 +561,21 @@ int main(void)
     deck_loop(true, 60000, 120000);
     deck_seek(60000);
     settle();
-    for (int part = 0; part < 4; part++)
+    for (int part = 0; part < 6; part++)
     {
+        if (part >= 4)      // 4: a loop from the tape's start; 5: from where track 4 begins, and track 1 goes on
+        {
+            deck_play(false);
+            deck_loop_fade(50);
+            deck_loop(true, part == 4 ? 0 : 40000, part == 4 ? 60000 : 100000);
+            deck_seek(part == 4 ? 0 : 40000);
+            settle();
+        }
         // 0: it plays; 1: Add of nothing onto it meanwhile; 2: mixed down; 3: the fade off while it plays
         const uint32_t in = st.loop_in, out_ = st.loop_out, fade = part == 3 ? 0 : 50 * 441 / 10 / N * N;
         static int16_t b[2 * 70000];
         static const char *const what[] = {"the loop's end fades into what lies before its start, and no seam", "Add onto it does not record the fade",
-                                           "mixed down with it", "the fade off while it plays"};
+                                           "mixed down with it", "the fade off while it plays", "a loop from the tape's start does not fade into silence", "nor does a track that begins with the loop; another does"};
         float worst = 0.0f;
         uint32_t worst_at = 0;
         char t[160];
@@ -573,10 +623,15 @@ int main(void)
                 const uint32_t p = part == 2 ? in + n : heard_at + i, j = p + fade - out_;
                 float g = 0.0f, h = 1.0f, want = 0.0f;
                 if (fade && j < fade) g = sinf(1.5707963f * j / fade), h = cosf(1.5707963f * j / fade);
-                for (int k = 0; k < DECK_TRACKS; k++) want += (m.s[k][p] * h + (g > 0.0f ? m.s[k][p - (out_ - in)] * g : 0.0f)) / 32768.0f;
+                for (int k = 0; k < DECK_TRACKS; k++)
+                {
+                    const bool on = part < 4 || (part == 5 && k == 0);
+                    want += (m.s[k][p] * (on ? h : 1.0f) + (on && g > 0.0f ? m.s[k][p - (out_ - in)] * g : 0.0f)) / 32768.0f;
+                }
                 if (part == 2) want = fmaxf(-1.0f, fminf(want, 32767.0f / 32768.0f));      // (a file clips)
                 const float got = part == 2 ? b[2 * n] / 32768.0f : out[2 * i];
-                if (part == 3 && p < in + 128) continue;        // (the end dies away there)
+                if (part >= 4 && m.edge[3][p]) continue;        // (track 4's clip begins there)
+                if (part >= 3 && p < in + 128) continue;        // (the end dies away there)
                 // (the gains are close to a sine's, not the same; and where one of the added takes begins, what goes on
                 // from the other clip differs by the step from one sample to the next, dying away)
                 const float d = fabsf(got - want), may = j < fade || part > 0 ? 0.02f : 0.0002f;
@@ -611,6 +666,140 @@ int main(void)
     deck_on_beat(false);
     deck_play(false);
     settle();
+
+    // ---- Rec from a trigger on
+    {
+        const int c1 = st.clips;
+        deck_on_trigger(true);
+        deck_add(false);
+        deck_target(2, DECK_SRC_VOICE1);
+        deck_seek(60000);
+        settle();
+        deck_record(true);
+        deck_play(true);
+        blocks(50);
+        bool ok = st.waiting && st.for_trigger && !st.playing && st.pos == 60000;
+        beat = true;
+        block();
+        beat = false;
+        trig = DECK_AT_TRIG2;
+        blocks(3);
+        check(ok && st.waiting && !st.recording && st.pos == 60000, "Rec waits for a trigger of its voice, the tape too: no beat, no other voice's");
+        id_now = 8;
+        const uint32_t p0 = now * N;
+        trig = DECK_AT_TRIG1;
+        block();
+        check(st.playing && st.recording && st.pos == 60000 + N, "both start in the block it comes in");
+        blocks(600);
+        deck_record(false);
+        settle();
+        deck_play(false);
+        deck_seek(60000);
+        settle();
+        for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, k != 2);
+        settle();
+        deck_play(true);
+        float worst = 0.0f;
+        for (int b = 0; b < 500;)
+        {
+            block();
+            if (!st.playing) continue;
+            for (int i = 0; i < N && b >= 4; i++) worst = fmaxf(worst, fabsf(out[2 * i] - sig(p0 + b * N + i, id_now + 1)));
+            b++;
+        }
+        check(st.clips != c1 && worst < 0.0002f, "from its first sample on");
+        // while it plays; given up; the button
+        deck_record(true);
+        blocks(20);
+        ok = st.playing && st.armed && !st.recording;
+        deck_record(false);
+        trig = DECK_AT_TRIG1;
+        blocks(3);
+        ok = ok && !st.recording && st.playing;
+        deck_record(true);
+        trig = DECK_AT_TRIG1;
+        blocks(3);
+        ok = ok && st.recording;
+        deck_record(false);
+        settle();
+        deck_button(1, true);
+        blocks(3);
+        ok = ok && st.recording;
+        deck_button(1, false);
+        settle();
+        check(ok && !st.recording && st.err == TAPE_OK, "a punch waits too, or is given up; the tape's button does not wait");
+        deck_play(false);
+        settle();
+        deck_record(true);
+        deck_play(true);
+        blocks(5);
+        ok = st.waiting;
+        deck_record(false);
+        trig = DECK_AT_TRIG1;
+        blocks(5);
+        check(ok && !st.waiting && !st.playing && !st.armed, "Rec again gives the start up");
+        deck_on_trigger(false);
+        deck_target(0, DECK_SRC_MIX);
+        for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, k == 2);
+        settle();
+    }
+
+    // ---- the loop to where its sound starts: silence, then a sound, on two tracks
+    deck_close();
+    settle();
+    deck_open("LOOP", false);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, k == 0 || k == 1);
+    settle();
+    {
+        deck_target(3, DECK_SRC_VOICE2);
+        quiet = true;                           // (from 200000: 5000 blocks, silent but for the last 3900)
+        deck_seek(200000);
+        settle();
+        id_now = 4;
+        deck_record(true);
+        deck_play(true);
+        while (!st.recording) block();
+        blocks(1100);
+        quiet = false;
+        blocks(3900);
+        deck_record(false);
+        settle();
+        const bool on = st.playing;
+        for (int playing = 1; playing >= 0; playing--)
+        {
+            deck_play(false);
+            settle();
+            deck_mixer(2, 1.0f, 0.0f, true);
+            deck_loop(true, 200000, 300000);
+            deck_seek(200000);
+            settle();
+            const uint32_t want = 200000 / N * N + 1100 * N, dry = st.dry;
+            if (playing) deck_play(true), blocks(300);
+            deck_loop_onset(st.loop_in, st.loop_out);
+            settle();
+            const uint32_t in1 = st.loop_in, len = st.loop_out - st.loop_in;
+            char t[160];
+            snprintf(t, sizeof(t), "the loop starts at its sound%s: %u, the sound from %u on; as long as before (%u)", playing ? ", while it plays" : "", (unsigned)in1, (unsigned)want, (unsigned)len);
+            check(on && st.err == TAPE_OK && in1 + 128 >= want - 32 && in1 + 64 <= want + 200 && len == 100000 / N * N && st.dry == dry, t);
+            blocks(400);
+            deck_loop_onset(st.loop_in, st.loop_out);
+            settle();
+            check(st.loop_in == in1 && st.err == TAPE_OK, "and again: it stays");
+        }
+        deck_loop(true, 200000, 200000 + 44100);
+        settle();
+        deck_mixer(3, 1.0f, 0.0f, true);
+        deck_loop_onset(st.loop_in, st.loop_out);
+        settle();
+        check(st.err == TAPE_NOTHING && st.loop_in == 200000 / N * N, "no sound that is heard: nothing changes");
+        deck_undo();
+        deck_loop(true, 60000, 120000);
+        deck_seek(60000);
+        for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, k == 2);
+        settle();
+        deck_target(0, DECK_SRC_MIX);
+    }
 
     // ---- mix down: the loop as it is heard
     {

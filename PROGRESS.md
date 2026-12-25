@@ -53,7 +53,8 @@ section.
   unit tests: 19 of 20.** `deck`: the sound exact, nothing dry, but the least read-ahead 2208 samples, not the 8192 asked for. The test plays 18 times
   as fast as the module; a start has 16384 samples in hand, and a reader that takes some 20 ms to go on (GitHub's computer) uses them up; on the
   module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
-  speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. The simulator's CI and QEMU have not run on GitHub yet.
+  speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. Pushed as
+  d7a13ba (the user: "yes, push the test fix to github"); **GitHub's tests on it: 901 ok, 0 failed, 58 phases, ctest 20 of 20, QEMU ok.**
 - **Asked by the user (2026-12-25), not started: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
   destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
   (65 now); 129 bytes of IRAM free in the test build; slowest block 718 of 725 us with a tape and two fast samples.
@@ -61,10 +62,33 @@ section.
   settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
+- **Branch `tape-fixes` (from `synth-engines` 99ec234; worktree `~/ctag-straempler-tape4`), release 0.2 waits for it** (the user, 2026-12-25: "there is a
+  pause at the end point of the tape loop before the start plays"; "yes, build all four in tape-fixes"). On the module since 2026-12-25 17:30
+  (3aa7339); not merged.
+  - The pause was silence recorded at the tape's start (0.10 to 0.15 s; the loop began at 0, the voice came after Rec), not a gap in the playing.
+  - **Loop > trim by 10 ms** (as set start and end, in small steps) and **start at the sound** (the user: "yes, add start at the sound to tape-fixes"): the
+    loop, as long as it is, moves to 2.9 ms before the first sound over -42 dB in the tracks heard. Snapping to zero-crossings was looked at and left out:
+    the jump does not click (declick, Loop fade), four tracks have no common one, and the loop would no longer be whole beats.
+  - **Set > Start > Rec: on a trigger:** Rec, and the tape if it stands, begin in the block of the recorded voice's next trigger (Input, Mix: either voice's).
+  - **A card read or write that fails is tried again** (the pool opened again) while more than 0.2 s is in hand; before, the first one stopped the tape. Seen
+    on the module at 16:11 on `mod-matrix` ec7a598 ("the card failed", TAPE_01 playing, the card read well again after it); cause not known. "faults" in the
+    harness's tape state counts them. (Found by the unit test under load: after a failed opening of the pool it was tried only each 0.2 s; three times at
+    once now.)
+  - **Loop fade:** a track without sound all through the fade's length before the loop does not fade (it fell silent: a gap at each pass).
+  - **A long press in Go stops the tape** (the user could not stop it: a press only leaves Go), and the Play screen says **Triggers: tape** while Set > Buttons is
+    Tape and a tape is open (the user: "I cant play voice 1 or 2 with triggers on the play screen").
+  - IRAM: test build 113 bytes free. Tests (3aa7339): CI 906 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
+  - **Measured** (2 samples at +2 octaves, 4 tracks, overdub, web page; nothing connected, preset 2; 8 runs of 60 s after a restart; the timer without
+    the block's first part, 22 us): slowest blocks 712, 707, 714, 690, 660, 736, 696, 693 us (1 block over 725), no underrun, no late block, tape never dry,
+    least 0.95 s, no fault. **The voices' samples ran dry in the last run** (fifo_dry 2973 and 1344), without a read error: so that is not `mod-matrix`'
+    alone (there 2 of 6 such runs). Rare, and only seen in this worst case; cause to be found.
+  - **Go while the tape plays: one jump, 0.25 s after the last click** (each click was a seek, a short stop and four tracks read again). Perhaps what the user
+    saw at 16:17 ("module is slowing down", on `mod-matrix`); not confirmed. The audio task was at 192 us on average then.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4
      beside both voices, for clicks and gaps; Loop > set start and end, whether it feels right; a slice played in Rec > Edit while a tape is open.
+     **2026-12-25, the user: "tape sound is good"** (heard on `mod-matrix` ec7a598, which has the same tape). Not said which of these were tried.
   2. The input's delay: two cables from the outputs to the inputs (the user), then measure how late a take from Input lies and set
      `deck_input_delay` (0 now).
   3. Start on the beat with an external clock at a CV jack.
@@ -139,6 +163,13 @@ section.
     | 2 samples, normal pitch (9ca8ac5) | 575 | 559 | 590 | 716 |
     | 2 samples, +2 octaves (213c911; the last 9ca8ac5, 2 x 60 s) | 595 | 581 | 608 | 669, 718 |
 
+  - **Correction (2026-12-25, found on `mod-matrix`, checked in audio.c):** these times, and all block times before them, leave out the block's first part
+    (tempo, LFOs, matrix), which runs before the input is read. So "none over 725 us" is not shown for the runs near the limit (716, 718). What holds:
+    no underrun, no late block, nothing dry in these runs. `mod-matrix` counts it ("controls=").
+    **Measured again with the whole block timed** (the user: "yes, flash it and measure again"; test build of 98deed7 with the timer's change, on the
+    module): the part left out is 22 us on average. 2 samples at +2 octaves, slowest block: no tape 582 us; 4 tracks play 646; + take 692; + overdub,
+    Tape page 661; + web page loading 744 (20 s), 757 and 721 (60 s each). Over 725 us: 2 blocks of about 190,000, both with the web page loading. No
+    underrun, late block or dry tape in any run. The timer's change is on `tape-4` only (simulator tests not run with it).
   - Tests (9ca8ac5): CI 901 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
   - IRAM: test build 129 bytes free (`dist_set` and `recorder_audio_block` are built for size now).
 - **The tape's peaks are gone: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator", "yes, flash

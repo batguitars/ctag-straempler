@@ -1743,15 +1743,20 @@ def tape_page_phase(sim):
     # the loop: beats 2 to 4 (0.5 s to 1.5 s at 120), set with Move
     r.do(item("<<"))
     r.do(item("Go") + " fwd:1 wait:900 press")
-    r.do(item("Loop") + " fwd:2 press wait:300")
+    r.do(item("Loop") + " fwd:4 press wait:300")
     r.do(item("Go") + " fwd:1 wait:900 fwd:1 wait:900 press")
-    looped = tape(item("Loop", "press wait:200 fwd:4 press wait:300"))
+    looped = tape(item("Loop", "press wait:200 fwd:6 press wait:300"))
     r.do(f"shot:{OUT}/58-loop.png")
     # Set start and end: the start a beat on with the end, the end two beats on; a long press changes nothing
     r.do(item("Loop", f"press wait:200 fwd:2 press wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-start.png press"))
     halfway = tape()
     longer = tape(f"fwd:1 wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-end.png press wait:300")
     same = state("press wait:200 fwd:2 press wait:900 fwd:1 wait:900 long wait:300")
+    # trim: the start 20 ms on with the end, the end 10 ms back
+    trimmed = tape(f"press wait:200 fwd:3 press wait:900 fwd:1 wait:900 fwd:1 wait:900 shot:{OUT}/58-trim.png press bwd:1 wait:900 press wait:300")
+    # start at the sound: voice 1 came a moment after Rec
+    tape("tape:loop=0/1500 wait:300")
+    found = tape(f"press wait:200 fwd:4 wait:300 shot:{OUT}/58-onset.png press wait:500")
     tape("tape:loop=500/1500 wait:300")
     # track 2 is silent; Undo and Redo; mix down into voice 2
     two = tape(item("Trk"))
@@ -1764,11 +1769,26 @@ def tape_page_phase(sim):
     lev = tape("bwd:6 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
     r.do("fwd:2 press fwd:1 press long wait:300")
     v0 = state()
+    r.do(f"long wait:1500 shot:{OUT}/58-main.png tab:tape wait:500")       # (the Play screen: Triggers: tape)
     b1 = tape("gate:1=100 wait:300")
     b2 = tape("gate:2=on wait:300")
     b3 = tape("gate:2=off wait:300")
     b4 = tape("gate:1=100 wait:300")
-    r.do(item("Set") + " fwd:5 idle")
+    # Start: Rec on a trigger (V1 Trigger is not patched: the triggers are the voices' again)
+    r.do(item("Set") + " press fwd:1 press fwd:1 press fwd:2 press wait:200")
+    r.do(f"shot:{OUT}/58-start.png long wait:300")
+    waits = tape(item("Rec"))
+    r.do(f"shot:{OUT}/58-waits.png")
+    begun = tape("gate:1=300 wait:300")
+    ended = tape(item("Play") + " wait:300")
+    r.do(item("Undo"))
+    # Go: a long press stops the tape, and Go is left (then one more press is Go's again, not the main menu's)
+    r.do(item("Play") + " wait:300")
+    going = tape(item("Go") + " wait:300")
+    r.do("tape:loop=off tape:seek=0")
+    jump = [tape("fwd:1 wait:60 fwd:1 wait:60 fwd:1").get("pos_ms", 9999), tape("wait:700").get("pos_ms", 0)]     # 3 beats: 1.5 s
+    halted = state("long wait:500")
+    r.do(item("Set") + " fwd:4 idle")
     left = tape("long wait:300 long wait:300 tab:main")
     r.finish()
     r = Run(sim, img, "58-tape-2", no_wifi=True)                                    # it is opened again with the page
@@ -1791,6 +1811,13 @@ def tape_page_phase(sim):
     near = lambda t, a, b: t.get("loop") is True and abs(ms(t)[0] - a) < 3 and abs(ms(t)[1] - b) < 3
     check(near(halfway, 500, 1500) and near(longer, 1000, 3000) and near(same.get("tape") or {}, 1000, 3000) and same.get("menu_name") == "tape",
           f"Set start and end ({ms(halfway)}, {ms(longer)}); a long press leaves it ({ms(same.get('tape') or {})}, {same.get('menu_name')})")
+    check(100 < ms(found)[0] < 1200 and abs(ms(found)[1] - ms(found)[0] - 1500) < 3, f"the loop starts at the sound ({ms(found)})")
+    check(near(trimmed, 1020, 3010), f"trimmed by 10 ms ({ms(trimmed)})")
+    check(jump[0] < 1500 and 1500 <= jump[1] < 3500, f"Go while it plays: one jump, after the turning ({jump})")
+    check(going.get("playing") is True and not (halted.get("tape") or {}).get("playing") and halted.get("menu_name") == "tape",
+          f"a long press in Go stops the tape ({going.get('playing')}, {(halted.get('tape') or {}).get('playing')}, {halted.get('menu_name')})")
+    check(waits.get("for_trigger") is True and waits.get("waiting") is True and not waits.get("recording") and not waits.get("playing")
+          and begun.get("recording") is True and begun.get("playing") is True and not ended.get("playing"), f"Start: Rec waits for a trigger, and the tape with it ({waits}, {begun})")
     check(two.get("track") == 2 and un.get("clips") == 0 and un.get("redo") == 1 and re_.get("clips") == 1, f"Track, Undo, Redo ({two.get('track')}, {un.get('clips')}, {re_.get('clips')})")
     raw = find(d, "USR/TAPE_0001.RAW")
     check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200
