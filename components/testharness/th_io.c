@@ -68,7 +68,7 @@ void th_trig_stats(int vid, int *level, uint32_t *edges, uint32_t *short_pulses)
 }
 
 /* the input is inverted on the board: a high gate reads 0 */
-IRAM_ATTR int th_trig_hook(int vid, int level)
+__attribute__((optimize("Os"))) IRAM_ATTR int th_trig_hook(int vid, int level)
 {
 #if CONFIG_STRAEMPLER_QEMU
     level = 1;      // QEMU's pins read 0, a trigger held from the start: open, so that gate: plays a voice
@@ -89,7 +89,7 @@ IRAM_ATTR int th_trig_hook(int vid, int level)
 
 static volatile uint16_t cv_seen[TH_CV_CHANNELS];     /* what the audio task used last */
 
-IRAM_ATTR void th_cv_hook(uint16_t *ctrl)
+__attribute__((optimize("Os"))) IRAM_ATTR void th_cv_hook(uint16_t *ctrl)
 {
     static int sweep;               /* TH_CV_SWEEP: up and down over the range, about 1 s each way */
     sweep = (sweep + 3) % 8190;
@@ -110,10 +110,11 @@ static size_t rec_frames;       /* length of the recording */
 static atomic_size_t rec_pos;   /* frames recorded; the audio task writes, rec_frames ends it */
 static atomic_bool recording;
 
-IRAM_ATTR void th_audio_hook(const int32_t *out, int n_samples)
+extern atomic_bool th_tape_running;
+
+/* (in flash: IRAM is nearly full, and it runs only for the harness's recordings; the tone below too) */
+static __attribute__((noinline)) void record(const int32_t *out, int n_samples)
 {
-    th_tape_block(n_samples);
-    if (!recording) return;
     size_t pos = rec_pos, n = (size_t)n_samples / 2;
     if (pos + n > rec_frames) n = rec_frames - pos;
     for (size_t i = 0; i < n; i++) {
@@ -123,6 +124,12 @@ IRAM_ATTR void th_audio_hook(const int32_t *out, int n_samples)
     }
     rec_pos = pos + n;
     if (pos + n >= rec_frames) recording = false;
+}
+
+IRAM_ATTR void th_audio_hook(const int32_t *out, int n_samples)
+{
+    if (atomic_load_explicit(&th_tape_running, memory_order_acquire)) th_tape_block(n_samples);
+    if (recording) record(out, n_samples);
 }
 
 int th_rec_start(int ms)
@@ -347,9 +354,8 @@ static volatile float tone_inc[2], tone_amp;     /* phase step per sample (cycle
 static volatile bool tone_on;
 static float tone_ph[2];
 
-IRAM_ATTR void th_tone_hook(int32_t *out, int n_samples)
+static __attribute__((noinline)) void tone(int32_t *out, int n_samples)
 {
-    if (!tone_on) return;
     for (int i = 0; i < n_samples; i++) {
         int c = i & 1;
         float v = tone_inc[c] > 0 ? sinf(2.0f * (float)M_PI * tone_ph[c]) * tone_amp : 0.0f;
@@ -357,6 +363,11 @@ IRAM_ATTR void th_tone_hook(int32_t *out, int n_samples)
         tone_ph[c] += tone_inc[c];
         if (tone_ph[c] >= 1.0f) tone_ph[c] -= 1.0f;
     }
+}
+
+IRAM_ATTR void th_tone_hook(int32_t *out, int n_samples)
+{
+    if (tone_on) tone(out, n_samples);
 }
 
 void th_tone(const char *val)

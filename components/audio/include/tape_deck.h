@@ -68,8 +68,7 @@ const char *deck_err_name(tape_err_t e);
 const char *deck_src_name(deck_src_t s);
 
 // ---- the audio task only
-bool deck_wants_input(void);
-bool deck_wants_voice(int vid);
+int deck_wants(void);           // a bit for each deck_src_t that deck_block is to get
 // sum: the mix, n samples (two a frame), the tape is added to it; in: the codec's input or NULL; voice: the
 // voices' signals where wanted, or NULL; beat: one begins in this block
 void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, bool beat);

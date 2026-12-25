@@ -82,9 +82,9 @@ const char *preview_file(void)
     return last_file;
 }
 
-IRAM_ATTR void preview_mix(float *sum, int n)
+// (in flash: IRAM is nearly full, and only the editor plays slices)
+static __attribute__((noinline)) void mix(float *sum, int n)
 {
-    if (!atomic_load(&playing)) return;
     uint32_t p = atomic_load(&pos), l = atomic_load(&len);
     const float k = 1.0f / 32768.0f;
     for (int i = 0; i < n && p < l; i += 2, p++) {
@@ -93,4 +93,9 @@ IRAM_ATTR void preview_mix(float *sum, int n)
     }
     atomic_store(&pos, p);
     if (p >= l) atomic_store(&playing, 0);
+}
+
+IRAM_ATTR void preview_mix(float *sum, int n)
+{
+    if (atomic_load(&playing)) mix(sum, n);
 }

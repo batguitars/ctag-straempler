@@ -41,6 +41,11 @@ static const char *TAG = "DECK";
 #define REFILL (120 * TAPE_RATE / 1000 / FRAMES * FRAMES)   // a change while it plays is heard after this
 #define DELAY_MAX CHUNK                 // the input's
 #define AHEAD (RING - 2 * CHUNK)        // read-ahead at most: the sound of DELAY_MAX ago stays for Add
+// What every block runs is in IRAM, for size (it is nearly full): from flash a block took 30 us, but
+// at times 250 to 300 (2.4 KB to fetch again once others had pushed them out of the cache).
+// COLD: a take's or segment's start and end, and what only a standing tape does
+#define HOT IRAM_ATTR __attribute__((optimize("Os")))
+#define COLD __attribute__((noinline))
 #define UP(x) (((x) + CHUNK - 1) / CHUNK * CHUNK)
 #define SAVE_AFTER pdMS_TO_TICKS(1500)  // the mixer's and the loop's changes are written when no more come
 
@@ -56,7 +61,7 @@ static inline const loops_t *loops(void) { return &loop_sets[atomic_load(&loop_s
 static inline bool past(uint32_t v, uint32_t from) { return (int32_t)(v - from) >= 0; }
 
 // goes on by n samples at the most, to the next jump (or the tape's end: then 0). Returns how many
-static uint32_t go(const loops_t *l, cursor_t *c, uint32_t n)
+static HOT __attribute__((noinline)) uint32_t go(const loops_t *l, cursor_t *c, uint32_t n)
 {
     const bool now = past(c->v, l->from);
     const loop_t *x = now ? &l->now : &l->was;
@@ -162,17 +167,18 @@ typedef struct
 static uint32_t bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static inline float unbits(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 static inline float toward(float g, float want, float by) { return g < want - by ? g + by : g > want + by ? g - by : want; }
-static inline void count(atomic_uint *n) { atomic_store(n, atomic_load(n) + 1); }
+// The audio task's reading of what it alone writes, or of a value on its own: no order to keep. (A plain atomic_load
+// waits for memory twice, and 12 bytes of code)
+#define MINE(x) atomic_load_explicit(x, memory_order_relaxed)
+static inline void count(atomic_uint *n) { atomic_store_explicit(n, MINE(n) + 1, memory_order_relaxed); }
 
 // ---- the audio task
 
-static inline bool wants(deck_src_t src)
+HOT int deck_wants(void)
 {
-    if (!atomic_load(&is_open)) return false;
-    return (atomic_load(&rec_on) && rec.src == src) || (atomic_load(&want_rec) && atomic_load(&rec_src) == (int)src);
+    if (!atomic_load_explicit(&is_open, memory_order_acquire)) return 0;
+    return (MINE(&rec_on) ? 1 << rec.src : 0) | (atomic_load_explicit(&want_rec, memory_order_acquire) ? 1 << atomic_load(&rec_src) : 0);
 }
-bool deck_wants_input(void) { return wants(DECK_SRC_INPUT); }
-bool deck_wants_voice(int vid) { return wants((deck_src_t)(DECK_SRC_VOICE1 + vid)); }
 bool deck_moving(void) { return atomic_load(&moving); }
 
 static inline int clip16(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
@@ -182,26 +188,52 @@ static inline int to16(float x)
     return x >= 32767.0f ? 32767 : x <= -32768.0f ? -32768 : (int)(x < 0.0f ? x - 0.5f : x + 0.5f);
 }
 
-static void close_seg(void)
+static COLD void close_seg(void)
 {
-    const uint32_t n = atomic_load(&seg_opened);
-    if (atomic_load(&seg_closed) == n) return;
+    const uint32_t n = MINE(&seg_opened);
+    if (MINE(&seg_closed) == n) return;
     seg_t *s = &seg[(n - 1) % SEGS];
-    const uint32_t h = atomic_load(&take_head);
+    const uint32_t h = MINE(&take_head);
     s->len = h - s->start;
     atomic_store_explicit(&seg_closed, n, memory_order_release);
     atomic_store_explicit(&take_head, UP(h), memory_order_release);     // (what is between is never played)
     xTaskNotifyGive(task);
 }
 
-static void rec_over(void)
+static COLD void rec_over(void)
 {
     close_seg();
     atomic_store_explicit(&rec_on, false, memory_order_release);
 }
 
+static COLD void open_seg(uint32_t place, uint32_t h)
+{
+    const uint32_t k = MINE(&seg_opened);
+    seg[k % SEGS] = (seg_t){.at = place, .start = h, .track = rec.track};
+    atomic_store_explicit(&seg_opened, k + 1, memory_order_release);
+}
+
+static COLD void rec_start(cursor_t at)
+{
+    rec.track = atomic_load(&rec_track);
+    rec.src = (deck_src_t)atomic_load(&rec_src);
+    rec.add = atomic_load(&rec_add);
+    rec.skip = rec.src == DECK_SRC_INPUT ? atomic_load(&input_delay) : 0;
+    rec.c = at;
+    rec.ending = false;
+    atomic_store_explicit(&rec_on, true, memory_order_release);
+}
+
+static COLD void rec_cut(bool counts, uint32_t v)
+{
+    if (counts) count(&n_cut);
+    atomic_store(&want_rec, false);
+    rec.ending = true;
+    rec.stop = v;
+}
+
 // a block of the source behind the take
-static void rec_push(const float *sum, const int32_t *in, float *const voice[2])
+static HOT void rec_push(const float *sum, const int32_t *in, float *const voice[2])
 {
     const float *v = rec.src == DECK_SRC_MIX ? sum : rec.src == DECK_SRC_INPUT ? NULL : voice[rec.src - DECK_SRC_VOICE1];
     const loops_t *l = loops();
@@ -219,27 +251,19 @@ static void rec_push(const float *sum, const int32_t *in, float *const voice[2])
             rec.stop = c.v;
             break;
         }
-        const uint32_t h = atomic_load(&take_head);
+        const uint32_t h = MINE(&take_head);
         const track_t *t = &trk[rec.track];
-        const bool open = atomic_load(&seg_opened) != atomic_load(&seg_closed);
+        const bool open = MINE(&seg_opened) != MINE(&seg_closed);
         const bool full = h + n > take_end || h + n + CHUNK - atomic_load_explicit(&take_tail, memory_order_acquire) > RING ||
-                          (!open && atomic_load(&seg_opened) - atomic_load_explicit(&seg_done, memory_order_acquire) >= SEGS);
+                          (!open && MINE(&seg_opened) - atomic_load_explicit(&seg_done, memory_order_acquire) >= SEGS);
         // (added to a sound that is not there it would take that from the tape)
-        const bool lost = rec.add && (!past(c.v, atomic_load(&t->from)) || !past(atomic_load_explicit(&t->head, memory_order_acquire), c.v + n));
+        const bool lost = rec.add && (!past(c.v, MINE(&t->from)) || !past(atomic_load_explicit(&t->head, memory_order_acquire), c.v + n));
         if (full || lost)               // what there is of it is kept
         {
-            if (h + n <= take_end) count(&n_cut);
-            atomic_store(&want_rec, false);
-            rec.ending = true;
-            rec.stop = c.v;
+            rec_cut(h + n <= take_end, c.v);
             break;
         }
-        if (!open)
-        {
-            const uint32_t k = atomic_load(&seg_opened);
-            seg[k % SEGS] = (seg_t){.at = c.place, .start = h, .track = rec.track};
-            atomic_store_explicit(&seg_opened, k + 1, memory_order_release);
-        }
+        if (!open) open_seg(c.place, h);
         int16_t *out = take_ring;
         for (uint32_t j = 0; j < n; j++, i++)
         {
@@ -255,19 +279,13 @@ static void rec_push(const float *sum, const int32_t *in, float *const voice[2])
     if (rec.ending && past(rec.c.v, rec.stop)) rec_over();
 }
 
-static void rec_block(const float *sum, const int32_t *in, float *const voice[2], bool rolling, cursor_t at)
+static HOT void rec_block(const float *sum, const int32_t *in, float *const voice[2], bool rolling, cursor_t at)
 {
-    const bool want = rolling && atomic_load(&want_rec);
-    if (!atomic_load(&rec_on))
+    const bool want = rolling && atomic_load_explicit(&want_rec, memory_order_acquire);
+    if (!MINE(&rec_on))
     {
         if (!want || !atomic_load_explicit(&room, memory_order_acquire)) return;
-        rec.track = atomic_load(&rec_track);
-        rec.src = (deck_src_t)atomic_load(&rec_src);
-        rec.add = atomic_load(&rec_add);
-        rec.skip = rec.src == DECK_SRC_INPUT ? atomic_load(&input_delay) : 0;
-        rec.c = at;
-        rec.ending = false;
-        atomic_store_explicit(&rec_on, true, memory_order_release);
+        rec_start(at);
     }
     else if (!want && !rec.ending)      // punched out here; the input has some more to come
     {
@@ -277,7 +295,6 @@ static void rec_block(const float *sum, const int32_t *in, float *const voice[2]
     rec_push(sum, in, voice);
 }
 
-// (the rest runs from flash: IRAM is nearly full)
 static IRAM_ATTR __attribute__((noinline)) void mix_track(float *sum, const int16_t *s, float l0, float r0, float l1, float r1)
 {
     const float sc = 1.0f / 32768.0f, dl = (l1 - l0) * (sc / FRAMES), dr = (r1 - r0) * (sc / FRAMES);
@@ -291,17 +308,25 @@ static IRAM_ATTR __attribute__((noinline)) void mix_track(float *sum, const int1
     }
 }
 
-void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, bool beat)
+static COLD void stands(bool holding)
+{
+    for (int k = 0; k < DECK_TRACKS; k++) trk[k].gl = trk[k].gr = 0.0f;
+    const bool busy = MINE(&rec_on);
+    if (MINE(&moving) != busy) atomic_store(&moving, busy);
+    if (holding && !busy) atomic_store_explicit(&held, true, memory_order_release);
+}
+
+HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, bool beat)
 {
     if (!atomic_load_explicit(&is_open, memory_order_acquire) || n != 2 * FRAMES) return;
     const bool holding = atomic_load_explicit(&hold, memory_order_acquire);
-    if (atomic_load(&held))
+    if (MINE(&held))
     {
         if (holding) return;
         atomic_store(&held, false);
     }
-    const cursor_t at = {atomic_load(&now_v), atomic_load(&now_place)};
-    int want = atomic_load(&want_play);
+    const cursor_t at = {MINE(&now_v), MINE(&now_place)};
+    int want = MINE(&want_play);
     if (want == 2 && beat && !holding) atomic_store(&want_play, want = 1);
     const bool end = at.place + FRAMES > TAPE_LEN;
     if (want == 1 && end && !holding)
@@ -316,31 +341,28 @@ void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, boo
     deck_gain = toward(was, rolling ? 1.0f : 0.0f, RAMP);
     if (was == 0.0f && !rolling)        // it stands
     {
-        for (int k = 0; k < DECK_TRACKS; k++) trk[k].gl = trk[k].gr = 0.0f;
-        const bool busy = atomic_load(&rec_on);
-        if (atomic_load(&moving) != busy) atomic_store(&moving, busy);
-        if (holding && !busy) atomic_store_explicit(&held, true, memory_order_release);
+        stands(holding);
         return;
     }
-    if (!atomic_load(&moving)) atomic_store(&moving, true);
+    if (!MINE(&moving)) atomic_store(&moving, true);
     if (end) return;                    // (the sound's last 3 ms: there is no more)
 
     for (int k = 0; k < DECK_TRACKS; k++)
     {
         track_t *t = &trk[k];
         const uint32_t head = atomic_load_explicit(&t->head, memory_order_acquire);
-        if (!past(at.v, atomic_load(&t->from)) || !past(head, at.v + FRAMES))
+        if (!past(at.v, MINE(&t->from)) || !past(head, at.v + FRAMES))
         {
             count(&n_dry);
             t->gl = t->gr = 0.0f;
             continue;
         }
-        if (rolling && head - at.v < atomic_load(&least)) atomic_store(&least, head - at.v);
+        if (rolling && head - at.v < MINE(&least)) atomic_store_explicit(&least, head - at.v, memory_order_relaxed);
         // (what is replaced is not heard)
-        const float on = !rolling || (atomic_load(&rec_on) && !rec.ending && !rec.add && rec.track == k) ? 0.0f : 1.0f;
+        const float on = !rolling || (MINE(&rec_on) && !rec.ending && !rec.add && rec.track == k) ? 0.0f : 1.0f;
         const float l0 = t->gl, r0 = t->gr;
-        t->gl = toward(l0, on * unbits(atomic_load(&t->want_l)), RAMP);
-        t->gr = toward(r0, on * unbits(atomic_load(&t->want_r)), RAMP);
+        t->gl = toward(l0, on * unbits(MINE(&t->want_l)), RAMP);
+        t->gr = toward(r0, on * unbits(MINE(&t->want_r)), RAMP);
         if (l0 == 0.0f && r0 == 0.0f && t->gl == 0.0f && t->gr == 0.0f) continue;
         mix_track(sum, &t->ring[at.v % RING], l0, r0, t->gl, t->gr);
     }

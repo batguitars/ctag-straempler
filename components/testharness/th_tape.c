@@ -48,7 +48,8 @@ typedef struct {
 static stream_t trk[TB_TRACKS], take;
 static int n_trk;
 static bool with_take, strike;
-static atomic_bool running, stop, prefilled, ended;
+atomic_bool th_tape_running;            /* read by th_audio_hook */
+static atomic_bool stop, prefilled, ended;
 static uint32_t dry, lost;              /* the audio task's */
 static uint64_t mix_cycles;
 static uint32_t mix_max, mix_blocks;
@@ -71,9 +72,9 @@ static bool block_ok(const int16_t *b, uint32_t at)
 static uint32_t take_at(void) { return n_trk * REGION; }
 
 /* the audio task's part, once a block (th_audio_hook) */
-IRAM_ATTR void th_tape_block(int n_samples)
+/* (in flash: only the benchmark runs it, and IRAM is nearly full) */
+void th_tape_block(int n_samples)
 {
-    if (!atomic_load_explicit(&running, memory_order_acquire)) return;
     const uint32_t t0 = th_cycles();
     const int n = n_samples / 2;
     static float mix[2 * 64];
@@ -223,11 +224,11 @@ static void run(int secs, int core, int prio)
     unsigned vreads;
     long long vmax;
     th_sd_reads(NULL, NULL);            /* from here on */
-    atomic_store(&running, true);
+    atomic_store(&th_tape_running, true);
     char ms[12];
     snprintf(ms, sizeof(ms), "%d", secs * 1000);
     th_blocktime(ms);
-    atomic_store(&running, false);
+    atomic_store(&th_tape_running, false);
     vTaskDelay(pdMS_TO_TICKS(20));      /* the audio task may still be in its part */
     if (strike) { th_trig_set(0, -1); th_trig_set(1, -1); }
     th_sd_reads(&vreads, &vmax);

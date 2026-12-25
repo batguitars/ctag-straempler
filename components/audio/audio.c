@@ -2209,7 +2209,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
         for (int vid = 0; vid < 2; vid++) update_direction(vid, ctrlData);
 
         // read the codec input if External In or the recorder needs it
-        bool in_read = effectData.extInData.is_active || recorder_needs_input() || deck_wants_input() || TH_INPUT_WANTED();
+        const int tape_wants = deck_wants();
+        bool in_read = effectData.extInData.is_active || recorder_needs_input() || (tape_wants >> DECK_SRC_INPUT & 1) || TH_INPUT_WANTED();
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read){
             const int64_t rd0 = esp_timer_get_time();
@@ -2309,7 +2310,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 tap[i] = voice_tap[i];
                 tap_raw[i] = t == 2;
             }
-            else if (deck_wants_voice(i)) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
+            else if (tape_wants >> (DECK_SRC_VOICE1 + i) & 1) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
             if (tap[i]) memset(voice_tap[i], 0, sizeof(voice_tap[i]));
         }
         for (int i = 0; i < 2; i++)

@@ -59,6 +59,15 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **The tape's peaks: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator"). **Not yet on the module:
+  whether the peaks of 250 to 300 us are gone is still to be measured** (the simulator has no flash cache).
+  - `deck_block` with the take's part, `go` and `deck_wants` (one call in place of three): 1.9 KB, built for size, without memory barriers for what only the
+    audio task writes. In flash still: a take's or segment's start and end, a tape that stands. Checked in the built program: nothing else a block calls or
+    reads is in flash; its sound is in PSRAM as before.
+  - Room for it: the harness's tone, recording and `tapebench`, and the editor's slice preview, are in flash; the voice settings' parsing is built for size.
+    IRAM free: release build 1961 bytes, **test build 21 bytes** (the next thing put there needs room made first).
+  - Tests: ctest 20 of 20; the simulator's CI 898 ok, 0 failed, 58 phases; QEMU boot test passed; the deck's test under the thread sanitizer: no race that
+    was not there before (one, harmless: a name read by the display while it is written).
 - **The tape on the module (4e2a2e9, 2026-12-25; the user: "yes, flash it and run the measurements"): it works, nothing runs dry.** 20 s a run,
   both voices struck in turn, a loop of 20 s; a block has 725 us. Slowest block (blocks over 725 us):
 

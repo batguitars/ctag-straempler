@@ -36,13 +36,15 @@ void init_ui_params(ui_param_holder_t* params){
 }
 
 // the menu's direction (update_direction in audio.c turns the voice round)
-IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, ui_param_holder_t* ui_params){
+// (no loops of samples in these: for size, IRAM is nearly full)
+#define OS __attribute__((optimize("Os")))
+OS IRAM_ATTR void parse_play_direction(QueueHandle_t* queue, ui_param_holder_t* ui_params){
     bool dir;
     if(queue_poll(*queue, &dir)) ui_params->forward = dir;
 }
 
 
-IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
+OS IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_param_holder_t* ui_params, param_data_t* params){
     if(!queue_poll(*queue, params)) return false;
     {
             
@@ -94,7 +96,7 @@ IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, ui_p
     return true;
 }
 
-IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
+OS IRAM_ATTR void parse_play_state_data(QueueHandle_t* queue, play_state_data_t* play_state_data, ui_param_holder_t* ui_params, TaskHandle_t* task_handle, voice_t* voice, audio_f_t* file, void (**play_modes)(void*,void*,void*), int vid){
     
     if(queue_poll(*queue, play_state_data))
     {

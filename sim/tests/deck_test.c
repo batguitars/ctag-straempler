@@ -70,9 +70,10 @@ static void block(void)
         v0[2 * i] = v0[2 * i + 1] = sig(p, id_now + 1);
         v1[2 * i] = v1[2 * i + 1] = sig(p, id_now + 2);
     }
-    float *const voice[2] = {deck_wants_voice(0) ? v0 : NULL, deck_wants_voice(1) ? v1 : NULL};
+    const int wants = deck_wants();
+    float *const voice[2] = {wants >> DECK_SRC_VOICE1 & 1 ? v0 : NULL, wants >> DECK_SRC_VOICE2 & 1 ? v1 : NULL};
     memcpy(out, mix_in, sizeof(out));
-    deck_block(out, deck_wants_input() ? codec : NULL, voice, 2 * N, beat);
+    deck_block(out, wants >> DECK_SRC_INPUT & 1 ? codec : NULL, voice, 2 * N, beat);
     for (int i = 0; i < 2 * N; i++) out[i] -= mix_in[i];        // (the tape alone)
     for (int i = 0; i < N; i++)
     {

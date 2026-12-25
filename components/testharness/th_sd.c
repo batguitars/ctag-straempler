@@ -350,15 +350,19 @@ IRAM_ATTR void th_part_hook(int part, uint32_t t0)
     sb_cur[part] += c;
 }
 
-IRAM_ATTR void th_block_hook(int64_t t0)
+/* (in flash: IRAM is nearly full) */
+static __attribute__((noinline)) void worst(int64_t d, int64_t t0)
+{
+    sb_worst_us = d;
+    sb_worst_at = t0;
+    memcpy(sb_worst, sb_cur, sizeof(sb_worst));
+}
+
+__attribute__((optimize("Os"))) IRAM_ATTR void th_block_hook(int64_t t0)
 {
     int64_t d = esp_timer_get_time() - t0;
     if (sb_reset) { sb_reset = false; sb_worst_us = 0; }
-    if (d > sb_worst_us) {
-        sb_worst_us = d;
-        sb_worst_at = t0;
-        memcpy(sb_worst, sb_cur, sizeof(sb_worst));
-    }
+    if (d > sb_worst_us) worst(d, t0);
     memset(sb_cur, 0, sizeof(sb_cur));
     atomic_fetch_add(&bt_n, 1);
     atomic_fetch_add(&bt_sum_us, d);
