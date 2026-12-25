@@ -21,6 +21,8 @@ section.
 
 ## Now (2026-12-24)
 
+- **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
+  all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
 - **Voice > Source in Slice mode shows the slices over the sample's waveform, the one played last lit (branch `slice-wave`, 2026-12-25; the user:
   "yes, build the Slice mode waveform").** As in Rec > Edit: dashed cyan lines; the start green, the end red. The slice stays lit until the next
   trigger, so that short ones are seen; "Slice 3 of 9, set in Rec > Edit" below. Only the columns of the old and the new slice are sent on
