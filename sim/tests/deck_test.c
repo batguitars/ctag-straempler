@@ -5,6 +5,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/prctl.h>
@@ -16,8 +17,15 @@
 bool initBank(char *fileName) { (void)fileName; return true; }
 int validateConfig() { return 0; }
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
+int64_t esp_timer_get_time(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
-bool audioReadersShort(void) { return false; }
+static atomic_int voices_need;          // the sample voices want the card before 1: a write, 2: a read too
+bool audioReadersShort(bool write) { return atomic_load(&voices_need) >= (write ? 1 : 2); }
 static bool more_ahead;
 void audioReadAhead(bool tape) { more_ahead = tape; }
 
@@ -248,6 +256,18 @@ int main(void)
     same("the input, 437 samples late, is put in its place");
     in_late = 0;
     deck_input_delay(0);
+
+    // ---- sample voices that never have enough in hand: the tape waits for them only as long as it can
+    for (int need = 1; need <= 2; need++)
+    {
+        atomic_store(&voices_need, need);
+        take(1, DECK_SRC_VOICE1, 130000 + 1000 * need, 5000, 11 + need, true);
+        check(st.err == TAPE_OK && st.cut_short == 0 && st.dry == 0 && st.least > TAPE_RATE / 2, "a take while the voices want the card all the time");
+        printf("      least %u, read %u us, write %u us\n", (unsigned)st.least, (unsigned)st.slow_read, (unsigned)st.slow_write);
+        atomic_store(&voices_need, 0);
+        same("it is whole");
+    }
+    check(st.slow_read > 0 && st.slow_write > 0, "the longest read and write are known");
 
     // ---- undo and redo, stopped and while it plays
     static model_t last;

@@ -26,16 +26,18 @@
 #include "audio.h"
 #include "fileio.h"
 #include "close_file.h"
+#include "esp_timer.h"
 #include "tape_deck.h"
 #include "wave.h"
 
 static const char *TAG = "DECK";
 
 #define CHUNK TAPE_ALIGN                // samples a card read or write: 8 KB
-// 192 KB, 2.2 s, for each track and the take: 960 KB of PSRAM. On the module the read-ahead fell by 0.23 s at the most
+// 168 KB, 1.95 s, for each track and the take: 840 KB of PSRAM (until 2026-12-25 2.2 s: the sample voices have the rest).
+// On the module the read-ahead fell by 0.23 s at the most
 // (tapebench: 4 tracks, a take, two voices at +2 octaves, the web page). Not a power of two: after 27 hours of playing
 // without opening the tape again, v wraps and a second or so of what plays is wrong
-#define RING (24 * CHUNK)
+#define RING (21 * CHUNK)
 #define FRAMES 32                       // a block; the tape's place, a loop's points: always a multiple of it
 #define SECTOR 256                      // samples
 #define FADE 128                        // samples: 2.9 ms
@@ -155,7 +157,7 @@ static atomic_int rec_track, rec_src, rec_add, on_beat, on_trigger, input_delay;
 static atomic_int moving;
 static atomic_int runs_low;              // the deck's: less of the tracks in hand, or more of the take, than there should be
 static float deck_gain;                 // the audio task's
-static atomic_uint n_dry, n_cut, least, n_fault;
+static atomic_uint n_dry, n_cut, least, n_fault, slow_read, slow_write, long_writes;
 
 static tape_t *tape;                    // the deck's task's; its list changes only with list_m
 static bool broken;                     // the pool could not be opened again
@@ -494,6 +496,15 @@ static void see(uint32_t from, uint32_t n, const int16_t *x)
     if (new) atomic_store(&level_n, atomic_load(&level_n) + 1);
 }
 
+// what a card read or write took, since t0
+static void took(bool write, int64_t t0)
+{
+    const uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+    atomic_uint *most = write ? &slow_write : &slow_read;
+    if (us > atomic_load(most)) atomic_store(most, us);
+    if (write && us > 50000) atomic_store(&long_writes, atomic_load(&long_writes) + 1);
+}
+
 // A read or write of the pool that failed. (One now and then is known from the voices' reading too, FR_DISK_ERR: the file opened
 // again, it goes on. FatFS refuses it before that)
 static void fault(const char *what, uint32_t at, FRESULT fr)
@@ -512,8 +523,10 @@ static bool pool_read(uint32_t from, uint32_t n, int16_t *out)
     for (int tries = 0;; tries++)
     {
         UINT br = 0;
+        const int64_t t0 = esp_timer_get_time();
         FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)first * 2);
         if (fr == FR_OK) fr = f_read(&tape->pool, io_buf, all * 2, &br);
+        took(false, t0);
         if (fr == FR_OK && br >= (from + n - first) * 2) break;
         fault("Reading", from, fr);
         if (tries > 0 || broken) return false;
@@ -742,8 +755,10 @@ static bool write_on(void)
         const uint32_t end = seg[i % SEGS].start + seg[i % SEGS].len - t;
         if (end > 0 && end < CHUNK) memset(&take_ring[(t + end) % RING], 0, (CHUNK - end) * 2);
     }
+    const int64_t t0 = esp_timer_get_time();
     FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(uint32_t)(take_base + t) * 2);
     if (fr == FR_OK) fr = f_write(&tape->pool, &take_ring[t % RING], CHUNK * 2, &bw);
+    took(true, t0);
     if (fr != FR_OK || bw != CHUNK * 2)
     {
         fault("Writing", take_base + t, fr);
@@ -763,6 +778,7 @@ static bool seg_finish(bool give_up)
     const uint32_t tail = atomic_load(&take_tail), written = past(tail, s->start) ? tail - s->start : 0;
     const uint32_t len = s->len < written ? s->len : written, at = s->at;
     tape_err_t err = TAPE_OK;
+    const int64_t t0 = esp_timer_get_time();
     const FRESULT fr = f_sync(&tape->pool);
     if (fr != FR_OK && !give_up)
     {
@@ -776,6 +792,7 @@ static bool seg_finish(bool give_up)
         xSemaphoreGive(list_m);
         if (err == TAPE_OK) dirty = false;
     }
+    took(true, t0);
     if (err != TAPE_OK) ESP_LOGE(TAG, "The take: %s", deck_err_name(err));
     set_err(err);
     show();                                         // (the counts, before it no longer counts as busy)
@@ -790,7 +807,9 @@ static void save_now(void)
 {
     if (!tape || !dirty) return;
     dirty = false;
+    const int64_t t0 = esp_timer_get_time();
     const tape_err_t e = tape_save(tape);
+    took(true, t0);
     if (e != TAPE_OK) set_err(e);
 }
 
@@ -863,6 +882,9 @@ static tape_err_t open_it(const char *name, bool make)
     atomic_store(&n_dry, 0);
     atomic_store(&n_cut, 0);
     atomic_store(&n_fault, 0);
+    atomic_store(&slow_read, 0);
+    atomic_store(&slow_write, 0);
+    atomic_store(&long_writes, 0);
     atomic_store(&least, RING);
     atomic_store(&rec_on, false);
     atomic_store(&take_head, 0);
@@ -944,7 +966,7 @@ static tape_err_t mixdown(void)
         for (int k = 0; k < DECK_TRACKS; k++) l[k] = unbits(atomic_load(&trk[k].want_l)), r[k] = unbits(atomic_load(&trk[k].want_r));
         for (uint32_t done = 0; done < frames && err == TAPE_OK;)
         {
-            while (audioReadersShort()) vTaskDelay(1);
+            while (audioReadersShort(false)) vTaskDelay(1);
             uint32_t n = CHUNK - at.v % CHUNK;
             if (n > frames - done) n = frames - done;
             for (int k = 0; k < DECK_TRACKS; k++)
@@ -1246,6 +1268,7 @@ static void deck_task(void *arg)
             if (trk[k].place >= TAPE_LEN || h - at.v + CHUNK > limit) continue;
             if (h - at.v < close) close = h - at.v, which = k;
         }
+        const int track = which;
         const uint32_t wait = atomic_load_explicit(&take_head, memory_order_acquire) - atomic_load(&take_tail);
         atomic_store(&runs_low, running && (close < limit / 8 * 5 || wait > RING / 2));
         const uint32_t i = atomic_load(&seg_done);
@@ -1254,16 +1277,21 @@ static void deck_task(void *arg)
         enum { NONE = -1, WRITE = DECK_TRACKS, FINISH };
         if (wait >= CHUNK && (which < 0 || RING - wait < close + CHUNK || (closed && !written && close > limit / 2))) which = WRITE;
         else if (written && (which < 0 || close > limit / 2)) which = FINISH;
-        // a sample voice needs the card: it goes first while every stream has some in hand
-        if (which >= 0 && running && close > (limit < 2 * TAPE_RATE ? limit / 2 : TAPE_RATE) && RING - wait > TAPE_RATE && audioReadersShort())
+        // a sample voice needs the card: it goes first while every stream has some in hand. (A write that has to wait
+        // lets the tracks read meanwhile)
+        const bool spare = running && close > (limit < 2 * TAPE_RATE ? limit / 2 : TAPE_RATE) && RING - wait > TAPE_RATE;
+        const bool put_off = which >= WRITE && spare && audioReadersShort(true);
+        if (put_off) which = track;
+        if ((put_off && which < 0) || (which >= 0 && spare && audioReadersShort(false)))
         {
             vTaskDelay(1);
             continue;
         }
         if (which < 0)
         {
-            if (dirty && xTaskGetTickCount() - dirty_at >= SAVE_AFTER) save_now();
-            else if (!running && !asked && !broken && !audioReadersShort() && see_more()) vTaskDelay(1);
+            const TickType_t old = xTaskGetTickCount() - dirty_at;
+            if (dirty && old >= SAVE_AFTER && (old >= 4 * SAVE_AFTER || !audioReadersShort(true))) save_now();
+            else if (!running && !asked && !broken && !audioReadersShort(false) && see_more()) vTaskDelay(1);
             else ulTaskNotifyTake(pdTRUE, running || asked ? 1 : pdMS_TO_TICKS(50));
             continue;
         }
@@ -1434,6 +1462,9 @@ void deck_status(deck_status_t *st)
     st->cut_short = atomic_load(&n_cut);
     st->least = atomic_load(&least);
     st->faults = atomic_load(&n_fault);
+    st->slow_read = atomic_load(&slow_read);
+    st->slow_write = atomic_load(&slow_write);
+    st->long_writes = atomic_load(&long_writes);
 }
 
 bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, uint8_t *level, int n)

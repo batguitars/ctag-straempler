@@ -251,6 +251,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(rd, "reads", d.reads);
         cJSON_AddNumberToObject(rd, "read_errors", d.read_errors);
         cJSON_AddNumberToObject(rd, "reopens", d.reopens);
+        cJSON_AddNumberToObject(rd, "read_max_ms", d.slow_read_us / 1000);
         cJSON_AddBoolToObject(o, "wave", playViewReady(v));   /* the play screen's waveform */
         char sound[PLAYVIEW_NAME_SZ];
         playViewName(v, sound, sizeof(sound));

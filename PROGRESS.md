@@ -21,6 +21,16 @@ section.
 
 ## Now (2026-12-24)
 
+- **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Not
+  flashed, not merged. Cause, not proven: a tape write the card takes 0.12 to 0.16 s for. A voice had 93 ms in hand at most, 70 just after a
+  trigger, and a write began with 46.
+  - The tape's state has the longest read and write and the writes over 50 ms (`read_max_ms`, `write_max_ms`, `long_writes`), each voice's reader its longest
+    read with the wait for the card (`read_max_ms`), since the tape was opened.
+  - A write begins only when both voices have nearly all they should in hand, as long as the tape itself has enough; the tracks read meanwhile.
+  - A voice has 128 ms in hand, 116 from the first buffer (`READ_BUFS` 12, `FIRST_BUFS` 10; 128 KB of PSRAM more). Beside a tape a moved loop is heard
+    up to 46 ms later than before.
+  - The tape's rings are 1.95 s instead of 2.2 (120 KB less), so that a voice with 33 slices (264 KB) still has its memory beside a tape.
+  - Tests: CI_RESULT
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
 - **`synth-engines` pushed as 7bd1702 (2026-12-25, the user: "yes, push it to github"), the TFT submodule's 1cfcffa first. GitHub's tests stopped at the

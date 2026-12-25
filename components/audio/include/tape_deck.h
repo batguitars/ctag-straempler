@@ -42,9 +42,11 @@ typedef struct
     // while playing (samples)
     uint32_t dry, cut_short, least;
     uint32_t faults;            // card reads and writes that failed (most of them tried again, unheard)
+    // the longest read and write (us; closing a take and saving the list are writes), and writes over 50 ms
+    uint32_t slow_read, slow_write, long_writes;
 } deck_status_t;
 
-// The memory (0.8 MB of PSRAM) and the task's work are there only while a tape is open. false: no memory, or
+// The memory (0.9 MB of PSRAM) and the task's work are there only while a tape is open. false: no memory, or
 // too many requests are waiting. When a tape cannot be made or opened, the one that was open stays
 bool deck_open(const char *name, bool make);
 void deck_close(void);
