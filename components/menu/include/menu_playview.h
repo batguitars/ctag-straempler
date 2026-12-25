@@ -21,6 +21,10 @@ void playViewPlayhead(int vid, int pos);    // the playhead to pos (0-300; -1: w
 #define PLAYVIEW_H 76
 #define PLAYVIEW_MARKS 3
 void playViewMarks(int vid, int y, const int at[PLAYVIEW_MARKS], bool all);
+// the same in Slice mode: the slices between the start (green) and the end (red), the one played last
+// lit. all: the whole, else what changed. True if anything was drawn; the slices' number and the lit
+// one (-1: none yet)
+bool playViewSlices(int vid, int y, bool all, int *count, int *lit);
 int playViewLabelY(int vid);                // y of the line above the voice's panel
 // the voice plays the Macro Osc: its panel shows the model's name (NULL: the sample's
 // waveform and playhead again)

@@ -21,6 +21,10 @@ void releaseAudioFile(const char *file);
 void audioSlicesChanged(const char *name);
 // Slice mode: the slice a voice plays (0-based; -1 before the first trigger), and how many
 int audioGetSlice(int vid, int *count);
+// where they are, in frames: at[0..n-1] their starts, at[n] the last one's end; returns n (0: none
+// read yet). gen: another number once the voice's sound or its markers have changed
+#define AUDIO_SLICE_MARKS 34        // WAVE_MAX_SLICES + 2
+int audioSliceMarks(int vid, uint32_t at[AUDIO_SLICE_MARKS], uint32_t *gen);
 int audioGetPlayMode(int vid);      // voice_play_state_t
 // a voice's file size, read position, start and end, in bytes (test harness state)
 void audioGetPlayBounds(int vid, uint32_t *fsize, uint32_t *fpos, uint32_t *start, uint32_t *end);

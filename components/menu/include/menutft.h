@@ -102,7 +102,7 @@ enum { WAVE_K_IN, WAVE_K_OUT, WAVE_K_SLICE, WAVE_K_EDGE };
 void menuTFTWaveMarks(const uint8_t *kinds, int play_col);    // play_col -1: no playhead
 void menuTFTPrintChoice(int row, const char *text, int selected);
 void menuTFTPrintPlaymodeIndicators(int vid, const play_state_data_t* data, bool all);
-void menuTFTPrintPlaymodeSlice();
+void menuTFTPrintPlaymodeSlice(int vid, bool all);     // all false: only what has changed
 void menuTFTPrintADSRCurve(adsr_data_t* data);
 void menuTFTPrintMatrixRowIndicator(int select, int row);
 void menuTFTInitAdsrCurve();

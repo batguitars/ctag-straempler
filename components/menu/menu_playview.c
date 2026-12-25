@@ -225,13 +225,35 @@ static void pv_scope_rows(int vid, int c, int *top, int *bot)
 // Voice > Source with a sample: the same waveform with these over it, not the playhead
 static int marks[PLAYVIEW_MARKS] = {-1, -1, -1};    // their columns (-1 none)
 
-// column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
-static void pv_build_column(int vid, int c, color_t *strip, int sc, int w, bool marked)
+// in Slice mode: the slices' starts and the last one's end, as columns
+static struct { int16_t at[AUDIO_SLICE_MARKS]; int n, lit; uint32_t gen; } sl;
+static const color_t PV_LIT_BG = {0, 72, 88}, PV_LIT = {255, 255, 255}, PV_OUT = {64, 72, 88};
+
+typedef enum { PV_PANEL, PV_MARKS, PV_SLICES } pv_view_t;   // the play screen; Source; Source in Slice mode
+
+// column c of the slices' view: the waveform's colour and the background's; its marker's, if there is one
+static bool pv_slice_column(int c, color_t *wave, color_t *bg, color_t *mark)
 {
+    const bool lit = sl.lit >= 0 && sl.lit < sl.n && c >= sl.at[sl.lit] && c <= sl.at[sl.lit + 1];
+    *wave = lit ? PV_LIT : sl.n > 0 && (c < sl.at[0] || c > sl.at[sl.n]) ? PV_OUT : PV_WAVE;
+    *bg = lit ? PV_LIT_BG : PV_BG;
+    for (int k = 0; k <= sl.n && sl.n > 0; k++) {
+        if (c != sl.at[k]) continue;
+        *mark = k == 0 ? TFT_GREEN : k == sl.n ? TFT_RED : TFT_CYAN;
+        return true;
+    }
+    return false;
+}
+
+// column c of voice vid into the strip's column sc, w columns wide (pv_lock held)
+static void pv_build_column(int vid, int c, color_t *strip, int sc, int w, pv_view_t view)
+{
+    const bool marked = view != PV_PANEL;
     int top = PV_H, bot = -1;                       // the waveform's rows (none)
     const int mid = PV_H / 2, half = PV_H / 2 - 2;
-    color_t line = PV_BG;
-    if (marked && (c == marks[0] || c == marks[1] || c == marks[2])) {
+    color_t line = PV_BG, bg = PV_BG, wave = PV_WAVE, mark = PV_BG;
+    const bool slice = view == PV_SLICES && pv_slice_column(c, &wave, &bg, &mark);
+    if (view == PV_MARKS && (c == marks[0] || c == marks[1] || c == marks[2])) {
         top = 0;
         bot = PV_H - 1;
         line = c == marks[0] ? TFT_GREEN : TFT_RED;
@@ -247,26 +269,28 @@ static void pv_build_column(int vid, int c, color_t *strip, int sc, int w, bool 
         bot = mid - pv[vid].mins[c] * half / pv[vid].peak;
         if (top < 0) top = 0;
         if (bot > PV_H - 1) bot = PV_H - 1;
-        line = PV_WAVE;
+        line = wave;
     }
+    const bool dashed = slice && c != sl.at[0] && c != sl.at[sl.n];     // (as in Rec > Edit)
     for (int r = 0; r < PV_H; r++) {
-        color_t px = PV_BG;
-        if (r >= top && r <= bot) px = line;
+        color_t px = bg;
+        if (slice && !(dashed && (r & 3) == 3)) px = mark;
+        else if (r >= top && r <= bot) px = line;
         else if (r == mid) px = PV_MID;
         strip[r * w + sc] = px;
     }
 }
 
 // columns c0 .. c0+n-1 of voice vid to its panel, or with the marks to y (pv_lock held)
-static void pv_send_columns_to(int vid, int c0, int n, int y, bool marked)
+static void pv_send_columns_to(int vid, int c0, int n, int y, pv_view_t view)
 {
     for (int c = c0; c < c0 + n; c += PV_STRIP) {
         const int w = c + PV_STRIP <= c0 + n ? PV_STRIP : c0 + n - c;
-        for (int i = 0; i < w; i++) pv_build_column(vid, c + i, pv_strip, i, w, marked);
+        for (int i = 0; i < w; i++) pv_build_column(vid, c + i, pv_strip, i, w, view);
         display_blit(PV_X + c, y, PV_X + c + w - 1, y + PV_H - 1, pv_strip);
     }
 }
-static void pv_send_columns(int vid, int c0, int n) { pv_send_columns_to(vid, c0, n, pv_y[vid], false); }
+static void pv_send_columns(int vid, int c0, int n) { pv_send_columns_to(vid, c0, n, pv_y[vid], PV_PANEL); }
 
 void playViewMarks(int vid, int y, const int at[PLAYVIEW_MARKS], bool all)
 {
@@ -275,13 +299,43 @@ void playViewMarks(int vid, int y, const int at[PLAYVIEW_MARKS], bool all)
     memcpy(was, marks, sizeof(was));
     memcpy(marks, at, sizeof(marks));
     xSemaphoreTake(pv_lock, portMAX_DELAY);
-    if (all) pv_send_columns_to(vid, 0, PV_COLS, y, true);
+    if (all) pv_send_columns_to(vid, 0, PV_COLS, y, PV_MARKS);
     for (int i = 0; i < PLAYVIEW_MARKS && !all; i++) {
         if (was[i] == at[i]) continue;
-        if (was[i] >= 0) pv_send_columns_to(vid, was[i], 1, y, true);
-        if (at[i] >= 0) pv_send_columns_to(vid, at[i], 1, y, true);
+        if (was[i] >= 0) pv_send_columns_to(vid, was[i], 1, y, PV_MARKS);
+        if (at[i] >= 0) pv_send_columns_to(vid, at[i], 1, y, PV_MARKS);
     }
     xSemaphoreGive(pv_lock);
+}
+
+bool playViewSlices(int vid, int y, bool all, int *count, int *lit)
+{
+    if (vid < 0 || vid > 1 || !pv_lock) return false;
+    uint32_t at[AUDIO_SLICE_MARKS], gen;
+    const int n = audioSliceMarks(vid, at, &gen);
+    const int was = sl.lit;
+    *count = n;
+    *lit = sl.lit = audioGetSlice(vid, NULL);
+    if (gen != sl.gen || n != sl.n) all = true;
+    if (!all && sl.lit == was) return false;
+    xSemaphoreTake(pv_lock, portMAX_DELAY);
+    if (all) {
+        sl.gen = gen;
+        sl.n = n;
+        const uint32_t frames = pv[vid].fsize / 4;
+        for (int k = 0; k <= n && n > 0; k++) {
+            const int c = frames ? (int)((uint64_t)at[k] * (PV_COLS - 1) / frames) : 0;
+            sl.at[k] = (int16_t)(c < PV_COLS ? c : PV_COLS - 1);
+        }
+        pv_send_columns_to(vid, 0, PV_COLS, y, PV_SLICES);
+    } else {
+        for (int i = 0; i < 2; i++) {
+            const int k = i ? sl.lit : was;
+            if (k >= 0 && k < n) pv_send_columns_to(vid, sl.at[k], sl.at[k + 1] - sl.at[k] + 1, y, PV_SLICES);
+        }
+    }
+    xSemaphoreGive(pv_lock);
+    return true;
 }
 
 void playViewSetMacro(int vid, const char *model)

@@ -2034,7 +2034,7 @@ static void sourcePage(int vid, int *menu_pos, int selected){
     if(rows == playmode_menus) menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
     menuTFTPrintVoiceTitle(vid);
     if(rows == playmode_menus){
-        if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice();
+        if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice(vid, true);
         else menuTFTPrintPlaymodeIndicators(vid, &data[vid].play_state, true);
     }
 }
@@ -2073,8 +2073,14 @@ static int macro_def_handler(int it_id, int event, void* event_data){
             sourcePage(vid, &menu_pos, selected);
             break;
         case EV_WAVE_READY:         // the sample's waveform: worked out, or another sound's
-            if((int)(intptr_t)event_data == vid && rows == playmode_menus && data[vid].play_state.mode != SLICE)
-                menuTFTPrintPlaymodeIndicators(vid, &data[vid].play_state, true);
+            if((int)(intptr_t)event_data != vid || rows != playmode_menus) break;
+            if(data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice(vid, true);
+            else menuTFTPrintPlaymodeIndicators(vid, &data[vid].play_state, true);
+            break;
+        case EV_UPDATE_V0_POS:      // the voice plays on: another slice? (the timer: other markers, too)
+        case EV_UPDATE_V1_POS:
+        case EV_TIMER_REPEATING_FAST:
+            if(rows == playmode_menus && data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice(vid, false);
             break;
         case EV_FWD:
         case EV_BWD:
