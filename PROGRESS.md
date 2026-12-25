@@ -21,8 +21,8 @@ section.
 
 ## Now (2026-12-24)
 
-- **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Not
-  flashed, not merged. Cause, not proven: a tape write the card takes 0.12 to 0.16 s for. A voice had 93 ms in hand at most, 70 just after a
+- **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Cause: now
+  and then the card holds everything up for 0.13 s or more beside a tape's writes. A voice had 93 ms in hand at most, 70 just after a
   trigger, and a write began with 46.
   - The tape's state has the longest read and write and the writes over 50 ms (`read_max_ms`, `write_max_ms`, `long_writes`), each voice's reader its longest
     read with the wait for the card (`read_max_ms`), since the tape was opened.
@@ -34,7 +34,13 @@ section.
     in voice 1 (voice 2: 0 in all), before and now: 65 ms 0, 0; 90 ms 670, 0; 110 ms 5947, 0; 130 ms 10808, 383; 160 ms 25013, 5498. The tape's
     least 1.49 s at worst. So a pause of 130 ms or more can still be heard, but far less.
   - Tests (b87fe80): CI 906 ok, 0 failed; ctest 20 of 20 (`sampler` needed a longer sound); QEMU boot test passed. Merged into `mod-matrix` 2026-12-25
-    (the user: "merge it into mod-matrix and flash it when the tests pass"); its tests: MERGE_RESULT
+    (the user: "merge it into mod-matrix and flash it when the tests pass"); d40fdea: CI 924 ok, 0 failed, ctest 20 of 20, QEMU boot test passed.
+  - **On the module since 2026-12-25 19:36 (d40fdea). Measured, the cause is found:** 8 runs of 60 s (2 samples at +2 octaves, 4 tracks, overdub, web page):
+    6 clean, two dry (1298 and 512 samples; 1945 and 64). In just those two a voice waited 157 and 172 ms for the card, in the others 74 at the most:
+    less the 128 ms in hand that is 29 and 44 ms, what was missed. Two runs more with 8 LFOs on 16 destinations: clean (`mod-matrix` before: 2 of 2 dry).
+    Slowest blocks 661 to 764 us (3 blocks over 725 in 10 runs), no underrun, no late block, tape never dry, least 0.64 s.
+  - Writes over 50 ms: 5 to 7 a minute, about one for each pass of the 10 s loop, when a pass of the overdub is closed (the pool's sync and
+    TAPE.JSN written anew). Plain writes of sound seem not to take so long. So, proposed: while the voices play, the list is saved less often. Not built.
 - **Branch `mod-matrix` (from `synth-engines` 2988228; worktree `~/ctag-straempler-lfo8`): the CV Matrix with several destinations a source and several
   sources a destination** (the user: "yes, start with the cv matrix rework", "Let me test the new cv matrix in the new branch before deciding
   definitively"). **Not merged: the user decides after trying it.** The first step to four free envelopes (their wish below).
