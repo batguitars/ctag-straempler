@@ -21,6 +21,7 @@
 #include "display.h"
 #include "testharness.h"
 #include "recorder.h"
+cJSON *th_tape_state(void);     // th_deck.c
 #include "audio.h"
 #include "cv_cal.h"
 #include "menu_cvcal.h"
@@ -367,6 +368,8 @@ char *th_state_json(void)
         cJSON_AddBoolToObject(w, "playing", pon);
         if (pon) cJSON_AddNumberToObject(w, "play_pos", ppos);
     }
+
+    cJSON_AddItemToObject(root, "tape", th_tape_state());
 
     rec_status_t rs;
     recorder_get_status(&rs);

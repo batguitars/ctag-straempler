@@ -1,0 +1,423 @@
+// The tape's playing and recording (components/audio/tape_deck.c): this test is the audio task, faster than
+// real time; the card is an image with the firmware's FatFS that can be slow or fail. What was recorded is
+// compared with what is played, sample by sample.
+#include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/prctl.h>
+#include "ff.h"
+#include "diskio.h"
+#include "sdcard_sim.h"
+#include "tape_deck.h"
+
+bool initBank(char *fileName) { (void)fileName; return true; }
+int validateConfig() { return 0; }
+void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
+size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
+bool audioReadersShort(void) { return false; }
+
+static int failed;
+static void check(int ok, const char *what)
+{
+    printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
+    if (!ok) failed++;
+}
+
+static atomic_int slow_us, no_write;
+DRESULT __real_ff_disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n);
+DRESULT __wrap_ff_disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n)
+{
+    if (atomic_load(&slow_us)) usleep(atomic_load(&slow_us));
+    return atomic_load(&no_write) ? RES_ERROR : __real_ff_disk_write(d, b, at, n);
+}
+DRESULT __real_ff_disk_read(BYTE d, BYTE *b, LBA_t at, UINT n);
+DRESULT __wrap_ff_disk_read(BYTE d, BYTE *b, LBA_t at, UINT n)
+{
+    if (atomic_load(&slow_us)) usleep(atomic_load(&slow_us));
+    return __real_ff_disk_read(d, b, at, n);
+}
+
+// ---- the audio task
+#define N 32
+static float out[2 * N], mix_in[2 * N];
+static int32_t codec[2 * N];
+static uint32_t now;                    // blocks so far
+static int in_late;                     // the input comes this many samples late
+static deck_status_t st;
+
+// a signal without jumps, another for each id
+static float sig(uint32_t i, int id) { return 0.4f * sinf(i * (0.02f + 0.003f * (id % 17))) + 0.2f * sinf(i * 0.0011f * (1 + id % 5)); }
+static int id_now;
+static uint32_t heard_at;               // the tape's place the last block was played from
+static float jump, last_l;              // the largest step between two samples heard
+
+static void block(void)
+{
+    float v0[2 * N], v1[2 * N];
+    deck_status(&st);
+    heard_at = st.pos;
+    for (int i = 0; i < N; i++)
+    {
+        const uint32_t p = now * N + i;
+        mix_in[2 * i] = mix_in[2 * i + 1] = sig(p, id_now);
+        codec[2 * i] = codec[2 * i + 1] = (int32_t)(sig(p - in_late, id_now) * 32768.0f) << 16;
+        v0[2 * i] = v0[2 * i + 1] = sig(p, id_now + 1);
+        v1[2 * i] = v1[2 * i + 1] = sig(p, id_now + 2);
+    }
+    float *const voice[2] = {deck_wants_voice(0) ? v0 : NULL, deck_wants_voice(1) ? v1 : NULL};
+    memcpy(out, mix_in, sizeof(out));
+    deck_block(out, deck_wants_input() ? codec : NULL, voice, 2 * N);
+    for (int i = 0; i < 2 * N; i++) out[i] -= mix_in[i];        // (the tape alone)
+    for (int i = 0; i < N; i++)
+    {
+        const float d = fabsf(out[2 * i] - last_l);
+        if (d > jump) jump = d;
+        last_l = out[2 * i];
+    }
+    now++;
+    deck_status(&st);
+    usleep(40);
+}
+static void show(const char *at)
+{
+    printf("      %s: playing %d recording %d pos %u err %s clips %d undo %d dry %u cut %u open %d\n", at, st.playing, st.recording,
+           (unsigned)st.pos, deck_err_name(st.err), st.clips, st.undo, (unsigned)st.dry, (unsigned)st.cut_short, st.open);
+}
+static void blocks(int n) { while (n-- > 0) block(); }
+static bool settle(void)                // requests and the end of a take done
+{
+    for (int i = 0; i < 60000; i++)
+    {
+        block();
+        if (!st.busy) return true;
+    }
+    return false;
+}
+
+// ---- what should be on the tape
+#define ROOM (12 * TAPE_RATE)
+typedef struct { int16_t s[DECK_TRACKS][ROOM]; uint8_t edge[DECK_TRACKS][ROOM]; } model_t;
+static model_t m, before;
+static void edge(int k, uint32_t at)
+{
+    for (int i = -130; i < 130; i++) if ((int)at + i >= 0 && at + i < ROOM) m.edge[k][at + i] = 1;
+}
+
+// records n blocks from the tape's place `at` on, into the tape and the model
+static void take(int k, deck_src_t src, uint32_t at, int n, int id, bool punch)
+{
+    before = m;
+    id_now = id;
+    deck_target(k, src);
+    deck_seek(at);
+    settle();
+    if (!punch) deck_record(true);
+    deck_play(true);
+    if (punch) { blocks(300); deck_record(true); }
+    int got = 0;
+    while (got < n)
+    {
+        const uint32_t p0 = now * N;
+        block();
+        if (!st.recording) { if (now % 100000 == 0) break; continue; }
+        if (got == 0) edge(k, heard_at);
+        for (int i = 0; i < N; i++)
+            if (heard_at + i < ROOM)
+            {
+                m.s[k][heard_at + i] = lrintf(sig(p0 + i, src == DECK_SRC_VOICE1 ? id + 1 : src == DECK_SRC_VOICE2 ? id + 2 : id) * 32768.0f);
+                if (got) m.edge[k][heard_at + i] = got * N + i < 130;
+            }
+        got++;
+    }
+    deck_record(false);
+    block();
+    edge(k, heard_at);
+    if (punch) blocks(300);
+    deck_play(false);
+    settle();
+}
+
+// plays from the start: the largest difference from the model away from the cuts, over both tracks
+static int wrong;
+static float compare(void)
+{
+    float worst = 0.0f;
+    wrong = 0;
+    deck_seek(0);
+    settle();
+    deck_play(true);
+    while (st.pos < ROOM - N)
+    {
+        block();
+        if (!st.playing || heard_at < 256) continue;
+        for (int i = 0; i < N; i++)
+        {
+            const uint32_t p = heard_at + i;
+            if (p >= ROOM) break;
+            bool skip = false;
+            float want = 0.0f;
+            for (int k = 0; k < DECK_TRACKS; k++) skip |= m.edge[k][p], want += m.s[k][p] / 32768.0f;
+            if (skip) continue;
+            const float d = fabsf(out[2 * i] - want);
+            if (d > worst) worst = d;
+            if (d > 0.0002f) wrong++;
+        }
+    }
+    deck_play(false);
+    settle();
+    return worst;
+}
+static bool same(const char *what)
+{
+    const float d = compare();
+    char t[200];
+    snprintf(t, sizeof(t), "%s (off by %.6f at most, %d samples; dry %u)", what, d, wrong, (unsigned)st.dry);
+    check(d < 0.0002f && st.dry == 0, t);
+    return d < 0.0002f;
+}
+
+int main(void)
+{
+    static FATFS fs;
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    prctl(PR_SET_TIMERSLACK, 1000);         // (short sleeps are short)
+    char img[] = "/dev/shm/deck-test-XXXXXX";
+    const int fd = mkstemp(img);
+    if (fd < 0) { perror(img); return 1; }
+    close(fd);
+    unlink(img);
+    if (sim_sd_open(img, 512) != 0) return 1;
+    unlink(img);
+    if (f_mount(&fs, "", 1) != FR_OK) { printf("FAIL  mounting\n"); return 1; }
+
+    block();
+    check(!st.open && memcmp(out, (float[2 * N]){0}, sizeof(out)) == 0, "no tape: nothing added");
+    check(!deck_open("no/name", false) || (settle() && !st.open && st.err == TAPE_NAME), "a bad name is refused");
+    deck_open("NONE", false);
+    settle();
+    check(!st.open && st.err == TAPE_NONE, "a tape that is not there");
+    deck_open("ONE", true);
+    settle();
+    check(st.open && st.err == TAPE_OK && st.pool_left > 0 && st.pos == 0, "a new tape opened");
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    settle();
+
+    deck_open("ONE", true);
+    settle();
+    check(st.open && st.err == TAPE_EXISTS && !strcmp(st.name, "ONE"), "not a second one of its name; the one open stays");
+    deck_open("NONE", false);
+    settle();
+    check(st.open && st.err == TAPE_NONE && !strcmp(st.name, "ONE"), "nor when another cannot be opened");
+
+    // ---- takes
+    take(0, DECK_SRC_MIX, 0, 5000, 1, false);
+    check(st.err == TAPE_OK && st.clips == 1 && st.undo == 1 && !st.playing, "a take of the mix, 3.6 s");
+    same("it is heard as recorded, in its place");
+    take(1, DECK_SRC_VOICE2, 40000, 6000, 4, false);
+    same("a second track from voice 2, the first heard meanwhile (not recorded)");
+    take(0, DECK_SRC_VOICE1, 20000, 1500, 7, true);
+    check(st.clips == 4, "a punch into track 1 while it plays cuts its clip");
+    same("what was there is replaced, the rest is whole");
+    in_late = 437;
+    deck_input_delay(437);
+    take(1, DECK_SRC_INPUT, 100000, 3000, 9, true);
+    same("the input, 437 samples late, is put in its place");
+    in_late = 0;
+    deck_input_delay(0);
+
+    // ---- undo and redo, stopped and while it plays
+    static model_t last;
+    last = m;
+    m = before;
+    deck_undo();
+    settle();
+    same("undo, stopped");
+    m = last;
+    deck_redo();
+    settle();
+    same("redo");
+    deck_seek(60000);
+    settle();
+    deck_play(true);
+    blocks(200);
+    jump = 0.0f;
+    for (int i = 0; i < 6; i++)
+    {
+        i & 1 ? deck_redo() : deck_undo();
+        blocks(400);
+    }
+    printf("      largest step %.4f\n", jump);
+    check(jump < 0.12f && st.dry == 0 && st.err == TAPE_OK, "undo and redo while it plays: no gap, no click");
+    deck_play(false);
+    settle();
+    same("and the tape is as before");
+
+    // ---- seek and stop while it plays: no click
+    deck_seek(30000);
+    settle();
+    deck_play(true);
+    blocks(100);
+    jump = 0.0f;
+    for (int i = 0; i < 8; i++) { deck_seek(10000 + 17777 * i); settle(); blocks(77); }
+    deck_play(false);
+    blocks(20);
+    check(jump < 0.12f && st.dry == 0, "seeks and a stop while it plays: no gap, no click");
+    printf("      largest step %.4f\n", jump);
+
+    // ---- requests while it records
+    before = m;
+    id_now = 11;
+    deck_target(0, DECK_SRC_MIX);
+    deck_seek(4000);
+    settle();
+    deck_record(true);
+    deck_play(true);
+    blocks(500);
+    const int clips = st.clips;
+    deck_undo();
+    blocks(100);
+    check(st.recording && st.err == TAPE_NOTHING && st.clips == clips, "no undo while it records");
+    deck_seek(0);
+    settle();
+    check(!st.recording && st.playing && st.err == TAPE_OK && st.clips != clips, "a seek ends the take, and it plays on from there");
+    deck_play(false);
+    deck_undo();
+    settle();
+    same("undone");
+
+    // ---- mixer
+    deck_mixer(0, 0.5f, 1.0f, false);
+    deck_mixer(1, 1.0f, 0.0f, true);
+    deck_seek(10000);
+    settle();
+    deck_play(true);
+    blocks(100);
+    {
+        float l = 0.0f, d = 0.0f;
+        for (int b = 0; b < 200; b++)
+        {
+            block();
+            for (int i = 0; i < N; i++)
+            {
+                if (m.edge[0][heard_at + i]) continue;
+                l = fmaxf(l, fabsf(out[2 * i]));
+                d = fmaxf(d, fabsf(out[2 * i + 1] - m.s[0][heard_at + i] / 65536.0f));
+            }
+        }
+        check(l < 1e-6f && d < 0.0002f, "level, pan and mute");
+    }
+    deck_play(false);
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    settle();
+
+    // ---- closed and opened again; a take under way when it is closed
+    deck_target(1, DECK_SRC_MIX);
+    before = m;
+    id_now = 5;
+    deck_seek(11 * TAPE_RATE);
+    settle();
+    deck_record(true);
+    deck_play(true);
+    blocks(400);
+    const int c0 = st.clips;
+    deck_close();
+    settle();
+    check(!st.open, "closed while it records");
+    deck_open("ONE", false);
+    settle();
+    check(st.open && st.clips == c0 + 1, "the take is there when it is opened again");
+    deck_undo();
+    settle();
+    m = before;
+    if (st.err != TAPE_OK) for (int i = 11 * TAPE_RATE - 200; i < ROOM; i++) m.edge[1][i] = 1;   // (undo steps are not kept)
+    same("and the rest as before");
+
+    // ---- the tape's end
+    deck_seek(TAPE_LEN - 100 * N);
+    settle();
+    deck_record(true);
+    deck_play(true);
+    blocks(150);
+    settle();
+    check(!st.playing && !st.recording && st.pos == TAPE_LEN && st.err == TAPE_OK && st.dry == 0, "it stops at the tape's end, the take too");
+    deck_undo();
+    settle();
+
+    // ---- a slow card
+    show("end");
+    deck_seek(0);
+    settle();
+    deck_target(0, DECK_SRC_MIX);
+    deck_record(true);
+    deck_play(true);
+    blocks(50);
+    atomic_store(&slow_us, 400000);
+    int n = 0;
+    while (st.recording && n++ < 30000) block();
+    check(st.cut_short == 1 && n < 30000 && st.dry > 0, "a card that stands still: the take ends early, blocks without sound are counted");
+    atomic_store(&slow_us, 0);
+    settle();
+    show("slow");
+    check(st.err == TAPE_OK && st.undo == 1, "what there was of it is on the tape");
+    blocks(200);
+    const uint32_t d0 = st.dry;
+    blocks(2000);
+    check(st.dry == d0 && st.playing, "and it plays on when the card does");
+    deck_play(false);
+    deck_undo();
+    settle();
+    deck_close();
+    settle();
+    deck_open("ONE", false);
+    settle();
+
+    // ---- a card that fails
+    deck_record(true);
+    deck_play(true);
+    blocks(1000);
+    atomic_store(&no_write, 1);
+    blocks(1500);
+    check(!st.recording && !st.playing && st.err == TAPE_CARD, "a card that fails stops it");
+    atomic_store(&no_write, 0);
+    blocks(8000);
+    deck_seek(0);
+    settle();
+    show("after");
+    check(st.open && st.err == TAPE_OK && st.undo == 1 && st.dry == 0, "what was written of the take is kept, and it goes on");
+    deck_close();
+    settle();
+
+    // ---- random takes, undos and redos
+    deck_open("TWO", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    memset(&m, 0, sizeof(m));
+    static model_t steps[TAPE_UNDO + 1];
+    int at = 0, top = 0;
+    steps[0] = m;
+    srand(3);
+    bool good = true;
+    for (int i = 0; i < 60 && good; i++)
+    {
+        const int r = rand() % 10;
+        if (r < 6)
+        {
+            take(rand() % 2, (deck_src_t)(rand() % 2 ? DECK_SRC_MIX : DECK_SRC_VOICE1), rand() % (8 * TAPE_RATE), 1 + rand() % 2500, rand() % 100, rand() % 2);
+            if (st.err != TAPE_OK) good = false, printf("      take: %s\n", deck_err_name(st.err));
+            if (at == TAPE_UNDO) memmove(steps, steps + 1, sizeof(steps[0]) * TAPE_UNDO), at--;
+            steps[top = ++at] = m;
+        }
+        else if (r < 8) { deck_undo(); settle(); if (at > 0) m = steps[--at]; }
+        else { deck_redo(); settle(); if (at < top) m = steps[++at]; }
+        if (i % 6 == 5 && (compare() >= 0.0002f || st.dry)) good = false, printf("      step %d: %d wrong, dry %u\n", i, wrong, (unsigned)st.dry);
+        if (st.undo != at || st.redo != top - at) good = false, printf("      step %d: undo %d redo %d, not %d %d\n", i, st.undo, st.redo, at, top - at);
+    }
+    check(good, "60 random takes, undos and redos on two tracks: always the sound expected");
+    deck_close();
+    settle();
+    printf("%d failed\n", failed);
+    return failed != 0;
+}

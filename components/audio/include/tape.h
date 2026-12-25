@@ -73,10 +73,15 @@ tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; th
 // What plays at `at` of a track: a place in the pool or TAPE_SILENCE, for the length returned (at most max;
 // 0 only at the tape's end)
 uint32_t tape_find(const tape_t *t, int track, uint32_t at, uint32_t max, uint32_t *from);
+// after a failed read or write: FatFS refuses the pool from then on
+bool tape_reopen(tape_t *t);
+// the clip that plays there, or NULL
+const tape_clip_t *tape_clip_at(const tape_t *t, int track, uint32_t at);
 
 // A take: begin says where in the pool to write it, and how long it can be; end puts it on the track, in the
 // place of what was there. begin forgets the redo steps (their recordings are overwritten)
 tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max);
+tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max);     // what begin would say; changes nothing
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len);
 
 tape_err_t tape_undo(tape_t *t);

@@ -80,6 +80,13 @@ static FRESULT open_pool(tape_t *t)
     return FR_OK;
 }
 
+bool tape_reopen(tape_t *t)
+{
+    // (a close that fails keeps the file locked: it has to be tried again, or it cannot be opened any more)
+    const FRESULT fr = f_close(&t->pool);
+    return (fr == FR_OK || fr == FR_INVALID_OBJECT) && open_pool(t) == FR_OK;
+}
+
 // ---- the lists
 
 static uint32_t list_end(const tape_list_t *l)
@@ -123,6 +130,14 @@ static void cut_out(tape_list_t *to, const tape_list_t *from, int track, uint32_
         if (c_end > end)
             to->clip[to->n++] = (tape_clip_t){.at = end, .from = c.from + (end - c.at), .len = c_end - end, .track = c.track};
     }
+}
+
+const tape_clip_t *tape_clip_at(const tape_t *t, int track, uint32_t at)
+{
+    const tape_list_t *l = &t->list[t->now];
+    for (int i = 0; i < l->n; i++)
+        if (l->clip[i].track == track && l->clip[i].at <= at && at - l->clip[i].at < l->clip[i].len) return &l->clip[i];
+    return NULL;
 }
 
 uint32_t tape_find(const tape_t *t, int track, uint32_t at, uint32_t max, uint32_t *from)
@@ -321,7 +336,7 @@ tape_err_t tape_make(tape_t **out, const char *name)
 
 // ---- takes
 
-tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max)
+tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max)
 {
     if (t->list[t->now].n + 2 > TAPE_CLIPS) return TAPE_TOO_MANY;       // (a clip cut in two, and the new one)
     uint32_t end = t->saved_end;
@@ -332,10 +347,16 @@ tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max)
     }
     end = (end + TAPE_ALIGN - 1) / TAPE_ALIGN * TAPE_ALIGN;
     if (end >= t->pool_len) return TAPE_POOL_FULL;
-    t->last = t->now;
     *from = end;
     *max = t->pool_len - end < TAPE_LEN ? t->pool_len - end : TAPE_LEN;
     return TAPE_OK;
+}
+
+tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max)
+{
+    const tape_err_t err = tape_take_room(t, from, max);
+    if (err == TAPE_OK) t->last = t->now;
+    return err;
 }
 
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len)

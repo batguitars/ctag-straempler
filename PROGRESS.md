@@ -57,6 +57,14 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **The tape, step 2: it plays and records (`components/audio/tape_deck.c`, branch `tape`; the user: "yes, start step 2"). In the simulator only, not
+  on the module yet; no page: the harness drives it (`tape:...`, `th_deck.c`; `state` has a `tape`).** 4 tracks with level, pan and mute; a take
+  from the input, the output or a voice goes to a track beside them, with undo and redo. Its task (core 1, prio 20) reads and writes the
+  card, the audio task only mixes from and into rings in PSRAM. A card write error keeps what was written.
+  - `sim/tests/deck_test.c` (the real FatFS on a card image, the test is the audio task) compares every sample with a plain model. Found by it: a write
+    error left the pool unusable until a restart (FatFS refuses a file after an error, and a failed `f_close` leaves it locked):
+    `tape_reopen` tries again.
+  - ctest 18 of 18, full CI 881 ok, 0 failed (57 phases, the new 57 for the tape); the firmware builds, 1029 bytes of IRAM free.
 - **The tape, step 1: its storage (`components/audio/tape.c`, branch `tape`; the user: "yes, merge it and start step 1"). No sound, no page, not
   used by the firmware yet.** `/TAPE/<name>/`: `POOL.RAW` (up to 30 minutes, laid out in one piece, at least 5) and `TAPE.JSN` (clips, loop, BPM,
   mixer). Takes, 8 undo steps, redo; a take goes to the pool's end, never over what can still be heard.

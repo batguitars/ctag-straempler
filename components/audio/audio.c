@@ -30,6 +30,7 @@
 #include <math.h>
 #include "testharness.h"
 #include "recorder.h"
+#include "tape_deck.h"
 #include "preview.h"
 #include "game_sound.h"
 #include "wave.h"
@@ -746,6 +747,7 @@ uint32_t audioUnstaged(int vid) { return vid >= 0 && vid < 2 ? unstaged[vid] : 0
 
 bool audioSamplePlaying(void)
 {
+    if (deck_moving()) return true;
     for (int vid = 0; vid < 2; vid++)
     {
         if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
@@ -2198,7 +2200,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         for (int vid = 0; vid < 2; vid++) update_direction(vid, ctrlData);
 
         // read the codec input if External In or the recorder needs it
-        bool in_read = effectData.extInData.is_active || recorder_needs_input() || TH_INPUT_WANTED();
+        bool in_read = effectData.extInData.is_active || recorder_needs_input() || deck_wants_input() || TH_INPUT_WANTED();
         bool listen = !effectData.extInData.is_active && recorder_listening();   // Rec > Monitor
         if (in_read){
             const int64_t rd0 = esp_timer_get_time();
@@ -2297,8 +2299,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
             {
                 tap[i] = voice_tap[i];
                 tap_raw[i] = t == 2;
-                memset(voice_tap[i], 0, sizeof(voice_tap[i]));
             }
+            else if (deck_wants_voice(i)) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
+            if (tap[i]) memset(voice_tap[i], 0, sizeof(voice_tap[i]));
         }
         for (int i = 0; i < 2; i++)
         {
@@ -2372,6 +2375,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         TH_PART(TH_P_REVERB, th_p0);
         th_p0 = TH_PART_T();
 
+        deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ);
         // the editor's slice preview
         preview_mix(float_sum, BUF_SZ);
         if (game_wanted || game_gain < 1.0f) game_mix(float_sum, BUF_SZ);

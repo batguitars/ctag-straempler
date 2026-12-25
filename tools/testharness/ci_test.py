@@ -1534,6 +1534,61 @@ def envelope_off_phase(sim):
     check(silent(back), f"a preset with the envelope ends it ({back})")
 
 
+def tape_phase(sim):
+    """the tape in the whole firmware, by the harness (it has no page yet); its own card"""
+    print("== 57: the tape: a voice recorded and played back in its place, a second track, undo, kept on the card")
+    img = lfo_card(sim, 57, [("OLD", lfo_rows(), None)])
+    r = Run(sim, img, "57-tape")
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    tape = lambda cmd: state(" ".join(f"tape:{c}" if ":" not in c else c for c in cmd.split())).get("tape") or {}
+
+    def heard(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [(x[0], x[1]) for x in (res.audio[-1][2] if res and res.audio else [])]     # ms, level in each 50 ms
+    r.do("wait:1500 idle")
+    none = tape("play")
+    new = tape("new=SONG mix=1/100/0/0 mix=2/100/0/0 to=1/voice1")
+    twice = tape("new=SONG")
+    # 1 s of nothing, 1 s of voice 1, 0.5 s of nothing
+    first = tape("open=SONG rec play wait:1000 gate:1=1000 wait:500 stop")
+    silent = heard("tape:seek=0", 300)
+    back = heard("tape:play", 2600)
+    r.do("tape:stop")
+    idle_web = web_json("GET", "/api/info")[1]
+    tape("seek=0 play")
+    busy = web_json("GET", "/api/info")[1]
+    no_wav = web("GET", "/api/sounds/wav?name=LEVEL")[0]
+    # voice 2 beside it, 0.5 s from 0.3 s on, punched in while the tape plays
+    tape("stop seek=0 to=2/voice2 play wait:300 rec gate:2=500 recoff stop wait:3000")
+    both = heard("tape:seek=0 tape:play", 2600)
+    undone = tape("stop undo")
+    without = heard("tape:seek=0 tape:play", 1000)
+    closed = tape("stop redo close")
+    r.finish()
+    r = Run(sim, img, "57-tape-2", no_wifi=True)
+    r.do("wait:1500 idle")
+    kept = tape("open=SONG")
+    again = heard("tape:play", 2600)
+    r.finish()
+    d = export(sim, img, "card-57")
+    on = lambda w: [x[0] for x in w if x[1] > 1000]
+    span = lambda w: (min(on(w)), max(on(w))) if on(w) else (-1, -1)
+    check(not none.get("open") and new.get("open") and new.get("error") == "ok" and new.get("left_s", 0) > 200 and twice.get("open")
+          and twice.get("error") == "there is one of that name", f"a tape is made; not a second one of its name ({new}, {twice})")
+    check(first.get("clips") == 1 and first.get("undo") == 1 and first.get("dry") == 0 and max(x[1] for x in silent or [(0, 0)]) < 80,
+          f"voice 1 recorded ({first})")
+    a, b = span(back)
+    check(900 <= a <= 1100 and 850 <= b - a <= 1050, f"it comes back where it was: from {a} to {b} ms")
+    check(idle_web.get("playing") is False and busy.get("playing") is True and no_wav == 409,
+          f"the web server waits while the tape plays ({no_wav})")
+    c = span(both)[0]
+    check(250 <= c <= 400 and abs(span(both)[1] - b) <= 100, f"a second track beside it, from {c} ms")
+    check(undone.get("undo") == 0 or undone.get("redo") == 1, f"undo ({undone})")
+    check(max([x[1] for x in without if x[0] < 800] or [0]) < 80, "the second track is gone")
+    check(not closed.get("open") and kept.get("open") and kept.get("clips") == 2 and abs(span(again)[0] - c) <= 100 and find(d, "TAPE/SONG/TAPE.JSN") is not None,
+          f"redone, closed, and there after a restart ({kept})")
+
+
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -4428,6 +4483,7 @@ def main():
     lfo_trigger_phase(sim)
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
+    tape_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

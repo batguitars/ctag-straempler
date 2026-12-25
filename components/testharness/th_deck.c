@@ -1,0 +1,88 @@
+/*
+ * Test harness: the tape (tape_deck.h), which has no page yet
+ *
+ *   tape:new=NAME | open=NAME | close          tape:play | stop | rec | recoff | undo | redo
+ *   tape:to=TRACK/SOURCE (1 or 2; voice1, voice2, input, mix)      tape:seek=MS
+ *   tape:mix=TRACK/LEVEL/PAN/MUTE (0..100, -100..100, 0 or 1)      tape:late=SAMPLES (the input)
+ *
+ * Each waits for its end: TH> tape NAME ok|ERROR pos=MS ... The state has a "tape" object.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "cJSON.h"
+#include "tape_deck.h"
+#include "testharness.h"
+
+static unsigned ms(uint32_t samples) { return (unsigned)((uint64_t)samples * 1000 / TAPE_RATE); }
+
+cJSON *th_tape_state(void)
+{
+    deck_status_t st;
+    deck_status(&st);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "open", st.open);
+    cJSON_AddStringToObject(o, "error", deck_err_name(st.err));
+    if (!st.open) return o;
+    cJSON_AddStringToObject(o, "name", st.name);
+    cJSON_AddBoolToObject(o, "busy", st.busy);
+    cJSON_AddBoolToObject(o, "playing", st.playing);
+    cJSON_AddBoolToObject(o, "recording", st.recording);
+    cJSON_AddNumberToObject(o, "pos_ms", ms(st.pos));
+    cJSON_AddNumberToObject(o, "track", st.track + 1);
+    cJSON_AddStringToObject(o, "source", deck_src_name(st.src));
+    cJSON_AddNumberToObject(o, "left_s", st.pool_left / TAPE_RATE);
+    cJSON_AddNumberToObject(o, "undo", st.undo);
+    cJSON_AddNumberToObject(o, "redo", st.redo);
+    cJSON_AddNumberToObject(o, "clips", st.clips);
+    cJSON_AddNumberToObject(o, "dry", st.dry);
+    cJSON_AddNumberToObject(o, "cut_short", st.cut_short);
+    cJSON_AddNumberToObject(o, "least_ms", ms(st.least));
+    return o;
+}
+
+void th_tape(const char *val)
+{
+    char what[8] = "", src[12] = "";
+    const char *arg = strchr(val, '=');
+    const size_t len = arg ? (size_t)(arg - val) : strlen(val);
+    int track = 0, level, pan, mute;
+    bool ok = true;
+    if (len < sizeof(what)) memcpy(what, val, len);
+    arg = arg ? arg + 1 : "";
+    if (!strcmp(what, "new") || !strcmp(what, "open")) ok = deck_open(arg, what[0] == 'n');
+    else if (!strcmp(what, "close")) deck_close();
+    else if (!strcmp(what, "play")) deck_play(true);
+    else if (!strcmp(what, "stop")) deck_play(false);
+    else if (!strcmp(what, "rec")) deck_record(true);
+    else if (!strcmp(what, "recoff")) deck_record(false);
+    else if (!strcmp(what, "undo")) ok = deck_undo();
+    else if (!strcmp(what, "redo")) ok = deck_redo();
+    else if (!strcmp(what, "seek")) ok = deck_seek((uint32_t)((uint64_t)strtoul(arg, NULL, 10) * TAPE_RATE / 1000));
+    else if (!strcmp(what, "late")) deck_input_delay(atoi(arg));
+    else if (!strcmp(what, "to") && sscanf(arg, "%d/%11s", &track, src) == 2)
+    {
+        int s = 0;
+        while (s < DECK_SRC_COUNT && strcmp(src, deck_src_name((deck_src_t)s))) s++;
+        ok = s < DECK_SRC_COUNT && track >= 1 && track <= DECK_TRACKS;
+        if (ok) deck_target(track - 1, (deck_src_t)s);
+    }
+    else if (!strcmp(what, "mix") && sscanf(arg, "%d/%d/%d/%d", &track, &level, &pan, &mute) == 4)
+        ok = deck_mixer(track - 1, level * 0.01f, pan * 0.01f, mute != 0);
+    else ok = false;
+    if (!ok)
+    {
+        th_reply("err tape: %s", val);
+        return;
+    }
+    deck_status_t st;
+    int n = 0;
+    do {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        deck_status(&st);
+    } while (st.busy && ++n < 3000);        // (a new tape's pool can take a while)
+    th_reply("tape %s %s pos=%u playing=%d recording=%d clips=%d undo=%d redo=%d dry=%u", what, st.busy ? "busy" : deck_err_name(st.err),
+             ms(st.pos), st.playing, st.recording, st.clips, st.undo, st.redo, (unsigned)st.dry);
+}

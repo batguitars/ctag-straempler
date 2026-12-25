@@ -59,6 +59,7 @@ file(GLOB FW_SRCS
     ${FW}/components/testharness/th_fb.c
     ${FW}/components/testharness/th_io.c     # trigger/CV inputs and audio recording, as on the module
     ${FW}/components/testharness/th_sd.c     # the card's speed while the voices play (sdbench)
+    ${FW}/components/testharness/th_deck.c
     ${FW}/components/testharness/th_tape.c   # a tape beside the voices (tapebench)
     ${FW}/components/testharness/th_file.c   # get/put: files to and from the card
     ${FW}/components/display/*.c             # copy of the screen, screensaver
@@ -312,6 +313,20 @@ target_link_options(tape-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_writ
     -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
 target_link_libraries(tape-test PRIVATE Threads::Threads m)
 add_test(NAME tape COMMAND tape-test)
+
+# the tape's playing and recording: the test is the audio task
+add_executable(deck-test tests/deck_test.c ${AU}/tape_deck.c ${AU}/tape.c ${FW}/components/util/fileio.c
+    ${FW}/components/util/list.c src/sdcard_sim.c src/freertos_sim.c ${IDF_SRCS})
+add_dependencies(deck-test sdkconfig_gen)
+target_include_directories(deck-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET deck-test PROPERTY C_STANDARD 11)
+set_property(TARGET deck-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(deck-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_write,--wrap=ff_disk_read
+    -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
+    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
+target_link_libraries(deck-test PRIVATE Threads::Threads m)
+add_test(NAME deck COMMAND deck-test)
 
 # characters, cut lines and the name entry's text (what is not used of the sources left out)
 add_executable(text-test tests/text_test.c ${TFTLIB}/DefaultFont.c)
