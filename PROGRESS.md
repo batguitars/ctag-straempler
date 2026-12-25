@@ -30,6 +30,9 @@ section.
   - A voice has 128 ms in hand, 116 from the first buffer (`READ_BUFS` 12, `FIRST_BUFS` 10; 128 KB of PSRAM more). Beside a tape a moved loop is heard
     up to 46 ms later than before.
   - The tape's rings are 1.95 s instead of 2.2 (120 KB less), so that a voice with 33 slices (264 KB) still has its memory beside a tape.
+  - Simulator, both voices at +2 octaves, a take and an overdub, a 20th of the writes stalling (`SIM_SD_SLOW=2600,6500,20,STALL`), 20 s a run, samples dry
+    in voice 1 (voice 2: 0 in all), before and now: 65 ms 0, 0; 90 ms 670, 0; 110 ms 5947, 0; 130 ms 10808, 383; 160 ms 25013, 5498. The tape's
+    least 1.49 s at worst. So a pause of 130 ms or more can still be heard, but far less.
   - Tests: CI_RESULT
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
