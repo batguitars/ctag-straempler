@@ -27,7 +27,8 @@ section.
   unit tests: 19 of 20.** `deck`: the sound exact, nothing dry, but the least read-ahead 2208 samples, not the 8192 asked for. The test plays 18 times
   as fast as the module; a start has 16384 samples in hand, and a reader that takes some 20 ms to go on (GitHub's computer) uses them up; on the
   module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
-  speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. The simulator's CI and QEMU have not run on GitHub yet.
+  speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. Pushed as
+  d7a13ba (the user: "yes, push the test fix to github"); **GitHub's tests on it: 901 ok, 0 failed, 58 phases, ctest 20 of 20, QEMU ok.**
 - **Asked by the user (2026-12-25), not started: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
   destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
   (65 now); 129 bytes of IRAM free in the test build; slowest block 718 of 725 us with a tape and two fast samples.
