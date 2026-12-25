@@ -42,6 +42,9 @@ section.
       Not known whether the card or this branch: the same runs on `synth-engines` would show it.
     - Two WORMs, the tape playing, 18 s: 3 WORM blocks late at the first strikes after a start, with nothing connected (twice). With LFO 1 on V1 Pan
       and Cutoff and LFO 2 on V1 Volume: 0 and 3 blocks over 725 us (720, 832), Go turned 4 (793). No underrun.
+  - **LFOs on Volume and the delay sends stay as they are** (the user, 2026-12-25: "leave it as it is now"): added to the setting, held to 0 to 100 %.
+    So a Unipolar LFO does nothing with Volume at 100 % (they noticed; -100 %, or Volume at 0, is heard). Offered and not taken: the setting as the
+    loudest point, or as a default only while nothing is assigned. To be settled again for the envelopes, which multiply.
   - The user at 16:17: "module is slowing down", Go turned while the tape plays. Likely the tape, not the matrix: each click is a seek, which holds
     the tape until its four tracks are read again (`cue`). Not measured, not confirmed by the user.
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
