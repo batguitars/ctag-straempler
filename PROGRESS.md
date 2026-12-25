@@ -59,6 +59,21 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **The tape on the module (4e2a2e9, 2026-12-25; the user: "yes, flash it and run the measurements"): it works, nothing runs dry.** 20 s a run,
+  both voices struck in turn, a loop of 20 s; a block has 725 us. Slowest block (blocks over 725 us):
+
+  | Voices | No tape | 2 tracks play | + take | + overdub, Tape page | + web page loading |
+  |---|---|---|---|---|---|
+  | WORMs 56+58 at 5 V | 500 us (0) | 679 (0) | 708 (0) | 765 (1) | 789 (5) |
+  | 2 samples, normal pitch | 512 (0) | 580 (0) | 692 (0) | 705 (0) | 740 (1) |
+  | 2 samples, +2 octaves | 534 (0) | 617 (0) | 705 (0) | 730 (1) | 762 (3) |
+
+  In every run: no output underrun, no voice or track dry, no take cut short, no WORM block late.
+  - The tape takes 29 us a block on average (`post` 20 -> 50 us), but up to 250 to 300 now and then: its code runs from flash (IRAM is full) and its sound is
+    in PSRAM. **To do: bring that down**, the few blocks over 725 us come from it.
+  - With writes at Rec's rate beside a take (`sdbench:15=176400xt`): slowest block 624 us, no track dry. Mix down of about 20 s: under 10 s.
+  - Memory with a tape open: 950 KB of PSRAM, about 580 KB left; 8 KB of internal RAM.
+  - Not measured: the input's delay (the outputs have to be patched into the inputs), start on an external clock, Rec itself at the same time.
 - **The tape's waveforms:** the Tape page shows each clip's level. It comes from what is recorded and read anyway (78 KB of PSRAM for 30 minutes); a
   tape just opened is read while it stands. `deck_test.c` compares it with what is on the tape.
 - **All code reviewed again, third party too, and tried with random input (branch `tape`; the user: "review all of the code including third party
