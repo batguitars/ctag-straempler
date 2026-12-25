@@ -61,6 +61,7 @@ cJSON *th_tape_state(void)
     cJSON_AddNumberToObject(o, "read_max_ms", st.slow_read / 1000);
     cJSON_AddNumberToObject(o, "write_max_ms", st.slow_write / 1000);
     cJSON_AddNumberToObject(o, "long_writes", st.long_writes);
+    cJSON_AddBoolToObject(o, "unsaved", st.unsaved);
     cJSON_AddNumberToObject(o, "cut_short", st.cut_short);
     cJSON_AddNumberToObject(o, "least_ms", ms(st.least));
     return o;

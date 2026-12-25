@@ -62,6 +62,8 @@ typedef struct
     int now, last;
     uint32_t saved_end;             // the end of what the card's TAPE.JSN plays
     bool saved;                     // and that is one of the lists
+    bool later;                     // takes, undo and redo do not save: tape_save has to follow some time. Until then nothing
+                                    // that the card's TAPE.JSN plays is recorded over: after a power cut it is all there
 } tape_t;
 
 // Both take some time on a large card (its file table is searched). On an error nothing is open, and no new
@@ -70,7 +72,7 @@ tape_err_t tape_make(tape_t **t, const char *name);
 tape_err_t tape_open(tape_t **t, const char *name);
 tape_err_t tape_delete(const char *name);    // not an open one
 void tape_close(tape_t *t);         // (does not save)
-tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; the ones below save themselves
+tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; the ones below save themselves (but: later)
 
 // What plays at `at` of a track: a place in the pool or TAPE_SILENCE, for the length returned (at most max;
 // 0 only at the tape's end)

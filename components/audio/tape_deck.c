@@ -54,6 +54,14 @@ static const char *TAG = "DECK";
 #define COLD __attribute__((noinline))
 #define UP(x) (((x) + CHUNK - 1) / CHUNK * CHUNK)
 #define SAVE_AFTER pdMS_TO_TICKS(1500)  // the mixer's and the loop's changes are written when no more come
+// Writing TAPE.JSN anew holds the card up for 0.17 s now and then, longer than the sample voices have in hand. While the
+// tape runs and they play it waits until they have been quiet for QUIET, SAVE_LATEST at most: a power cut costs that much
+#define QUIET pdMS_TO_TICKS(500)
+#ifndef SAVE_LATEST
+#define SAVE_LATEST pdMS_TO_TICKS(60000)
+#endif
+#define LATER_ROOM (120 * TAPE_RATE)    // (with less room in the pool it is saved: only then can what is free be used again)
+#define SAVE_TRIES 5
 
 // ---- which place on the tape a v has
 
@@ -168,8 +176,23 @@ static uint8_t *pool_level;             // NULL: no memory for it
 static uint32_t level_from;             // the clip looked at next for some that are missing
 static bool level_whole;                // none are
 static atomic_uint level_n;             // counts the changes
-static bool dirty;
-static TickType_t dirty_at;
+static volatile bool dirty;     // not on the card yet: a change of the mixer or the loop, takes
+static bool takes_dirty;        // takes, undo or redo among them
+static TickType_t dirty_at, dirty_from, busy_at;        // the last change, the first; a sample voice played
+static int save_fails;
+static void changed(void)
+{
+    dirty_at = xTaskGetTickCount();
+    if (!dirty) dirty_from = dirty_at;
+    dirty = true;
+    save_fails = 0;
+}
+static bool voices_play(void)
+{
+    const TickType_t now = xTaskGetTickCount();
+    if (audioVoicesRead()) busy_at = now;
+    return now - busy_at < QUIET;
+}
 static SemaphoreHandle_t list_m;
 static TaskHandle_t task;
 static QueueHandle_t requests;
@@ -457,12 +480,12 @@ static void show(void)
     atomic_store(&redo_n, tape ? tape->last - tape->now : 0);
     atomic_store(&clips_n, tape ? tape->list[tape->now].n : 0);
     if (take_waits()) return;           // (it goes on behind what the last one got)
-    atomic_store(&pool_left, ok ? tape->pool_len - from : 0);
+    atomic_store(&pool_left, ok ? max : 0);
     atomic_store(&room, false);         // (first: the audio task may start one at any time)
     if (atomic_load(&rec_on)) return;
     const uint32_t h = atomic_load(&take_head);         // (a multiple of CHUNK between takes)
     take_base = from - h;
-    take_end = h + (ok ? tape->pool_len - from : 0);
+    take_end = h + (ok ? max : 0);
     atomic_store_explicit(&room, ok, memory_order_release);
 }
 
@@ -779,7 +802,8 @@ static bool seg_finish(bool give_up)
     const uint32_t len = s->len < written ? s->len : written, at = s->at;
     tape_err_t err = TAPE_OK;
     const int64_t t0 = esp_timer_get_time();
-    const FRESULT fr = f_sync(&tape->pool);
+    const bool later = !give_up && atomic_load(&moving) && voices_play();
+    const FRESULT fr = later ? FR_OK : f_sync(&tape->pool);
     if (fr != FR_OK && !give_up)
     {
         fault("Closing a take in", take_base + s->start, fr);
@@ -788,11 +812,19 @@ static bool seg_finish(bool give_up)
     if (len > 0)
     {
         xSemaphoreTake(list_m, portMAX_DELAY);
+        tape->later = later;
         err = tape_take_end(tape, s->track, s->at, take_base + s->start, len);
+        tape->later = false;
         xSemaphoreGive(list_m);
-        if (err == TAPE_OK) dirty = false;
+        if (err == TAPE_OK && later)
+        {
+            changed();
+            takes_dirty = true;
+        }
+        else if (err == TAPE_OK) dirty = takes_dirty = false;
+        else if (err == TAPE_NOT_SAVED) changed(), takes_dirty = true;
     }
-    took(true, t0);
+    if (!later) took(true, t0);
     if (err != TAPE_OK) ESP_LOGE(TAG, "The take: %s", deck_err_name(err));
     set_err(err);
     show();                                         // (the counts, before it no longer counts as busy)
@@ -806,11 +838,29 @@ static bool seg_finish(bool give_up)
 static void save_now(void)
 {
     if (!tape || !dirty) return;
-    dirty = false;
     const int64_t t0 = esp_timer_get_time();
-    const tape_err_t e = tape_save(tape);
+    // (first what the takes recorded, then the list that plays it)
+    const FRESULT fr = f_sync(&tape->pool);
+    if (fr != FR_OK) fault("Saving the list of", 0, fr);
+    const tape_err_t e = fr == FR_OK ? tape_save(tape) : TAPE_NOT_SAVED;
     took(true, t0);
+    if (e == TAPE_OK || ++save_fails >= SAVE_TRIES) dirty = takes_dirty = false;
+    else dirty_at = xTaskGetTickCount();
     if (e != TAPE_OK) set_err(e);
+    show();                             // (the pool's place for the next take can be another one)
+}
+
+static bool time_to_save(bool running)
+{
+    if (!dirty) return false;
+    const TickType_t now = xTaskGetTickCount(), age = now - dirty_from;
+    if (save_fails) return now - dirty_at >= SAVE_AFTER;
+    if (!running) return takes_dirty || now - dirty_at >= SAVE_AFTER;
+    if (!voices_play()) return now - dirty_at >= SAVE_AFTER;
+    if (age >= SAVE_LATEST) return age >= SAVE_LATEST + 4 * SAVE_AFTER || !audioReadersShort(true);
+    if (!takes_dirty || take_waits()) return false;
+    uint32_t from, max;
+    return tape_take_room(tape, &from, &max) != TAPE_OK || max < LATER_ROOM;
 }
 
 static void free_memory(void)
@@ -838,7 +888,11 @@ static bool get_memory(void)
 static void shut(void)
 {
     if (!tape) return;
-    save_now();
+    for (int i = 0; dirty && i < SAVE_TRIES; i++)
+    {
+        if (i) vTaskDelay(pdMS_TO_TICKS(50));
+        save_now();
+    }
     atomic_store(&want_play, false);
     atomic_store(&want_rec, false);
     atomic_store(&is_open, false);
@@ -877,7 +931,9 @@ static tape_err_t open_it(const char *name, bool make)
         trk[k].gl = trk[k].gr = 0.0f;
     }
     deck_gain = 0.0f;
-    broken = dirty = false;
+    broken = dirty = takes_dirty = false;
+    save_fails = 0;
+    busy_at = xTaskGetTickCount() - QUIET;
     set_err(TAPE_OK);
     atomic_store(&n_dry, 0);
     atomic_store(&n_cut, 0);
@@ -1148,7 +1204,11 @@ static void serve(const request_t *r)
                 break;
             }
             xSemaphoreTake(list_m, portMAX_DELAY);
+            tape->later = atomic_load(&moving) && voices_play();
             err = r->what == RQ_UNDO ? tape_undo(tape) : tape_redo(tape);
+            if ((err == TAPE_OK && tape->later) || err == TAPE_NOT_SAVED) changed(), takes_dirty = true;
+            else if (err == TAPE_OK) dirty = takes_dirty = false;
+            tape->later = false;
             xSemaphoreGive(list_m);
             show();
             see_again();
@@ -1160,8 +1220,7 @@ static void serve(const request_t *r)
         case RQ_MIXER:
             tape->track[r->track] = r->mix;
             gains(r->track);
-            dirty = true;
-            dirty_at = xTaskGetTickCount();
+            changed();
             break;
         case RQ_LOOP:
         case RQ_ONSET:
@@ -1183,8 +1242,7 @@ static void serve(const request_t *r)
             tape->loop = l.on;
             tape->loop_in = l.in;
             tape->loop_out = l.out;
-            dirty = true;
-            dirty_at = xTaskGetTickCount();
+            changed();
             if (atomic_load(&held))
             {
                 set_loops((loops_t){l, l, atomic_load(&now_v)});
@@ -1254,6 +1312,7 @@ static void deck_task(void *arg)
         }
         // the stream nearest to its end first; the take counts by the room it has left
         const bool running = atomic_load(&moving);
+        if (running) voices_play();         // (seen each time: a pause between two notes is not quiet)
         const uint32_t limit = read_limit();
         int which = -1;
         uint32_t close = limit;                 // (only with room for a chunk)
@@ -1289,8 +1348,7 @@ static void deck_task(void *arg)
         }
         if (which < 0)
         {
-            const TickType_t old = xTaskGetTickCount() - dirty_at;
-            if (dirty && old >= SAVE_AFTER && (old >= 4 * SAVE_AFTER || !audioReadersShort(true))) save_now();
+            if ((running || !asked) && time_to_save(running)) save_now();
             else if (!running && !asked && !broken && !audioReadersShort(false) && see_more()) vTaskDelay(1);
             else ulTaskNotifyTake(pdTRUE, running || asked ? 1 : pdMS_TO_TICKS(50));
             continue;
@@ -1465,6 +1523,7 @@ void deck_status(deck_status_t *st)
     st->slow_read = atomic_load(&slow_read);
     st->slow_write = atomic_load(&slow_write);
     st->long_writes = atomic_load(&long_writes);
+    st->unsaved = st->open && dirty;
 }
 
 bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, uint8_t *level, int n)

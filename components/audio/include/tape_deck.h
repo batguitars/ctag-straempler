@@ -44,6 +44,7 @@ typedef struct
     uint32_t faults;            // card reads and writes that failed (most of them tried again, unheard)
     // the longest read and write (us; closing a take and saving the list are writes), and writes over 50 ms
     uint32_t slow_read, slow_write, long_writes;
+    bool unsaved;               // the card's TAPE.JSN is older than what plays (a minute at most)
 } deck_status_t;
 
 // The memory (0.9 MB of PSRAM) and the task's work are there only while a tape is open. false: no memory, or

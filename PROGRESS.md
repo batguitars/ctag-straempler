@@ -21,6 +21,18 @@ section.
 
 ## Now (2026-12-24)
 
+- **`tape-save-later` (from `mod-matrix` fe84dbd; the user: "yes, build it in tape-save-later"): TAPE.JSN is written less often while voices play.** Not
+  flashed, not merged. No matrix code in it.
+  - While the tape runs and a sample voice plays, takes, undo, redo, the mixer and the loop only mark the list as not saved. It is saved when the voices
+    have been quiet for 0.5 s, at once when the tape stops, is closed or another is opened, else 60 s after the first change. A power cut costs what came
+    since. Without a voice as before. A save that fails is tried again, five times.
+  - The tape on the card stays whole: until the list is saved nothing it plays is recorded over (`tape_t.later`, `saved`), also when more takes come than
+    there are undo steps. With under 2 minutes left in the pool it is saved each time, as only then free room can be used again.
+  - Fixed on the way, older: a take in room used again was given the room up to the pool's end, not only the free part: an overdub longer than that would
+    have recorded over sound still in use (needs a pool nearly full).
+  - Tests: `tape`: 2400 random takes twice, half of them saved later, opened again as after a power cut: nothing the card's list plays written over; a power cut
+    at each of the 32 writes of two takes and their save: always the old tape or the new. `deck`: saved when quiet, after the time, on stop, on close.
+    State: `unsaved`. CI_RESULT
 - **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Cause: now
   and then the card holds everything up for 0.13 s or more beside a tape's writes. A voice had 93 ms in hand at most, 70 just after a
   trigger, and a write began with 46.

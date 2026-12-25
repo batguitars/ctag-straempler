@@ -339,7 +339,7 @@ add_dependencies(deck-test sdkconfig_gen)
 target_include_directories(deck-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
 set_property(TARGET deck-test PROPERTY C_STANDARD 11)
 set_property(TARGET deck-test PROPERTY C_EXTENSIONS ON)
-target_compile_options(deck-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_compile_options(deck-test PRIVATE -D_GNU_SOURCE "-DSAVE_LATEST=pdMS_TO_TICKS(4000)" -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
 target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_write,--wrap=ff_disk_read
     -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
     -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)

@@ -395,12 +395,12 @@ tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max)
     if (t->saved && longest_gap(t, &gap, &len) && (end >= t->pool_len || len > t->pool_len - end))
     {
         *from = gap;
-        *max = len < TAPE_LEN ? len : TAPE_LEN;
+        *max = len;
         return TAPE_OK;
     }
     if (end >= t->pool_len) return TAPE_POOL_FULL;
     *from = end;
-    *max = t->pool_len - end < TAPE_LEN ? t->pool_len - end : TAPE_LEN;
+    *max = t->pool_len - end;
     return TAPE_OK;
 }
 
@@ -409,6 +409,14 @@ tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max)
     const tape_err_t err = tape_take_room(t, from, max);
     if (err == TAPE_OK) t->last = t->now;
     return err;
+}
+
+// the list has: on the card now, or when tape_save is called
+static tape_err_t changed(tape_t *t)
+{
+    if (!t->later) return tape_save(t);
+    t->saved = false;
+    return TAPE_OK;
 }
 
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len)
@@ -426,19 +434,19 @@ tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint3
     cut_out(&t->list[t->now + 1], &t->list[t->now], track, at, at + len);
     insert(&t->list[t->now + 1], (tape_clip_t){.at = at, .from = from, .len = len, .track = track});
     t->last = ++t->now;
-    return tape_save(t);
+    return changed(t);
 }
 
 tape_err_t tape_undo(tape_t *t)
 {
     if (t->now == 0) return TAPE_NOTHING;
     t->now--;
-    return tape_save(t);
+    return changed(t);
 }
 
 tape_err_t tape_redo(tape_t *t)
 {
     if (t->now == t->last) return TAPE_NOTHING;
     t->now++;
-    return tape_save(t);
+    return changed(t);
 }

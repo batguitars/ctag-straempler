@@ -26,6 +26,8 @@ int64_t esp_timer_get_time(void)
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
 static atomic_int voices_need;          // the sample voices want the card before 1: a write, 2: a read too
 bool audioReadersShort(bool write) { return atomic_load(&voices_need) >= (write ? 1 : 2); }
+static atomic_bool voices_sound;         // a voice plays a sample
+bool audioVoicesRead(void) { return atomic_load(&voices_sound); }
 static bool more_ahead;
 void audioReadAhead(bool tape) { more_ahead = tape; }
 
@@ -170,6 +172,26 @@ static void take(int k, deck_src_t src, uint32_t at, int n, int id, bool punch)
 }
 
 // plays from the start: the largest difference from the model away from the cuts, over both tracks
+static uint32_t now_ms(void) { return esp_timer_get_time() / 1000; }
+// the take has its place on the tape
+static void until_put_away(void)
+{
+    for (int i = 0; i < 60000 && (st.recording || st.busy); i++) block();
+}
+// the card's TAPE.JSN, as one number
+static uint32_t card_list(void)
+{
+    static FIL f;
+    static char b[8192];
+    UINT n = 0;
+    uint32_t h = 2166136261u;
+    if (f_open(&f, "/TAPE/ONE/TAPE.JSN", FA_READ) != FR_OK) return 0;
+    f_read(&f, b, sizeof(b), &n);
+    f_close(&f);
+    for (UINT i = 0; i < n; i++) h = (h ^ (uint8_t)b[i]) * 16777619u;
+    return h;
+}
+
 static int wrong;
 static float compare(void)
 {
@@ -268,6 +290,78 @@ int main(void)
         same("it is whole");
     }
     check(st.slow_read > 0 && st.slow_write > 0, "the longest read and write are known");
+
+    // ---- TAPE.JSN is written later while the voices play: when they are quiet, the tape stops or closes, or some time has gone by
+    {
+        uint32_t card = card_list();
+        before = m;
+        id_now = 14;
+        atomic_store(&voices_sound, true);
+        deck_target(3, DECK_SRC_MIX);
+        for (int pass = 0; pass < 3; pass++)
+        {
+            deck_seek(350000);
+            settle();
+            card = pass ? card : card_list();
+            deck_play(true);
+            blocks(100);
+            deck_record(true);
+            blocks(300);
+            deck_record(false);
+            until_put_away();
+            check(st.playing && st.unsaved && st.err == TAPE_OK && card_list() == card, "a take while a voice plays: on the tape, not yet in TAPE.JSN");
+            if (pass == 0)
+            {
+                atomic_store(&voices_sound, false);
+                const uint32_t t = now_ms();
+                while (st.unsaved && now_ms() - t < 3500) block();
+                check(!st.unsaved && card_list() != card, "the voices quiet: it is saved while the tape plays on");
+                atomic_store(&voices_sound, true);
+                usleep(100000);
+            }
+            else if (pass == 1)
+            {
+                const uint32_t t = now_ms();
+                while (st.unsaved && st.playing && now_ms() - t < 12000) block();
+                const uint32_t took = now_ms() - t;
+                check(st.playing && !st.unsaved && took > 2000, "the voices go on: it is saved after a time");
+                printf("      after %u ms\n", (unsigned)took);
+            }
+            else
+            {
+                deck_play(false);
+                const uint32_t t = now_ms();
+                while (st.unsaved && now_ms() - t < 3000) block();
+                check(!st.unsaved && now_ms() - t < 1000 && card_list() != card, "the tape stops: saved at once, whatever the voices do");
+            }
+            deck_play(false);
+            settle();
+            card = card_list();
+        }
+        // closed with one that is not saved
+        deck_seek(350000);
+        settle();
+        deck_play(true);
+        blocks(100);
+        deck_record(true);
+        blocks(300);
+        deck_record(false);
+        until_put_away();
+        const int have = st.clips;
+        check(st.unsaved && card_list() == card, "one more");
+        deck_undo();
+        settle();
+        deck_redo();
+        settle();
+        check(st.unsaved && card_list() == card && st.clips == have, "undo and redo wait as well");
+        deck_open("ONE", false);
+        settle();
+        check(st.open && st.clips == have && !st.unsaved && card_list() != card, "opened again: it was saved before");
+        atomic_store(&voices_sound, false);
+        // (track 4 empty again, as the rest of this test wants it)
+        for (int i = 350000 - 400; i < ROOM; i++) m.edge[3][i] = 1;
+        take(2, DECK_SRC_VOICE1, 200000, 300, 20, false);       // (the step that is undone below)
+    }
 
     // ---- undo and redo, stopped and while it plays
     static model_t last;

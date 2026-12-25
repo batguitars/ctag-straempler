@@ -739,9 +739,10 @@ bool audioReadersShort(bool write)
 
 uint32_t audioUnstaged(int vid) { return vid >= 0 && vid < 2 ? unstaged[vid] : 0; }
 
-bool audioSamplePlaying(void)
+bool audioSamplePlaying(void) { return deck_moving() || audioVoicesRead(); }
+
+bool audioVoicesRead(void)
 {
-    if (deck_moving()) return true;
     for (int vid = 0; vid < 2; vid++)
     {
         if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
