@@ -1382,8 +1382,8 @@ def lfo_phase(sim):
     l1 = (st1.get("lfos") or [{}])[0]
     check(listed and l1.get("shape") == "Square" and l1.get("hz100") == 200, f"set by the menus: {l1}")
     check(not clock_offered, "an LFO is not offered as the tempo's clock")
-    check(abs(menu[0] - 0.5) < 0.04 and abs(menu[1] - 1) < 0.04 and menu[2] in (3, 4, 5),
-          f"bipolar, 50 % on Volume at 100 %: down to a half, not over full, twice a second ({menu})")
+    check(abs(menu[0] - 0.5) < 0.04 and abs(menu[1] - 1.5) < 0.05 and menu[2] in (3, 4, 5),
+          f"bipolar, 50 % on Volume at 100 %: down to 50 and up to 150 %, twice a second ({menu})")
     check(abs(up_st[0] - 0.5) < 0.04 and abs(up_st[1] - 1) < 0.04 and up_st[2] in (3, 4, 5),
           f"unipolar at -50 %: from full down to a half ({up_st})")
     check(clocked[2] in (7, 8, 9), f"by the clock, x2 at 120 BPM: 4 a second ({clocked})")
@@ -1493,7 +1493,8 @@ def matrix_more_phase(sim):
                # two LFOs of 1 Hz, a quarter of a cycle apart, each high for half of it: they overlap
                ("STRIKE", cv(*[(0, 0)] * 8) + cv((100, TRIG1), (100, TRIG1)), {}, hit, [lfo(shape=4, hz100=100), lfo(shape=4, hz100=100, phase=90)]),
                ("BAD", none + cv((100, HARM)), more((99, 50, TIMBRE), (3, 50, 5000), (9, 50, CLOCK), (0, 50, TIMBRE), (2, 70, HARM), (-4, 1, -1), (3, 999, TIMBRE)), macro, None),
-               ("FULL", none + cv((100, HARM)), more(*[(2, 10, d) for d in range(41, 41 + 16)], (4, 10, 2)), macro, None)]
+               ("FULL", none + cv((100, HARM)), more(*[(2, 10, d) for d in range(41, 41 + 16)], (4, 10, 2)), macro, None),
+               ("LOUDER", none + cv(*[(0, 0)] * 6) + cv((100, VOL)), {}, level, [lfo(shape=4, hz100=200, unipolar=1)])]
     img = lfo_card(sim, 59, [(n, m, l) for n, m, _, _, l in presets], [(v, macro) for _, _, _, v, _ in presets])
     path = os.path.join(OUT, "card-59", "BANKS", "DEFAULT.JSN")
     bank = json.load(open(path))
@@ -1561,6 +1562,10 @@ def matrix_more_phase(sim):
     r.do("gate:1=off wait:50 gate:1=on wait:200")
     trem = [(max(w), min(w)) for w in (heard(1000), (r.do("cv:3=2048 wait:200"), heard(1000))[1]) if w]
     r.do("gate:1=off")
+    load(5)
+    r.do("gate:1=off wait:50 gate:1=on wait:200")
+    louder = heard(1000)
+    r.do("gate:1=off")
     load(2)
     w = heard(4000)
     top = max(w or [1])
@@ -1577,8 +1582,11 @@ def matrix_more_phase(sim):
           f"None takes one away, the other stays ({left}, {nothing})")
     check(sorted(bad.get("matrix") or []) == [[3, HARM, 100], [4, TIMBRE, 100]] and bad_plays == (1.0, 0.5), f"a preset with impossible ones: only those that can be ({bad.get('matrix')}, {bad_plays})")
     check(len(full.get("matrix") or []) == 17 and not offered, f"16 beside the sources' own, then no more is offered ({len(full.get('matrix') or [])}, {offered})")
-    check(len(trem) == 2 and 0.4 < trem[0][1] / trem[0][0] < 0.6 and 0.4 < trem[1][0] / trem[0][0] < 0.6 and 0.4 < trem[1][1] / trem[1][0] < 0.6,
+    check(len(trem) == 2 and 0.28 < trem[0][1] / trem[0][0] < 0.39 and 0.4 < trem[1][0] / trem[0][0] < 0.6 and 0.28 < trem[1][1] / trem[1][0] < 0.39,
           f"an LFO and a CV on Volume: the CV turns the tremolo down ({trem})")
+    # (the user, 2026-12-25: a unipolar LFO on Volume at 100 % did nothing. trem's top is 150 %)
+    check(louder and trem and 1.25 < max(louder) / trem[0][0] < 1.42 and 0.45 < min(louder) / max(louder) < 0.55,
+          f"a unipolar LFO at 100 % on Volume at 100 %: up to 200 % ({louder and (min(louder), max(louder))}, 150 % is {trem and trem[0][0]})")
     check(strikes in (7, 8, 9), f"two LFOs on V1 Trigger, the second while the first holds it: both strike ({strikes} in 4 s)")
 
 
@@ -3791,6 +3799,23 @@ def main():
     left = last("long idle").get("menu_name")
     web_json("DELETE", "/api/sounds?name=lv_one")                                   # (no voice has it now)
     missing = last("long idle press idle bwd:1 press idle wait:800")
+    # the output's meter, and CLIP: a sound near full scale at Volume 200 %, then nothing
+    def out(cmd):
+        """blocks over full scale; the clock's corner is red; how far the meter's bars go, 0 to 1"""
+        res = r.do(cmd + " shot state")
+        if not res or not res.shots or not res.states: return None
+        s = res.shots[-1][1]
+        px = lambda x, y: tuple(s.rgb[(y * s.w + x) * 3:][:3])
+        corner = sum(p[0] > 180 and p[1] < 90 for p in (px(x, 5) for x in range(262, 316)))
+        bar = [px(x, 225) for x in range(40, s.w - 9)]
+        return res.states[-1].get("out_clips"), corner > 20, round(sum(max(p) > 150 for p in bar) / len(bar), 2)
+    web("PUT", "/drop_sample", tone_raw(441, 3, 32000), {"Name": "lv_loud"})
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_loud")
+    r.do("tab:main idle long idle")
+    meter = [out("wait:2500"), out("gate:1=on wait:900"), out("fwd:1 press fwd:200 press wait:900"), out("gate:1=off wait:4500")]
+    r.do(f"shot:{OUT}/47-out.png long idle long idle tab:main idle")
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_two")
+    web_json("DELETE", "/api/sounds?name=lv_loud")
     r.do(f"{PRE} bwd:1 press idle fwd:1 press idle wait:800")                       # Reset, the first preset:
     r.do(f"{PRE} press idle press idle wait:800")                                   # as before this phase
     r.finish()
@@ -3811,6 +3836,11 @@ def main():
     check((released, left) == ("live", "main"), f"held: the row is released, then back to the main screen ({released}, {left})")
     check(shown(missing)[0] == "Not on the card: lv_one" and slots(missing) == ["lv_two", "lv_two"] and missing.get("preset_now") == "l1",
           f"a missing sound is said ({shown(missing)}, {slots(missing)})")
+    ok = all(meter)
+    check(ok and not meter[0][1] and meter[0][2] < 0.05 and not meter[1][1] and meter[1][0] == meter[0][0] and meter[1][2] > 0.85,
+          f"the output's meter: empty, then near its end with a loud sound, no CLIP ({meter[:2]})")
+    check(ok and meter[2][0] > meter[1][0] and meter[2][1], f"Volume at 200 %: over full scale, CLIP ({meter[2]})")
+    check(ok and not meter[3][1] and meter[3][2] < 0.05, f"silent again: CLIP goes out ({meter[3]})")
 
     print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
     r = Run(sim, img, "24-matrix-press")

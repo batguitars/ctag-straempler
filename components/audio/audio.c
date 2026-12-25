@@ -890,6 +890,37 @@ static inline IRAM_ATTR void interpolate_buffer(int vid, float *sample_left, flo
 #endif
 }
 
+// The output before it is cut off at full scale: its peaks since they were last read, and the blocks that
+// went over (the screen's meter and its CLIP). Two tasks, no lock: at worst a peak is seen once more
+static volatile float out_peak[2];
+static volatile bool out_peak_seen;
+static volatile uint32_t out_clips;
+
+static IRAM_ATTR void out_level(const float *s)
+{
+    float l = 0.0f, r = 0.0f;
+    for (int i = 0; i < BUF_SZ; i += 2)
+    {
+        const float a = fabsf(s[i]), b = fabsf(s[i + 1]);
+        if (a > l) l = a;
+        if (b > r) r = b;
+    }
+    if (l > 1.0f || r > 1.0f) out_clips++;
+    const bool seen = out_peak_seen;
+    if (seen || l > out_peak[0]) out_peak[0] = l;
+    if (seen || r > out_peak[1]) out_peak[1] = r;
+    if (seen) out_peak_seen = false;
+}
+
+void audioOutPeaks(float *l, float *r)
+{
+    *l = out_peak[0];
+    *r = out_peak[1];
+    out_peak_seen = true;
+}
+
+uint32_t audioOutClips(void) { return out_clips; }
+
 static IRAM_ATTR void float_to_int(int32_t *out, float *in, int32_t len)
 {
     const float mul = (8388608.0f);
@@ -1052,10 +1083,10 @@ static inline float modulated_drive(int vid)
     return clampf(ui_params[vid].dist_step + mod_add[mtx_dst(vid, MTX_V0_DIST_DRIVE)] * DIST_DRIVE_MAX, 0.0f, DIST_DRIVE_MAX);
 }
 
-// a level (0 to 1) with the matrix on it: LFOs are added to it, then CVs cut it down
-static inline float modulated_level(int d, float level)
+// a level (0 to most, as its setting) with the matrix on it: LFOs are added to it, then CVs cut it down
+static inline float modulated_level(int d, float level, float most)
 {
-    if (mod_add[d] != 0.0f) level = clampf(level + mod_add[d], 0.0f, 1.0f);
+    if (mod_add[d] != 0.0f) level = clampf(level + mod_add[d], 0.0f, most);
     return level * mod_mul[d];
 }
 
@@ -1647,7 +1678,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     modulate_adsr_parameter(vid);
 
-    const float dsend = modulated_level(mtx_dst(vid, MTX_V0_DLY_SEND), ui_params[vid].delay_send);
+    const float dsend = modulated_level(mtx_dst(vid, MTX_V0_DLY_SEND), ui_params[vid].delay_send, 1.0f);
     const float mod_pan = modulated_pan(vid);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
     if (ui_params[vid].dist_type != dist[vid].type || ui_params[vid].dist_level != dist[vid].keep_level ||
@@ -1667,7 +1698,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
     // ends restarts the engine, and the passes go on from the next sample
     // volume, pan and Delay Send go through the block to where they are now: in steps, 1378 a second,
     // an LFO on them buzzed
-    const float vol = modulated_level(mtx_dst(vid, MTX_V0_VOLUME), ui_params[vid].volume);
+    const float vol = modulated_level(mtx_dst(vid, MTX_V0_VOLUME), ui_params[vid].volume, 2.0f);
     // stereo_balance: the far side turned down
     const float pan_l = mod_pan > 0.0f ? 1.0f - mod_pan : 1.0f;
     const float pan_r = mod_pan < 0.0f ? 1.0f + mod_pan : 1.0f;
@@ -2348,6 +2379,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 
         // send of to dac
         startup_gate(float_sum, BUF_SZ);
+        out_level(float_sum);
         float_to_int(out, float_sum, BUF_SZ);
         TH_OUTPUT_TONE(out, BUF_SZ);  // test builds: "tone" replaces the output
         TH_AUDIO_TAP(out, BUF_SZ);   // test builds: the test harness's recording

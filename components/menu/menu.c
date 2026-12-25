@@ -4030,6 +4030,12 @@ static void live_cell(int pos, bool all){
     menuTFTLiveCell(v, row, label, value, full, off, live_frame_of(pos), all);
 }
 
+static void live_meter(bool all){
+    float l, r;
+    audioOutPeaks(&l, &r);
+    menuTFTLiveMeter(l, r, all);
+}
+
 static void live_draw(const char *say){
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     for(int v = 0; v < 2; v++){
@@ -4039,6 +4045,7 @@ static void live_draw(const char *say){
     cJSON_Delete(cfg);
     for(int i = 1; i < LIVE_ITEMS; i++) live_cell(i, true);
     live_preset_show(say);
+    live_meter(true);
 }
 
 static void live_item(int pos){         // its frame has changed
@@ -4110,6 +4117,9 @@ static int live_def_handler(int it_id, int event, void* event_data){
             live.selected = live.sure = false;
             menuTFTLiveClear();
             live_draw(NULL);
+            break;
+        case EV_TIMER_REPEATING_FAST:
+            live_meter(false);
             break;
         case EV_FWD:
         case EV_BWD: {
@@ -4778,6 +4788,7 @@ void menuProcessEvent(int ev, void * ev_data){
     // voice sends its position many times a second, which would make every turn redraw the
     // whole list; whatever clears the menu area makes the list drawn whole anyway.)
     if(ev == EV_SHORT_PRESS || ev == EV_LONG_PRESS) menuTFTListForget();
+    if(ev == EV_TIMER_REPEATING_FAST && _ms->active_item->id != M_GAME) menuTFTClipTick();
     menusys_process_ev(_ms, ev, ev_data);
 }
 

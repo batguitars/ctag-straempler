@@ -259,6 +259,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "scope_frames", playViewScopeFrames(v));  /* its live waveforms drawn */
         cJSON_AddStringToObject(o, "engine", audioEngineName(v));
         if (v == 0) cJSON_AddNumberToObject(root, "over_blocks", audioOverBlocks());
+        if (v == 0) cJSON_AddNumberToObject(root, "out_clips", audioOutClips());   /* blocks over full scale */
         if (v == 0) cJSON_AddNumberToObject(root, "late_blocks", audioLateBlocks());
         if (v == 0) cJSON_AddNumberToObject(root, "i2s_stalls", audioI2sStalls());
         if (v == 0) cJSON_AddNumberToObject(root, "i2s_underruns", audioI2sUnderruns());

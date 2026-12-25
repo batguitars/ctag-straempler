@@ -69,6 +69,8 @@ void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at
 // the Live page: a preset line, and a column of cells (label, value, bar) for each voice.
 // frame: 0 none, 1 the cursor, 2 selected; full: 0 to 1000; all: the label too
 void menuTFTLiveClear(void);
+void menuTFTLiveMeter(float peak_l, float peak_r, bool all);
+void menuTFTClipTick(void);         // each EV_TIMER_REPEATING_FAST: CLIP in the clock's place
 void menuTFTLivePreset(const char *text, const char *right, int frame, bool alert);
 void menuTFTLiveVoice(int vid, const char *sound);
 void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all);

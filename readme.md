@@ -93,6 +93,9 @@ Where the module asks for text (the WiFi name and password, the API key, preset 
 Hold the button on the main screen to open it; hold it again to go back. It has the preset at the top and, for each voice, **Volume**, **Cutoff**, **Delay** and **Reverb** (the sends) with a bar.
 - **Values**: turn to one, press, turn to change it, press again. A grey one has no effect now: its filter or effect is off.
 - **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
+- **Out**, at the bottom, is the level of the whole output, left over right: yellow from -12 dB, red just below the limit.
+
+**CLIP** in red in the clock's place, on every page: the output was over its limit, where it is cut off and distorts. It goes out 2 seconds after the last time. The voices, the effects and the tape add up, so two loud voices can do it: turn down Volume, a send or a track.
 
 ## The Voice page and the sends
 Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (what the voice plays, a sample, the Macro Osc or the WORM, and its settings), **Filter**, **Envelope** and **Distortion**.
@@ -176,7 +179,7 @@ The tape stands still while it mixes down. If the page says that the card was to
 Play > LFOs has eight LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 8** have rows below the CVs (turn on past CV 8: the page scrolls).
 - **Shape**: Sine, Triangle, Saw up, Saw down, Square or Random (a new value each cycle).
 - **Width**: how much of the cycle Square is high, 1 to 99 %.
-- **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down).
+- **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down). On Volume it goes up to 200 %, as the setting does, on the sends to 100 %.
 - **Speed by** Hz or Clock. By **Hz**: 0.01 to 30 Hz. By the **Clock** it follows Play > Tempo (the BPM, or the clock at a CV input) and Speed is a multiplier or divider of the beat: x8, x4, x3, x2, x1, /2, /3, /4, /8, /16, /32 or /64 (one cycle in 64 beats). It stays locked to the clock's pulses.
 - **Phase**: where in its cycle it is, 0 to 355 degrees. Two LFOs by the same clock, or with the same Hz and the same Restart, run together, so the Phase sets how far one is ahead of the other.
 - **Probability**: the chance, 0 to 100 %, that a cycle comes at all, decided anew for each one. One that does not come leaves the parameter at rest (Square stays low, Random keeps its value).

@@ -1499,6 +1499,21 @@ void menuTFTPrintExtInValues(const effect_data_t *fx, int r){
 
 //Additional UI
 //-------------------------------------------------------------------------------------------------------
+// The output went over full scale: CLIP in the clock's place on every page, until 2 s after the last time
+static int64_t clip_until;
+
+void menuTFTClipTick(void){
+    static uint32_t seen;
+    static bool lit;
+    const uint32_t n = audioOutClips();
+    const int64_t now = esp_timer_get_time();
+    if(n != seen) clip_until = now + 2000000;
+    seen = n;
+    if(lit == (now < clip_until)) return;
+    lit = !lit;
+    menuTFTPrintTime();
+}
+
 // Top right corner, called once a second: the clock, or while a freesound download (from
 // the menu or the web page) or a web upload runs its progress, then for a few seconds
 // whether it worked.
@@ -1552,6 +1567,12 @@ void menuTFTPrintTime(void){
     TFT_saveClipWin();
     TFT_resetclipwin();
     _bg = (color_t){ 64, 64, 64 };
+    // (while it records, in turns with the seconds)
+    if(esp_timer_get_time() < clip_until && !(rec.state == REC_RECORDING && rec.frames / REC_SAMPLE_RATE % 2)){
+        snprintf(s, sizeof(s), "CLIP");
+        fg = TFT_WHITE;
+        _bg = TFT_RED;
+    }
     // clear the whole clock area: the status texts have different widths
     int w = TFT_getStringWidth("00:00:00");
     TFT_fillRect(_width - w - 6, 2, w + 6, TFT_getfontheight() + 4, _bg);
@@ -1811,8 +1832,10 @@ void menuTFTPrintPlayPreset(const char *name, int unsaved){
 }
 
 // ---- the Live page (menu.c: live_def_handler) ----
+static int meterLength(int w, float peak);
+static void meterBar(int x, int y, int w, int h, int len);
 #define LIVE_CELL_W 154
-#define LIVE_CELL_H 40
+#define LIVE_CELL_H 36
 #define LIVE_BAR_W (LIVE_CELL_W - 12)
 #define LIVE_VALUE_W 68
 
@@ -1863,7 +1886,7 @@ void menuTFTLiveVoice(int vid, const char *sound){
 }
 
 void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all){
-    const int x = vid ? 163 : 2, y = 46 + row * (LIVE_CELL_H + 3), h = TFT_getfontheight();
+    const int x = vid ? 163 : 2, y = 46 + row * (LIVE_CELL_H + 2), h = TFT_getfontheight();
     live_area();
     if(all){
         TFT_fillRect(x + 6, y + 5, LIVE_BAR_W - LIVE_VALUE_W, h, TFT_BLACK);
@@ -1879,6 +1902,22 @@ void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int
     if(len) TFT_fillRect(x + 6, y + 24, len, 8, off ? dim_colour : TFT_CYAN);
     if(len < LIVE_BAR_W) TFT_fillRect(x + 6 + len, y + 24, LIVE_BAR_W - len, 8, (color_t){ 40, 40, 40 });
     TFT_drawRect(x, y, LIVE_CELL_W, LIVE_CELL_H, live_frame(frame));
+}
+
+// the output's level below the cells, left over right (peaks: 1 full scale); all: not only what moved
+void menuTFTLiveMeter(float peak_l, float peak_r, bool all){
+    static int shown[2];
+    const int x = 40, y = 200, w = _width - x - 9;
+    live_area();
+    if(all){
+        _fg = TFT_LIGHTGREY;
+        TFT_print("Out", 8, y);
+    }
+    for(int i = 0; i < 2; i++){
+        const int len = meterLength(w, i ? peak_r : peak_l);
+        if(all || len != shown[i]) meterBar(x, y + 8 * i, w, 6, len);
+        shown[i] = len;
+    }
 }
 
 void menuTFTPrintCurrentPresetSettings(char* title, char* data){

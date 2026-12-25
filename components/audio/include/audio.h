@@ -59,6 +59,10 @@ void audioScopeFlat(int vid, bool wanted);  // a silent voice's flat line: was n
 // (silent) since start-up; both should stay 0
 uint32_t audioOverBlocks(void);
 uint32_t audioLateBlocks(void);
+// the output's peaks, 1 full scale, since the last call (one reader: the Live page), and how many
+// blocks went over full scale, where they are cut off, since start-up
+void audioOutPeaks(float *l, float *r);
+uint32_t audioOutClips(void);
 // start-up finished (app_main): the output, silent until now, fades in
 void audioStartupDone(void);
 // trigger input vid as the audio task reads it: held now, and its presses since start-up
