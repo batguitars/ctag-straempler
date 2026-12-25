@@ -2161,6 +2161,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // this task: its timing stays deterministic.
     macro_osc_start_task(0, 24);
     worm_shares_core(macro_osc_total_us());
+    // A take from Input lies where it was played: from the audio task out through the codec and back in takes
+    // 6.8 ms (measured on the module, outputs patched into the inputs; the simulator has no such way)
+    deck_input_delay(299);
 #endif
     // effects data
     effect_data_t effectData;
