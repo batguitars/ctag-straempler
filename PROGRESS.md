@@ -36,9 +36,9 @@ section.
 - **All of it together (56c4062: Source page, no Sound tab, the tape's step 1, the limit on uploads) is on the module since 2026-12-24, 23:14.**
   ctest 17 of 17, full CI 867 ok, 0 failed (56 phases). On the module: starts, every main-menu page and Voice > Sound > My sounds open, the web page
   answers. The user tried Voice > Source on it, the loop markers too: "it works". It says "unsaved" after a start when the voices kept
-  other sounds than the preset's: by design (menu.c, at the start). Pushed as c35fa16 after the QEMU boot test; GitHub's tests, 2026-12-25: 866 ok, 1 failed, so its QEMU job did not run.
+  other sounds than the preset's: by design (menu.c, at the start). Pushed as c35fa16 after the QEMU boot test; GitHub's tests, 2026-12-25: 866 ok, 1 failed; started again on the same code: 867 ok, 0 failed, QEMU ok.
   The failed check is phase 52's "Phase 90": a reading in the saw's 2 ms jump (LFO_GLIDE), by chance in about 1 run of 20, not a fault of
-  the firmware. The check leaves such a reading out now (tried on a model of the two LFOs; phase 52 not run again yet, not pushed).
+  the firmware. The check leaves such a reading out now (tried on a model of the two LFOs; phase 52 ok with it in the `tape` session's full CI; not pushed).
 - **Uploads and WAV downloads wait for the samples (branch `web-play-limit`; the user: "go with your recommendation").** While a voice reads a
   sample from the card (`audioSamplePlaying`; not once a one-shot is read to its end, nor for the WORM or the Macro Osc) the web server
   refuses them (409, "The module is playing. Try again when it has stopped"); one under way waits, 20 s in all, then it is given up without a
