@@ -129,6 +129,9 @@ section.
      **2026-12-25, the user: "loop fade is ok", "loop start and end is ok".** Left: tracks 3 and 4, a slice in Rec > Edit with a tape open.
   2. The input's delay: two cables from the outputs to the inputs (the user), then measure how late a take from Input lies and set
      `deck_input_delay` (0 now).
+     **Measured 2026-12-25, 21:53 (d40fdea, the user's cables): the input lies 299 samples (6.78 ms) late**, the same at three places of a take; track 1
+     played, track 2 recorded from Input, both mixed down left and right and compared. With `tape:late=299` a new take is 0 samples off. To do: set it in
+     the firmware for the module (the simulator and `deck_test` want 0), and see that it is the same after a restart.
   3. Start on the beat with an external clock at a CV jack.
   4. Release 0.2, when GitHub's tests have passed and the user is happy with the sound.
 
