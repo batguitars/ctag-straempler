@@ -104,26 +104,25 @@ typedef enum{
     MTX_COUNT
 } matrix_param_t;
 
-// the matrix's sources, a row each: the 8 CVs (the first two are Pitch CV's), then the LFOs
+// the matrix's sources: the 8 CVs, then the LFOs
 #define CV_JACKS 8
 #define MTX_SOURCES (CV_JACKS + LFOS)
+// Its connections, a source on a destination each. The first MTX_SOURCES are the sources' own, in their
+// order (0 and 1: Pitch CV's, only for show); then those a source has beside its own (one with
+// destination MTX_NONE is free). So a source can move several things, and a thing have several sources
+#define MTX_MORE 16
+#define MTX_ROWS (MTX_SOURCES + MTX_MORE)
 
-typedef struct{
-    matrix_param_t dst;
-    float amt;
-} matrix_row_t;
-
-
-typedef struct{
-    matrix_param_t dst;
+typedef struct{         // (no gaps: compared as bytes)
+    uint8_t src;        // 0 to MTX_SOURCES - 1
+    uint8_t dst;        // matrix_param_t
     int8_t amt;         // -100 to 100 %: negative turns the CV round (not CV 1 and 2)
 } matrix_ui_row_t;
 
 typedef struct{
-    uint8_t source;
-    int8_t amount;
-    matrix_param_t changed_param;
-}matrix_event_t;
+    uint8_t row;
+    matrix_ui_row_t set;
+} matrix_event_t;
 
 typedef struct
 {

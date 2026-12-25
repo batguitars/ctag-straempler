@@ -21,6 +21,62 @@ section.
 
 ## Now (2026-12-24)
 
+- **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Cause: now
+  and then the card holds everything up for 0.13 s or more beside a tape's writes. A voice had 93 ms in hand at most, 70 just after a
+  trigger, and a write began with 46.
+  - The tape's state has the longest read and write and the writes over 50 ms (`read_max_ms`, `write_max_ms`, `long_writes`), each voice's reader its longest
+    read with the wait for the card (`read_max_ms`), since the tape was opened.
+  - A write begins only when both voices have nearly all they should in hand, as long as the tape itself has enough; the tracks read meanwhile.
+  - A voice has 128 ms in hand, 116 from the first buffer (`READ_BUFS` 12, `FIRST_BUFS` 10; 128 KB of PSRAM more). Beside a tape a moved loop is heard
+    up to 46 ms later than before.
+  - The tape's rings are 1.95 s instead of 2.2 (120 KB less), so that a voice with 33 slices (264 KB) still has its memory beside a tape.
+  - Simulator, both voices at +2 octaves, a take and an overdub, a 20th of the writes stalling (`SIM_SD_SLOW=2600,6500,20,STALL`), 20 s a run, samples dry
+    in voice 1 (voice 2: 0 in all), before and now: 65 ms 0, 0; 90 ms 670, 0; 110 ms 5947, 0; 130 ms 10808, 383; 160 ms 25013, 5498. The tape's
+    least 1.49 s at worst. So a pause of 130 ms or more can still be heard, but far less.
+  - Tests (b87fe80): CI 906 ok, 0 failed; ctest 20 of 20 (`sampler` needed a longer sound); QEMU boot test passed. Merged into `mod-matrix` 2026-12-25
+    (the user: "merge it into mod-matrix and flash it when the tests pass"); d40fdea: CI 924 ok, 0 failed, ctest 20 of 20, QEMU boot test passed.
+  - **On the module since 2026-12-25 19:36 (d40fdea). Measured, the cause is found:** 8 runs of 60 s (2 samples at +2 octaves, 4 tracks, overdub, web page):
+    6 clean, two dry (1298 and 512 samples; 1945 and 64). In just those two a voice waited 157 and 172 ms for the card, in the others 74 at the most:
+    less the 128 ms in hand that is 29 and 44 ms, what was missed. Two runs more with 8 LFOs on 16 destinations: clean (`mod-matrix` before: 2 of 2 dry).
+    Slowest blocks 661 to 764 us (3 blocks over 725 in 10 runs), no underrun, no late block, tape never dry, least 0.64 s.
+  - Writes over 50 ms: 5 to 7 a minute, about one for each pass of the 10 s loop, when a pass of the overdub is closed (the pool's sync and
+    TAPE.JSN written anew). Plain writes of sound seem not to take so long. So, proposed: while the voices play, the list is saved less often. Not built.
+- **Branch `mod-matrix` (from `synth-engines` 2988228; worktree `~/ctag-straempler-lfo8`): the CV Matrix with several destinations a source and several
+  sources a destination** (the user: "yes, start with the cv matrix rework", "Let me test the new cv matrix in the new branch before deciding
+  definitively"). **Kept: the user, 2026-12-25: "yes, keep
+  the new matrix and merge it"; merged into `synth-engines` (with `tape-fixes` and `voice-reserve`, up to fe84dbd).** `tape-save-later` (838b2b1)
+  follows when its tests have passed. Release 0.2 without the matrix is still possible from `voice-reserve` (b87fe80), which has the tape fixes but
+  not the matrix. The first step to four free envelopes (their wish below).
+  - Each CV and LFO keeps its row; "+ Another destination" at the end of its list of groups gives it a further one (16 in all, `MTX_MORE`; in presets
+    `modMatrixMore`, older firmware ignores it). One connection does what it did before. Several are added; CVs on a level or Speed multiply.
+    New: CV 3 to 8 on Pitch (an octave up and down at 100 %); two sources on a Trigger both strike, also while the other holds it.
+  - Audio: once a block `matrix_block` works out a sum and a factor for each destination in use; what uses them reads those. IRAM free in the test build
+    897 bytes (129 before).
+  - The block's time (`blocktime`, `slowblock`, the load) counts the tempo, the LFOs and the matrix now: "controls".
+  - Tests (ec7a598): ctest 20 of 20, full CI 915 ok, 0 failed, 59 phases (59 is new). Found by phase 52: the cursor went back when the page
+    scrolled. QEMU boot test not run.
+  - **On the module since 2026-12-25, 16:07 (the user: "yes, flash it once the tests pass").** Measured
+    there, 16:20 to 16:52 (the user: "yes, run the measurement and restart the module"), preset 2:
+    - "controls" on average: 20.3 us with nothing connected, 29.3 with eight LFOs on 16 destinations.
+    - The tape's worst case (2 samples at +2 octaves, 4 tracks, overdub, web page; budget 725 us), slowest block: nothing connected 754 (20 s), 720, 707,
+      696, 705, 740; 16 connections 739, 716 (60 s each). `synth-engines`: 744, 757, 721. No underrun, no dry tape, no failed card read.
+    - **Open: the sample voices ran dry in that case** (`fifo_dry`, frames, voice 1/2): nothing connected 96/0, 4178/3072 and none in four runs; 16 connections
+      2173/3552, 1478/256. `read_errors` 0, `reopens` 0 (read with three of the runs). The other session saw 0/0 in all its runs on `synth-engines`' code.
+      Not known whether the card or this branch: the same runs on `synth-engines` would show it.
+    - Two WORMs, the tape playing, 18 s: 3 WORM blocks late at the first strikes after a start, with nothing connected (twice). With LFO 1 on V1 Pan
+      and Cutoff and LFO 2 on V1 Volume: 0 and 3 blocks over 725 us (720, 832), Go turned 4 (793). No underrun.
+  - **LFOs take Volume up to 200 %, CLIP, the output's meter** (the user: "Can it go over 100% ? It may make sense to increase it with a volume meter to
+    warn of clipping", "yes, build all three"; 8b231ea). An LFO on Volume was held at 100 %, so a Unipolar one did nothing there; now up to 200 %, as the
+    setting goes. Sends to 100 %. How a source works on Volume is as before (added; "leave it as it is now"); to be settled again for the envelopes.
+    `out_level` takes the output's peaks before it is cut off; CLIP in the clock's place on every page until 2 s after the last block over full scale
+    (`out_clips` in `state`); "Out" on the Live page, its cells 36 high (40 before).
+  - `tape-fixes` (5966926) merged into this branch: 80a5b0e. ctest 20 of 20, full CI 924 ok, 0 failed, 59 phases. QEMU boot test not run.
+    **On the module since 2026-12-25, 18:24** (the user: "yes, flash it once the tests pass. You dont need to ask about flashing for this session").
+    IRAM free in the test build 697 bytes. At rest `post` 20.8 us (18.9 before): the clip check about 2 us. The worst case not measured again.
+  - The dry sample voices came on `tape-fixes` too (without this branch): 1 of 8 runs, so not this branch by itself. Likely one long card write (0.12 to 0.16 s)
+    against 46 to 93 ms in hand; branch `voice-reserve` of the other session.
+  - The user at 16:17: "module is slowing down", Go turned while the tape plays. Likely the tape, not the matrix: each click is a seek, which holds
+    the tape until its four tracks are read again (`cue`). Not measured, not confirmed by the user.
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
 - **`synth-engines` pushed as 7bd1702 (2026-12-25, the user: "yes, push it to github"), the TFT submodule's 1cfcffa first. GitHub's tests stopped at the
@@ -36,7 +92,7 @@ section.
   settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
-  **Settled with the user (2026-12-25), to be built only when the matrix rework (`mod-matrix`) is kept:**
+  **Settled with the user (2026-12-25), the matrix rework is kept, so this comes next; not started:**
   - An envelope on Volume: the Volume setting is the loudest point (0 stays silent), the envelope opens from silence up to it and closes again; the
     amount says how far down (50 %: to half). LFOs add to the setting as now, and the envelope multiplies the result. My proposal; the user's one
     remark: "I want to be able to have continuous sound if there is no envelope though".
@@ -44,6 +100,28 @@ section.
   - No envelope on Volume: does the sound start by itself or with the first trigger? The user: "start by itself, but make it an option in settings".
     So an option in the settings, on at first: Macro Osc, WORM and looped samples sound from power-on and when a preset is loaded; off: they wait for
     a trigger. A sample without a loop always waits for its trigger. Volume at 0 is silence.
+- **Branch `tape-fixes` (from `synth-engines` 99ec234; worktree `~/ctag-straempler-tape4`), release 0.2 waits for it** (the user, 2026-12-25: "there is a
+  pause at the end point of the tape loop before the start plays"; "yes, build all four in tape-fixes"). On the module since 2026-12-25 17:30
+  (3aa7339); in `synth-engines` with `mod-matrix`.
+  - The pause was silence recorded at the tape's start (0.10 to 0.15 s; the loop began at 0, the voice came after Rec), not a gap in the playing.
+  - **Loop > trim by 10 ms** (as set start and end, in small steps) and **start at the sound** (the user: "yes, add start at the sound to tape-fixes"): the
+    loop, as long as it is, moves to 2.9 ms before the first sound over -42 dB in the tracks heard. Snapping to zero-crossings was looked at and left out:
+    the jump does not click (declick, Loop fade), four tracks have no common one, and the loop would no longer be whole beats.
+  - **Set > Start > Rec: on a trigger:** Rec, and the tape if it stands, begin in the block of the recorded voice's next trigger (Input, Mix: either voice's).
+  - **A card read or write that fails is tried again** (the pool opened again) while more than 0.2 s is in hand; before, the first one stopped the tape. Seen
+    on the module at 16:11 on `mod-matrix` ec7a598 ("the card failed", TAPE_01 playing, the card read well again after it); cause not known. "faults" in the
+    harness's tape state counts them. (Found by the unit test under load: after a failed opening of the pool it was tried only each 0.2 s; three times at
+    once now.)
+  - **Loop fade:** a track without sound all through the fade's length before the loop does not fade (it fell silent: a gap at each pass).
+  - **A long press in Go stops the tape** (the user could not stop it: a press only leaves Go), and the Play screen says **Triggers: tape** while Set > Buttons is
+    Tape and a tape is open (the user: "I cant play voice 1 or 2 with triggers on the play screen").
+  - IRAM: test build 113 bytes free. Tests (3aa7339): CI 906 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
+  - **Measured** (2 samples at +2 octaves, 4 tracks, overdub, web page; nothing connected, preset 2; 8 runs of 60 s after a restart; the timer without
+    the block's first part, 22 us): slowest blocks 712, 707, 714, 690, 660, 736, 696, 693 us (1 block over 725), no underrun, no late block, tape never dry,
+    least 0.95 s, no fault. **The voices' samples ran dry in the last run** (fifo_dry 2973 and 1344), without a read error: so that is not `mod-matrix`'
+    alone (there 2 of 6 such runs). Rare, and only seen in this worst case; cause to be found.
+  - **Go while the tape plays: one jump, 0.25 s after the last click** (each click was a seek, a short stop and four tracks read again). Perhaps what the user
+    saw at 16:17 ("module is slowing down", on `mod-matrix`); not confirmed. The audio task was at 192 us on average then.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4

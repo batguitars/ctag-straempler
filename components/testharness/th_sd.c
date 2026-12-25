@@ -387,14 +387,14 @@ void th_slowblock(const char *val)
     th_reply("slowblock us=%lld age_ms=%lld pre=%.0f v0_block=%.0f v0_render=%.0f v0_chain=%.0f "
              "v1_block=%.0f v1_render=%.0f v1_chain=%.0f delay=%.0f reverb=%.0f post=%.0f rest=%.0f "
              "chain_setup=%.0f chain_env=%.0f chain_dist=%.0f chain_out=%.0f trig=%.0f parse=%.0f mod=%.0f "
-             "(queue %.0f, play modes %.0f, pitch %.0f) misc=%.0f",
+             "(play modes %.0f, pitch %.0f) misc=%.0f controls=%.0f",
              (long long)sb_worst_us, (long long)((esp_timer_get_time() - sb_worst_at) / 1000),
              us[TH_P_PRE], us[TH_P_V0_BLOCK], us[TH_P_V0_RENDER], us[TH_P_V0_CHAIN],
              us[TH_P_V1_BLOCK], us[TH_P_V1_RENDER], us[TH_P_V1_CHAIN], us[TH_P_DELAY],
              us[TH_P_REVERB], us[TH_P_POST], (double)sb_worst_us - sum,
              us[TH_P_CH_SETUP], us[TH_P_CH_ENV], us[TH_P_CH_DIST], us[TH_P_CH_OUT],
-             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_Q], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
-             us[TH_P_MISC]);
+             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
+             us[TH_P_MISC], us[TH_P_CONTROLS]);
 }
 
 void th_blocktime(const char *val)
@@ -422,7 +422,7 @@ void th_blocktime(const char *val)
              us[TH_P_V1_CHAIN], us[TH_P_DELAY], us[TH_P_REVERB], us[TH_P_POST]);
     th_reply("chainparts setup=%.1f env=%.1f dist=%.1f out=%.1f", us[TH_P_CH_SETUP], us[TH_P_CH_ENV],
              us[TH_P_CH_DIST], us[TH_P_CH_OUT]);
-    th_reply("otherparts trig=%.1f parse=%.1f mod=%.1f (queue %.1f, play modes %.1f, pitch %.1f) misc=%.1f",
-             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_Q], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
-             us[TH_P_MISC]);
+    th_reply("otherparts trig=%.1f parse=%.1f mod=%.1f (play modes %.1f, pitch %.1f) misc=%.1f controls=%.1f",
+             us[TH_P_TRIG], us[TH_P_PARSE], us[TH_P_MOD], us[TH_P_MOD_PM], us[TH_P_MOD_PITCH],
+             us[TH_P_MISC], us[TH_P_CONTROLS]);
 }

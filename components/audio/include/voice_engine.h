@@ -13,8 +13,8 @@ typedef struct {
     // play from the beginning: a trigger on an idle voice, or the end of a retrigger's fade
     void (*start)(int vid);
     // once a block, before render (e.g. the sampler fills its FIFO from the card buffers)
-    void (*block)(int vid, const uint16_t *ctrl);
-    // the next frames of the voice's sound, -1..1 per channel (mono: left only); ctrl: the CV inputs, read
-    // once a block. May be called again for the rest of a block after start()
-    void (*render)(int vid, float *left, float *right, int frames, const uint16_t *ctrl);
+    void (*block)(int vid);
+    // the next frames of the voice's sound, -1..1 per channel (mono: left only).
+    // May be called again for the rest of a block after start()
+    void (*render)(int vid, float *left, float *right, int frames);
 } voice_engine_t;

@@ -114,7 +114,9 @@ static void run_moved(int mode, int fwd)
     p.turn_fade = 0;
     load_start(&p, &first, &f, &m);
     p.sample_start = p.loop_start = 40000 * 4;
-    p.loop_end = 60000 * 4;
+    enum { END = 40000 + (FIRST_BUFS + 2) * SD_BUF_SZ / 4 };      // more than the first buffer and one more
+    _Static_assert(END < FRAMES, "the sound is too short");
+    p.loop_end = END * 4;
     int at_once[2];
     for (int t = 0; t < 2; t++) {
         p.is_pipo_playback_forward = fwd;
@@ -125,7 +127,7 @@ static void run_moved(int mode, int fwd)
         memcpy((uint8_t *)out + first.len, mem[1], buf.len);
         int bad = 0;
         for (int i = 0; i < (int)(first.len + buf.len) / 4; i++)
-            if (out[i] != (fwd ? 40000 + i : 59999 - i)) bad++;
+            if (out[i] != (fwd ? 40000 + i : END - 1 - i)) bad++;
         snprintf(msg, sizeof(msg), "trigger %d: %d of %u frames wrong", t + 1, bad, (first.len + buf.len) / 4);
         check(bad == 0 && buf.len > 0 && again == (t == 0), name, msg);
         const uint32_t pos = f.fpos;

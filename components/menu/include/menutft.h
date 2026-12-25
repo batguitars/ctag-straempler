@@ -22,7 +22,7 @@ void menuTFTPrintAbout(int page, bool full);   // page 0: the module, 1: the sys
 void menuTFTPrintVoiceMenu();
 void menuTFTPrintADSRMenu();
 void menuTFTPrintPlaymodeMenu();
-void menuTFTPrintMatrixMenu();
+void menuTFTPrintMatrixMenu(const matrix_ui_row_t *matrix);
 void menuTFTPrintSettings(const cJSON *data);
 void menuTFTPrintPresetMenu(const char *const *items, const int* n_items);
 void menuTFTPrintPresetLayout();
@@ -57,9 +57,10 @@ void menuTFTWormValueText(const char *name, const char *value, int selected);
 void menuTFTWormBar(int i, int n, int value, int current, int selected);
 void menuTFTPrintWormValues(const param_data_t* data, int, bool two);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
-#define MATRIX_SHOWN (MTX_SOURCES < 10 ? MTX_SOURCES : 10)   // the matrix page's rows; more scroll
-bool menuTFTMatrixShow(int row);
-void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
+#define MATRIX_SHOWN 10          // the matrix page's rows; more scroll
+// the page has n rows, rows[0..n-1] of matrix (kept); the functions below take a place in them
+bool menuTFTMatrixShow(int row, const uint8_t *rows, int n);
+void menuTFTPrintMatrixAmount(const matrix_ui_row_t* matrix, int);
 // a list with up to three lines about the selected entry below it
 void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]);
 void menuTFTPrintPageTitle(const char *title);
@@ -68,16 +69,18 @@ void menuTFTPrintVoiceTitle(int vid);     // which voice a voice's page sets, at
 // the Live page: a preset line, and a column of cells (label, value, bar) for each voice.
 // frame: 0 none, 1 the cursor, 2 selected; full: 0 to 1000; all: the label too
 void menuTFTLiveClear(void);
+void menuTFTLiveMeter(float peak_l, float peak_r, bool all);
+void menuTFTClipTick(void);         // each EV_TIMER_REPEATING_FAST: CLIP in the clock's place
 void menuTFTLivePreset(const char *text, const char *right, int frame, bool alert);
 void menuTFTLiveVoice(int vid, const char *sound);
 void menuTFTLiveCell(int vid, int row, const char *label, const char *value, int full, bool off, int frame, bool all);
 void menuTFTCutoffText(int cutoff, char *t, size_t n);
-void menuTFTPrintPlayPreset(const char *name, int unsaved);     // the play screen's last line
+void menuTFTPrintPlayPreset(const char *name, int unsaved, int tape);   // the play screen's last line; tape: it has the trigger buttons
 void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play screen: the voice's sound
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
 #define MATRIX_CV_W 38
 void menuTFTPrintMatrixCV(int row, int w);     // CV Matrix: the live CV's bar, 0 to MATRIX_CV_W
-void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);
+void menuTFTPrintMatrixDestination(const matrix_ui_row_t* matrix);
 void menuTFTPrintRowValue(int row, const char *text);       // a value; a title at the right of row 0 stays
 void menuTFTPrintDelayValues(const delay_data_t* data, float bpm, const int *sends, int r);
 void menuTFTPrintExtInValues(const effect_data_t *fx, int);

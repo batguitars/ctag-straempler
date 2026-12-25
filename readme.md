@@ -93,6 +93,9 @@ Where the module asks for text (the WiFi name and password, the API key, preset 
 Hold the button on the main screen to open it; hold it again to go back. It has the preset at the top and, for each voice, **Volume**, **Cutoff**, **Delay** and **Reverb** (the sends) with a bar.
 - **Values**: turn to one, press, turn to change it, press again. A grey one has no effect now: its filter or effect is off.
 - **Presets**: press on the preset's line, then turn to choose one: nothing changes while you turn. A press loads it, and you can turn on to the next one at once. If something has not been saved, the module says so, and a second press loads the preset all the same.
+- **Out**, at the bottom, is the level of the whole output, left over right: yellow from -12 dB, red just below the limit.
+
+**CLIP** in red in the clock's place, on every page: the output was over its limit, where it is cut off and distorts. It goes out 2 seconds after the last time. The voices, the effects and the tape add up, so two loud voices can do it: turn down Volume, a send or a track.
 
 ## The Voice page and the sends
 Play > Voice 1 (or 2) has the voice's Volume, Pan, Pitch, Pitch CV, Speed, **Delay Send**, **Reverb Send** and **Trigger**, and below the line the pages **Sound** (the voice's sample: its name; a press opens Freesound or My sounds, and the chosen sound plays at once), **Source** (what the voice plays, a sample, the Macro Osc or the WORM, and its settings), **Filter**, **Envelope** and **Distortion**.
@@ -154,9 +157,9 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Play**: starts and stops. The first press, with no tape yet, opens the list: **New tape** makes `TAPE_01`, `TAPE_02` and so on.
 - **Rec**: records onto the chosen track, and starts the tape if it stands. Pressed again while it plays, it punches out and the tape goes on.
 - **<<**: back to the loop's start, or the tape's.
-- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press.
+- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press. While the tape plays it jumps once, when the turning has ended. A long press stops the tape and leaves Go.
 - **Trk**: the next track for Rec; a white bar on the left marks it.
-- **Loop**: press, turn to **on**, **off**, **set start and end**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
+- **Loop**: press, turn to **on**, **off**, **set start and end**, **trim by 10 ms**, **start at the sound**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. Trim goes the same way in steps of 10 ms (turned fast: bigger ones), for a silence at the start of a recording, say. Start at the sound does that by itself: the loop, as long as it is, moves on to where its first sound starts (in the tracks that are not muted; not while it records). A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
 - **Undo**, **Redo**: the last eight takes; in a loop each pass is one. Not while it records.
 - **Set**: the settings below.
 
@@ -164,19 +167,19 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Source**: Voice 1, Voice 2, Input, or Mix (all that is heard but the tape).
 - **Record**: **Replace**, or **Add** (overdub: the new sound on top of what is on the track).
 - **Mixer**: the track that **Level** and **Pan** below it are of (at first the one Rec goes to). Level turned below 0 mutes the track.
-- **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix.
-- **Start**: at once, or on the beat (of the clock, or the tempo).
-- **Loop fade**: **Off**, or 10 to 100 ms: the loop's end fades over into what lies on the tape before its start, for pads and held notes. The first beat keeps its attack. (Off: a jump still does not click.) Mix down has the fade too.
+- **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix, and the Play screen says **Triggers: tape** in its last line.
+- **Start**: at once, on the beat (of the clock, or the tempo), or **Rec: on a trigger**: Rec waits for the next trigger of the voice it records (Input and Mix: of either voice), so that the recording begins with the sound. If the tape stands, it starts with it. Trigger 2 as the tape's button records at once all the same.
+- **Loop fade**: **Off**, or 10 to 100 ms: the loop's end fades over into what lies on the tape before its start, for pads and held notes. The first beat keeps its attack. A track with nothing recorded there, or a loop from the tape's very start, does not fade: it would only fall silent. (Off: a jump still does not click.) Mix down has the fade too.
 - **Mix down**: the loop, or without one all of the tape, as a stereo sound `TAPE_0001`, `TAPE_0002` ... in My sounds. **Mix down to** puts it into a voice at once. Pressed again: stops it.
 - **Tapes**: open another, make a new one, close or delete the one that is open.
 
-The tape stands still while it mixes down. If the page says that the card was too slow, there were gaps or a take ended early; what was recorded until then is kept.
+The tape stands still while it mixes down. A card read or write that fails is tried again while there is sound in hand; if the card goes on failing the tape stops, and the page says so. If it says that the card was too slow, there were gaps or a take ended early; what was recorded until then is kept.
 
 ## LFOs
 Play > LFOs has eight LFOs. What each one moves, and how far, is set in the CV Matrix, where **LFO 1** to **LFO 8** have rows below the CVs (turn on past CV 8: the page scrolls).
 - **Shape**: Sine, Triangle, Saw up, Saw down, Square or Random (a new value each cycle).
 - **Width**: how much of the cycle Square is high, 1 to 99 %.
-- **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down).
+- **Range**: **Bipolar** goes up and down from the parameter's setting, **Unipolar** only up from it (with a negative amount: only down). On Volume it goes up to 200 %, as the setting does, on the sends to 100 %.
 - **Speed by** Hz or Clock. By **Hz**: 0.01 to 30 Hz. By the **Clock** it follows Play > Tempo (the BPM, or the clock at a CV input) and Speed is a multiplier or divider of the beat: x8, x4, x3, x2, x1, /2, /3, /4, /8, /16, /32 or /64 (one cycle in 64 beats). It stays locked to the clock's pulses.
 - **Phase**: where in its cycle it is, 0 to 355 degrees. Two LFOs by the same clock, or with the same Hz and the same Restart, run together, so the Phase sets how far one is ahead of the other.
 - **Probability**: the chance, 0 to 100 %, that a cycle comes at all, decided anew for each one. One that does not come leaves the parameter at rest (Square stays low, Random keeps its value).
@@ -188,11 +191,12 @@ On **Pitch** an amount of 100 % is an octave up and down (1 %: 12 cents), beside
 
 ## CV Matrix
 Play > CV Matrix routes CV 1 to 8 and the LFOs to the sound's parameters. Each row shows its CV or LFO live as a bar, which also helps to find the right cable (an LFO's bar moves once it has a destination). Press on a row, then turn to **Amount** or **Destination** and press:
-- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. (Here and in every list longer than the screen, the bar at the right edge shows where you are.) A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV or LFO; the list says which one has it.
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. (Here and in every list longer than the screen, the bar at the right edge shows where you are.) A press applies it; a long press goes one step back with nothing changed. For a source that moves something already, the list of groups ends with **+ Another destination**: a further row for the same CV or LFO, its name in grey, with an amount of its own (16 of these in all). To take a row away, choose None.
+- A destination can have several sources too; the list says which ones it has. What they do is added up; CVs on Volume, a send or Speed each turn it down further (a CV on Volume makes an LFO's tremolo quieter, too). Several on a voice's Trigger each strike it. Tempo Clock takes one CV only.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
 - A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 
-CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
+CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV). CV 3 to 8 can bend it: on **Pitch** an amount of 100 % is an octave up and down, as with an LFO.
 
 On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 are the other way round: turn on **More > Settings > Swap CV 6/7** (off by default).
 

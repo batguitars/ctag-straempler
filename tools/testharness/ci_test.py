@@ -1382,8 +1382,8 @@ def lfo_phase(sim):
     l1 = (st1.get("lfos") or [{}])[0]
     check(listed and l1.get("shape") == "Square" and l1.get("hz100") == 200, f"set by the menus: {l1}")
     check(not clock_offered, "an LFO is not offered as the tempo's clock")
-    check(abs(menu[0] - 0.5) < 0.04 and abs(menu[1] - 1) < 0.04 and menu[2] in (3, 4, 5),
-          f"bipolar, 50 % on Volume at 100 %: down to a half, not over full, twice a second ({menu})")
+    check(abs(menu[0] - 0.5) < 0.04 and abs(menu[1] - 1.5) < 0.05 and menu[2] in (3, 4, 5),
+          f"bipolar, 50 % on Volume at 100 %: down to 50 and up to 150 %, twice a second ({menu})")
     check(abs(up_st[0] - 0.5) < 0.04 and abs(up_st[1] - 1) < 0.04 and up_st[2] in (3, 4, 5),
           f"unipolar at -50 %: from full down to a half ({up_st})")
     check(clocked[2] in (7, 8, 9), f"by the clock, x2 at 120 BPM: 4 a second ({clocked})")
@@ -1474,6 +1474,120 @@ def lfo_worm_phase(sim):
     r.finish()
     check([g[0] for g in got] == [[("WORM", a, o), ("WORM", b, o)] for a, b, o in pairs], f"both voices are WORMs, as the presets say ({[g[0] for g in got]})")
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
+
+
+def matrix_more_phase(sim):
+    """the CV Matrix: a source on several destinations, several sources on one (its own card)"""
+    print("== 59: the CV Matrix: one source moves several things, one thing has several sources; presets")
+    VOL, TRIG1, CLOCK, HARM, TIMBRE = 1, 64, 63, 39, 40                 # matrix_param_t's numbers
+    lfo = lambda **kw: {k: str(v) for k, v in kw.items()}
+    cv = lambda *at: [{"amount": str(a), "destination": str(d)} for a, d in at]
+    more = lambda *of: {"modMatrixMore": [{"source": str(s), "amount": str(a), "destination": str(d)} for s, a, d in of]}
+    level = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "5", "play_state_mode": "1", "play_state_loop_end": "800"}
+    hit = dict(level, adsr_decay="60", adsr_sustain="0")                # (a note is over long before the next)
+    macro = {"volume": "100", "adsr_sustain": "100", "macro_osc": {"source": "1", "model": "0", "harmonics": "50", "timbre": "50", "morph": "50"}}
+    none = cv((0, 0), (0, 0))
+    # name, the sources' own rows (CV 1 on), what is beside them, voice 1, LFOs
+    presets = [("OLD", [], {}, macro, None),
+               ("TREM", none + cv((100, VOL)) + cv(*[(0, 0)] * 5) + cv((50, VOL)), {}, level, [lfo(shape=4, hz100=200)]),
+               # two LFOs of 1 Hz, a quarter of a cycle apart, each high for half of it: they overlap
+               ("STRIKE", cv(*[(0, 0)] * 8) + cv((100, TRIG1), (100, TRIG1)), {}, hit, [lfo(shape=4, hz100=100), lfo(shape=4, hz100=100, phase=90)]),
+               ("BAD", none + cv((100, HARM)), more((99, 50, TIMBRE), (3, 50, 5000), (9, 50, CLOCK), (0, 50, TIMBRE), (2, 70, HARM), (-4, 1, -1), (3, 999, TIMBRE)), macro, None),
+               ("FULL", none + cv((100, HARM)), more(*[(2, 10, d) for d in range(41, 41 + 16)], (4, 10, 2)), macro, None),
+               ("LOUDER", none + cv(*[(0, 0)] * 6) + cv((100, VOL)), {}, level, [lfo(shape=4, hz100=200, unipolar=1)])]
+    img = lfo_card(sim, 59, [(n, m, l) for n, m, _, _, l in presets], [(v, macro) for _, _, _, v, _ in presets])
+    path = os.path.join(OUT, "card-59", "BANKS", "DEFAULT.JSN")
+    bank = json.load(open(path))
+    for p, (_, _, extra, _, _) in zip(bank["bank"], presets):
+        p["paramData"].update(extra)
+    json.dump(bank, open(path, "w"))
+    compare.make_card(sim, os.path.join(OUT, "card-59"), img)
+    r = Run(sim, img, "59-matrix", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: (load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:300"), state("tab:main wait:300"))[1]
+
+    def plays(**cvs):
+        """Harmonics and Timbre of voice 1's Macro Osc with these CVs"""
+        st = state(" ".join(f"cv:{k[2:]}={v}" for k, v in cvs.items()) + " wait:200")
+        m = (st.get("voices") or [{}])[0].get("macro") or {}
+        return round(m.get("harmonics", -1), 2), round(m.get("timbre", -1), 2)
+
+    def another(row, group, dest, amount=None):
+        """in the CV Matrix's row (3: CV 3's own, with nothing before it): one more destination of its source"""
+        r.do(f"tab:play idle bwd:1 press idle fwd:{row - 1} press idle fwd:2 press idle")
+        ok = turn_to(r, "+ Another destination")
+        r.do("press idle")
+        ok = ok and turn_to(r, group)
+        r.do("press idle")
+        ok = ok and turn_to(r, dest)
+        st = state("press idle")
+        if amount is not None: r.do(f"bwd:1 press fwd:200 bwd:{100 - amount} press")
+        return ok, (st.get("browser") or {}).get("name")
+
+    MO = "Voice 1: Macro Osc"
+    r.do("wait:1500 idle cv:3=2048 cv:4=2048 gate:1=on")
+    note = lambda v: ((state(f"cv:3={v} wait:200").get("voices") or [{}])[0]).get("note") or 0
+    matrix_set(r, 3, "Voice 1", "V1 Pitch", 50)
+    bent = [round(note(v) - note(2048), 1) for v in (4095, 1)]
+    matrix_set(r, 3, "None")
+    matrix_set(r, 3, MO, "V1 Harmonics", 100)
+    first = another(3, MO, "V1 Timbre", -50)
+    twice = another(3, MO, "V1 Timbre")                                 # it has that already: the list stays
+    r.do("long idle long idle long idle long idle")
+    before = plays()
+    one_cv = plays(cv3=3072)
+    matrix_set(r, 5, MO, "V1 Harmonics", 50)                            # (CV 4's row: CV 3 has two)
+    two = [plays(cv4=v) for v in (3072, 0, 2048)]
+    st = state(f"tab:play idle bwd:1 press idle fwd:3 wait:300 shot:{OUT}/59-matrix.png")
+    r.do("long idle tab:preset idle press idle fwd:2 press idle type:both key:save wait:500 long idle long idle")
+    fresh = (load(0).get("matrix"), plays(cv3=3072))
+    saved = (load(len(presets)).get("matrix"), plays(cv3=3072, cv4=2048))
+    # the source's own row to None: the one beside it stays, and takes its place on the page
+    matrix_set(r, 3, "None")
+    left = (state().get("matrix"), plays(cv3=3072))
+    matrix_set(r, 3, "None")
+    nothing = (state().get("matrix"), plays(cv3=3072))
+    bad = load(3)
+    bad_plays = plays(cv3=3072)
+    full = load(4)
+    r.do("tab:play idle bwd:1 press idle fwd:2 press idle fwd:2 press idle")
+    offered = turn_to(r, "+ Another destination")
+    r.do("long idle long idle long idle long idle gate:1=off")
+
+    def heard(ms):
+        res = r.do(f"rec:{ms} audio")
+        return [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+    r.do("cv:3=4095 gate:1=on")
+    load(1)
+    r.do("gate:1=off wait:50 gate:1=on wait:200")
+    trem = [(max(w), min(w)) for w in (heard(1000), (r.do("cv:3=2048 wait:200"), heard(1000))[1]) if w]
+    r.do("gate:1=off")
+    load(5)
+    r.do("gate:1=off wait:50 gate:1=on wait:200")
+    louder = heard(1000)
+    r.do("gate:1=off")
+    load(2)
+    w = heard(4000)
+    top = max(w or [1])
+    strikes = sum(b > 0.4 * top >= a for a, b in zip([0] + w, w))
+    log = r.finish()
+    check(bent == [6.0, -6.0], f"CV 3 on V1 Pitch at 50 %: half an octave up and down ({bent})")
+    check(first == (True, "") and twice == (True, "V1 Timbre"), f"CV 3 gets a second destination, not the same one twice ({first}, {twice})")
+    check(before == (0.5, 0.5) and one_cv == (1.0, 0.25), f"CV 3 raises Harmonics and, at -50 %, lowers Timbre ({before}, {one_cv})")
+    check(two == [(1.0, 0.25), (0.5, 0.25), (1.0, 0.25)], f"CV 4 on Harmonics too: the two are added ({two})")
+    want = sorted([[3, HARM, 100], [4, HARM, 50], [3, TIMBRE, -50]])
+    check(sorted(st.get("matrix") or []) == want, f"the page's connections ({st.get('matrix')})")
+    check(fresh == ([], (0.5, 0.5)) and sorted(saved[0] or []) == want and saved[1] == (1.0, 0.25), f"kept in the preset, gone with another ({fresh}, {saved})")
+    check(sorted(left[0] or []) == want[1:] and left[1] == (0.5, 0.25) and nothing == ([[4, HARM, 50]], (0.5, 0.5)),
+          f"None takes one away, the other stays ({left}, {nothing})")
+    check(sorted(bad.get("matrix") or []) == [[3, HARM, 100], [4, TIMBRE, 100]] and bad_plays == (1.0, 0.5), f"a preset with impossible ones: only those that can be ({bad.get('matrix')}, {bad_plays})")
+    check(len(full.get("matrix") or []) == 17 and not offered, f"16 beside the sources' own, then no more is offered ({len(full.get('matrix') or [])}, {offered})")
+    check(len(trem) == 2 and 0.28 < trem[0][1] / trem[0][0] < 0.39 and 0.4 < trem[1][0] / trem[0][0] < 0.6 and 0.28 < trem[1][1] / trem[1][0] < 0.39,
+          f"an LFO and a CV on Volume: the CV turns the tremolo down ({trem})")
+    # (the user, 2026-12-25: a unipolar LFO on Volume at 100 % did nothing. trem's top is 150 %)
+    check(louder and trem and 1.25 < max(louder) / trem[0][0] < 1.42 and 0.45 < min(louder) / max(louder) < 0.55,
+          f"a unipolar LFO at 100 % on Volume at 100 %: up to 200 % ({louder and (min(louder), max(louder))}, 150 % is {trem and trem[0][0]})")
+    check(strikes in (7, 8, 9), f"two LFOs on V1 Trigger, the second while the first holds it: both strike ({strikes} in 4 s)")
 
 
 def envelope_off_phase(sim):
@@ -1629,15 +1743,20 @@ def tape_page_phase(sim):
     # the loop: beats 2 to 4 (0.5 s to 1.5 s at 120), set with Move
     r.do(item("<<"))
     r.do(item("Go") + " fwd:1 wait:900 press")
-    r.do(item("Loop") + " fwd:2 press wait:300")
+    r.do(item("Loop") + " fwd:4 press wait:300")
     r.do(item("Go") + " fwd:1 wait:900 fwd:1 wait:900 press")
-    looped = tape(item("Loop", "press wait:200 fwd:4 press wait:300"))
+    looped = tape(item("Loop", "press wait:200 fwd:6 press wait:300"))
     r.do(f"shot:{OUT}/58-loop.png")
     # Set start and end: the start a beat on with the end, the end two beats on; a long press changes nothing
     r.do(item("Loop", f"press wait:200 fwd:2 press wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-start.png press"))
     halfway = tape()
     longer = tape(f"fwd:1 wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-end.png press wait:300")
     same = state("press wait:200 fwd:2 press wait:900 fwd:1 wait:900 long wait:300")
+    # trim: the start 20 ms on with the end, the end 10 ms back
+    trimmed = tape(f"press wait:200 fwd:3 press wait:900 fwd:1 wait:900 fwd:1 wait:900 shot:{OUT}/58-trim.png press bwd:1 wait:900 press wait:300")
+    # start at the sound: voice 1 came a moment after Rec
+    tape("tape:loop=0/1500 wait:300")
+    found = tape(f"press wait:200 fwd:4 wait:300 shot:{OUT}/58-onset.png press wait:500")
     tape("tape:loop=500/1500 wait:300")
     # track 2 is silent; Undo and Redo; mix down into voice 2
     two = tape(item("Trk"))
@@ -1650,11 +1769,26 @@ def tape_page_phase(sim):
     lev = tape("bwd:6 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
     r.do("fwd:2 press fwd:1 press long wait:300")
     v0 = state()
+    r.do(f"long wait:1500 shot:{OUT}/58-main.png tab:tape wait:500")       # (the Play screen: Triggers: tape)
     b1 = tape("gate:1=100 wait:300")
     b2 = tape("gate:2=on wait:300")
     b3 = tape("gate:2=off wait:300")
     b4 = tape("gate:1=100 wait:300")
-    r.do(item("Set") + " fwd:5 idle")
+    # Start: Rec on a trigger (V1 Trigger is not patched: the triggers are the voices' again)
+    r.do(item("Set") + " press fwd:1 press fwd:1 press fwd:2 press wait:200")
+    r.do(f"shot:{OUT}/58-start.png long wait:300")
+    waits = tape(item("Rec"))
+    r.do(f"shot:{OUT}/58-waits.png")
+    begun = tape("gate:1=300 wait:300")
+    ended = tape(item("Play") + " wait:300")
+    r.do(item("Undo"))
+    # Go: a long press stops the tape, and Go is left (then one more press is Go's again, not the main menu's)
+    r.do(item("Play") + " wait:300")
+    going = tape(item("Go") + " wait:300")
+    r.do("tape:loop=off tape:seek=0")
+    jump = [tape("fwd:1 wait:60 fwd:1 wait:60 fwd:1").get("pos_ms", 9999), tape("wait:700").get("pos_ms", 0)]     # 3 beats: 1.5 s
+    halted = state("long wait:500")
+    r.do(item("Set") + " fwd:4 idle")
     left = tape("long wait:300 long wait:300 tab:main")
     r.finish()
     r = Run(sim, img, "58-tape-2", no_wifi=True)                                    # it is opened again with the page
@@ -1677,6 +1811,13 @@ def tape_page_phase(sim):
     near = lambda t, a, b: t.get("loop") is True and abs(ms(t)[0] - a) < 3 and abs(ms(t)[1] - b) < 3
     check(near(halfway, 500, 1500) and near(longer, 1000, 3000) and near(same.get("tape") or {}, 1000, 3000) and same.get("menu_name") == "tape",
           f"Set start and end ({ms(halfway)}, {ms(longer)}); a long press leaves it ({ms(same.get('tape') or {})}, {same.get('menu_name')})")
+    check(100 < ms(found)[0] < 1200 and abs(ms(found)[1] - ms(found)[0] - 1500) < 3, f"the loop starts at the sound ({ms(found)})")
+    check(near(trimmed, 1020, 3010), f"trimmed by 10 ms ({ms(trimmed)})")
+    check(jump[0] < 1500 and 1500 <= jump[1] < 3500, f"Go while it plays: one jump, after the turning ({jump})")
+    check(going.get("playing") is True and not (halted.get("tape") or {}).get("playing") and halted.get("menu_name") == "tape",
+          f"a long press in Go stops the tape ({going.get('playing')}, {(halted.get('tape') or {}).get('playing')}, {halted.get('menu_name')})")
+    check(waits.get("for_trigger") is True and waits.get("waiting") is True and not waits.get("recording") and not waits.get("playing")
+          and begun.get("recording") is True and begun.get("playing") is True and not ended.get("playing"), f"Start: Rec waits for a trigger, and the tape with it ({waits}, {begun})")
     check(two.get("track") == 2 and un.get("clips") == 0 and un.get("redo") == 1 and re_.get("clips") == 1, f"Track, Undo, Redo ({two.get('track')}, {un.get('clips')}, {re_.get('clips')})")
     raw = find(d, "USR/TAPE_0001.RAW")
     check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200
@@ -3685,6 +3826,23 @@ def main():
     left = last("long idle").get("menu_name")
     web_json("DELETE", "/api/sounds?name=lv_one")                                   # (no voice has it now)
     missing = last("long idle press idle bwd:1 press idle wait:800")
+    # the output's meter, and CLIP: a sound near full scale at Volume 200 %, then nothing
+    def out(cmd):
+        """blocks over full scale; the clock's corner is red; how far the meter's bars go, 0 to 1"""
+        res = r.do(cmd + " shot state")
+        if not res or not res.shots or not res.states: return None
+        s = res.shots[-1][1]
+        px = lambda x, y: tuple(s.rgb[(y * s.w + x) * 3:][:3])
+        corner = sum(p[0] > 180 and p[1] < 90 for p in (px(x, 5) for x in range(262, 316)))
+        bar = [px(x, 225) for x in range(40, s.w - 9)]
+        return res.states[-1].get("out_clips"), corner > 20, round(sum(max(p) > 150 for p in bar) / len(bar), 2)
+    web("PUT", "/drop_sample", tone_raw(441, 3, 32000), {"Name": "lv_loud"})
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_loud")
+    r.do("tab:main idle long idle")
+    meter = [out("wait:2500"), out("gate:1=on wait:900"), out("fwd:1 press fwd:200 press wait:900"), out("gate:1=off wait:4500")]
+    r.do(f"shot:{OUT}/47-out.png long idle long idle tab:main idle")
+    web_json("POST", "/api/slots?slot=1&kind=user&name=lv_two")
+    web_json("DELETE", "/api/sounds?name=lv_loud")
     r.do(f"{PRE} bwd:1 press idle fwd:1 press idle wait:800")                       # Reset, the first preset:
     r.do(f"{PRE} press idle press idle wait:800")                                   # as before this phase
     r.finish()
@@ -3705,6 +3863,11 @@ def main():
     check((released, left) == ("live", "main"), f"held: the row is released, then back to the main screen ({released}, {left})")
     check(shown(missing)[0] == "Not on the card: lv_one" and slots(missing) == ["lv_two", "lv_two"] and missing.get("preset_now") == "l1",
           f"a missing sound is said ({shown(missing)}, {slots(missing)})")
+    ok = all(meter)
+    check(ok and not meter[0][1] and meter[0][2] < 0.05 and not meter[1][1] and meter[1][0] == meter[0][0] and meter[1][2] > 0.85,
+          f"the output's meter: empty, then near its end with a loud sound, no CLIP ({meter[:2]})")
+    check(ok and meter[2][0] > meter[1][0] and meter[2][1], f"Volume at 200 %: over full scale, CLIP ({meter[2]})")
+    check(ok and not meter[3][1] and meter[3][2] < 0.05, f"silent again: CLIP goes out ({meter[3]})")
 
     print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
     r = Run(sim, img, "24-matrix-press")
@@ -3729,9 +3892,10 @@ def main():
     undone = plays("long idle long idle")               # the groups, then the page: nothing changed
     again = plays("tab:main wait:200")
     kept = plays(f"{MTX_AT} press idle press")          # chosen again: the same
-    taken = r.do(f"tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:2 press idle fwd:1 press idle state")
-    st_taken = taken.states[-1] if taken and taken.states else {}
+    shared = r.do(f"tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:2 press idle fwd:1 press idle state")
+    st_shared = shared.states[-1] if shared and shared.states else {}
     r.do("tab:main")
+    matrix_set(r, 4, "None")
     none = plays(f"{MTX_AT} bwd:2 press")               # None
     # the page draws each CV's bar, and again when the CV moves
     bar = [area(f"{c} wait:600", 55, 75, 104, 105) for c in ("cv:3=0", "cv:3=0", "cv:3=3000")]
@@ -3742,8 +3906,8 @@ def main():
           f"V1 Harmonics plays on while V1 Timbre is turned to, which the press applies ({start}, {turning}, {pressed})")
     check((far, undone, again, kept) == (T,) * 4,
           f"a long press keeps the old destination ({far}, {undone}, {again}, {kept})")
-    check((st_taken.get("browser") or {}).get("name") == "V1 Timbre",
-          f"a destination another CV has is not taken ({st_taken.get('browser')})")
+    check(not (st_shared.get("browser") or {}).get("name"),
+          f"a destination another CV has can be chosen too ({st_shared.get('browser')})")
     check(None not in bar and bar[0] == bar[1] != bar[2], "CV Matrix shows the live CV")
     check(none == N, f"None applied by the press ends it ({none})")
 
@@ -4608,6 +4772,7 @@ def main():
     lfo_trigger_phase(sim)
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
+    matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)
 
