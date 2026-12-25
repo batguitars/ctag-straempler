@@ -2629,6 +2629,18 @@ int audioGetSlice(int vid, int *count)
     return slice_cur[vid];
 }
 
+_Static_assert(AUDIO_SLICE_MARKS == VOICE_SLICES + 1, "audio.h: AUDIO_SLICE_MARKS");
+int audioSliceMarks(int vid, uint32_t at[AUDIO_SLICE_MARKS], uint32_t *gen)
+{
+    taskENTER_CRITICAL(&slice_lock);
+    const int n = slice_n[vid];
+    for (int k = 0; k < n; k++) at[k] = slice_span[vid][k].from / 4;
+    if (n > 0) at[n] = slice_span[vid][n - 1].to / 4;
+    *gen = slice_gen[vid];
+    taskEXIT_CRITICAL(&slice_lock);
+    return n;
+}
+
 // opens filename for voice i (if it is not already the voice's file), keeping the voice's
 // sample start and loop points at the same fractions of the file
 static void open_voice_file(int i, const char *filename)

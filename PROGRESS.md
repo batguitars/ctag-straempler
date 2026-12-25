@@ -21,6 +21,11 @@ section.
 
 ## Now (2026-12-24)
 
+- **Voice > Source in Slice mode shows the slices over the sample's waveform, the one played last lit (branch `slice-wave`, 2026-12-25; the user:
+  "yes, build the Slice mode waveform").** As in Rec > Edit: dashed cyan lines; the start green, the end red. The slice stays lit until the next
+  trigger, so that short ones are seen; "Slice 3 of 9, set in Rec > Edit" below. Only the columns of the old and the new slice are sent on
+  a trigger (`playViewSlices`; the slices' places by `audioSliceMarks`). Two new checks in phase 10. A click at the test's edge (sample 1023)
+  failed phase 9's auto slices once: the test allows for it now. Full CI 869 ok, 0 failed (56 phases), ctest 17 of 17; not on the module. Merges with `tape` (c801f85) without a conflict (tried, not done).
 - **Release 0.1.1 ("Forestcaver 0.1.1", the user: "move master and release 0.1.1 once the tests pass"):** tag v0.1.1 = 6832438, `master` moved to it,
   GitHub's tests passed (sim, qemu), 2026-12-24, 22:05. The files are GitHub's build of `master`; partition table as in 0.1.
 - **Voice > Source has a sample's play mode, with its waveform (the user's wish); the Play Mode page is gone.** With a sample its rows are Source, Mode,
@@ -36,9 +41,9 @@ section.
 - **All of it together (56c4062: Source page, no Sound tab, the tape's step 1, the limit on uploads) is on the module since 2026-12-24, 23:14.**
   ctest 17 of 17, full CI 867 ok, 0 failed (56 phases). On the module: starts, every main-menu page and Voice > Sound > My sounds open, the web page
   answers. The user tried Voice > Source on it, the loop markers too: "it works". It says "unsaved" after a start when the voices kept
-  other sounds than the preset's: by design (menu.c, at the start). Pushed as c35fa16 after the QEMU boot test; GitHub's tests, 2026-12-25: 866 ok, 1 failed, so its QEMU job did not run.
+  other sounds than the preset's: by design (menu.c, at the start). Pushed as c35fa16 after the QEMU boot test; GitHub's tests, 2026-12-25: 866 ok, 1 failed; started again on the same code: 867 ok, 0 failed, QEMU ok.
   The failed check is phase 52's "Phase 90": a reading in the saw's 2 ms jump (LFO_GLIDE), by chance in about 1 run of 20, not a fault of
-  the firmware. The check leaves such a reading out now (tried on a model of the two LFOs; phase 52 not run again yet, not pushed).
+  the firmware. The check leaves such a reading out now (tried on a model of the two LFOs; phase 52 ok with it in the `tape` session's full CI; pushed as fb09aef, GitHub's tests 867 ok, 0 failed, QEMU ok).
 - **Uploads and WAV downloads wait for the samples (branch `web-play-limit`; the user: "go with your recommendation").** While a voice reads a
   sample from the card (`audioSamplePlaying`; not once a one-shot is read to its end, nor for the WORM or the Macro Osc) the web server
   refuses them (409, "The module is playing. Try again when it has stopped"); one under way waits, 20 s in all, then it is given up without a

@@ -399,7 +399,7 @@ void menuTFTPrintPlaymodeMenu(){
         _cur_row++;
     }
 
-    TFT_drawRect(4, (TFT_getfontheight() * 8) + 12, _width - 8, PLAYVIEW_H + 6, TFT_WHITE);     // (menuTFTPrintPlaymodeIndicators, or Slice's note)
+    TFT_drawRect(4, (TFT_getfontheight() * 8) + 12, _width - 8, PLAYVIEW_H + 6, TFT_WHITE);     // (menuTFTPrintPlaymodeIndicators or ...Slice)
 }
 
 // at the right edge of rows that scroll: where the shown ones are among all; nothing where all are shown
@@ -1602,22 +1602,30 @@ void menuTFTPrintPlaymodeIndicators(int vid, const play_state_data_t* data, bool
     playViewMarks(vid, TFT_getfontheight() * 9 + 24, at, all);
 }
 
-// Slice mode: Start and the loop fields have no effect; their values and the waveform
-// give way to a note
-void menuTFTPrintPlaymodeSlice(){
+// Slice mode: Start and the loop fields have no effect (their values: none); the waveform shows the
+// slices, the line below it how many and the one played last
+void menuTFTPrintPlaymodeSlice(int vid, bool all){
+    int n = 0, lit = -1;
+    const int h = TFT_getfontheight(), y = h * 8 + 12 + PLAYVIEW_H + 8;
+    char tmp[64];
+    const bool drawn = playViewSlices(vid, h * 9 + 24, all, &n, &lit);
+    if(!drawn) return;
     TFT_resetclipwin();
-    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    TFT_setclipwin(0, h + 9, _width - 1, _height);
     _bg = TFT_BLACK;
-    _fg = TFT_DARKGREY;
-    for(int r = 2; r < 6; r++){
-        menuTFTFlush(r, &_bg);
-        TFT_print("-", _width/2, 3 + (TFT_getfontheight() + 3) * r);
+    if(all){
+        _fg = TFT_DARKGREY;
+        for(int r = 2; r < 6; r++){
+            menuTFTFlush(r, &_bg);
+            TFT_print("-", _width/2, 3 + (h + 3) * r);
+        }
     }
-    int x1 = 10, y1 = (TFT_getfontheight() * 10) + 19 - (TFT_getfontheight() + 9);
+    if(n <= 1) snprintf(tmp, sizeof(tmp), "One slice. Add more in Rec > Edit");
+    else if(lit < 0) snprintf(tmp, sizeof(tmp), "%d slices, set in Rec > Edit", n);
+    else snprintf(tmp, sizeof(tmp), "Slice %d of %d, set in Rec > Edit", lit + 1, n);
     _fg = TFT_LIGHTGREY;
-    TFT_print("One slice per trigger, or a CV", x1, y1);
-    TFT_print("picks it. Slices: Rec > Edit", x1, y1 + TFT_getfontheight() + 3);
-    _fg = TFT_LIGHTGREY;
+    TFT_fillRect(4, y, _width - 8, h, _bg);
+    TFT_print(tmp, 10, y);
 }
 
 void menuTFTPrintADSRCurve(adsr_data_t* data){

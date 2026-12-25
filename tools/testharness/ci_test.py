@@ -2552,8 +2552,10 @@ def main():
     raw = find(d, f"USR/{name}.RAW") if name else None
     if w and raw:
         L, _ = read_raw(raw)
-        onsets = [i for i in range(1024, len(L)) if abs(L[i]) > 0 and all(v == 0 for v in L[max(0, i - 2000):i])]
+        onsets = [i for i in range(1, len(L)) if abs(L[i]) > 0 and all(v == 0 for v in L[max(0, i - 2000):i])]
         sl = w["slices"]
+        # (none is set in the first 1024 frames: a click there, or just after, may be left out)
+        if onsets and onsets[0] < 1030 and (not sl or sl[0] > onsets[0]): onsets = onsets[1:]
         check(len(onsets) >= 4 and len(sl) == len(onsets) and all(0 <= b - a <= 2 for a, b in zip(sl, onsets)),
               f"auto slices: one at each click, on its first sample ({len(sl)} slices, {len(onsets)} clicks; {sl}; {onsets})")
     else:
@@ -2592,6 +2594,21 @@ def main():
     for _ in range(n_sl + 1):                                    # every slice, then the first again
         res = r.do("rec:350 gate:1=250 audio state")
         played.append((res.states[-1]["voices"][0]["slice"] if res and res.states else None))
+    # the same page again: the waveform with the slices, the one played last lit
+    def slices_view(cmd):
+        """what the box shows: the columns of the markers by colour, and those lit"""
+        res = r.do(cmd + " idle shot")
+        if not res or not res.shots: return {}
+        s = res.shots[-1][1]
+        px = lambda x, y: tuple(s.rgb[((141 + y) * s.w + 10 + x) * 3:][:3])
+        near = lambda p, q: all(abs(i - j) < 9 for i, j in zip(p, q))
+        whole = lambda x, q: all(near(px(x, y), q) for y in range(76) if y % 4 != 3)
+        return {"start": [x for x in range(301) if whole(x, (0, 255, 0))], "end": [x for x in range(301) if whole(x, (252, 0, 0))],
+                "slices": [x for x in range(301) if whole(x, (0, 255, 255))], "lit": [x for x in range(301) if near(px(x, 0), (0, 72, 88))]}
+    views = [slices_view(f"{cmd} shot:{OUT}/10-slices-{i}.png") for i, cmd in enumerate((
+        "tab:play idle press idle fwd:9 press", "gate:1=250 wait:300", "gate:1=250 wait:300"))]
+    view_state = (r.do("state").states or [{}])[-1]
+    r.do("long idle long idle long idle")
     check(matrix_set(r, 3, "Voice 1", "V1 Slice", 100), "CV 3 set to V1 Slice")
     r.do("state")
     picked = []
@@ -2606,6 +2623,13 @@ def main():
     check(st_mode is not None and st_mode["mode"] == "slice" and st_mode["slices"] == n_sl,
           f"voice 0 in Slice mode with the recording's {n_sl} slices ({st_mode})")
     check(played == list(range(n_sl)) + [0], f"each trigger plays the next slice, then the first again ({played})")
+    F = marks.get("frames") or 1
+    cols = [marks.get("mark_start", 0) * 300 // F] + [x * 300 // F for x in marks.get("slices", [])] + [marks.get("mark_end", 0) * 300 // F]
+    check(all(v.get("start") == cols[:1] and v.get("slices") == cols[1:-1] and v.get("end") == cols[-1:] for v in views),
+          f"Voice > Source: the slices over the waveform, where Rec > Edit has them ({cols}; {[(v.get('start'), v.get('slices'), v.get('end')) for v in views]})")
+    lit = lambda v, k: v.get("lit") and all(cols[k] < x < cols[k + 1] for x in v["lit"]) and len(v["lit"]) >= cols[k + 1] - cols[k] - 1
+    check(view_state.get("menu_name") == "macro_osc" and lit(views[0], 0) and lit(views[1], 1) and lit(views[2], 2 % n_sl),
+          f"and the slice played last is lit, trigger after trigger ({[(v.get('lit') or [None])[0::max(1, len(v.get('lit') or [1]) - 1)] for v in views]})")
     check([g for _, g in picked] == [k for k, _ in picked], f"a CV on V1 Slice picks the slice ({picked})")
     d = export(sim, img, "card-10")
     raw = find(d, f"USR/{name}.RAW") if name else None
