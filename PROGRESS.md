@@ -31,6 +31,10 @@ section.
 - **Asked by the user (2026-12-25), not started: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
   destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
   (65 now); 129 bytes of IRAM free in the test build; slowest block 718 of 725 us with a tape and two fast samples.
+  The user's wish (2026-12-25): no fixed volume envelope per voice; the four are free, and a voice's volume need not have one. "Breaking existing
+  settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
+  the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
+  sample by sample, where an LFO adds, block by block.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4
