@@ -184,7 +184,8 @@ static inline int16_t to16(int32_t s)
     return (int16_t)(s >> 16);
 }
 
-IRAM_ATTR void recorder_audio_block(const int32_t *in, const int32_t *out, const int32_t *const voice[2], int n,
+// (for size: IRAM is nearly full)
+__attribute__((optimize("Os"))) IRAM_ATTR void recorder_audio_block(const int32_t *in, const int32_t *out, const int32_t *const voice[2], int n,
                           const bool gate[2])
 {
     int st = atomic_load(&state);

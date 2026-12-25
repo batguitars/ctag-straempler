@@ -54,6 +54,8 @@ void deck_target(int track, deck_src_t src);        // for the next take
 void deck_add(bool on);         // a take is added to what the track has; off: replaces it
 bool deck_seek(uint32_t pos);
 bool deck_loop(bool on, uint32_t in, uint32_t out);
+// a loop's last ms fade over into what lies before its start; at the most 100, 0: off (the jump only does not click)
+void deck_loop_fade(int ms);
 bool deck_undo(void);           // refused (TAPE_NOTHING) while recording. In a loop each pass is a take
 bool deck_redo(void);
 bool deck_mixer(int track, float level, float pan, bool mute);

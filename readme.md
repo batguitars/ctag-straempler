@@ -166,6 +166,7 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Mixer**: the track that **Level** and **Pan** below it are of (at first the one Rec goes to). Level turned below 0 mutes the track.
 - **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix.
 - **Start**: at once, or on the beat (of the clock, or the tempo).
+- **Loop fade**: **Off**, or 10 to 100 ms: the loop's end fades over into what lies on the tape before its start, for pads and held notes. The first beat keeps its attack. (Off: a jump still does not click.) Mix down has the fade too.
 - **Mix down**: the loop, or without one all of the tape, as a stereo sound `TAPE_0001`, `TAPE_0002` ... in My sounds. **Mix down to** puts it into a voice at once. Pressed again: stops it.
 - **Tapes**: open another, make a new one, close or delete the one that is open.
 

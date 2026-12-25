@@ -54,6 +54,7 @@ static deck_status_t st;
 // a signal without jumps, another for each id
 static float sig(uint32_t i, int id) { return 0.4f * sinf(i * (0.02f + 0.003f * (id % 17))) + 0.2f * sinf(i * 0.0011f * (1 + id % 5)); }
 static int id_now;
+static bool quiet;                      // voice 2 plays nothing
 static uint32_t heard_at;               // the tape's place the last block was played from
 static float jump, last_l;              // the largest step between two samples heard
 
@@ -68,7 +69,7 @@ static void block(void)
         mix_in[2 * i] = mix_in[2 * i + 1] = sig(p, id_now);
         codec[2 * i] = codec[2 * i + 1] = (int32_t)(sig(p - in_late, id_now) * 32768.0f) << 16;
         v0[2 * i] = v0[2 * i + 1] = sig(p, id_now + 1);
-        v1[2 * i] = v1[2 * i + 1] = sig(p, id_now + 2);
+        v1[2 * i] = v1[2 * i + 1] = quiet ? 0.0f : sig(p, id_now + 2);
     }
     const int wants = deck_wants();
     float *const voice[2] = {wants >> DECK_SRC_VOICE1 & 1 ? v0 : NULL, wants >> DECK_SRC_VOICE2 & 1 ? v1 : NULL};
@@ -498,6 +499,96 @@ int main(void)
     blocks(400);
     check(st.pos > 210000 && st.dry == 0, "a loop behind it does not pull it back");
     deck_play(false);
+    settle();
+
+    // ---- the loop's crossfade: the end into what lies before the start; the tape itself stays as it is
+    memset(&m, 0, sizeof(m));
+    deck_close();
+    settle();
+    deck_open("FADE", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    take(0, DECK_SRC_MIX, 0, 5000, 3, false);
+    take(3, DECK_SRC_VOICE1, 40000, 3000, 5, false);
+    deck_loop_fade(50);
+    deck_loop(true, 60000, 120000);
+    deck_seek(60000);
+    settle();
+    for (int part = 0; part < 4; part++)
+    {
+        // 0: it plays; 1: Add of nothing onto it meanwhile; 2: mixed down; 3: the fade off while it plays
+        const uint32_t in = st.loop_in, out_ = st.loop_out, fade = part == 3 ? 0 : 50 * 441 / 10 / N * N;
+        static int16_t b[2 * 70000];
+        static const char *const what[] = {"the loop's end fades into what lies before its start, and no seam", "Add onto it does not record the fade",
+                                           "mixed down with it", "the fade off while it plays"};
+        float worst = 0.0f;
+        uint32_t worst_at = 0;
+        char t[160];
+        if (part == 1)
+        {
+            deck_target(0, DECK_SRC_VOICE2);
+            deck_add(true);
+            quiet = true;
+            deck_record(true);
+            blocks(8000);
+            deck_record(false);
+            settle();
+            deck_add(false);
+            quiet = false;
+        }
+        if (part == 3) { deck_loop_fade(0); blocks(5000); }
+        if (part == 2)
+        {
+            deck_play(false);
+            settle();
+            deck_mixdown();
+            settle();
+            char path[40];
+            FIL f;
+            UINT br = 0;
+            snprintf(path, sizeof(path), "/USR/%s.RAW", st.mixed);
+            if (f_open(&f, path, FA_READ) == FR_OK) f_read(&f, b, (out_ - in) * 4, &br), f_close(&f);
+            check(br == (out_ - in) * 4, "the mix is there");
+            f_unlink(path);
+            static const char *const ext[] = {"JSN", "PKS"};
+            for (int i = 0; i < 2; i++) snprintf(path, sizeof(path), "/USR/%s.%s", st.mixed, ext[i]), f_unlink(path);
+            deck_seek(in);
+            settle();
+        }
+        else deck_play(true);
+        for (uint32_t n = 0, x = 0; n < (part == 2 ? out_ - in : 4 * (out_ - in));)
+        {
+            if (part != 2)
+            {
+                block();
+                if (n == 0 && (!st.playing || heard_at != in || ++x < 2)) continue;
+            }
+            for (int i = 0; i < N; i++, n++)
+            {
+                const uint32_t p = part == 2 ? in + n : heard_at + i, j = p + fade - out_;
+                float g = 0.0f, h = 1.0f, want = 0.0f;
+                if (fade && j < fade) g = sinf(1.5707963f * j / fade), h = cosf(1.5707963f * j / fade);
+                for (int k = 0; k < DECK_TRACKS; k++) want += (m.s[k][p] * h + (g > 0.0f ? m.s[k][p - (out_ - in)] * g : 0.0f)) / 32768.0f;
+                if (part == 2) want = fmaxf(-1.0f, fminf(want, 32767.0f / 32768.0f));      // (a file clips)
+                const float got = part == 2 ? b[2 * n] / 32768.0f : out[2 * i];
+                if (part == 3 && p < in + 128) continue;        // (the end dies away there)
+                // (the gains are close to a sine's, not the same; and where one of the added takes begins, what goes on
+                // from the other clip differs by the step from one sample to the next, dying away)
+                const float d = fabsf(got - want), may = j < fade || part > 0 ? 0.02f : 0.0002f;
+                if (d > may && d > worst) worst = d, worst_at = p;
+            }
+        }
+        snprintf(t, sizeof(t), "%s (off by %.5f at %u of %u, dry %u)", what[part], worst, (unsigned)worst_at, (unsigned)out_, (unsigned)st.dry);
+        check(worst == 0.0f && st.dry == 0 && st.err == TAPE_OK, t);
+        if (part == 2) deck_play(true);
+    }
+    deck_loop_fade(0);
+    deck_play(false);
+    settle();
+    deck_target(0, DECK_SRC_MIX);
+    deck_close();
+    settle();
+    deck_open("LOOP", false);
     settle();
 
     // ---- on the beat

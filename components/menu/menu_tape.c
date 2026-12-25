@@ -29,6 +29,7 @@ static struct
     int track;
     bool add, on_beat, buttons;
     int mix_to;                         // 0 nothing, 1, 2 a voice
+    int fade;                           // of fade_ms
 } set;
 static bool set_dirty;
 static bool opened;                     // the last tape has been looked for
@@ -50,8 +51,12 @@ static uint32_t to_beat(uint32_t pos)
 
 static const char *const src_labels[] = {"Voice 1", "Voice 2", "Input", "Mix"};
 
+static const uint8_t fade_ms[] = {0, 10, 25, 50, 100};
+#define FADES ((int)sizeof(fade_ms))
+
 static void apply(void)
 {
+    deck_loop_fade(fade_ms[set.fade]);
     deck_target(set.track, set.src);
     deck_add(set.add);
     deck_on_beat(set.on_beat);
@@ -72,6 +77,8 @@ void menuTapeSettings(void)
     set.buttons = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "buttons"));
     v = cJSON_GetObjectItemCaseSensitive(t, "mix_to");
     if (cJSON_IsNumber(v) && v->valueint >= 0 && v->valueint <= 2) set.mix_to = v->valueint;
+    v = cJSON_GetObjectItemCaseSensitive(t, "loop_fade");
+    for (int i = 0; cJSON_IsNumber(v) && i < FADES; i++) if (v->valueint == fade_ms[i]) set.fade = i;
     cJSON_Delete(root);
     apply();
 }
@@ -90,6 +97,7 @@ static void save_settings(void)
         cJSON_AddBoolToObject(t, "on_beat", set.on_beat);
         cJSON_AddBoolToObject(t, "buttons", set.buttons);
         cJSON_AddNumberToObject(t, "mix_to", set.mix_to);
+        cJSON_AddNumberToObject(t, "loop_fade", fade_ms[set.fade]);
         if (!cJSON_ReplaceItemInObjectCaseSensitive(s, "tape", t)) cJSON_AddItemToObject(s, "tape", t);
         if (writeJSONObject("/sdcard/CONFIG.JSN", root)) set_dirty = false;     // (else again the next time)
     }
@@ -294,7 +302,8 @@ static void loop_apply(const deck_status_t *st)
 {
     uint32_t in = st->loop_in, out = st->loop_out;
     const uint32_t here = to_beat(st->pos), bar4 = (uint32_t)(16 * beat_len());
-    if (out <= in)                      // never set: four bars from here
+    const bool far = loop_choice == LP_SET && !st->loop && (st->pos < in || st->pos > out);
+    if (out <= in || far)               // never set, or left behind: four bars from here
     {
         in = to_beat(st->pos / (uint32_t)(4 * beat_len()) * (uint32_t)(4 * beat_len()));
         if (in + bar4 > TAPE_LEN) in = to_beat(TAPE_LEN - bar4);
@@ -451,8 +460,8 @@ int menuTape(int it_id, int event, void *event_data)
 
 // ---- Setup
 
-enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_LEVEL, ST_PAN, ST_BUTTONS, ST_START, ST_MIXDOWN, ST_MIXTO, ST_TAPES };
-static const char *const setup_items[] = {"Source", "Record", "Mixer", "Level", "Pan", "Buttons", "Start",
+enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_LEVEL, ST_PAN, ST_BUTTONS, ST_START, ST_FADE, ST_MIXDOWN, ST_MIXTO, ST_TAPES };
+static const char *const setup_items[] = {"Source", "Record", "Mixer", "Level", "Pan", "Buttons", "Start", "Loop fade",
                                           "Mix down", "Mix down to", "Tapes"};
 static const int n_setup_items = sizeof(setup_items) / sizeof(setup_items[0]);
 static tape_track_t mix[DECK_TRACKS];
@@ -485,6 +494,10 @@ static void setup_value(int row, bool all)
         }
         case ST_BUTTONS: snprintf(t, sizeof(t), "%s", set.buttons ? "Tape" : "Voices"); break;
         case ST_START: snprintf(t, sizeof(t), "%s", set.on_beat ? "On the beat" : "At once"); break;
+        case ST_FADE:
+            if (set.fade) snprintf(t, sizeof(t), "%d ms", fade_ms[set.fade]);
+            else strcpy(t, "Off");
+            break;
         case ST_MIXDOWN:
             if (st.mixdown >= 0) snprintf(t, sizeof(t), "%d %%, press: stop", st.mixdown);
             else if (st.busy) snprintf(t, sizeof(t), "Wait...");
@@ -532,6 +545,7 @@ static void setup_change(int row, int dir)
         }
         case ST_BUTTONS: set.buttons = !set.buttons; break;
         case ST_START: set.on_beat = !set.on_beat; break;
+        case ST_FADE: set.fade = set.fade + dir < 0 ? 0 : set.fade + dir >= FADES ? FADES - 1 : set.fade + dir; break;
         case ST_MIXTO: set.mix_to = (set.mix_to + 3 + dir) % 3; break;
         default: return;
     }

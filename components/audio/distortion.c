@@ -145,7 +145,8 @@ float dist_crush_rate(float step, bool snap)
     return snap ? 44100.0f / (int)(g + 0.5f) : 44100.0f / g;
 }
 
-IRAM_ATTR void dist_set(dist_t *d, int type, float step, bool keep_level, int bits, bool snap)
+// (for size: IRAM is nearly full)
+__attribute__((optimize("Os"))) IRAM_ATTR void dist_set(dist_t *d, int type, float step, bool keep_level, int bits, bool snap)
 {
     if (type == d->type && step == d->step && keep_level == d->keep_level && bits == d->bits && snap == d->snap)
         return;

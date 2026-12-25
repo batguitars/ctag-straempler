@@ -86,6 +86,7 @@ void th_tape(const char *val)
         ok = on || !strcmp(arg, "off");
         if (ok) ok = deck_loop(on, (uint64_t)in * TAPE_RATE / 1000, (uint64_t)out * TAPE_RATE / 1000);
     }
+    else if (!strcmp(what, "fade")) deck_loop_fade(atoi(arg));
     else if (!strcmp(what, "add")) deck_add(atoi(arg));
     else if (!strcmp(what, "beat")) deck_on_beat(atoi(arg));
     else if (!strcmp(what, "mixdown")) ok = deck_mixdown();
