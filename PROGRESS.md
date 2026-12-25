@@ -36,6 +36,14 @@ section.
   settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
+  **Settled with the user (2026-12-25), to be built only when the matrix rework (`mod-matrix`) is kept:**
+  - An envelope on Volume: the Volume setting is the loudest point (0 stays silent), the envelope opens from silence up to it and closes again; the
+    amount says how far down (50 %: to half). LFOs add to the setting as now, and the envelope multiplies the result. My proposal; the user's one
+    remark: "I want to be able to have continuous sound if there is no envelope though".
+  - So a voice ends with its envelope only if that closes it fully (100 %); at less, or with no envelope on Volume, the sound goes on.
+  - No envelope on Volume: does the sound start by itself or with the first trigger? The user: "start by itself, but make it an option in settings".
+    So an option in the settings, on at first: Macro Osc, WORM and looped samples sound from power-on and when a preset is loaded; off: they wait for
+    a trigger. A sample without a loop always waits for its trigger. Volume at 0 is silence.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4
