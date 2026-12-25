@@ -32,8 +32,18 @@ section.
   - The block's time (`blocktime`, `slowblock`, the load) counts the tempo, the LFOs and the matrix now: "controls".
   - Tests (ec7a598): ctest 20 of 20, full CI 915 ok, 0 failed, 59 phases (59 is new). Found by phase 52: the cursor went back when the page
     scrolled. QEMU boot test not run.
-  - **On the module since 2026-12-25, 16:07 (the user: "yes, flash it once the tests pass").** At rest, nothing connected: controls 20.6 us (22 before). Not
-    measured: many connections, and the tape's worst case (757 us of 725 before it).
+  - **On the module since 2026-12-25, 16:07 (the user: "yes, flash it once the tests pass").** Measured
+    there, 16:20 to 16:52 (the user: "yes, run the measurement and restart the module"), preset 2:
+    - "controls" on average: 20.3 us with nothing connected, 29.3 with eight LFOs on 16 destinations.
+    - The tape's worst case (2 samples at +2 octaves, 4 tracks, overdub, web page; budget 725 us), slowest block: nothing connected 754 (20 s), 720, 707,
+      696, 705, 740; 16 connections 739, 716 (60 s each). `synth-engines`: 744, 757, 721. No underrun, no dry tape, no failed card read.
+    - **Open: the sample voices ran dry in that case** (`fifo_dry`, frames, voice 1/2): nothing connected 96/0, 4178/3072 and none in four runs; 16 connections
+      2173/3552, 1478/256. `read_errors` 0, `reopens` 0 (read with three of the runs). The other session saw 0/0 in all its runs on `synth-engines`' code.
+      Not known whether the card or this branch: the same runs on `synth-engines` would show it.
+    - Two WORMs, the tape playing, 18 s: 3 WORM blocks late at the first strikes after a start, with nothing connected (twice). With LFO 1 on V1 Pan
+      and Cutoff and LFO 2 on V1 Volume: 0 and 3 blocks over 725 us (720, 832), Go turned 4 (793). No underrun.
+  - The user at 16:17: "module is slowing down", Go turned while the tape plays. Likely the tape, not the matrix: each click is a seek, which holds
+    the tape until its four tracks are read again (`cue`). Not measured, not confirmed by the user.
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
 - **`synth-engines` pushed as 7bd1702 (2026-12-25, the user: "yes, push it to github"), the TFT submodule's 1cfcffa first. GitHub's tests stopped at the
