@@ -113,6 +113,9 @@ section.
     | 2 samples, normal pitch (9ca8ac5) | 575 | 559 | 590 | 716 |
     | 2 samples, +2 octaves (213c911; the last 9ca8ac5, 2 x 60 s) | 595 | 581 | 608 | 669, 718 |
 
+  - **Correction (2026-12-25, found on `mod-matrix`, checked in audio.c):** these times, and all block times before them, leave out the block's first part
+    (tempo, LFOs, matrix), which runs before the input is read. So "none over 725 us" is not shown for the runs near the limit (716, 718). What holds:
+    no underrun, no late block, nothing dry in these runs. `mod-matrix` counts it ("controls="); measure again with that.
   - Tests (9ca8ac5): CI 901 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
   - IRAM: test build 129 bytes free (`dist_set` and `recorder_audio_block` are built for size now).
 - **The tape's peaks are gone: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator", "yes, flash
