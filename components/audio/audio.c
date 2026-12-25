@@ -2387,7 +2387,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 
         {
             static int beat_was;
-            deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, beats.beat != beat_was);
+            deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, (beats.beat != beat_was) | (lfo_restart & 3) << 1);     // (DECK_AT_*)
             beat_was = beats.beat;
         }
         // the editor's slice preview

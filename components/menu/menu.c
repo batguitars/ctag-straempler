@@ -232,10 +232,18 @@ static int64_t browse_nowifi_until;
 
 static void recordThen(void);
 
+static bool main_shown;
+static bool tape_told;           // the play screen says that the triggers are the tape's
+static void print_play_preset(void){
+    tape_told = menuTapeHasTriggers();
+    menuTFTPrintPlayPreset(current_preset_name, menuPresetUnsaved(), tape_told);
+}
+
 static int timer_handler(int it_id, int event, void* event_data){
     if (it_id != M_GAME) menuTFTPrintTime();
     recordThen();
     menuTapeTick();
+    if (it_id == M_MAIN && main_shown && menuTapeHasTriggers() != tape_told) print_play_preset();
     if (it_id == M_BROWSE && browse_nowifi_until && esp_timer_get_time() >= browse_nowifi_until) {
         browse_nowifi_until = 0;        // the No WiFi message has been read: back to the main menu
         menuTFTFlushMenuDataRect();
@@ -269,7 +277,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             if(!main_shown) break;                  // initMenu: the boot logo stays (menuShowMain)
             menuTFTSelectMainMenu(main_tab, 0);
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
-            menuTFTPrintPlayPreset(current_preset_name, menuPresetUnsaved());
+            print_play_preset();
             playViewRefresh();                      // a slot may have changed
             break;
         case EV_WAVE_READY:

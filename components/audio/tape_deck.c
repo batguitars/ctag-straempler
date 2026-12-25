@@ -42,6 +42,7 @@ static const char *TAG = "DECK";
 #define RAMP (1.0f * FRAMES / FADE)     // a gain's way in one block
 #define CUED (4 * CHUNK)                // read before it plays: 0.37 s
 #define REFILL (120 * TAPE_RATE / 1000 / FRAMES * FRAMES)   // a change while it plays is heard after this
+#define SPARE (TAPE_RATE / 5)           // a card that fails stops the tape when only this much is in hand
 #define DELAY_MAX CHUNK                 // the input's
 #define AHEAD (RING - 2 * CHUNK)        // read-ahead at most: the sound of DELAY_MAX ago stays for Add
 // What every block runs is in IRAM, for size (it is nearly full): from flash a block took 30 us, but
@@ -109,7 +110,9 @@ static track_t trk[DECK_TRACKS];
 
 #define FADE_MAX 4416                   // 100 ms
 static int16_t *fade_buf;               // [2][DECK_TRACKS][FADE_MAX]
-static struct { uint32_t next; int last; } fade_end[2][DECK_TRACKS];     // what goes on from it, as track_t's
+// what goes on from it, as track_t's. on: the track has sound all through it. Else it does not fade (into silence, it would be
+// a gap: a loop from the tape's start, or from where the first take begins)
+static struct { uint32_t next; int last; bool on; } fade_end[2][DECK_TRACKS];
 static atomic_int fade_want;            // the setting
 static inline int16_t *fade_of(const loops_t *l, int k) { return fade_buf + ((l - loop_sets) * DECK_TRACKS + k) * FADE_MAX; }
 
@@ -145,14 +148,14 @@ static struct                                   // the audio task's
     cursor_t c;                         // where the next sample goes
 } rec;
 
-static atomic_int is_open, want_play, want_rec;     // want_play 2: with the next beat
+static atomic_int is_open, want_play, want_rec;     // want_play 2: with the next beat, 3: the next trigger; want_rec 2: from that on
 static atomic_int hold, held;           // the deck's task has the tracks and the place to itself once held
 static atomic_uint now_v, now_place;
-static atomic_int rec_track, rec_src, rec_add, on_beat, input_delay;
+static atomic_int rec_track, rec_src, rec_add, on_beat, on_trigger, input_delay;
 static atomic_int moving;
 static atomic_int runs_low;              // the deck's: less of the tracks in hand, or more of the take, than there should be
 static float deck_gain;                 // the audio task's
-static atomic_uint n_dry, n_cut, least;
+static atomic_uint n_dry, n_cut, least, n_fault;
 
 static tape_t *tape;                    // the deck's task's; its list changes only with list_m
 static bool broken;                     // the pool could not be opened again
@@ -179,7 +182,7 @@ static char open_name[TAPE_NAME_MAX + 1];
 
 typedef struct
 {
-    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_MIXDOWN, RQ_DELETE } what;
+    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_MIXDOWN, RQ_DELETE } what;
     uint32_t pos;
     loop_t loop;
     int track;
@@ -305,7 +308,7 @@ static HOT void rec_push(const float *sum, const int32_t *in, float *const voice
 
 static HOT void rec_block(const float *sum, const int32_t *in, float *const voice[2], bool rolling, cursor_t at)
 {
-    const bool want = rolling && atomic_load_explicit(&want_rec, memory_order_acquire);
+    const bool want = rolling && atomic_load_explicit(&want_rec, memory_order_acquire) == 1;
     if (!MINE(&rec_on))
     {
         if (!want || !atomic_load_explicit(&room, memory_order_acquire)) return;
@@ -350,7 +353,7 @@ static COLD void loop_fade(float *sum, const loops_t *l, cursor_t at)
     for (int k = 0; k < DECK_TRACKS; k++)
     {
         const track_t *t = &trk[k];
-        if (t->gl == 0.0f && t->gr == 0.0f) continue;
+        if ((t->gl == 0.0f && t->gr == 0.0f) || !fade_end[l - loop_sets][k].on) continue;
         const int16_t *s = &t->ring[at.v % RING], *p = fade_of(l, k) + i;
         for (int j = 0; j < FRAMES; j++)
         {
@@ -361,7 +364,16 @@ static COLD void loop_fade(float *sum, const loops_t *l, cursor_t at)
     }
 }
 
-HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, bool beat)
+// something it can wait for begins in this block: want_play then
+static COLD int begins(int want, int what)
+{
+    const int src = MINE(&rec_src), by = src == DECK_SRC_VOICE1 ? DECK_AT_TRIG1 : src == DECK_SRC_VOICE2 ? DECK_AT_TRIG2 : DECK_AT_TRIG1 | DECK_AT_TRIG2;
+    if ((want == 2 && (what & DECK_AT_BEAT)) || (want == 3 && (what & by))) atomic_store(&want_play, want = 1);
+    if (want == 1 && (what & by) && MINE(&want_rec) == 2) atomic_store_explicit(&want_rec, 1, memory_order_release);
+    return want;
+}
+
+HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what)
 {
     if (!atomic_load_explicit(&is_open, memory_order_acquire) || n != 2 * FRAMES) return;
     const bool holding = atomic_load_explicit(&hold, memory_order_acquire);
@@ -372,7 +384,7 @@ HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n,
     }
     const cursor_t at = {MINE(&now_v), MINE(&now_place)};
     int want = MINE(&want_play);
-    if (want == 2 && beat && !holding) atomic_store(&want_play, want = 1);
+    if (what && !holding) want = begins(want, what);
     const bool end = at.place + FRAMES > TAPE_LEN;
     if (want == 1 && end && !holding)
     {
@@ -482,14 +494,29 @@ static void see(uint32_t from, uint32_t n, const int16_t *x)
     if (new) atomic_store(&level_n, atomic_load(&level_n) + 1);
 }
 
+// A read or write of the pool that failed. (One now and then is known from the voices' reading too, FR_DISK_ERR: the file opened
+// again, it goes on. FatFS refuses it before that)
+static void fault(const char *what, uint32_t at, FRESULT fr)
+{
+    atomic_store(&n_fault, atomic_load(&n_fault) + 1);
+    ESP_LOGW(TAG, "%s the pool at %u: FatFS error %d", what, (unsigned)at, fr);
+    broken = !tape_reopen(tape);
+}
+
 // n samples of the pool, in one card read, not over its end
 static bool pool_read(uint32_t from, uint32_t n, int16_t *out)
 {
     // whole sectors in one go: FatFS makes three reads of one that starts and ends in between
     const uint32_t first = from / SECTOR * SECTOR, all = (from + n - first + SECTOR - 1) / SECTOR * SECTOR;
-    UINT br = 0;
-    if (f_lseek(&tape->pool, (FSIZE_t)first * 2) != FR_OK || f_read(&tape->pool, io_buf, all * 2, &br) != FR_OK || br < (from + n - first) * 2)
-        return false;
+    for (int tries = 0;; tries++)
+    {
+        UINT br = 0;
+        FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)first * 2);
+        if (fr == FR_OK) fr = f_read(&tape->pool, io_buf, all * 2, &br);
+        if (fr == FR_OK && br >= (from + n - first) * 2) break;
+        fault("Reading", from, fr);
+        if (tries > 0 || broken) return false;
+    }
     memcpy(out, io_buf + (from - first), n * 2);
     if (!level_whole) see(from, n, out);
     return true;
@@ -599,7 +626,7 @@ static bool read_on(int k)
             ok = false;
             break;
         }
-        if (l->now.fade && c.place != at.place + n && past(at.v, l->from))      // it jumped, faded into what lies before the start
+        if (l->now.fade && c.place != at.place + n && past(at.v, l->from) && fade_end[l - loop_sets][k].on)      // it jumped, faded into what lies before the start
         {
             t->last = fade_end[l - loop_sets][k].last;
             t->next = fade_end[l - loop_sets][k].next;
@@ -632,7 +659,7 @@ static bool cue(uint32_t place)         // while held
     return true;
 }
 
-// what the tracks have before the loop's start. (If the card fails it is silence; the tracks' reading finds that too)
+// what the tracks have before the loop's start. (If the card fails: no fade)
 static void read_fade(const loops_t *l)
 {
     const uint32_t len = l->now.fade;
@@ -640,16 +667,23 @@ static void read_fade(const loops_t *l)
     {
         track_t t = {.next = NEXT_ANY};
         int16_t *out = fade_of(l, k);
+        bool whole = true;
         for (uint32_t i = 0, n; i < len; i += n)
         {
             uint32_t from = TAPE_SILENCE;
             int32_t in_ring = -1;
             if (l->now.in + i < len) n = len - l->now.in - i;           // (before the tape's start)
             else n = find(k, l->now.in + i - len, len - i < CHUNK ? len - i : CHUNK, &from, &in_ring);
-            if (!fetch(&t, from, in_ring, n, out + i)) fetch(&t, TAPE_SILENCE, -1, n, out + i);
+            if (from != TAPE_SILENCE && !fetch(&t, from, in_ring, n, out + i)) from = TAPE_SILENCE;
+            if (from == TAPE_SILENCE)
+            {
+                whole = false;
+                break;
+            }
         }
         fade_end[l - loop_sets][k].next = t.next;
         fade_end[l - loop_sets][k].last = t.last;
+        fade_end[l - loop_sets][k].on = whole;
     }
 }
 
@@ -707,8 +741,13 @@ static bool write_on(void)
         const uint32_t end = seg[i % SEGS].start + seg[i % SEGS].len - t;
         if (end > 0 && end < CHUNK) memset(&take_ring[(t + end) % RING], 0, (CHUNK - end) * 2);
     }
-    if (f_lseek(&tape->pool, (FSIZE_t)(uint32_t)(take_base + t) * 2) != FR_OK ||
-        f_write(&tape->pool, &take_ring[t % RING], CHUNK * 2, &bw) != FR_OK || bw != CHUNK * 2) return false;
+    FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(uint32_t)(take_base + t) * 2);
+    if (fr == FR_OK) fr = f_write(&tape->pool, &take_ring[t % RING], CHUNK * 2, &bw);
+    if (fr != FR_OK || bw != CHUNK * 2)
+    {
+        fault("Writing", take_base + t, fr);
+        return false;
+    }
     see(take_base + t, CHUNK, &take_ring[t % RING]);
     atomic_store_explicit(&take_tail, t + CHUNK, memory_order_release);
     return true;
@@ -723,7 +762,12 @@ static bool seg_finish(bool give_up)
     const uint32_t tail = atomic_load(&take_tail), written = past(tail, s->start) ? tail - s->start : 0;
     const uint32_t len = s->len < written ? s->len : written, at = s->at;
     tape_err_t err = TAPE_OK;
-    if (f_sync(&tape->pool) != FR_OK && !give_up) return false;
+    const FRESULT fr = f_sync(&tape->pool);
+    if (fr != FR_OK && !give_up)
+    {
+        fault("Closing a take in", take_base + s->start, fr);
+        return false;
+    }
     if (len > 0)
     {
         xSemaphoreTake(list_m, portMAX_DELAY);
@@ -817,6 +861,7 @@ static tape_err_t open_it(const char *name, bool make)
     set_err(TAPE_OK);
     atomic_store(&n_dry, 0);
     atomic_store(&n_cut, 0);
+    atomic_store(&n_fault, 0);
     atomic_store(&least, RING);
     atomic_store(&rec_on, false);
     atomic_store(&take_head, 0);
@@ -912,7 +957,7 @@ static tape_err_t mixdown(void)
                 for (int k = 0; k < DECK_TRACKS; k++)
                 {
                     float s = trk[k].ring[(at.v + i) % RING];
-                    if (i_fade < was.now.fade) s = s * fade_out + fade_of(faded, k)[i_fade] * fade_in;
+                    if (i_fade < was.now.fade && fade_end[faded - loop_sets][k].on) s = s * fade_out + fade_of(faded, k)[i_fade] * fade_in;
                     x += s * l[k];
                     y += s * r[k];
                 }
@@ -978,6 +1023,44 @@ static tape_err_t mixdown(void)
     return err;
 }
 
+// ---- where the sound starts
+
+#define LOUD 256                        // -42 dB: a sound (and what pool_level has as 1 is none)
+#define BEFORE FADE                     // samples kept before it: what the loop's end leaves has died away by then
+
+// The first sound from `from` on, in the tracks that are heard, less than max samples on; max: there is none.
+// (What pool_level knows as silent is not read. Meanwhile it plays on)
+static bool onset(uint32_t from, uint32_t max, uint32_t *at)
+{
+    EXT_RAM_BSS_ATTR static int16_t x[CHUNK];
+    for (int k = 0; k < DECK_TRACKS; k++)
+    {
+        if (tape->track[k].mute || tape->track[k].level <= 0.0f) continue;
+        for (uint32_t p = 0, n; p < max; p += n)
+        {
+            uint32_t src;
+            int32_t in_ring;
+            n = find(k, from + p, max - p, &src, &in_ring);
+            if (src == TAPE_SILENCE) continue;
+            const int level = pool_level ? pool_level[src / PEAK] : 0;
+            const uint32_t most = level ? PEAK - src % PEAK : CHUNK;
+            if (n > most) n = most;
+            if (level == 1) continue;
+            if (!pool_read(src, n, x)) return false;
+            uint32_t i = 0;
+            while (i < n && x[i] < LOUD && x[i] > -LOUD) i++;
+            if (i < n) max = p + i;             // (the other tracks: only before it)
+            for (int j = 0; j < DECK_TRACKS && atomic_load(&moving); j++)
+            {
+                const uint32_t v = atomic_load(&now_v), h = atomic_load(&trk[j].head);
+                if (past(h, v) && h - v < read_limit() / 2 && trk[j].place < TAPE_LEN && !read_on(j)) return false;
+            }
+        }
+    }
+    *at = max;
+    return true;
+}
+
 // ---- the requests
 
 static loop_t loop_checked(loop_t l)
@@ -998,7 +1081,7 @@ static bool needs_hold(const request_t *r)
     switch (r->what)
     {
         case RQ_MIXER: return false;
-        case RQ_UNDO: case RQ_REDO: case RQ_LOOP: return !atomic_load(&moving);
+        case RQ_UNDO: case RQ_REDO: case RQ_LOOP: case RQ_ONSET: return !atomic_load(&moving);
         default: return true;
     }
 }
@@ -1058,8 +1141,22 @@ static void serve(const request_t *r)
             dirty_at = xTaskGetTickCount();
             break;
         case RQ_LOOP:
+        case RQ_ONSET:
         {
-            const loop_t l = loop_checked(r->loop);
+            loop_t l = loop_checked(r->loop);
+            if (r->what == RQ_ONSET)            // the loop, as long as it is, from where its sound starts
+            {
+                const uint32_t len = l.out - l.in;
+                uint32_t d = len;
+                if (take_waits()) err = TAPE_NOTHING;
+                else if (!onset(l.in, len, &d)) err = TAPE_CARD;
+                else if (d == len) err = TAPE_NOTHING;
+                if (err != TAPE_OK) break;
+                d = d > BEFORE ? (d - BEFORE) / FRAMES * FRAMES : 0;
+                if (d > TAPE_LEN - l.out) d = TAPE_LEN - l.out;
+                l.in += d;
+                l.out += d;
+            }
             tape->loop = l.on;
             tape->loop_in = l.in;
             tape->loop_out = l.out;
@@ -1095,7 +1192,7 @@ static bool request_ready(const request_t *r)
     }
     // (a take that has ended is put away first; the last new loop must have come into force for the take too)
     if ((r->what == RQ_UNDO || r->what == RQ_REDO) && !atomic_load(&rec_on)) return !take_waits();
-    if (r->what == RQ_LOOP) return past(atomic_load(&now_v), loops()->from + DELAY_MAX) || !memcmp(&loops()->was, &loops()->now, sizeof(loop_t));
+    if (r->what == RQ_LOOP || r->what == RQ_ONSET) return past(atomic_load(&now_v), loops()->from + DELAY_MAX) || !memcmp(&loops()->was, &loops()->now, sizeof(loop_t));
     return true;
 }
 
@@ -1178,12 +1275,19 @@ static void deck_task(void *arg)
             if (which >= DECK_TRACKS) fails = 0;
             continue;
         }
-        // The card failed: everything stops, and it is tried again. The rest of a take waits in memory for that;
-        // after 5 s what is on the card of it is kept
+        // The card failed (and the pool is opened again: fault). While there is sound in hand, and room for the take, nobody
+        // hears of it: tried again. (A take that only cannot be closed: 50 times, so that it does not go on for ever)
+        if (running && (close < RING - wait ? close : RING - wait) > SPARE && (which < DECK_TRACKS || ++fails < 50))
+        {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (running) fails = 0;
+        // Everything stops, and it is tried again. The rest of a take waits in memory for that; after 5 s what is on the
+        // card of it is kept
         ESP_LOGE(TAG, "The card failed");
         atomic_store(&want_rec, false);
         atomic_store(&want_play, false);
-        broken = !tape_reopen(tape);
         if (which >= DECK_TRACKS && ++fails > 25)
         {
             while (atomic_load(&rec_on)) vTaskDelay(1);
@@ -1233,6 +1337,7 @@ bool deck_seek(uint32_t p) { return request(&(request_t){.what = RQ_SEEK, .pos =
 bool deck_undo(void) { return request(&(request_t){.what = RQ_UNDO}); }
 bool deck_redo(void) { return request(&(request_t){.what = RQ_REDO}); }
 bool deck_loop(bool on, uint32_t in, uint32_t out) { return request(&(request_t){.what = RQ_LOOP, .loop = {on, in, out}}); }
+bool deck_loop_onset(uint32_t in, uint32_t out) { return request(&(request_t){.what = RQ_ONSET, .loop = {true, in, out}}); }
 
 void deck_loop_fade(int ms)
 {
@@ -1257,24 +1362,27 @@ bool deck_mixer(int track, float level, float pan, bool mute)
 }
 
 void deck_on_beat(bool on) { atomic_store(&on_beat, on); }
+void deck_on_trigger(bool on) { atomic_store(&on_trigger, on); }
 
 void deck_play(bool on)
 {
     if (!atomic_load(&is_open)) return;
     if (!on) atomic_store(&want_rec, false);
-    if (!on || !atomic_load(&want_play)) atomic_store(&want_play, !on ? 0 : atomic_load(&on_beat) ? 2 : 1);
+    if (!on || !atomic_load(&want_play)) atomic_store(&want_play, !on ? 0 : atomic_load(&want_rec) == 2 ? 3 : atomic_load(&on_beat) ? 2 : 1);
     xTaskNotifyGive(task);
 }
 
 void deck_button(int which, bool down)
 {
     if (which == 0 && down) deck_play(!atomic_load(&want_play));
-    if (which == 1) deck_record(down);
+    if (which == 1 && atomic_load(&is_open)) atomic_store(&want_rec, down);     // (at once)
 }
 
 void deck_record(bool on)
 {
-    if (atomic_load(&is_open)) atomic_store(&want_rec, on);
+    if (!atomic_load(&is_open)) return;
+    if (!on && atomic_load(&want_play) == 3) atomic_store(&want_play, 0);       // (it waited to record)
+    atomic_store(&want_rec, !on ? 0 : atomic_load(&on_trigger) ? 2 : 1);
 }
 
 void deck_target(int track, deck_src_t src)
@@ -1301,13 +1409,15 @@ void deck_status(deck_status_t *st)
     st->src = (deck_src_t)atomic_load(&rec_src);
     st->add = atomic_load(&rec_add);
     st->on_beat = atomic_load(&on_beat);
+    st->on_trigger = atomic_load(&on_trigger);
     st->mixdown = atomic_load(&mix_percent);
     strcpy(st->mixed, mixed_name);
     if (!st->open) return;
     strcpy(st->name, open_name);
     st->playing = atomic_load(&moving) && atomic_load(&want_play) == 1;
-    st->waiting = atomic_load(&want_play) == 2;
+    st->waiting = atomic_load(&want_play) >= 2;
     st->armed = atomic_load(&want_rec);
+    st->for_trigger = atomic_load(&want_rec) == 2;
     st->pos = atomic_load(&now_place);
     const loop_t l = loops()->now;
     st->loop = l.on;
@@ -1322,6 +1432,7 @@ void deck_status(deck_status_t *st)
     st->dry = atomic_load(&n_dry);
     st->cut_short = atomic_load(&n_cut);
     st->least = atomic_load(&least);
+    st->faults = atomic_load(&n_fault);
 }
 
 bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, uint8_t *level, int n)

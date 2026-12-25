@@ -36,6 +36,21 @@ section.
   settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
+- **Branch `tape-fixes` (from `synth-engines` 99ec234; worktree `~/ctag-straempler-tape4`), release 0.2 waits for it** (the user, 2026-12-25: "there is a
+  pause at the end point of the tape loop before the start plays"; "yes, build all four in tape-fixes"). Not flashed, not merged.
+  - The pause was silence recorded at the tape's start (0.10 to 0.15 s; the loop began at 0, the voice came after Rec), not a gap in the playing.
+  - **Loop > trim by 10 ms** (as set start and end, in small steps) and **start at the sound** (the user: "yes, add start at the sound to tape-fixes"): the
+    loop, as long as it is, moves to 2.9 ms before the first sound over -42 dB in the tracks heard. Snapping to zero-crossings was looked at and left out:
+    the jump does not click (declick, Loop fade), four tracks have no common one, and the loop would no longer be whole beats.
+  - **Set > Start > Rec: on a trigger:** Rec, and the tape if it stands, begin in the block of the recorded voice's next trigger (Input, Mix: either voice's).
+  - **A card read or write that fails is tried again** (the pool opened again) while more than 0.2 s is in hand; before, the first one stopped the tape. Seen
+    on the module at 16:11 on `mod-matrix` ec7a598 ("the card failed", TAPE_01 playing, the card read well again after it); cause not known. "faults" in the
+    harness's tape state counts them.
+  - **Loop fade:** a track without sound all through the fade's length before the loop does not fade (it fell silent: a gap at each pass).
+  - **A long press in Go stops the tape** (the user could not stop it: a press only leaves Go), and the Play screen says **Triggers: tape** while Set > Buttons is
+    Tape and a tape is open (the user: "I cant play voice 1 or 2 with triggers on the play screen").
+  - IRAM: test build 113 bytes free. Tests: CI_RESULT
+  - Open: "module is slowing down" (the user, 16:17, on `mod-matrix`, turning Go while the tape played): not explained; the audio task was at 192 us on average.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4

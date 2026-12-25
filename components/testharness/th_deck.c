@@ -3,7 +3,7 @@
  *
  *   tape:new=NAME | open=NAME | close          tape:play | stop | rec | recoff | undo | redo
  *   tape:to=TRACK/SOURCE (1 or 2; voice1, voice2, input, mix)      tape:seek=MS
- *   tape:loop=IN/OUT (ms; loop=off)   tape:add=0|1   tape:beat=0|1 (starts on one)   tape:mixdown (waits for it)
+ *   tape:loop=IN/OUT (ms; loop=off)   tape:onset (the loop to its first sound)   tape:add=0|1   tape:beat=0|1 (starts on one)   tape:trig=0|1 (Rec: from a trigger on)   tape:mixdown (waits for it)
  *   tape:mix=TRACK/LEVEL/PAN/MUTE (0..100, -100..100, 0 or 1)      tape:late=SAMPLES (the input)
  *
  * Each waits for its end: TH> tape NAME ok|ERROR pos=MS ... The state has a "tape" object.
@@ -38,6 +38,7 @@ cJSON *th_tape_state(void)
     cJSON_AddBoolToObject(o, "armed", st.armed);
     cJSON_AddBoolToObject(o, "on_beat", st.on_beat);
     cJSON_AddBoolToObject(o, "waiting", st.waiting);
+    cJSON_AddBoolToObject(o, "for_trigger", st.for_trigger);
     cJSON_AddBoolToObject(o, "loop", st.loop);
     cJSON_AddNumberToObject(o, "loop_in_ms", ms(st.loop_in));
     cJSON_AddNumberToObject(o, "loop_out_ms", ms(st.loop_out));
@@ -56,6 +57,7 @@ cJSON *th_tape_state(void)
     cJSON_AddNumberToObject(o, "redo", st.redo);
     cJSON_AddNumberToObject(o, "clips", st.clips);
     cJSON_AddNumberToObject(o, "dry", st.dry);
+    cJSON_AddNumberToObject(o, "faults", st.faults);
     cJSON_AddNumberToObject(o, "cut_short", st.cut_short);
     cJSON_AddNumberToObject(o, "least_ms", ms(st.least));
     return o;
@@ -86,9 +88,16 @@ void th_tape(const char *val)
         ok = on || !strcmp(arg, "off");
         if (ok) ok = deck_loop(on, (uint64_t)in * TAPE_RATE / 1000, (uint64_t)out * TAPE_RATE / 1000);
     }
+    else if (!strcmp(what, "onset"))
+    {
+        deck_status_t st;
+        deck_status(&st);
+        ok = deck_loop_onset(st.loop_in, st.loop_out);
+    }
     else if (!strcmp(what, "fade")) deck_loop_fade(atoi(arg));
     else if (!strcmp(what, "add")) deck_add(atoi(arg));
     else if (!strcmp(what, "beat")) deck_on_beat(atoi(arg));
+    else if (!strcmp(what, "trig")) deck_on_trigger(atoi(arg));
     else if (!strcmp(what, "mixdown")) ok = deck_mixdown();
     else if (!strcmp(what, "late")) deck_input_delay(atoi(arg));
     else if (!strcmp(what, "to") && sscanf(arg, "%d/%11s", &track, src) == 2)
