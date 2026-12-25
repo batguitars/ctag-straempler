@@ -115,7 +115,11 @@ section.
 
   - **Correction (2026-12-25, found on `mod-matrix`, checked in audio.c):** these times, and all block times before them, leave out the block's first part
     (tempo, LFOs, matrix), which runs before the input is read. So "none over 725 us" is not shown for the runs near the limit (716, 718). What holds:
-    no underrun, no late block, nothing dry in these runs. `mod-matrix` counts it ("controls="); measure again with that.
+    no underrun, no late block, nothing dry in these runs. `mod-matrix` counts it ("controls=").
+    **Measured again with the whole block timed** (the user: "yes, flash it and measure again"; test build of 98deed7 with the timer's change, on the
+    module): the part left out is 22 us on average. 2 samples at +2 octaves, slowest block: no tape 582 us; 4 tracks play 646; + take 692; + overdub,
+    Tape page 661; + web page loading 744 (20 s), 757 and 721 (60 s each). Over 725 us: 2 blocks of about 190,000, both with the web page loading. No
+    underrun, late block or dry tape in any run. The timer's change is on `tape-4` only (simulator tests not run with it).
   - Tests (9ca8ac5): CI 901 ok, 0 failed, 58 phases; ctest 20 of 20; QEMU boot test passed.
   - IRAM: test build 129 bytes free (`dist_set` and `recorder_audio_block` are built for size now).
 - **The tape's peaks are gone: what every block runs is now in IRAM** (the user: "yes, bring the peaks down and test it in the simulator", "yes, flash
