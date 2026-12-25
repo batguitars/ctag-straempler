@@ -125,7 +125,7 @@ static int differs(const tape_t *t, model_t m)
 static void test_random(int seed)
 {
     static model_t m[TAPE_UNDO + 1];
-    int now = 0, last = 0, wrong = 0, takes = 0, undos = 0, redos = 0, reopened = 0, over = 0, refused = 0, full = 0, many = 0;
+    int now = 0, last = 0, wrong = 0, takes = 0, undos = 0, redos = 0, reopened = 0, over = 0, refused = 0, again = 0, full = 0, many = 0;
     char msg[240];
     tape_t *t;
     srand(seed);
@@ -156,10 +156,17 @@ static void test_random(int seed)
             if (len > max / UNIT) len = max / UNIT;
             last = now;
             if (len == 0) continue;
+            bool behind = true;
             for (int s = 0; s <= now; s++)          // never into what can still be heard
                 for (int tr = 0; tr < TAPE_TRACKS; tr++)
                     for (uint32_t u = 0; u < UNITS; u++)
-                        if (m[s][tr][u] != TAPE_SILENCE && m[s][tr][u] + UNIT > from) over++;
+                    {
+                        const uint32_t p = m[s][tr][u];
+                        if (p == TAPE_SILENCE || p + UNIT <= from) continue;
+                        behind = false;
+                        if (p < from + len * UNIT) over++;
+                    }
+            again += !behind;                       // (room that no step plays any more, before others' recordings)
             if (from % TAPE_ALIGN || tape_take_end(t, k, at * UNIT, from, len * UNIT) != TAPE_OK) wrong++;
             if (now == TAPE_UNDO) memmove(m[0], m[1], sizeof(m[0]) * TAPE_UNDO), now--;
             memcpy(m[now + 1], m[now], sizeof(m[0]));
@@ -188,9 +195,9 @@ static void test_random(int seed)
         }
         wrong += differs(t, m[now]);
     }
-    snprintf(msg, sizeof(msg), "%d takes, %d undone, %d redone, %d times nothing to, opened again %d times, pool full %d, clips %d: as the model (%d wrong, %d written over)",
-             takes, undos, redos, refused, reopened, full, many, wrong, over);
-    check(!wrong && !over && takes > 2000 && undos > 300 && redos > 100 && reopened > 50 && full > 0, msg);
+    snprintf(msg, sizeof(msg), "%d takes, %d undone, %d redone, %d times nothing to, opened again %d times, used again %d, pool full %d, clips %d: as the model (%d wrong, %d written over)",
+             takes, undos, redos, refused, reopened, again, full, many, wrong, over);
+    check(!wrong && !over && takes > 2000 && undos > 300 && redos > 100 && reopened > 50 && again > 100, msg);
     tape_close(t);
     remove_tape("RANDOM");
 }

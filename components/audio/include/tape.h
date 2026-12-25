@@ -4,8 +4,8 @@
 //   POOL.RAW   all recordings one after the other, 16 bit mono, 44.1 kHz; its room is laid out in one piece
 //              when the tape is made, so recording changes nothing in the card's file table
 //   TAPE.JSN   the clips (which part of the pool plays where on which track), loop, BPM, mixer
-// Nothing recorded is overwritten: a take goes to the pool's end, and what it replaces is only no longer
-// played. Undo is the list of clips from before. Places and lengths are in samples.
+// A take goes to the pool's longest free part, and what it replaces is only no longer played: nothing that a
+// list or the card's TAPE.JSN plays is written over. Undo is the list of clips from before. Places and lengths are in samples.
 //
 // One task at a time: there is no lock in here.
 #pragma once
@@ -61,12 +61,14 @@ typedef struct
     tape_list_t *list;              // TAPE_UNDO + 1
     int now, last;
     uint32_t saved_end;             // the end of what the card's TAPE.JSN plays
+    bool saved;                     // and that is one of the lists
 } tape_t;
 
 // Both take some time on a large card (its file table is searched). On an error nothing is open, and no new
 // tape is left behind
 tape_err_t tape_make(tape_t **t, const char *name);
 tape_err_t tape_open(tape_t **t, const char *name);
+tape_err_t tape_delete(const char *name);    // not an open one
 void tape_close(tape_t *t);         // (does not save)
 tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; the ones below save themselves
 

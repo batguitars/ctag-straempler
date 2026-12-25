@@ -2390,3 +2390,23 @@ void menuTFTPrintRowLabel(const char *const *items, int row){
     TFT_print((char *)items[row], 4, y);
     _fg = TFT_LIGHTGREY;
 }
+
+void menuTFTTapeLane(int lane, const uint8_t *col, bool all){
+    EXT_RAM_BSS_ATTR static uint8_t shown[3][WAVE_COLS];
+    static const color_t clip = {0, 110, 150}, start = {90, 200, 240}, mute = {60, 60, 60}, beat = {90, 90, 90}, loop = {0, 130, 60};
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    const int top = 3 + (TFT_getfontheight() + 3) * 4 + 4 + (lane == 0 ? 0 : 14 + (lane - 1) * 56), h = lane == 0 ? 10 : 52;
+    if(all) TFT_fillRect(0, top, _width, h, TFT_BLACK);
+    for(int x = 0; x < WAVE_COLS;){
+        int n = 1;
+        while(x + n < WAVE_COLS && col[x + n] == col[x] && (all || (shown[lane][x + n] == shown[lane][x]))) n++;
+        if(all ? col[x] != TAPE_K_NONE : col[x] != shown[lane][x]){
+            const color_t c = col[x] == TAPE_K_CLIP ? clip : col[x] == TAPE_K_CLIP_START ? start : col[x] == TAPE_K_REC ? TFT_RED :
+                              col[x] == TAPE_K_PLAY || col[x] == TAPE_K_BAR ? TFT_WHITE : col[x] == TAPE_K_MUTE ? mute :
+                              col[x] == TAPE_K_BEAT ? beat : col[x] == TAPE_K_LOOP ? loop : TFT_BLACK;
+            TFT_fillRect(WAVE_X0 + x, top, n, h, c);
+        }
+        x += n;
+    }
+    memcpy(shown[lane], col, WAVE_COLS);
+}

@@ -87,6 +87,23 @@ bool tape_reopen(tape_t *t)
     return (fr == FR_OK || fr == FR_INVALID_OBJECT) && open_pool(t) == FR_OK;
 }
 
+tape_err_t tape_delete(const char *name)
+{
+    if (!name_ok(name)) return TAPE_NAME;
+    // (TAPE.JSN first: what is left of a tape half deleted is none)
+    static const char *const files[] = {"TAPE.JSN", "TAPE.JSN.NEW", "POOL.NEW", "POOL.RAW"};
+    tape_err_t err = TAPE_OK;
+    for (int i = 0; i < 4; i++)
+    {
+        const FRESULT fr = f_unlink(PATH(name, files[i]));
+        if (fr != FR_OK && fr != FR_NO_FILE && fr != FR_NO_PATH) err = TAPE_CARD;
+    }
+    char folder[64];
+    snprintf(folder, sizeof(folder), DIR_ALL "/%s", name);
+    if (err == TAPE_OK && f_unlink(folder) != FR_OK) err = TAPE_CARD;
+    return err;
+}
+
 // ---- the lists
 
 static uint32_t list_end(const tape_list_t *l)
@@ -191,6 +208,7 @@ tape_err_t tape_save(tape_t *t)
     // (not saved: the card can have either list, the old one or, with only the last rename missing, this one)
     const uint32_t end = list_end(l);
     if (ok || end > t->saved_end) t->saved_end = end;
+    t->saved = ok;
     return ok ? TAPE_OK : TAPE_NOT_SAVED;
 }
 
@@ -251,6 +269,7 @@ static bool load(tape_t *t)
     cJSON_Delete(j);
     if (t->dropped) ESP_LOGW(TAG, "%s: %d clips left out, not in the tape or its pool", t->name, t->dropped);
     t->saved_end = list_end(l);
+    t->saved = true;
     return true;
 }
 
@@ -336,6 +355,31 @@ tape_err_t tape_make(tape_t **out, const char *name)
 
 // ---- takes
 
+// the longest part of the pool that no list plays, in one piece. What the card's TAPE.JSN plays must be one of them
+static bool longest_gap(const tape_t *t, uint32_t *from, uint32_t *len)
+{
+    const uint32_t n = t->pool_len / TAPE_ALIGN;
+    uint8_t *used = heap_caps_calloc(1, n + 1, MALLOC_CAP_SPIRAM);
+    if (!used) return false;
+    for (int i = 0; i <= t->now; i++)
+        for (int k = 0; k < t->list[i].n; k++)
+        {
+            const tape_clip_t *c = &t->list[i].clip[k];
+            const uint32_t a = c->from / TAPE_ALIGN, b = (c->from + c->len + TAPE_ALIGN - 1) / TAPE_ALIGN;
+            if (a < n) memset(used + a, 1, (b < n ? b : n) - a);
+        }
+    used[n] = 1;
+    *len = 0;
+    for (uint32_t x = 0, start = 0; x <= n; x++)
+    {
+        if (!used[x]) continue;
+        if ((x - start) * TAPE_ALIGN > *len) *from = start * TAPE_ALIGN, *len = (x - start) * TAPE_ALIGN;
+        start = x + 1;
+    }
+    heap_caps_free(used);
+    return *len > 0;
+}
+
 tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max)
 {
     if (t->list[t->now].n + 2 > TAPE_CLIPS) return TAPE_TOO_MANY;       // (a clip cut in two, and the new one)
@@ -346,6 +390,13 @@ tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max)
         if (e > end) end = e;
     }
     end = (end + TAPE_ALIGN - 1) / TAPE_ALIGN * TAPE_ALIGN;
+    uint32_t gap, len;                  // (what no undo step plays any more is recorded over when that is longer)
+    if (t->saved && longest_gap(t, &gap, &len) && (end >= t->pool_len || len > t->pool_len - end))
+    {
+        *from = gap;
+        *max = len < TAPE_LEN ? len : TAPE_LEN;
+        return TAPE_OK;
+    }
     if (end >= t->pool_len) return TAPE_POOL_FULL;
     *from = end;
     *max = t->pool_len - end < TAPE_LEN ? t->pool_len - end : TAPE_LEN;

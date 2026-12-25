@@ -41,6 +41,7 @@ uint32_t audioUnstaged(int vid);
 // a voice plays a sound from the card (from its trigger until the sound or its envelope ends): the web server
 // keeps off it
 bool audioSamplePlaying(void);
+void audioTapeButtons(bool on);          // Tape > Setup > Buttons: the trigger inputs work the tape (tape_deck.h)
 // the voice's engine ("Sampler", "Macro Osc", "WORM") and the Macro Osc's note (MIDI, 60 = C4)
 const char *audioEngineName(int vid);
 // the play screen's live waveform of a Macro Osc voice: its last n (at most AUDIO_SCOPE_LEN)

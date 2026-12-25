@@ -18,6 +18,8 @@ int validateConfig() { return 0; }
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
 bool audioReadersShort(void) { return false; }
+static bool more_ahead;
+void audioReadAhead(bool tape) { more_ahead = tape; }
 
 static int failed;
 static void check(int ok, const char *what)
@@ -45,6 +47,7 @@ DRESULT __wrap_ff_disk_read(BYTE d, BYTE *b, LBA_t at, UINT n)
 static float out[2 * N], mix_in[2 * N];
 static int32_t codec[2 * N];
 static uint32_t now;                    // blocks so far
+static bool beat;
 static int in_late;                     // the input comes this many samples late
 static deck_status_t st;
 
@@ -69,7 +72,7 @@ static void block(void)
     }
     float *const voice[2] = {deck_wants_voice(0) ? v0 : NULL, deck_wants_voice(1) ? v1 : NULL};
     memcpy(out, mix_in, sizeof(out));
-    deck_block(out, deck_wants_input() ? codec : NULL, voice, 2 * N);
+    deck_block(out, deck_wants_input() ? codec : NULL, voice, 2 * N, beat);
     for (int i = 0; i < 2 * N; i++) out[i] -= mix_in[i];        // (the tape alone)
     for (int i = 0; i < N; i++)
     {
@@ -101,9 +104,9 @@ static bool settle(void)                // requests and the end of a take done
 #define ROOM (12 * TAPE_RATE)
 typedef struct { int16_t s[DECK_TRACKS][ROOM]; uint8_t edge[DECK_TRACKS][ROOM]; } model_t;
 static model_t m, before;
-static void edge(int k, uint32_t at)
+static void edge(int k, uint32_t at)     // (the old level dies away)
 {
-    for (int i = -130; i < 130; i++) if ((int)at + i >= 0 && at + i < ROOM) m.edge[k][at + i] = 1;
+    for (int i = 0; i < 128; i++) if ((int)at + i >= 0 && at + i < ROOM) m.edge[k][at + i] = 1;
 }
 
 // records n blocks from the tape's place `at` on, into the tape and the model
@@ -128,7 +131,7 @@ static void take(int k, deck_src_t src, uint32_t at, int n, int id, bool punch)
             if (heard_at + i < ROOM)
             {
                 m.s[k][heard_at + i] = lrintf(sig(p0 + i, src == DECK_SRC_VOICE1 ? id + 1 : src == DECK_SRC_VOICE2 ? id + 2 : id) * 32768.0f);
-                if (got) m.edge[k][heard_at + i] = got * N + i < 130;
+                if (got) m.edge[k][heard_at + i] = got * N + i < 128;
             }
         got++;
     }
@@ -201,7 +204,7 @@ int main(void)
     check(!st.open && st.err == TAPE_NONE, "a tape that is not there");
     deck_open("ONE", true);
     settle();
-    check(st.open && st.err == TAPE_OK && st.pool_left > 0 && st.pos == 0, "a new tape opened");
+    check(st.open && st.err == TAPE_OK && st.pool_left > 0 && st.pos == 0 && more_ahead, "a new tape opened");
     for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
     settle();
 
@@ -325,7 +328,7 @@ int main(void)
     const int c0 = st.clips;
     deck_close();
     settle();
-    check(!st.open, "closed while it records");
+    check(!st.open && !more_ahead, "closed while it records");
     deck_open("ONE", false);
     settle();
     check(st.open && st.clips == c0 + 1, "the take is there when it is opened again");
@@ -387,6 +390,174 @@ int main(void)
     settle();
     show("after");
     check(st.open && st.err == TAPE_OK && st.undo == 1 && st.dry == 0, "what was written of the take is kept, and it goes on");
+    deck_close();
+    settle();
+
+    // ---- loops: what a pass records the next one hears; Add; many passes
+    memset(&m, 0, sizeof(m));
+    deck_open("LOOP", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    deck_loop(true, 10000, 10000);
+    settle();
+    check(st.loop && st.loop_in == 9984 && st.loop_out - st.loop_in >= TAPE_RATE && st.loop_out - st.loop_in < TAPE_RATE + N, "a loop is at least a second long");
+    for (int add = 0; add < 2; add++)
+    {
+        static float want[2 * TAPE_RATE];       // by the place in the loop
+        const uint32_t in = st.loop_in, len = st.loop_out - st.loop_in;
+        memset(want, 0, sizeof(want));
+        deck_target(add, add ? DECK_SRC_INPUT : DECK_SRC_MIX);
+        in_late = 1000;
+        deck_input_delay(1000);
+        deck_add(add);
+        deck_seek(in);
+        settle();
+        deck_mixer(!add, 1.0f, 0.0f, true);
+        settle();
+        id_now = 3;
+        deck_record(true);
+        deck_play(true);
+        float worst = 0.0f;
+        int passes = 0;
+        while (passes < 6)
+        {
+            const uint32_t p0 = now * N;
+            block();
+            for (int i = 0; i < N; i++)
+            {
+                const uint32_t x = heard_at - in + i;
+                const float new = sig(p0 + i, id_now) * (add ? 0.2f : 1.0f);
+                // (Add: the pass before is heard; Replace: nothing is)
+                // (a pass's first samples hold the end of the one before dying away, and Add records what is heard)
+                if (add ? x >= 128 : passes > 0) worst = fmaxf(worst, fabsf(out[2 * i] - (add ? want[x] : 0.0f)));
+                want[x] = add ? want[x] + sig(p0 + i, id_now) : new;
+                if (add) want[x] = fmaxf(-1.0f, fminf(want[x], 32767.0f / 32768.0f));
+            }
+            if (heard_at + N == in + len) passes++;
+        }
+        char t[160];
+        snprintf(t, sizeof(t), add ? "Add over 6 passes: each hears the ones before (off by %.5f)" : "Replace over 6 passes: silent (%.5f)", worst);
+        check(worst < 0.0004f && st.dry == 0 && st.cut_short == 0, t);
+        // punched out in the middle; the next pass and 40 more
+        blocks(500);
+        deck_record(false);
+        const uint32_t p1 = now;
+        float w2 = 0.0f;
+        static float seen[2 * TAPE_RATE];
+        int n = 0;
+        while (n < 40)
+        {
+            block();
+            if (heard_at == in) n++;
+            if (n < 2) { if (n == 1) for (int i = 0; i < N; i++) seen[heard_at - in + i] = out[2 * i]; continue; }
+            for (int i = 0; i < N; i++) w2 = fmaxf(w2, fabsf(out[2 * i] - seen[heard_at - in + i]));
+        }
+        float w3 = 0.0f;
+        for (uint32_t x = 128 + 501 * N; x < len; x++) w3 = fmaxf(w3, fabsf(seen[x] - want[x]));
+        snprintf(t, sizeof(t), "40 passes the same (%.6f), as recorded (%.5f); dry %u, least %u, clips %d", w2, w3, (unsigned)st.dry, (unsigned)st.least, st.clips);
+        check(w2 < 0.00005f && w3 < 0.0004f && st.dry == 0 && st.err == TAPE_OK && st.least > 8192, t);
+        (void)p1;
+        deck_mixer(!add, 1.0f, 0.0f, false);
+        deck_play(false);
+        settle();
+    }
+    in_late = 0;
+    deck_input_delay(0);
+    deck_add(false);
+
+    // the loop changed while it plays, off, and one the place is not in
+    deck_loop(true, 60000, 200000);
+    deck_seek(150000);
+    settle();
+    id_now = 2;
+    deck_target(0, DECK_SRC_MIX);
+    deck_play(true);
+    deck_record(true);
+    blocks(6000);
+    deck_record(false);
+    settle();
+    jump = 0.0f;
+    static const uint32_t points[][2] = {{60000, 120000}, {80000, 190000}, {100000, 150000}, {60000, 200000}};
+    bool in_loop = true;
+    for (int i = 0; i < 12; i++)
+    {
+        deck_loop(true, points[i % 4][0], points[i % 4][1]);
+        settle();
+        blocks(1000 + 397 * i);
+        in_loop &= st.pos >= 60000 && st.pos <= 200000;
+    }
+    printf("      largest step %.4f, dry %u, least %u\n", jump, (unsigned)st.dry, (unsigned)st.least);
+    check(jump < 0.12f && st.dry == 0 && in_loop, "new loops while it plays: no gap, no click, never outside");
+    deck_loop(false, 60000, 200000);
+    settle();
+    while (st.pos <= 210000 && now % 1000000) block();
+    check(st.pos > 210000 && !st.loop && st.dry == 0, "the loop off: it plays on past its end");
+    deck_loop(true, 60000, 120000);
+    settle();
+    blocks(400);
+    check(st.pos > 210000 && st.dry == 0, "a loop behind it does not pull it back");
+    deck_play(false);
+    settle();
+
+    // ---- on the beat
+    deck_on_beat(true);
+    deck_seek(60000);
+    settle();
+    deck_play(true);
+    blocks(50);
+    const bool waited = st.waiting && !st.playing && st.pos == 60000;
+    beat = true;
+    block();
+    beat = false;
+    blocks(2);
+    check(waited && st.playing && st.pos == 60000 + 3 * N, "it starts with the beat");
+    deck_on_beat(false);
+    deck_play(false);
+    settle();
+
+    // ---- mix down: the loop as it is heard
+    {
+        deck_mixer(0, 0.5f, -1.0f, false);
+        deck_mixer(1, 0.25f, 0.0f, false);
+        deck_seek(60000);
+        settle();
+        const uint32_t in = st.loop_in, len = st.loop_out - st.loop_in;
+        int16_t (*b)[2] = calloc(len + 1, 4);
+        static float got[200000][2];
+        deck_mixdown();
+        settle();
+        const bool ok = st.err == TAPE_OK && !strcmp(st.mixed, "TAPE_0001") && st.mixdown == -1 && st.pos == in;
+        FIL f;
+        UINT br = 0;
+        char t[160];
+        const bool there = f_open(&f, "/USR/TAPE_0001.RAW", FA_READ) == FR_OK && f_size(&f) == len * 4;
+        if (there) f_read(&f, b, len * 4, &br);
+        f_close(&f);
+        deck_play(true);
+        float worst = 0.0f;
+        do {
+            block();
+            for (int i = 0; i < 2 * N; i++) got[heard_at - in + i / 2][i & 1] = out[i];
+        } while (heard_at + N < in + len);
+        for (uint32_t i = 128; i < len; i++) for (int c = 0; c < 2; c++) worst = fmaxf(worst, fabsf(got[i][c] - b[i][c] / 32768.0f));
+        snprintf(t, sizeof(t), "mixed down as it is heard, %s, %u of %u bytes (off by %.6f)", st.mixed, br, (unsigned)len * 4, worst);
+        check(ok && br == len * 4 && worst < 0.0001f, t);
+        FILINFO fi;
+        check(f_stat("/USR/TAPE_0001.PKS", &fi) == FR_OK && fi.fsize == 16 + (len + 511) / 512 * 4 && f_stat("/USR/TAPE_0001.JSN", &fi) == FR_OK &&
+              f_stat("/USR/TAPEMIX.TMP", &fi) == FR_NO_FILE, "with its peaks and its information");
+        deck_play(false);
+        settle();
+        free(b);
+        deck_mixdown();
+        for (int i = 0; i < 20000 && st.mixdown < 0; i++) block();
+        deck_mixdown();
+        settle();
+        check(st.err == TAPE_NOTHING && f_stat("/USR/TAPE_0002.RAW", &fi) == FR_NO_FILE && f_stat("/USR/TAPEMIX.TMP", &fi) == FR_NO_FILE, "given up: nothing is left");
+        uint8_t col[40];
+        deck_columns(1, st.loop_in, st.loop_out, col, 40);
+        deck_columns(0, 0, 400000, col, 40);
+        check(col[39] == 0 && (col[16] || col[17]), "the clips by columns");
+    }
     deck_close();
     settle();
 

@@ -315,7 +315,7 @@ target_link_libraries(tape-test PRIVATE Threads::Threads m)
 add_test(NAME tape COMMAND tape-test)
 
 # the tape's playing and recording: the test is the audio task
-add_executable(deck-test tests/deck_test.c ${AU}/tape_deck.c ${AU}/tape.c ${FW}/components/util/fileio.c
+add_executable(deck-test tests/deck_test.c ${AU}/tape_deck.c ${AU}/tape.c ${AU}/wave.c ${FW}/components/util/fileio.c
     ${FW}/components/util/list.c src/sdcard_sim.c src/freertos_sim.c ${IDF_SRCS})
 add_dependencies(deck-test sdkconfig_gen)
 target_include_directories(deck-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)

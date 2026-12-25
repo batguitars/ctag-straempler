@@ -9,7 +9,7 @@ const int n_toggle_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
 const char *const trig_items[] = {"Hold", "On/off"};    // plays while the trigger is high; or one starts, the next stops
 const int n_trig_items = sizeof(trig_items) / sizeof(trig_items[0]);
 
-const char *const main_menus[] = {"Play", "Get", "Rec", "Preset", "More"};
+const char *const main_menus[] = {"Play", "Get", "Rec", "Tape", "Preset", "More"};
 const int n_main_menus = sizeof(main_menus) / sizeof(main_menus[0]);
 
 const char *const record_menus[] = {"Record", "Source", "Start", "Threshold", "Format", "Max length", "Then", "Monitor", "Edit"};

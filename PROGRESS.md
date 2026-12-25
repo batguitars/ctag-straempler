@@ -59,6 +59,16 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **The tape, steps 3 to 5: loop, overdub, the Tape pages, mix down (`tape_deck.c`, `menu_tape.c`, branch `tape`; the user: "Continue with work on the
+  tape. Do as much as you can without the module"). In the simulator only, not on the module yet.** Two tracks. The new main-menu page Tape has Play, Rec, <<, Go,
+  Trk, Loop, Undo, Redo and Set (source, Replace or Add, levels and pans, buttons, start on the beat, mix down, the tapes); see the readme.
+  - A loop jumps without a gap, and Rec goes on through it: each pass is a take of its own to undo and hears the one before. Cuts do not click: the
+    old level dies away over 128 samples. Mix down makes a stereo sound `TAPE_nnnn`, on request in a voice at once.
+  - The pool's free parts are used again: nothing that a list or the card's TAPE.JSN plays is written over.
+  - Found by `deck_test.c`: a loop made shorter while the tape was past its new end ran on to the tape's end.
+  - To measure on the module: the input's delay (`deck_input_delay`, 0 now), block times with the page and the tape together, the clock, Rec beside it.
+  - ctest 18 of 18, full CI 58 phases: 896 ok, 2 failed: the checks that count the main menu's entries (phases 12 and 50), which knew nothing of Tape;
+    corrected, and these phases with the ones they need run again: all passed.
 - **The tape, step 2: it plays and records (`components/audio/tape_deck.c`, branch `tape`; the user: "yes, start step 2"). In the simulator only, not
   on the module yet; no page: the harness drives it (`tape:...`, `th_deck.c`; `state` has a `tape`).** 4 tracks with level, pan and mute; a take
   from the input, the output or a voice goes to a track beside them, with undo and redo. Its task (core 1, prio 20) reads and writes the

@@ -1182,8 +1182,8 @@ def voice_sound_phase(sim):
     again = at("press idle press wait:800")
     check(lst[0] == "slot_filebrowser" and back and st[2][0] == lst[1] and again[:2] == ("slot_filebrowser", lst[1]),
           f"a Freesound sound, decoded, then the voice's page; Sound opens on it again ({lst[:2]}, {st[2]}, {again[:2]})")
-    tabs = [at("tab:play idle tab:main idle fwd:4 press idle")[0], at("tab:play idle tab:main idle fwd:5 press idle")[0]]
-    check(tabs == ["more", "play"], f"the main menu has five tabs, without Sound ({tabs})")
+    tabs = [at("tab:play idle tab:main idle fwd:5 press idle")[0], at("tab:play idle tab:main idle fwd:6 press idle")[0]]
+    check(tabs == ["more", "play"], f"the main menu has six tabs, without Sound ({tabs})")
     r.finish()
 
 
@@ -1589,6 +1589,95 @@ def tape_phase(sim):
     check(max([x[1] for x in without if x[0] < 800] or [0]) < 80, "the second track is gone")
     check(not closed.get("open") and kept.get("open") and kept.get("clips") == 2 and abs(span(again)[0] - c) <= 100 and find(d, "TAPE/SONG/TAPE.JSN") is not None,
           f"redone, closed, and there after a restart ({kept})")
+
+
+def tape_page_phase(sim):
+    """the Tape pages driven as a person would, loops, Add and the buttons; its own card"""
+    print("== 58: the Tape pages: New, Play, Rec, Track, Loop, Undo, Setup, Mix down into a voice, the buttons, Delete")
+    img = lfo_card(sim, 58, [("OLD", lfo_rows(), None)])
+    r = Run(sim, img, "58-tape", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    tape = lambda cmd="": state(cmd).get("tape") or {}
+    items = ["Play", "Rec", "<<", "Go", "Trk", "Loop", "Undo", "Redo", "Set"]
+    at = [0]
+
+    def item(name, then="press wait:300"):
+        """the cursor to an item of the Tape page, and a press"""
+        d, at[0] = items.index(name) - at[0], items.index(name)
+        return (f"{'fwd' if d > 0 else 'bwd'}:{abs(d)} " if d else "") + then
+
+    def heard(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [(x[0], x[1]) for x in (res.audio[-1][2] if res and res.audio else [])]
+    peak = lambda w: max([x[1] for x in w] or [0])
+    r.do("wait:1500 idle")
+    empty = state("tab:tape idle")
+    r.do(f"shot:{OUT}/58-none.png")
+    made = tape(f"press wait:300 shot:{OUT}/58-list.png press wait:1500")            # no tape: Play opens the list; New
+    page = state().get("menu_name")
+    # track 1: voice 1 (a constant 8000) for 2 s, by Setup > Source: Voice 1
+    r.do(item("Set") + " press fwd:1 press long wait:300")
+    src = tape()
+    recs = tape(item("Rec") + " wait:300")
+    r.do(f"gate:1=2000 shot:{OUT}/58-rec.png")
+    done = tape(item("Play") + " wait:300")
+    r.do(item("<<"))
+    r.do(item("Play"))
+    back = heard("wait:100", 1500)
+    r.do(f"shot:{OUT}/58-play.png")
+    r.do(item("Play"))
+    # the loop: beats 2 to 4 (0.5 s to 1.5 s at 120), set with Move
+    r.do(item("<<"))
+    r.do(item("Go") + " fwd:1 wait:900 press")
+    r.do(item("Loop") + " fwd:1 press wait:300")
+    r.do(item("Go") + " fwd:1 wait:900 fwd:1 wait:900 press")
+    looped = tape(item("Loop", "press wait:200 fwd:3 press wait:300"))
+    r.do(f"shot:{OUT}/58-loop.png")
+    # track 2 is silent; Undo and Redo; mix down into voice 2
+    two = tape(item("Trk"))
+    un = tape(item("Undo"))
+    re_ = tape(item("Redo"))
+    r.do(item("Set") + " fwd:9 press fwd:2 press bwd:1 press wait:3000")
+    mixed = state("wait:1500")
+    r.do(f"shot:{OUT}/58-setup.png")
+    # Track 1 Level half; the buttons: trigger 1 plays and stops, the voices are silent
+    lev = tape("bwd:6 press " + "bwd:1 wait:300 " * 5 + "press")
+    r.do("fwd:4 press fwd:1 press long wait:300")
+    v0 = state()
+    b1 = tape("gate:1=100 wait:300")
+    b2 = tape("gate:2=on wait:300")
+    b3 = tape("gate:2=off wait:300")
+    b4 = tape("gate:1=100 wait:300")
+    r.do(item("Set") + " fwd:4 idle")
+    left = tape("long wait:300 long wait:300 tab:main")
+    r.finish()
+    r = Run(sim, img, "58-tape-2", no_wifi=True)                                    # it is opened again with the page
+    r.do("wait:1500 idle")
+    shut = tape()
+    again = tape("tab:tape wait:1500")
+    at[0] = 0
+    r.do(item("Set") + " bwd:1 press wait:300")
+    gone = tape(f"bwd:1 shot:{OUT}/58-delete.png press wait:200 press wait:1500")
+    r.do(f"shot:{OUT}/58-deleted.png")
+    r.finish()
+    d = export(sim, img, "card-58")
+    check(empty.get("menu_name") == "tape" and not (empty.get("tape") or {}).get("open") and made.get("name") == "TAPE_01" and page == "tape",
+          f"no tape: the list; New makes TAPE_01 ({empty.get('menu_name')}, {made}, {page})")
+    check(src.get("source") == "voice1" and recs.get("recording") is True and recs.get("playing") is True, f"Setup > Source; Rec starts both ({src.get('source')}, {recs})")
+    check(done.get("clips") == 1 and not done.get("playing") and not done.get("recording"), f"Play stops both ({done})")
+    check(peak(back) > 7800, f"heard again ({peak(back)})")
+    check(looped.get("loop") is True and abs(looped.get("loop_in_ms", 0) - 500) < 3 and abs(looped.get("loop_out_ms", 0) - 1500) < 3, f"In and Out on the beat ({looped})")
+    check(two.get("track") == 2 and un.get("clips") == 0 and un.get("redo") == 1 and re_.get("clips") == 1, f"Track, Undo, Redo ({two.get('track')}, {un.get('clips')}, {re_.get('clips')})")
+    raw = find(d, "USR/TAPE_0001.RAW")
+    check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200
+          and "TAPE_0001" in json.dumps(mixed.get("slots")), f"the loop mixed down, in voice 2's slot ({(mixed.get('tape') or {}).get('mixed')}, {mixed.get('slots')})")
+    check((lev.get("mix") or [{}])[0].get("level") == 95, f"the level ({lev.get('mix')})")
+    check(b1.get("playing") is True and b2.get("recording") is True and b3.get("recording") is False and b3.get("playing") is True and not b4.get("playing"),
+          "Buttons: Tape: 1 plays, 2 records while down, 1 stops")
+    check(left.get("open") is True and not shut.get("open") and again.get("name") == "TAPE_01" and again.get("clips", 0) >= 1
+          and (again.get("mix") or [{}])[0].get("level") == 95, f"left, it stays open; after a restart the page opens it again ({again})")
+    check(not gone.get("open") and gone.get("error") == "ok" and find(d, "TAPE/TAPE_01/POOL.RAW") is None and find(d, "TAPE/TAPE_01/TAPE.JSN") is None,
+          f"deleted ({gone})")
 
 
 def broken_card_phase(sim):
@@ -2663,7 +2752,7 @@ def main():
         ("long idle", "voice"),                         # back, nothing chosen
         ("long idle", "play"),
         ("long idle", "main"),
-        ("fwd:4 press idle", "more"),                   # Play + 4 = More
+        ("fwd:5 press idle", "more"),                   # Play + 5 = More
         ("press idle", "settings"),
         ("press idle", "settings_wifi"),                # the SSID: the networks found
         ("press idle", "settings_input"),               # "Type the name"
@@ -4486,6 +4575,7 @@ def main():
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
     tape_phase(sim)
+    tape_page_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

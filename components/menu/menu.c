@@ -49,6 +49,8 @@
 #include "mp3.h"
 #include "esp_timer.h"
 #include "game.h"
+#include "menu_tape.h"
+#include "tape_deck.h"
 #include <stdlib.h>
 
 #define N_MAIN_MENUS 6
@@ -233,6 +235,7 @@ static void recordThen(void);
 static int timer_handler(int it_id, int event, void* event_data){
     if (it_id != M_GAME) menuTFTPrintTime();
     recordThen();
+    menuTapeTick();
     if (it_id == M_BROWSE && browse_nowifi_until && esp_timer_get_time() >= browse_nowifi_until) {
         browse_nowifi_until = 0;        // the No WiFi message has been read: back to the main menu
         menuTFTFlushMenuDataRect();
@@ -257,7 +260,7 @@ static bool place_forgotten(unsigned *seen){
 }
 
 static int main_menu_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_PLAY, M_BROWSE, M_RECORD, M_PRESET, M_MORE};
+    const int menu_states[] = {M_PLAY, M_BROWSE, M_RECORD, M_TAPE, M_PRESET, M_MORE};
     const int states = sizeof(menu_states)/sizeof(int);
 
     switch(event){
@@ -1408,6 +1411,7 @@ static bool game_wanted(bool forget){
 static int game_def_handler(int it_id, int event, void* event_data){
     switch(event){
         case EV_ENTERED_MENU:
+            deck_play(false);
             if(gameStart()) break;
             ESP_LOGE("MENU", "No memory for the game");
             menuTFTFlushMenuDataRect();
@@ -4589,6 +4593,13 @@ static void slot_changed(void){
     if(id == M_LIVE) live_draw(NULL);
 }
 
+bool menuSoundToSlot(int slot, const char *name){
+    if(!slot_store(slot, false, name)) return false;
+    slot_changed();
+    ESP_LOGI("MENU", "%s is now in slot %d", name, slot + 1);
+    return true;
+}
+
 int menuEditSound(const edit_sound_t *e){
     char path[96];
     const int id = _ms->active_item->id;
@@ -5432,6 +5443,14 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
                 menusys_item_set_default_cb(_ms, M_REC_RENAME, rec_rename_def_handler);
             menusys_new_item(_ms, M_REC_KIT);
             menusys_item_set_default_cb(_ms, M_REC_KIT, rec_kit_def_handler);
+
+    menusys_new_item(_ms, M_TAPE);
+    menusys_item_set_default_cb(_ms, M_TAPE, menuTape);
+        menusys_new_item(_ms, M_TAPE_SETUP);
+        menusys_item_set_default_cb(_ms, M_TAPE_SETUP, menuTapeSetup);
+        menusys_new_item(_ms, M_TAPE_LIST);
+        menusys_item_set_default_cb(_ms, M_TAPE_LIST, menuTapeList);
+    menuTapeSettings();
 
     menusys_new_item(_ms, M_PRESET);
     menusys_item_set_default_cb(_ms, M_PRESET, preset_def_handler);  

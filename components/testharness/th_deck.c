@@ -3,6 +3,7 @@
  *
  *   tape:new=NAME | open=NAME | close          tape:play | stop | rec | recoff | undo | redo
  *   tape:to=TRACK/SOURCE (1 or 2; voice1, voice2, input, mix)      tape:seek=MS
+ *   tape:loop=IN/OUT (ms; loop=off)   tape:add=0|1   tape:beat=0|1 (starts on one)   tape:mixdown (waits for it)
  *   tape:mix=TRACK/LEVEL/PAN/MUTE (0..100, -100..100, 0 or 1)      tape:late=SAMPLES (the input)
  *
  * Each waits for its end: TH> tape NAME ok|ERROR pos=MS ... The state has a "tape" object.
@@ -33,6 +34,23 @@ cJSON *th_tape_state(void)
     cJSON_AddNumberToObject(o, "pos_ms", ms(st.pos));
     cJSON_AddNumberToObject(o, "track", st.track + 1);
     cJSON_AddStringToObject(o, "source", deck_src_name(st.src));
+    cJSON_AddBoolToObject(o, "add", st.add);
+    cJSON_AddBoolToObject(o, "armed", st.armed);
+    cJSON_AddBoolToObject(o, "on_beat", st.on_beat);
+    cJSON_AddBoolToObject(o, "waiting", st.waiting);
+    cJSON_AddBoolToObject(o, "loop", st.loop);
+    cJSON_AddNumberToObject(o, "loop_in_ms", ms(st.loop_in));
+    cJSON_AddNumberToObject(o, "loop_out_ms", ms(st.loop_out));
+    cJSON_AddStringToObject(o, "mixed", st.mixed);
+    cJSON *mix = cJSON_AddArrayToObject(o, "mix");
+    for (int k = 0; k < DECK_TRACKS; k++)
+    {
+        cJSON *t = cJSON_CreateObject();
+        cJSON_AddNumberToObject(t, "level", (int)(st.mix[k].level * 100.0f + 0.5f));
+        cJSON_AddNumberToObject(t, "pan", (int)(st.mix[k].pan * 100.0f + (st.mix[k].pan < 0 ? -0.5f : 0.5f)));
+        cJSON_AddBoolToObject(t, "mute", st.mix[k].mute);
+        cJSON_AddItemToArray(mix, t);
+    }
     cJSON_AddNumberToObject(o, "left_s", st.pool_left / TAPE_RATE);
     cJSON_AddNumberToObject(o, "undo", st.undo);
     cJSON_AddNumberToObject(o, "redo", st.redo);
@@ -61,6 +79,16 @@ void th_tape(const char *val)
     else if (!strcmp(what, "undo")) ok = deck_undo();
     else if (!strcmp(what, "redo")) ok = deck_redo();
     else if (!strcmp(what, "seek")) ok = deck_seek((uint32_t)((uint64_t)strtoul(arg, NULL, 10) * TAPE_RATE / 1000));
+    else if (!strcmp(what, "loop"))
+    {
+        unsigned in = 0, out = 0;
+        const bool on = sscanf(arg, "%u/%u", &in, &out) == 2;
+        ok = on || !strcmp(arg, "off");
+        if (ok) ok = deck_loop(on, (uint64_t)in * TAPE_RATE / 1000, (uint64_t)out * TAPE_RATE / 1000);
+    }
+    else if (!strcmp(what, "add")) deck_add(atoi(arg));
+    else if (!strcmp(what, "beat")) deck_on_beat(atoi(arg));
+    else if (!strcmp(what, "mixdown")) ok = deck_mixdown();
     else if (!strcmp(what, "late")) deck_input_delay(atoi(arg));
     else if (!strcmp(what, "to") && sscanf(arg, "%d/%11s", &track, src) == 2)
     {

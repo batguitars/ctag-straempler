@@ -57,7 +57,10 @@ typedef enum{
     M_LIVE,                 // the main screen, held: presets and the voices' main values
     M_TEMPO,                // Play > Tempo
     M_LFOS,                 // Play > LFOs: the list
-    M_LFO                   // one of them
+    M_LFO,                  // one of them
+    M_TAPE,                 // the tape (menu_tape.c)
+    M_TAPE_SETUP,
+    M_TAPE_LIST
 } menu_ids_t;
 
 typedef enum{
@@ -133,7 +136,10 @@ typedef enum{
     SID_WORM_Z,
     SID_WORM_SPEED,
     SID_WORM_TEXT,          // (or its values: what the mode has)
-    SID_WORM_ONCE           // Play: Loop or Once
+    SID_WORM_ONCE,          // Play: Loop or Once
+    SID_TAPE_MOVE,          // Tape (for encoderSteps)
+    SID_TAPE_LEVEL,
+    SID_TAPE_PAN
 } submenu_ids_t;
 
 typedef enum{

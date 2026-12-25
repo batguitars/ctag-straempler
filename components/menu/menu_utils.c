@@ -25,6 +25,7 @@ static int encoderFastStep(int sid){
         case SID_DELAY_PAN: return 2;           // 128
         case SID_TEMPO: return 4;               // 280
         case SID_LFO_HZ: return 4;              // 230
+        case SID_TAPE_MOVE: case SID_TAPE_LEVEL: case SID_TAPE_PAN: return 4;  // (beats: a bar)
         case SID_LFO_PERCENT: return 3;         // 100
         case SID_LFO_PHASE: return 3;           // 72: 15 degrees
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:

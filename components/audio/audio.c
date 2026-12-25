@@ -2032,6 +2032,9 @@ static __attribute__((noinline)) audio_ev_t envelope_off_event(int vid, audio_ev
     return EV_NONE;
 }
 
+static volatile bool tape_buttons;
+void audioTapeButtons(bool on) { tape_buttons = on; }
+
 static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const uint8_t *trigPin,
                                    uint16_t *ctrlData)
 {
@@ -2047,7 +2050,13 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             trig_presses[vid]++;
             lfo_restart |= 4 << vid;
         }
+        const bool edge = held != trig_held[vid];
         trig_held[vid] = held;
+        if (tape_buttons)               // the tape's: the voices are played by the CV Matrix's V1 and V2 Trigger
+        {
+            if (edge && !game_wanted) deck_button(vid, held);
+            trigVal[vid] = 1;
+        }
         if (recorder_play_gate(vid)) rec_held[vid] = true, trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
         if (matrix_trig >> vid & 1) trigVal[vid] = 0;
         if (game_wanted) {      // the game's buttons: no events, and none from one still held at its end
@@ -2375,7 +2384,11 @@ static IRAM_ATTR void audio_task(void *pvParams)
         TH_PART(TH_P_REVERB, th_p0);
         th_p0 = TH_PART_T();
 
-        deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ);
+        {
+            static int beat_was;
+            deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, beats.beat != beat_was);
+            beat_was = beats.beat;
+        }
         // the editor's slice preview
         preview_mix(float_sum, BUF_SZ);
         if (game_wanted || game_gain < 1.0f) game_mix(float_sum, BUF_SZ);
