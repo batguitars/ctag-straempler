@@ -45,8 +45,7 @@ section.
   sources a destination** (the user: "yes, start with the cv matrix rework", "Let me test the new cv matrix in the new branch before deciding
   definitively"). **Kept: the user, 2026-12-25: "yes, keep
   the new matrix and merge it"; merged into `synth-engines` (with `tape-fixes` and `voice-reserve`, up to fe84dbd).** `tape-save-later` (838b2b1)
-  follows when its tests have passed. Release 0.2 without the matrix is still possible from `voice-reserve` (b87fe80), which has the tape fixes but
-  not the matrix. The first step to four free envelopes (their wish below).
+  follows when its tests have passed. **Release 0.2 has the matrix in it** (asked, the user: "yes"); the envelopes are for 0.3. The first step to four free envelopes (their wish below).
   - Each CV and LFO keeps its row; "+ Another destination" at the end of its list of groups gives it a further one (16 in all, `MTX_MORE`; in presets
     `modMatrixMore`, older firmware ignores it). One connection does what it did before. Several are added; CVs on a level or Speed multiply.
     New: CV 3 to 8 on Pitch (an octave up and down at 100 %); two sources on a Trigger both strike, also while the other holds it.
@@ -136,7 +135,8 @@ section.
   track levels and speed in the CV Matrix.
 - **Release notes for 0.2 drafted (2026-12-25; the user: "yes, draft the 0.2 release notes"), not published:** `ci-out/release-0.2-notes.md`, not in git.
   Brought up to the four-track tape the same day. Still open in them: how late a recording of the input lies on the tape, and starting the tape on an external
-  clock (neither tried on a module).
+  clock (neither tried on a module). The matrix, CLIP, the output meter and the tape fixes are in them since the evening of 2026-12-25; the sentence
+  on gaps in fast samples to be looked at again after `tape-save-later`'s measurement.
 - **Voice > Source in Slice mode shows the slices over the sample's waveform, the one played last lit (branch `slice-wave`, 2026-12-25; the user:
   "yes, build the Slice mode waveform").** As in Rec > Edit: dashed cyan lines; the start green, the end red. The slice stays lit until the next
   trigger, so that short ones are seen; "Slice 3 of 9, set in Rec > Edit" below. Only the columns of the old and the new slice are sent on
