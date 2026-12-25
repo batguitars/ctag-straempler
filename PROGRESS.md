@@ -23,6 +23,14 @@ section.
 
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
+- **`synth-engines` pushed as 7bd1702 (2026-12-25, the user: "yes, push it to github"), the TFT submodule's 1cfcffa first. GitHub's tests stopped at the
+  unit tests: 19 of 20.** `deck`: the sound exact, nothing dry, but the least read-ahead 2208 samples, not the 8192 asked for. The test plays 18 times
+  as fast as the module; a start has 16384 samples in hand, and a reader that takes some 20 ms to go on (GitHub's computer) uses them up; on the
+  module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
+  speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. The simulator's CI and QEMU have not run on GitHub yet.
+- **Asked by the user (2026-12-25), not started: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
+  destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
+  (65 now); 129 bytes of IRAM free in the test build; slowest block 718 of 725 us with a tape and two fast samples.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4

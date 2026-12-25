@@ -84,7 +84,12 @@ static void block(void)
     }
     now++;
     deck_status(&st);
-    usleep(40);
+    // 18 times as fast as the module, but at its speed just after a start (0.37 s is in hand then, and the reader may need
+    // some ms to go on) and while little is in hand: how fast this computer is, is not what is tested
+    static int since;                   // blocks since it started
+    since = st.playing ? since + 1 : 0;
+    const bool pace = (st.playing && since < 60) || deck_runs_low();
+    usleep(pace && !atomic_load(&slow_us) && !atomic_load(&no_write) ? 725 : 40);
 }
 static void show(const char *at)
 {
