@@ -4,6 +4,30 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
+## Start here (2026-12-25, 22:55; laptop suspended, module off)
+
+**The module** has `mod-matrix` 838b2b1 (matrix, Volume to 200 %, CLIP, output meter, tape fixes, `voice-reserve`, `tape-save-later`). **Nothing is pushed since
+d7a13ba.** Two Claude sessions work here; one full CI at a time.
+
+| Local branch | What | State |
+|---|---|---|
+| `synth-engines` | has `mod-matrix` up to fe84dbd (5497402; the user: "yes, keep the new matrix and merge it") | tested as d40fdea |
+| `mod-matrix` 054db46 | plus `tape-save-later`: the tape's list is saved less often while voices play | on the module; CI 921 ok, 4 failed by one lost press, that group clean when repeated. Merge into `synth-engines` waits for the card |
+| `card-restart` 779d07c (from 054db46, the other session, `~/ctag-straempler-tape4`) | a card that stops giving data is started again | ctest 21 of 21; full CI, QEMU, release build not run; never on the module |
+| `input-delay` 0625238 (from 054db46, `~/ctag-straempler-lfo8`) | a take from Input is moved back by the 299 samples measured | not built, not tested |
+
+**The card fault (22:41):** a read failed at once (0xffffffff), then each read had no answer for 1 s while the card said it was ready; a restart cured it.
+Read from IDF's driver, not proven: the controller's data path in the ESP32 hangs after one bad transfer (its own 100 ms timeout never came, and the driver
+never resets it). The user has no backup of the card and wants none: fault tests on reads only, takes only on test tapes. CLAUDE_T, _U and _V on it are ours.
+
+**Next, in this order:**
+1. `card-restart`: full CI, QEMU, release build, flash (the user: "yes, build the reset and flash it once tests pass"), then `cardcut` on the module.
+2. `input-delay` onto it: build, tests, flash; measure again with the user's two cables, also whether it is 299 after a restart.
+3. All of it into `synth-engines`.
+4. The four free envelopes, in a branch of their own (settled with the user, below under "Asked by the user").
+5. Release 0.2, with the matrix (the user: "yes"), after the checks: tracks 3 and 4, a slice in Rec > Edit with a tape open, the external clock. Done: loop fade,
+   loop start and end, the input's delay. Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
+
 ## Branches
 
 | Branch | Contents | Pushed |
