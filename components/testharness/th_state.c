@@ -20,6 +20,7 @@
 #include "wifi.h"
 #include "display.h"
 #include "testharness.h"
+#include "card_retry.h"
 #include "recorder.h"
 cJSON *th_tape_state(void);     // th_deck.c
 #include "audio.h"
@@ -372,6 +373,15 @@ char *th_state_json(void)
     }
 
     cJSON_AddItemToObject(root, "tape", th_tape_state());
+
+    card_status_t cs;
+    cardStatus(&cs);
+    cJSON *card = cJSON_AddObjectToObject(root, "card");
+    cJSON_AddNumberToObject(card, "controller", cs.helped[CARD_CONTROLLER]);
+    cJSON_AddNumberToObject(card, "restarts", cs.helped[CARD_CARD] + cs.helped[CARD_ALL]);
+    cJSON_AddNumberToObject(card, "failed", cs.failed);
+    cJSON_AddNumberToObject(card, "longest_ms", cs.longest_ms);
+    cJSON_AddBoolToObject(card, "gone", cs.gone);
 
     rec_status_t rs;
     recorder_get_status(&rs);

@@ -21,6 +21,13 @@ section.
 
 ## Now (2026-12-24)
 
+- **`card-restart` (2026-12-25, from `mod-matrix` 054db46): a card that stops giving data is started again below the file system** (`components/drivers/card_retry.c`, `storage.c`;
+  `--wrap` of sdmmc_read_sectors and sdmmc_write_sectors), and the access is made again. In this order: the controller's reset (< 1 ms; the driver never does it after an error), the
+  card, both from nothing. At the first error the controller's registers are logged. A card that lost its power (no answer under its old address) or is another one is not started again:
+  the FAT in memory may not fit it. State: `card` {controller, restarts, failed, longest_ms, gone}. Commands: `cardstop=N` (no data until started N times), `cardcut=N` (module: the data line
+  cut for N reads, never writes).
+  - Simulator, two samples and a take: controller 3 ms, no sample missed; card 1.06 s, voices dry, the take goes on; both 2.1 s, the take ends; never back: the tape can be opened after it.
+  - ctest 21 of 21 (`card` is new); firmware builds, iram0.text 129371. **To do: full CI, QEMU boot test, the release build, then the module (`cardcut`).** Not flashed.
 - **The module's card stopped giving data (2026-12-25 22:41, 838b2b1), about 5 minutes after start, on opening a tape:** `sdmmc_read_sectors_dma ... 0xffffffff`, then
   each read `0x107` (timeout), status 0x900 (the card answers commands and is ready). No file could be read until the restart; then all was there, TAPE_01 unchanged. "The card failed" was
   seen with ec7a598 at 16:11 too, so not from this build alone. Card: SC16G, 16 GB SDHC, 40 MHz, 1 bit. Card, contact, or the driver: not known. The pauses of 0.16 s and the takes
