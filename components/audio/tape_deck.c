@@ -500,7 +500,8 @@ static void fault(const char *what, uint32_t at, FRESULT fr)
 {
     atomic_store(&n_fault, atomic_load(&n_fault) + 1);
     ESP_LOGW(TAG, "%s the pool at %u: FatFS error %d", what, (unsigned)at, fr);
-    broken = !tape_reopen(tape);
+    broken = true;
+    for (int tries = 0; broken && tries < 3; tries++) broken = !tape_reopen(tape);
 }
 
 // n samples of the pool, in one card read, not over its end

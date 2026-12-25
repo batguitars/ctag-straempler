@@ -11,6 +11,7 @@
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "ff.h"
 #include "audio.h"
 #include "fileio.h"
@@ -122,6 +123,11 @@ static bool edit_fine;
 static bool onset_asked;                // Start at the sound: whether there was one
 #define TRIM (TAPE_RATE / 100)
 static int item, choosing, loop_choice;
+// Go: where to. A seek stops the sound for a moment, so while the tape plays there is one, when the turning has ended
+static uint32_t go_to;
+static bool go_waits;
+static int64_t go_at;
+#define GO_AFTER_US 250000
 
 // the window shown: a whole number of beats, a page of the tape
 #define WINDOW_BEATS 32
@@ -270,6 +276,7 @@ static void draw(bool all)
         menuTFTPrintMenuH(tape_items, &n_tape_items);
         draw_items();
     }
+    if (go_waits) st.pos = go_to;
     uint32_t view = st.pos;
     if (loop_edit)
     {
@@ -280,6 +287,12 @@ static void draw(bool all)
     }
     draw_text(&st, all);
     if (st.open) draw_lanes(&st, view, all);
+}
+
+static void go_on(const deck_status_t *st, bool now)
+{
+    if (!go_waits || !st->open || st->busy || (st->playing && !now && esp_timer_get_time() - go_at < GO_AFTER_US)) return;
+    go_waits = !deck_seek(go_to);
 }
 
 // n beats on from pos, or back; turned fast (n > 1) by bars
@@ -383,6 +396,7 @@ static int press(void)
             deck_seek(st.loop && st.pos > st.loop_in ? st.loop_in : 0);
             break;
         case IT_MOVE:
+            go_on(&st, true);
             choosing = !choosing;
             draw_items();
             break;
@@ -429,8 +443,11 @@ static void turn(int dir)
     {
         deck_status_t st;
         deck_status(&st);
-        if (!st.open || st.busy) return;
-        deck_seek(by_beats(st.pos, dir, encoderSteps(SID_TAPE_MOVE)));
+        if (!st.open) return;
+        go_to = by_beats(go_waits ? go_to : st.pos, dir, encoderSteps(SID_TAPE_MOVE));
+        go_waits = true;
+        go_at = esp_timer_get_time();
+        go_on(&st, false);
     }
     else
     {
@@ -447,6 +464,7 @@ int menuTape(int it_id, int event, void *event_data)
         case EV_ENTERED_MENU:
             choosing = 0;
             loop_edit = LE_NO;
+            go_waits = false;
             if (!opened)                // the tape there was, the first time
             {
                 opened = true;
@@ -467,8 +485,13 @@ int menuTape(int it_id, int event, void *event_data)
             if (!to) draw(false);
             break;
         case EV_TIMER_REPEATING_FAST:
+        {
+            deck_status_t st;
+            deck_status(&st);
+            go_on(&st, false);
             draw(false);
             break;
+        }
         case EV_LONG_PRESS:
             if (loop_edit)              // the loop stays as it was
             {
@@ -481,6 +504,7 @@ int menuTape(int it_id, int event, void *event_data)
             if (choosing && item == IT_MOVE)    // Go: the tape stops where it is
             {
                 deck_play(false);
+                go_waits = false;
                 choosing = 0;
                 draw_items();
                 draw(false);

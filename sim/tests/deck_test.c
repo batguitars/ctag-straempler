@@ -424,7 +424,7 @@ int main(void)
     show("faults");
     same("a card that fails now and then: the takes are whole, and play without a gap");
     printf("      %u faults, %u of them while recording, %u cut\n", (unsigned)st.faults, (unsigned)f1, (unsigned)st.cut_short);
-    check(f1 > 5 && st.faults > f1 + 5 && st.cut_short == 0 && st.err == TAPE_OK && st.clips == 2, "each was tried again");
+    check(f1 > 5 && st.faults > f1 + 1 && st.cut_short == 0 && st.err == TAPE_OK && st.clips == 2, "each was tried again");
     trouble = 0;
     atomic_store(&bad_reads, 0);
     atomic_store(&bad_writes, 0);

@@ -45,12 +45,14 @@ section.
   - **Set > Start > Rec: on a trigger:** Rec, and the tape if it stands, begin in the block of the recorded voice's next trigger (Input, Mix: either voice's).
   - **A card read or write that fails is tried again** (the pool opened again) while more than 0.2 s is in hand; before, the first one stopped the tape. Seen
     on the module at 16:11 on `mod-matrix` ec7a598 ("the card failed", TAPE_01 playing, the card read well again after it); cause not known. "faults" in the
-    harness's tape state counts them.
+    harness's tape state counts them. (Found by the unit test under load: after a failed opening of the pool it was tried only each 0.2 s; three times at
+    once now.)
   - **Loop fade:** a track without sound all through the fade's length before the loop does not fade (it fell silent: a gap at each pass).
   - **A long press in Go stops the tape** (the user could not stop it: a press only leaves Go), and the Play screen says **Triggers: tape** while Set > Buttons is
     Tape and a tape is open (the user: "I cant play voice 1 or 2 with triggers on the play screen").
   - IRAM: test build 113 bytes free. Tests: CI_RESULT
-  - Open: "module is slowing down" (the user, 16:17, on `mod-matrix`, turning Go while the tape played): not explained; the audio task was at 192 us on average.
+  - **Go while the tape plays: one jump, 0.25 s after the last click** (each click was a seek, a short stop and four tracks read again). Perhaps what the user
+    saw at 16:17 ("module is slowing down", on `mod-matrix`); not confirmed. The audio task was at 192 us on average then.
 - **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
   has it (9ca8ac5). In this order:
   1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4

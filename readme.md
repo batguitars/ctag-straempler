@@ -154,7 +154,7 @@ The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo
 - **Play**: starts and stops. The first press, with no tape yet, opens the list: **New tape** makes `TAPE_01`, `TAPE_02` and so on.
 - **Rec**: records onto the chosen track, and starts the tape if it stands. Pressed again while it plays, it punches out and the tape goes on.
 - **<<**: back to the loop's start, or the tape's.
-- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press. A long press stops the tape and leaves Go.
+- **Go**: press, turn to move along the tape by beats (turned fast: by bars), press. While the tape plays it jumps once, when the turning has ended. A long press stops the tape and leaves Go.
 - **Trk**: the next track for Rec; a white bar on the left marks it.
 - **Loop**: press, turn to **on**, **off**, **set start and end**, **trim by 10 ms**, **start at the sound**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. Trim goes the same way in steps of 10 ms (turned fast: bigger ones), for a silence at the start of a recording, say. Start at the sound does that by itself: the loop, as long as it is, moves on to where its first sound starts (in the tracks that are not muted; not while it records). A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
 - **Undo**, **Redo**: the last eight takes; in a loop each pass is one. Not while it records.

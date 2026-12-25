@@ -1671,6 +1671,8 @@ def tape_page_phase(sim):
     # Go: a long press stops the tape, and Go is left (then one more press is Go's again, not the main menu's)
     r.do(item("Play") + " wait:300")
     going = tape(item("Go") + " wait:300")
+    r.do("tape:loop=off tape:seek=0")
+    jump = [tape("fwd:1 wait:60 fwd:1 wait:60 fwd:1").get("pos_ms", 9999), tape("wait:700").get("pos_ms", 0)]     # 3 beats: 1.5 s
     halted = state("long wait:500")
     r.do(item("Set") + " fwd:4 idle")
     left = tape("long wait:300 long wait:300 tab:main")
@@ -1697,6 +1699,7 @@ def tape_page_phase(sim):
           f"Set start and end ({ms(halfway)}, {ms(longer)}); a long press leaves it ({ms(same.get('tape') or {})}, {same.get('menu_name')})")
     check(100 < ms(found)[0] < 1200 and abs(ms(found)[1] - ms(found)[0] - 1500) < 3, f"the loop starts at the sound ({ms(found)})")
     check(near(trimmed, 1020, 3010), f"trimmed by 10 ms ({ms(trimmed)})")
+    check(jump[0] < 1500 and 1500 <= jump[1] < 3500, f"Go while it plays: one jump, after the turning ({jump})")
     check(going.get("playing") is True and not (halted.get("tape") or {}).get("playing") and halted.get("menu_name") == "tape",
           f"a long press in Go stops the tape ({going.get('playing')}, {(halted.get('tape') or {}).get('playing')}, {halted.get('menu_name')})")
     check(waits.get("for_trigger") is True and waits.get("waiting") is True and not waits.get("recording") and not waits.get("playing")
