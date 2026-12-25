@@ -25,7 +25,7 @@ section.
   "yes, build the Slice mode waveform").** As in Rec > Edit: dashed cyan lines; the start green, the end red. The slice stays lit until the next
   trigger, so that short ones are seen; "Slice 3 of 9, set in Rec > Edit" below. Only the columns of the old and the new slice are sent on
   a trigger (`playViewSlices`; the slices' places by `audioSliceMarks`). Two new checks in phase 10. A click at the test's edge (sample 1023)
-  failed phase 9's auto slices once: the test allows for it now. Full CI to come; not on the module.
+  failed phase 9's auto slices once: the test allows for it now. Full CI 869 ok, 0 failed (56 phases), ctest 17 of 17; not on the module. Merges with `tape` (c801f85) without a conflict (tried, not done).
 - **Release 0.1.1 ("Forestcaver 0.1.1", the user: "move master and release 0.1.1 once the tests pass"):** tag v0.1.1 = 6832438, `master` moved to it,
   GitHub's tests passed (sim, qemu), 2026-12-24, 22:05. The files are GitHub's build of `master`; partition table as in 0.1.
 - **Voice > Source has a sample's play mode, with its waveform (the user's wish); the Play Mode page is gone.** With a sample its rows are Source, Mode,
