@@ -22,7 +22,7 @@ void menuTFTPrintAbout(int page, bool full);   // page 0: the module, 1: the sys
 void menuTFTPrintVoiceMenu();
 void menuTFTPrintADSRMenu();
 void menuTFTPrintPlaymodeMenu();
-void menuTFTPrintMatrixMenu();
+void menuTFTPrintMatrixMenu(const matrix_ui_row_t *matrix);
 void menuTFTPrintSettings(const cJSON *data);
 void menuTFTPrintPresetMenu(const char *const *items, const int* n_items);
 void menuTFTPrintPresetLayout();
@@ -57,9 +57,10 @@ void menuTFTWormValueText(const char *name, const char *value, int selected);
 void menuTFTWormBar(int i, int n, int value, int current, int selected);
 void menuTFTPrintWormValues(const param_data_t* data, int, bool two);
 void menuTFTPrintPlaymodeValues(play_state_data_t* data, int);
-#define MATRIX_SHOWN (MTX_SOURCES < 10 ? MTX_SOURCES : 10)   // the matrix page's rows; more scroll
-bool menuTFTMatrixShow(int row);
-void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int);
+#define MATRIX_SHOWN 10          // the matrix page's rows; more scroll
+// the page has n rows, rows[0..n-1] of matrix (kept); the functions below take a place in them
+bool menuTFTMatrixShow(int row, const uint8_t *rows, int n);
+void menuTFTPrintMatrixAmount(const matrix_ui_row_t* matrix, int);
 // a list with up to three lines about the selected entry below it
 void menuTFTPrintNameListInfo(const char *title, const char *const *names, int count, int sel, const char *const info[3]);
 void menuTFTPrintPageTitle(const char *title);
@@ -77,7 +78,7 @@ void menuTFTUpdateSampleLabel(int v, const param_data_t *data);    // the play s
 void menuTFTUpdateMacroModel(int v);     // the play screen: the model a CV picked
 #define MATRIX_CV_W 38
 void menuTFTPrintMatrixCV(int row, int w);     // CV Matrix: the live CV's bar, 0 to MATRIX_CV_W
-void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int);
+void menuTFTPrintMatrixDestination(const matrix_ui_row_t* matrix);
 void menuTFTPrintRowValue(int row, const char *text);       // a value; a title at the right of row 0 stays
 void menuTFTPrintDelayValues(const delay_data_t* data, float bpm, const int *sends, int r);
 void menuTFTPrintExtInValues(const effect_data_t *fx, int);

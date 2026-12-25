@@ -150,8 +150,8 @@ EXT_RAM_BSS_ATTR static worm_extras_t worm_extras[2];   // the WORM's text and v
 static effect_data_t effectData;
 static uint16_t envelopeIndex[2][3];
 static bool pbs_state_v0, pbs_state_v1;
-static matrix_ui_row_t matrix[MTX_SOURCES];
-static matrix_event_t matrix_event;
+static matrix_ui_row_t matrix[MTX_ROWS];
+static QueueHandle_t m_event_queue = NULL;
 // bank names are entered with up to 8 characters, preset names with up to 12 (see the
 // *_new_def_handler input menus); names read from the SD card are truncated to fit
 #define BANK_NAME_SZ   16
@@ -159,7 +159,24 @@ static matrix_event_t matrix_event;
 static char current_bank[BANK_NAME_SZ] =  {"DEFAULT"};
 static char current_preset_name[PRESET_NAME_SZ] = {"Init"};
 // the settings as last loaded or saved: while they differ, the preset's name carries a *
-EXT_RAM_BSS_ATTR static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[MTX_SOURCES]; } saved_settings;
+EXT_RAM_BSS_ATTR static struct { param_data_t data[2]; effect_data_t effects; matrix_ui_row_t matrix[MTX_ROWS]; } saved_settings;
+
+#define MATRIX_EVENT_WAIT pdMS_TO_TICKS(100)
+
+// a matrix row to the audio task; all of them
+static void send_matrix_row(int row){
+    const matrix_event_t ev = {.row = row, .set = matrix[row]};
+    xQueueSend(m_event_queue, &ev, MATRIX_EVENT_WAIT);
+}
+
+static void send_matrix(void){ for(int i = 2; i < MTX_ROWS; i++) send_matrix_row(i); }      // (0 and 1: only for show)
+
+static void matrix_clear(void){
+    memset(matrix, 0, sizeof(matrix));
+    for(int i = 0; i < MTX_SOURCES; i++) matrix[i].src = i;
+    matrix[0].dst = MTX_V0_PITCH;
+    matrix[1].dst = MTX_V1_PITCH;
+}
 
 static void settings_saved(void){
     memcpy(saved_settings.data, data, sizeof(data));
@@ -186,6 +203,7 @@ int menuPresetUnsaved(void){
 
 const char *menuPresetName(void){ return current_preset_name; }
 const param_data_t *menuVoiceSettings(int vid){ return &data[vid ? 1 : 0]; }
+const matrix_ui_row_t *menuMatrix(void){ return matrix; }
 
 static void print_current_preset(void){
     char s[PRESET_NAME_SZ + 2];
@@ -208,7 +226,6 @@ static QueueHandle_t playbackspeed_state_queue_v0 = NULL;
 static QueueHandle_t playbackspeed_state_queue_v1 = NULL;
 static QueueHandle_t mode_queue_v0 = NULL;
 static QueueHandle_t mode_queue_v1 = NULL;
-static QueueHandle_t m_event_queue = NULL;
 static QueueHandle_t ui_ev_queue = NULL;
 static voice_play_state_t play_state_v0 = SINGLE, play_state_v1 = SINGLE;
 
@@ -217,9 +234,8 @@ static voice_play_state_t play_state_v0 = SINGLE, play_state_v1 = SINGLE;
 void *_state_data = NULL;
 // The voices', effects' and play states' queues hold one message, a full snapshot: the menus
 // overwrite it (xQueueOverwrite), so the screen never waits on the audio task. (It waited
-// without a limit: with the audio stalled, the next setting froze the screen.) The matrix
-// events queue (10 events) is waited on for at most this long.
-#define MATRIX_EVENT_WAIT pdMS_TO_TICKS(100)
+// without a limit: with the audio stalled, the next setting froze the screen.) The matrix's
+// queue is waited on for at most MATRIX_EVENT_WAIT.
 
 void *_state_voice = NULL;
 void *_state_json = NULL;
@@ -1975,13 +1991,6 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             // at once, as every value (the page may be left by a long press)
             if(sid == SID_TRIG_TYPE) apply_trig_type(vid);
 
-            //Push new matrix event when pitch cv active changed
-            if(sid == SID_PITCH_CV_ACTIVE){
-                matrix_event.changed_param = vid ? MTX_V1_PITCH : MTX_V0_PITCH;
-                matrix_event.source = vid;
-                matrix_event.amount = matrix[vid].amt;
-                xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-            }
             //Push data into queue
             xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
             break;
@@ -2492,14 +2501,6 @@ static int adsr_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-// a matrix row to the audio task
-static void send_matrix_row(int row, int dst, int amt){
-    matrix_event.changed_param = dst;
-    matrix_event.source = row;
-    matrix_event.amount = amt;
-    xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-}
-
 // the filter's settings for a new preset or one saved before 2026-12: Low-pass at 1 kHz, flat
 void filterDefaults(filter_data_t *f){
     f->is_active = false;
@@ -2546,86 +2547,140 @@ static int dst_at(int group, int i){
     return dst_groups[group].order ? dst_groups[group].order[i] : dst_groups[group].first + i;
 }
 
-static int groups_of(int row){ return row < CV_JACKS ? N_DST_GROUPS : N_DST_GROUPS - 1; }   // (an LFO is no clock)
+// The CV Matrix page's rows, as rows of matrix: each source's own, or if that is free those it has beside it
+static uint8_t matrix_rows[MTX_ROWS];
+static int matrix_n;
 
-// another source that has destination d already, -1: none. An LFO may be on a voice's Pitch beside Pitch CV
-static int dst_taken(int row, int d){
-    for(int k = row < CV_JACKS ? 0 : 2; k < MTX_SOURCES; k++) if(d != MTX_NONE && k != row && matrix[k].dst == d) return k;
+static void matrix_layout(void){
+    matrix_n = 0;
+    for(int src = 0; src < MTX_SOURCES; src++){
+        int more = 0;
+        for(int i = MTX_SOURCES; i < MTX_ROWS; i++) if(matrix[i].dst != MTX_NONE && matrix[i].src == src) more++;
+        if(matrix[src].dst != MTX_NONE || more == 0) matrix_rows[matrix_n++] = src;
+        for(int i = MTX_SOURCES; more && i < MTX_ROWS; i++) if(matrix[i].dst != MTX_NONE && matrix[i].src == src) matrix_rows[matrix_n++] = i;
+    }
+}
+
+// a free row for one more destination of src, -1: all taken
+static int matrix_free_row(int src){
+    if(matrix[src].dst == MTX_NONE) return src;
+    for(int i = MTX_SOURCES; i < MTX_ROWS; i++) if(matrix[i].dst == MTX_NONE) return i;
     return -1;
 }
 
-static const char *source_name(int row, char *s, size_t n){
-    if(row < CV_JACKS) snprintf(s, n, "CV %d", row + 1);
-    else snprintf(s, n, "LFO %d", row - CV_JACKS + 1);
+static void set_matrix_row(int row, int src, int dst, int amt){
+    // a free row is as new: the settings are compared with the saved ones
+    matrix[row] = (matrix_ui_row_t){dst == MTX_NONE && row >= MTX_SOURCES ? 0 : src, dst, amt};
+    if(dst == MTX_NONE && row >= MTX_SOURCES) matrix[row].amt = 0;
+    send_matrix_row(row);
+}
+
+// (an LFO is no clock). One entry more, "+ Another destination", for a row that has one
+static int groups_of(int src){ return src < CV_JACKS ? N_DST_GROUPS : N_DST_GROUPS - 1; }
+static bool more_offered(int row){ return matrix[row].dst != MTX_NONE && matrix_free_row(matrix[row].src) >= 0; }
+
+// the other sources on destination d: how many, and the first one's row
+static int dst_others(int row, int d, int *first){
+    int n = 0;
+    // (Pitch CV's own rows count too: it moves the pitch beside the matrix)
+    for(int k = 0; k < MTX_ROWS; k++) if(d != MTX_NONE && k != row && matrix[k].dst == d && n++ == 0) *first = k;
+    return n;
+}
+
+// source src on this row cannot have d: it has it already, or d is the clock, which has one source
+static bool dst_refused(int row, int src, int d){
+    if(d == MTX_NONE) return false;
+    for(int k = 0; k < MTX_ROWS; k++) if(k != row && matrix[k].dst == d && (d == MTX_CLOCK || matrix[k].src == src)) return true;
+    return false;
+}
+
+static const char *source_name(int src, char *s, size_t n){
+    if(src < CV_JACKS) snprintf(s, n, "CV %d", src + 1);
+    else snprintf(s, n, "LFO %d", src - CV_JACKS + 1);
     return s;
 }
 
-// the list (group -1: of the groups) with sel framed
-static void dst_list_show(int row, int group, int sel){
+// the list for source of on that row (group -1: of the groups) with sel framed
+static void dst_list_show(int row, int of, int group, int sel){
     const char *names[24];
-    EXT_RAM_BSS_ATTR static char text[24][32];
+    EXT_RAM_BSS_ATTR static char text[24][40];
     char title[48];
     char src[20];
-    const int n = group < 0 ? groups_of(row) : dst_count(group);
-    source_name(row, src, sizeof(src));
+    const int n = group < 0 ? groups_of(of) + more_offered(row) : dst_count(group);
+    source_name(of, src, sizeof(src));
     if(group < 0) snprintf(title, sizeof(title), "%s moves", src);
     else snprintf(title, sizeof(title), "%s moves: %s", src, dst_groups[group].name);
     for(int i = 0; i < n; i++){
         names[i] = text[i];
         if(group < 0){
-            names[i] = dst_groups[i].name;
+            names[i] = i == groups_of(of) ? "+ Another destination" : dst_groups[i].name;
             continue;
         }
         const int d = dst_at(group, i);
-        snprintf(text[i], sizeof(text[i]), "%s", matrix_parameter_items[d]);
-        const int k = dst_taken(row, d);        // each can have one source
-        if(k >= 0) snprintf(text[i], sizeof(text[i]), "%s  (%s has it)", matrix_parameter_items[d], source_name(k, src, sizeof(src)));
+        int k = 0;
+        const int others = dst_others(row, d, &k);
+        const char *name = matrix_parameter_items[d];
+        source_name(matrix[k].src, src, sizeof(src));
+        if(dst_refused(row, of, d)) snprintf(text[i], sizeof(text[i]), "%s  (%s has it)", name, src);
+        else if(others > 1) snprintf(text[i], sizeof(text[i]), "%s  (also %d others)", name, others);
+        else if(others) snprintf(text[i], sizeof(text[i]), "%s  (also %s)", name, src);
+        else snprintf(text[i], sizeof(text[i]), "%s", name);
     }
     menuTFTPrintNameList(title, names, n, sel);
-    TH_BROWSER(group < 0 ? dst_groups[sel].name : matrix_parameter_items[dst_at(group, sel)], sel, n);
+    TH_BROWSER(group < 0 ? names[sel] : matrix_parameter_items[dst_at(group, sel)], sel, n);
 }
 
 static int matrix_def_handler(int it_id, int event, void* event_data){
     static int matrix_pos_v = 0, matrix_pos_h = 0;  //vertical/horizontal position
     static bool selected_v = 0, selected_h = 0;
-    static int items_v = MTX_SOURCES, items_h = 3;            //vertical/horizontal number of items in matrix
+    static const int items_h = 3;                   // the page's columns
     static int list = 0, group = 0, sel = 0;        // choosing a destination: 1 the groups, 2 the group's
-    static int16_t cv_shown[MTX_SOURCES];                     // the CV a row's bar shows, -1: none
+    static int row, src;                            // of matrix: the one the page's cursor is on, or a new one (list), and its source
+    static int16_t cv_shown[MTX_ROWS];              // the CV a row's bar shows, -1: none
     const int dir = event == EV_FWD ? 1 : -1;
     bool draw = false;
 
+    if(!list){
+        matrix_layout();                            // (a preset may have been loaded meanwhile)
+        if(matrix_pos_v >= matrix_n) matrix_pos_v = matrix_n - 1;
+        row = matrix_rows[matrix_pos_v];
+        src = matrix[row].src;
+    }
     if(list && (event == EV_FWD || event == EV_BWD)){
-        const int n = list == 1 ? groups_of(matrix_pos_v) : dst_count(group);
+        const int n = list == 1 ? groups_of(src) + more_offered(row) : dst_count(group);
         sel = (sel + dir + n) % n;
-        dst_list_show(matrix_pos_v, list == 1 ? -1 : group, sel);
+        dst_list_show(row, src, list == 1 ? -1 : group, sel);
         return 0;
     }
     if(list && event == EV_LONG_PRESS){     // one step back, nothing changed
         if(list == 2){
             list = 1;
             sel = group;
-            dst_list_show(matrix_pos_v, -1, sel);
+            dst_list_show(row, src, -1, sel);
             return 0;
         }
         list = 0;
         draw = true;
     }else if(list && event == EV_SHORT_PRESS){
-        matrix_ui_row_t *row = &matrix[matrix_pos_v];
+        if(list == 1 && sel == groups_of(src)){     // one more: the row stays free, and off the page, until one is chosen
+            row = matrix_free_row(src);
+            sel = 0;
+            dst_list_show(row, src, -1, sel);
+            return 0;
+        }
         if(list == 1 && sel != 0){
             group = sel;
             list = 2;
             sel = 0;
-            for(int i = 0; i < dst_count(group); i++) if(dst_at(group, i) == row->dst) sel = i;
-            dst_list_show(matrix_pos_v, group, sel);
+            for(int i = 0; i < dst_count(group); i++) if(dst_at(group, i) == matrix[row].dst) sel = i;
+            dst_list_show(row, src, group, sel);
             return 0;
         }
         const int d = list == 1 ? MTX_NONE : dst_at(group, sel);
-        if(dst_taken(matrix_pos_v, d) >= 0) return 0;
-        if(d != row->dst){
-            send_matrix_row(matrix_pos_v, row->dst, 0);     // lets go of the old one
-            row->dst = d;
-            if((d == MTX_V0_TRIGGER || d == MTX_V1_TRIGGER) && row->amt == 0) row->amt = 100;     // (at 0 it does nothing)
-            send_matrix_row(matrix_pos_v, row->dst, row->amt);
+        if(dst_refused(row, src, d)) return 0;
+        if(d != matrix[row].dst){
+            // (Trigger: at 0 it does nothing)
+            set_matrix_row(row, src, d, (d == MTX_V0_TRIGGER || d == MTX_V1_TRIGGER) && matrix[row].amt == 0 ? 100 : matrix[row].amt);
         }
         list = 0;
         draw = true;
@@ -2634,6 +2689,10 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             static unsigned seen;
             if(place_forgotten(&seen)) matrix_pos_v = 0;
         }
+            matrix_layout();
+            if(matrix_pos_v >= matrix_n) matrix_pos_v = matrix_n - 1;
+            row = matrix_rows[matrix_pos_v];
+            src = matrix[row].src;
             matrix_pos_h = 0;
             selected_v = 0;
             selected_h = 0;
@@ -2644,15 +2703,18 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
         case EV_BWD:
             if(selected_h){                 // the amount
                 for(int k = encoderSteps(SID_MTX_AMOUNT); k > 0; k--)
-                    stepItemAmount(matrix, matrix_pos_v, dir);
+                    stepItemAmount(matrix, row, dir);
                 menuTFTPrintMatrixAmount(matrix, matrix_pos_v);
-                if(matrix[matrix_pos_v].dst != MTX_NONE)
-                    send_matrix_row(matrix_pos_v, matrix[matrix_pos_v].dst, matrix[matrix_pos_v].amt);
+                if(matrix[row].dst != MTX_NONE) send_matrix_row(row);
                 break;
             }
             if(selected_v) matrix_pos_h = (matrix_pos_h + dir + items_h) % items_h;
-            else matrix_pos_v = (matrix_pos_v + dir + items_v) % items_v;
-            if(menuTFTMatrixShow(matrix_pos_v)){
+            else{
+                matrix_pos_v = (matrix_pos_v + dir + matrix_n) % matrix_n;
+                row = matrix_rows[matrix_pos_v];
+                src = matrix[row].src;
+            }
+            if(menuTFTMatrixShow(matrix_pos_v, matrix_rows, matrix_n)){
                 draw = true;
                 break;
             }
@@ -2660,18 +2722,18 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_SHORT_PRESS:
             if(!selected_v){
-                if(matrix_pos_v < 2) break;     // CV 1 and 2: set in Voice > Pitch CV
+                if(row < 2) break;          // CV 1 and 2: set in Voice > Pitch CV
                 selected_v = 1;
                 menuTFTPrintMatrixRowIndicator(selected_v, matrix_pos_v);
                 break;
             }
             if(matrix_pos_h == 2){
-                if(matrix_pos_v < 2) break;     // Pitch CV's (Voice > Pitch CV)
+                if(row < 2) break;          // Pitch CV's (Voice > Pitch CV)
                 list = 1;
                 sel = 0;
-                for(int g = 0; g < groups_of(matrix_pos_v); g++)
-                    for(int i = 0; i < dst_count(g); i++) if(dst_at(g, i) == matrix[matrix_pos_v].dst) sel = g;
-                dst_list_show(matrix_pos_v, -1, sel);
+                for(int g = 0; g < groups_of(src); g++)
+                    for(int i = 0; i < dst_count(g); i++) if(dst_at(g, i) == matrix[row].dst) sel = g;
+                dst_list_show(row, src, -1, sel);
                 break;
             }
             if(matrix_pos_h == 1){
@@ -2684,8 +2746,10 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             break;
         case EV_TIMER_REPEATING_FAST:
             if(list) break;
-            for(int i = 0; i < MTX_SOURCES; i++){       // redrawn when it moved by a pixel
-                const int cv = i >= CV_JACKS && matrix[i].dst == MTX_NONE ? 0 : audioCVReading(i);      // (an LFO that moves nothing: still)
+            for(int i = 0; i < matrix_n; i++){              // redrawn when it moved by a pixel
+                const matrix_ui_row_t *m = &matrix[matrix_rows[i]];
+                if(i > 0 && matrix[matrix_rows[i - 1]].src == m->src) continue;     // (its first row has the bar)
+                const int cv = m->src >= CV_JACKS && m->dst == MTX_NONE ? 0 : audioCVReading(m->src);      // (an LFO that moves nothing: still)
                 if(cv_shown[i] >= 0 && abs(cv - cv_shown[i]) < 4096 / MATRIX_CV_W) continue;
                 cv_shown[i] = cv;
                 menuTFTPrintMatrixCV(i, (cv * MATRIX_CV_W + 2048) / 4096);
@@ -2711,15 +2775,34 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
     }
     if(draw){
         TH_BROWSER("", 0, 0);
-        menuTFTMatrixShow(matrix_pos_v);
-        menuTFTPrintMatrixMenu();
+        // a new row, or one that went: the cursor stays with the row, or with its source
+        matrix_layout();
+        for(int i = matrix_n - 1, own = 0; i >= 0; i--){
+            if(matrix_rows[i] == row) matrix_pos_v = i, own = 1;
+            else if(!own && matrix[matrix_rows[i]].src == src) matrix_pos_v = i;
+        }
+        menuTFTMatrixShow(matrix_pos_v, matrix_rows, matrix_n);
+        menuTFTPrintMatrixMenu(matrix);
         menuTFTSelectMatrixItem(matrix_pos_v, 0, matrix_pos_h);
         menuTFTPrintMatrixAmount(matrix, PRINT_ALL);
-        menuTFTPrintMatrixDestination(matrix, PRINT_ALL);
+        menuTFTPrintMatrixDestination(matrix);
         if(selected_v) menuTFTPrintMatrixRowIndicator(1, matrix_pos_v);
-        for(int i = 0; i < MTX_SOURCES; i++) cv_shown[i] = -1;
+        for(int i = 0; i < MTX_ROWS; i++) cv_shown[i] = -1;
     }
     return 0;
+}
+
+// what a source moves, for its own page: "V1 Cutoff, 50 % (+ 2 more)"; amount: with it. "" if nothing
+static const char *source_moves(int src, bool amount, char *s, size_t n){
+    int count = 0;
+    s[0] = 0;
+    for(int i = 0; i < MTX_ROWS; i++){
+        if(matrix[i].dst == MTX_NONE || matrix[i].src != src || count++) continue;
+        if(amount) snprintf(s, n, "%s, %d %%", matrix_parameter_items[matrix[i].dst], matrix[i].amt);
+        else snprintf(s, n, "%s", matrix_parameter_items[matrix[i].dst]);
+    }
+    if(count > 1) snprintf(s + strlen(s), n - strlen(s), " +%d", count - 1);
+    return s;
 }
 
 // Effects > Reverb: Clouds' reverb (components/macro_osc/reverb.cc), a send effect
@@ -2990,7 +3073,7 @@ static int delay_def_handler(int it_id, int event, void* event_data){
 static int clock_pulses = 4;
 
 static int clock_jack(void){            // 3 to 8, 0: none
-    for(int i = 2; i < CV_JACKS; i++) if(matrix[i].dst == MTX_CLOCK) return i + 1;
+    for(int i = 2; i < MTX_ROWS; i++) if(matrix[i].dst == MTX_CLOCK) return matrix[i].src + 1;
     return 0;
 }
 
@@ -3127,9 +3210,10 @@ static int lfos_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintMenu(names, &count);
             menuTFTSelectMenuItem(&lfo_at, 0, names, &count);
             for(int k = 0; k < LFOS; k++){
-                const int dst = matrix[CV_JACKS + k].dst;
+                char moves[28];
+                source_moves(CV_JACKS + k, false, moves, sizeof(moves));
                 lfo_speed_text(&effectData.lfo[k], speed, sizeof(speed));
-                snprintf(s, sizeof(s), "%s%s%s", speed, dst == MTX_NONE ? "" : ", ", dst == MTX_NONE ? "" : matrix_parameter_items[dst]);
+                snprintf(s, sizeof(s), "%s%s%s", speed, moves[0] ? ", " : "", moves);
                 menuTFTPrintValueFit(k, s);
             }
             break;
@@ -3153,7 +3237,6 @@ static void lfoDimRows(const lfo_data_t *d){
 
 static void lfoPrint(int row){          // or PRINT_ALL
     const lfo_data_t *d = &effectData.lfo[lfo_at];
-    const matrix_ui_row_t *m = &matrix[CV_JACKS + lfo_at];
     char s[48];
     for(int i = 0; i < n_lfo_menus; i++){
         if(row != PRINT_ALL && row != i) continue;
@@ -3177,8 +3260,7 @@ static void lfoPrint(int row){          // or PRINT_ALL
                 else snprintf(s, sizeof(s), "Off");
                 break;
             default:
-                if(m->dst == MTX_NONE) snprintf(s, sizeof(s), "set in CV Matrix");
-                else snprintf(s, sizeof(s), "%s, %d %%", matrix_parameter_items[m->dst], m->amt);
+                if(!source_moves(CV_JACKS + lfo_at, true, s, sizeof(s))[0]) snprintf(s, sizeof(s), "set in CV Matrix");
         }
         if(i == LFO_ROW_SHAPE) menuTFTPrintRowValue(i, s);      // (the title is beside it)
         else menuTFTPrintValueFit(i, s);
@@ -4730,17 +4812,7 @@ static void wormDefaults(int vid){
 void initParams(){
     memset(envelopeIndex,0,sizeof(envelopeIndex));
 
-    //Init matrix - every source/amount/destination to 0
-    for(int j = 0; j < MTX_SOURCES; j++)
-    {
-        if(j != 0 && j != 1){
-            matrix[j].dst = MTX_NONE;
-        }else{
-            if(j == 0) matrix[j].dst = MTX_V0_PITCH;
-            if(j == 1) matrix[j].dst = MTX_V1_PITCH;
-        }
-        matrix[j].amt = 0;
-    }
+    matrix_clear();
 
     //Init Volume, Pitch, ADSR & Delay parameter
     for(int i = 0; i < 2; i++)
@@ -4811,14 +4883,7 @@ void initParams(){
     xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
     xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
-    //Pass matrix data to audio thread
-    for(int i = 0; i < MTX_SOURCES; i++)
-    {
-        matrix_event.changed_param = matrix[i].dst;
-        matrix_event.source = i;
-        matrix_event.amount = matrix[i].amt;
-        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-    }
+    send_matrix();
 }
 
 // a voice's Macro Osc settings in a preset ("macro_osc": strings, as the other values)
@@ -5089,6 +5154,16 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(matrixObject, "destination", val);  
         cJSON_AddItemToArray(modMatrixArray, matrixObject);
     }
+    // what a source moves beside its own row's (firmware before 2026-12-25 does not know them)
+    cJSON *more = cJSON_CreateArray();
+    cJSON_AddItemToObject(paramData, "modMatrixMore", more);
+    for(int i = MTX_SOURCES; i < MTX_ROWS; i++){
+        if(matrix[i].dst == MTX_NONE) continue;
+        const struct { const char *key; int v; } mk[] = {{"source", matrix[i].src}, {"amount", matrix[i].amt}, {"destination", matrix[i].dst}};
+        cJSON *o = cJSON_CreateObject();
+        for(size_t k = 0; k < sizeof(mk) / sizeof(mk[0]); k++) cJSON_AddItemToObject(o, mk[k].key, cJSON_CreateString(itoa(mk[k].v, buf, 10)));
+        cJSON_AddItemToArray(more, o);
+    }
 
     // the voices' sounds, as in CONFIG.JSN's slots (firmware before 2026-12-23 ignores them)
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
@@ -5275,13 +5350,22 @@ void loadParams(cJSON* preset){
     }
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData,"modMatrixParameters");
+    matrix_clear();
     for(int i = 0; i < MTX_SOURCES; i++)
     {
         cJSON *matrixParams = cJSON_GetArrayItem(paramObject, i);
         matrix[i].amt = presetInt(cJSON_GetObjectItemCaseSensitive(matrixParams, "amount"), i < 2 ? 0 : -100, 100, 0);
-        // rows 1 and 2 are the voices' pitch (as initParams)
-        matrix[i].dst = macroJsonInt(matrixParams, "destination", MTX_COUNT, i == 0 ? MTX_V0_PITCH : i == 1 ? MTX_V1_PITCH : MTX_NONE);
-        if(matrix[i].dst >= MTX_COUNT || (i >= CV_JACKS && matrix[i].dst == MTX_CLOCK)) matrix[i].dst = MTX_NONE;
+        // rows 1 and 2 are the voices' pitch (matrix_clear)
+        const int dst = presetInt(cJSON_GetObjectItemCaseSensitive(matrixParams, "destination"), 0, MTX_COUNT, MTX_NONE);
+        if(i >= 2 && dst < MTX_COUNT && !dst_refused(i, i, dst) && !(i >= CV_JACKS && dst == MTX_CLOCK)) matrix[i].dst = dst;
+    }
+    paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "modMatrixMore");
+    for(int i = MTX_SOURCES; i < MTX_ROWS; i++){
+        cJSON *o = cJSON_GetArrayItem(paramObject, i - MTX_SOURCES);
+        const int src = presetInt(cJSON_GetObjectItemCaseSensitive(o, "source"), 0, MTX_SOURCES, 0);
+        const int dst = presetInt(cJSON_GetObjectItemCaseSensitive(o, "destination"), 0, MTX_COUNT, MTX_NONE);
+        if(src < 2 || src >= MTX_SOURCES || dst == MTX_NONE || dst >= MTX_COUNT || dst_refused(i, src, dst) || (src >= CV_JACKS && dst == MTX_CLOCK)) continue;
+        matrix[i] = (matrix_ui_row_t){src, dst, presetInt(cJSON_GetObjectItemCaseSensitive(o, "amount"), -100, 100, 0)};
     }
 
     //pass param data to audio thread
@@ -5293,14 +5377,7 @@ void loadParams(cJSON* preset){
     xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
     xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
 
-    //pass matrix data to audio thread
-    for(int i = 0; i < MTX_SOURCES; i++)
-    {
-        matrix_event.changed_param = matrix[i].dst;
-        matrix_event.source = i;
-        matrix_event.amount = matrix[i].amt;
-        xQueueSend(m_event_queue, (void*) &matrix_event, MATRIX_EVENT_WAIT);
-    }
+    send_matrix();
 
     settings_saved();
     // (at the start the slots keep what they had: another sound than the preset's shows as unsaved)

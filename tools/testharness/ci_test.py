@@ -1476,6 +1476,112 @@ def lfo_worm_phase(sim):
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
 
 
+def matrix_more_phase(sim):
+    """the CV Matrix: a source on several destinations, several sources on one (its own card)"""
+    print("== 59: the CV Matrix: one source moves several things, one thing has several sources; presets")
+    VOL, TRIG1, CLOCK, HARM, TIMBRE = 1, 64, 63, 39, 40                 # matrix_param_t's numbers
+    lfo = lambda **kw: {k: str(v) for k, v in kw.items()}
+    cv = lambda *at: [{"amount": str(a), "destination": str(d)} for a, d in at]
+    more = lambda *of: {"modMatrixMore": [{"source": str(s), "amount": str(a), "destination": str(d)} for s, a, d in of]}
+    level = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "5", "play_state_mode": "1", "play_state_loop_end": "800"}
+    hit = dict(level, adsr_decay="60", adsr_sustain="0")                # (a note is over long before the next)
+    macro = {"volume": "100", "adsr_sustain": "100", "macro_osc": {"source": "1", "model": "0", "harmonics": "50", "timbre": "50", "morph": "50"}}
+    none = cv((0, 0), (0, 0))
+    # name, the sources' own rows (CV 1 on), what is beside them, voice 1, LFOs
+    presets = [("OLD", [], {}, macro, None),
+               ("TREM", none + cv((100, VOL)) + cv(*[(0, 0)] * 5) + cv((50, VOL)), {}, level, [lfo(shape=4, hz100=200)]),
+               # two LFOs of 1 Hz, a quarter of a cycle apart, each high for half of it: they overlap
+               ("STRIKE", cv(*[(0, 0)] * 8) + cv((100, TRIG1), (100, TRIG1)), {}, hit, [lfo(shape=4, hz100=100), lfo(shape=4, hz100=100, phase=90)]),
+               ("BAD", none + cv((100, HARM)), more((99, 50, TIMBRE), (3, 50, 5000), (9, 50, CLOCK), (0, 50, TIMBRE), (2, 70, HARM), (-4, 1, -1), (3, 999, TIMBRE)), macro, None),
+               ("FULL", none + cv((100, HARM)), more(*[(2, 10, d) for d in range(41, 41 + 16)], (4, 10, 2)), macro, None)]
+    img = lfo_card(sim, 59, [(n, m, l) for n, m, _, _, l in presets], [(v, macro) for _, _, _, v, _ in presets])
+    path = os.path.join(OUT, "card-59", "BANKS", "DEFAULT.JSN")
+    bank = json.load(open(path))
+    for p, (_, _, extra, _, _) in zip(bank["bank"], presets):
+        p["paramData"].update(extra)
+    json.dump(bank, open(path, "w"))
+    compare.make_card(sim, os.path.join(OUT, "card-59"), img)
+    r = Run(sim, img, "59-matrix", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: (load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:300"), state("tab:main wait:300"))[1]
+
+    def plays(**cvs):
+        """Harmonics and Timbre of voice 1's Macro Osc with these CVs"""
+        st = state(" ".join(f"cv:{k[2:]}={v}" for k, v in cvs.items()) + " wait:200")
+        m = (st.get("voices") or [{}])[0].get("macro") or {}
+        return round(m.get("harmonics", -1), 2), round(m.get("timbre", -1), 2)
+
+    def another(row, group, dest, amount=None):
+        """in the CV Matrix's row (3: CV 3's own, with nothing before it): one more destination of its source"""
+        r.do(f"tab:play idle bwd:1 press idle fwd:{row - 1} press idle fwd:2 press idle")
+        ok = turn_to(r, "+ Another destination")
+        r.do("press idle")
+        ok = ok and turn_to(r, group)
+        r.do("press idle")
+        ok = ok and turn_to(r, dest)
+        st = state("press idle")
+        if amount is not None: r.do(f"bwd:1 press fwd:200 bwd:{100 - amount} press")
+        return ok, (st.get("browser") or {}).get("name")
+
+    MO = "Voice 1: Macro Osc"
+    r.do("wait:1500 idle cv:3=2048 cv:4=2048 gate:1=on")
+    note = lambda v: ((state(f"cv:3={v} wait:200").get("voices") or [{}])[0]).get("note") or 0
+    matrix_set(r, 3, "Voice 1", "V1 Pitch", 50)
+    bent = [round(note(v) - note(2048), 1) for v in (4095, 1)]
+    matrix_set(r, 3, "None")
+    matrix_set(r, 3, MO, "V1 Harmonics", 100)
+    first = another(3, MO, "V1 Timbre", -50)
+    twice = another(3, MO, "V1 Timbre")                                 # it has that already: the list stays
+    r.do("long idle long idle long idle long idle")
+    before = plays()
+    one_cv = plays(cv3=3072)
+    matrix_set(r, 5, MO, "V1 Harmonics", 50)                            # (CV 4's row: CV 3 has two)
+    two = [plays(cv4=v) for v in (3072, 0, 2048)]
+    st = state(f"tab:play idle bwd:1 press idle fwd:3 wait:300 shot:{OUT}/59-matrix.png")
+    r.do("long idle tab:preset idle press idle fwd:2 press idle type:both key:save wait:500 long idle long idle")
+    fresh = (load(0).get("matrix"), plays(cv3=3072))
+    saved = (load(len(presets)).get("matrix"), plays(cv3=3072, cv4=2048))
+    # the source's own row to None: the one beside it stays, and takes its place on the page
+    matrix_set(r, 3, "None")
+    left = (state().get("matrix"), plays(cv3=3072))
+    matrix_set(r, 3, "None")
+    nothing = (state().get("matrix"), plays(cv3=3072))
+    bad = load(3)
+    bad_plays = plays(cv3=3072)
+    full = load(4)
+    r.do("tab:play idle bwd:1 press idle fwd:2 press idle fwd:2 press idle")
+    offered = turn_to(r, "+ Another destination")
+    r.do("long idle long idle long idle long idle gate:1=off")
+
+    def heard(ms):
+        res = r.do(f"rec:{ms} audio")
+        return [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+    r.do("cv:3=4095 gate:1=on")
+    load(1)
+    r.do("gate:1=off wait:50 gate:1=on wait:200")
+    trem = [(max(w), min(w)) for w in (heard(1000), (r.do("cv:3=2048 wait:200"), heard(1000))[1]) if w]
+    r.do("gate:1=off")
+    load(2)
+    w = heard(4000)
+    top = max(w or [1])
+    strikes = sum(b > 0.4 * top >= a for a, b in zip([0] + w, w))
+    log = r.finish()
+    check(bent == [6.0, -6.0], f"CV 3 on V1 Pitch at 50 %: half an octave up and down ({bent})")
+    check(first == (True, "") and twice == (True, "V1 Timbre"), f"CV 3 gets a second destination, not the same one twice ({first}, {twice})")
+    check(before == (0.5, 0.5) and one_cv == (1.0, 0.25), f"CV 3 raises Harmonics and, at -50 %, lowers Timbre ({before}, {one_cv})")
+    check(two == [(1.0, 0.25), (0.5, 0.25), (1.0, 0.25)], f"CV 4 on Harmonics too: the two are added ({two})")
+    want = sorted([[3, HARM, 100], [4, HARM, 50], [3, TIMBRE, -50]])
+    check(sorted(st.get("matrix") or []) == want, f"the page's connections ({st.get('matrix')})")
+    check(fresh == ([], (0.5, 0.5)) and sorted(saved[0] or []) == want and saved[1] == (1.0, 0.25), f"kept in the preset, gone with another ({fresh}, {saved})")
+    check(sorted(left[0] or []) == want[1:] and left[1] == (0.5, 0.25) and nothing == ([[4, HARM, 50]], (0.5, 0.5)),
+          f"None takes one away, the other stays ({left}, {nothing})")
+    check(sorted(bad.get("matrix") or []) == [[3, HARM, 100], [4, TIMBRE, 100]] and bad_plays == (1.0, 0.5), f"a preset with impossible ones: only those that can be ({bad.get('matrix')}, {bad_plays})")
+    check(len(full.get("matrix") or []) == 17 and not offered, f"16 beside the sources' own, then no more is offered ({len(full.get('matrix') or [])}, {offered})")
+    check(len(trem) == 2 and 0.4 < trem[0][1] / trem[0][0] < 0.6 and 0.4 < trem[1][0] / trem[0][0] < 0.6 and 0.4 < trem[1][1] / trem[1][0] < 0.6,
+          f"an LFO and a CV on Volume: the CV turns the tremolo down ({trem})")
+    check(strikes in (7, 8, 9), f"two LFOs on V1 Trigger, the second while the first holds it: both strike ({strikes} in 4 s)")
+
+
 def envelope_off_phase(sim):
     """Voice > Envelope > Active: Off: a trigger starts the sound and does not end it (its own card)"""
     print("== 55: Voice > Envelope off: plays on after the trigger, what stops it, an LFO shapes it; presets")
@@ -3729,9 +3835,10 @@ def main():
     undone = plays("long idle long idle")               # the groups, then the page: nothing changed
     again = plays("tab:main wait:200")
     kept = plays(f"{MTX_AT} press idle press")          # chosen again: the same
-    taken = r.do(f"tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:2 press idle fwd:1 press idle state")
-    st_taken = taken.states[-1] if taken and taken.states else {}
+    shared = r.do(f"tab:play idle bwd:1 press idle fwd:3 press fwd:2 press idle fwd:2 press idle fwd:1 press idle state")
+    st_shared = shared.states[-1] if shared and shared.states else {}
     r.do("tab:main")
+    matrix_set(r, 4, "None")
     none = plays(f"{MTX_AT} bwd:2 press")               # None
     # the page draws each CV's bar, and again when the CV moves
     bar = [area(f"{c} wait:600", 55, 75, 104, 105) for c in ("cv:3=0", "cv:3=0", "cv:3=3000")]
@@ -3742,8 +3849,8 @@ def main():
           f"V1 Harmonics plays on while V1 Timbre is turned to, which the press applies ({start}, {turning}, {pressed})")
     check((far, undone, again, kept) == (T,) * 4,
           f"a long press keeps the old destination ({far}, {undone}, {again}, {kept})")
-    check((st_taken.get("browser") or {}).get("name") == "V1 Timbre",
-          f"a destination another CV has is not taken ({st_taken.get('browser')})")
+    check(not (st_shared.get("browser") or {}).get("name"),
+          f"a destination another CV has can be chosen too ({st_shared.get('browser')})")
     check(None not in bar and bar[0] == bar[1] != bar[2], "CV Matrix shows the live CV")
     check(none == N, f"None applied by the press ends it ({none})")
 
@@ -4608,6 +4715,7 @@ def main():
     lfo_trigger_phase(sim)
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
+    matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)
 

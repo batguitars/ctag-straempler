@@ -414,20 +414,25 @@ static void scroll_bar(int top, int h, int first, int shown, int count){
     if(y + len < h) TFT_fillRect(x, top + y + len, SCROLL_BAR_W, h - y - len, track);
 }
 
-// the matrix page: MATRIX_SHOWN of the sources' rows, from mtx_first on
+// the matrix page: MATRIX_SHOWN of its rows, from mtx_first on
 #define MATRIX_ROW_H (TFT_getfontheight() + 6)
 #define MATRIX_TOP (TFT_getfontheight() * 2 + 18)
-static int mtx_first;
+static int mtx_first, mtx_n;
+static const uint8_t *mtx_rows;
+#define MATRIX_ON_PAGE (mtx_n - mtx_first < MATRIX_SHOWN ? mtx_n - mtx_first : MATRIX_SHOWN)
 
 // row is to be seen. true: the rows moved for it, the page is to be drawn again
-bool menuTFTMatrixShow(int row){
+bool menuTFTMatrixShow(int row, const uint8_t *rows, int n){
     const int was = mtx_first;
+    mtx_rows = rows;
+    mtx_n = n;
+    if(mtx_first > n - MATRIX_SHOWN) mtx_first = n > MATRIX_SHOWN ? n - MATRIX_SHOWN : 0;     // (rows went)
     if(row < mtx_first) mtx_first = row;
     if(row >= mtx_first + MATRIX_SHOWN) mtx_first = row - MATRIX_SHOWN + 1;
     return mtx_first != was;
 }
 
-void menuTFTPrintMatrixMenu(){
+void menuTFTPrintMatrixMenu(const matrix_ui_row_t *matrix){
     TFT_setclipwin(0,TFT_getfontheight()+8, _width-1, _height);
     TFT_saveClipWin();
 
@@ -460,18 +465,20 @@ void menuTFTPrintMatrixMenu(){
     //Draw horizontal lines
     TFT_setclipwin(0, MATRIX_TOP, _width - 1, _height);
     for(int k = 1; k <= MATRIX_SHOWN; k++) TFT_drawFastHLine(0, MATRIX_ROW_H * k - 2, _width - SCROLL_BAR_W, TFT_WHITE);
-    scroll_bar(0, MATRIX_ROW_H * MATRIX_SHOWN - 2, mtx_first, MATRIX_SHOWN, MTX_SOURCES);
+    scroll_bar(0, MATRIX_ROW_H * MATRIX_SHOWN - 2, mtx_first, MATRIX_SHOWN, mtx_n);
     
     TFT_restoreClipWin();
     TFT_setclipwin(0, MATRIX_TOP, x_inc, _height);
-    for(int k = 0; k < MATRIX_SHOWN; k++)
+    for(int k = 0; k < MATRIX_ON_PAGE; k++)
     {
-        const int row = mtx_first + k;
-        if(row < CV_JACKS) snprintf(tmp, sizeof(tmp), "CV %d", row + 1);
-        else snprintf(tmp, sizeof(tmp), "LFO %d", (row - CV_JACKS + 1) % 100);
-        TFT_print(tmp, row < CV_JACKS ? 23 : 17, 3 + MATRIX_ROW_H * k);
+        const int i = mtx_first + k, src = matrix[mtx_rows[i]].src;
+        // (a source's further rows: grey, and without its bar)
+        _fg = i > 0 && matrix[mtx_rows[i - 1]].src == src ? dim_colour : TFT_LIGHTGREY;
+        if(src < CV_JACKS) snprintf(tmp, sizeof(tmp), "CV %d", src + 1);
+        else snprintf(tmp, sizeof(tmp), "LFO %d", (src - CV_JACKS + 1) % 100);
+        TFT_print(tmp, src < CV_JACKS ? 23 : 17, 3 + MATRIX_ROW_H * k);
     }
-    
+    _fg = TFT_LIGHTGREY;
 
 }
 
@@ -1415,14 +1422,15 @@ void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
     }    
 }
 
-void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
+// a row's amount, or PRINT_ALL
+void menuTFTPrintMatrixAmount(const matrix_ui_row_t* matrix, int r){
     const int w = _width / 3;
     char tmp[24];
     TFT_setclipwin(w, MATRIX_TOP, w * 2, _height);
     _bg = TFT_BLACK;
-    for(int k = 0; k < MATRIX_SHOWN; k++){
-        const int i = mtx_first + k, y = 3 + MATRIX_ROW_H * k;
-        if(r != PRINT_ALL && r != i) continue;
+    for(int k = 0; k < MATRIX_ON_PAGE; k++){
+        const int i = mtx_rows[mtx_first + k], y = 3 + MATRIX_ROW_H * k;
+        if(r != PRINT_ALL && r != mtx_first + k) continue;
         _fg = i < 2 ? dim_colour : TFT_WHITE;
         if(i < 2) snprintf(tmp, sizeof(tmp), "in Voice");           // CV 1 and 2: Pitch CV's, set in Voice > Pitch CV
         else if(matrix[i].dst == MTX_NONE || matrix[i].dst == MTX_CLOCK) snprintf(tmp, sizeof(tmp), "---");
@@ -1433,16 +1441,14 @@ void menuTFTPrintMatrixAmount(matrix_ui_row_t* matrix, int r){
     _fg = TFT_WHITE;
 }
 
-void menuTFTPrintMatrixDestination(matrix_ui_row_t* matrix, int r){
+void menuTFTPrintMatrixDestination(const matrix_ui_row_t* matrix){
     const int w = _width / 3;
     TFT_setclipwin(w * 2, MATRIX_TOP, w * 3, _height);
     _bg = TFT_BLACK;
-    for(int k = 0; k < MATRIX_SHOWN; k++){
-        const int i = mtx_first + k, y = 3 + MATRIX_ROW_H * k;
-        if(r != PRINT_ALL && (r != i || i < 2)) continue;
+    for(int k = 0; k < MATRIX_ON_PAGE; k++){
+        const int i = mtx_rows[mtx_first + k];
         _fg = i < 2 ? dim_colour : TFT_WHITE;                       // CV 1 and 2: set in Voice
-        if(r != PRINT_ALL) TFT_fillRect(4, y, w - 6, TFT_getfontheight(), _bg);
-        TFT_print((char *)matrix_parameter_items[matrix[i].dst], CENTER, y);
+        TFT_print((char *)matrix_parameter_items[matrix[i].dst], CENTER, 3 + MATRIX_ROW_H * k);
     }
     _fg = TFT_WHITE;
 }

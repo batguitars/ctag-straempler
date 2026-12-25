@@ -151,15 +151,17 @@ void th_block_hook(int64_t t0);
 enum { TH_P_PRE, TH_P_V0_BLOCK, TH_P_V0_RENDER, TH_P_V0_CHAIN, TH_P_V1_BLOCK, TH_P_V1_RENDER,
        TH_P_V1_CHAIN, TH_P_DELAY, TH_P_REVERB, TH_P_POST,
        /* the block's other work: triggers, the settings queues (parse_*), the modulation of
-        * play modes and pitch (and the matrix queue), the recorder taps / check_state /
+        * play modes and pitch, the recorder taps / check_state /
         * effect settings */
        TH_P_TRIG, TH_P_PARSE, TH_P_MOD, TH_P_MISC,
+       /* before the input is read: the tempo, the LFOs, the matrix */
+       TH_P_CONTROLS,
        /* within the voices' chains (both voices together; not added to the block's sum):
         * the settings and modulation before the render, the envelope pass, distortion, the
         * output pass (filters, pan, sends, fade, mix) */
        TH_P_CH_SETUP, TH_P_CH_ENV, TH_P_CH_DIST, TH_P_CH_OUT,
-       /* within TH_P_MOD: the matrix queue, play modes / slices, pitch CV */
-       TH_P_MOD_Q, TH_P_MOD_PM, TH_P_MOD_PITCH, TH_P_N };
+       /* within TH_P_MOD: play modes / slices, pitch CV */
+       TH_P_MOD_PM, TH_P_MOD_PITCH, TH_P_N };
 #define TH_P_SUB_FIRST TH_P_CH_SETUP
 uint32_t th_cycles(void);
 double th_cycles_us(uint64_t cycles);

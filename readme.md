@@ -188,11 +188,12 @@ On **Pitch** an amount of 100 % is an octave up and down (1 %: 12 cents), beside
 
 ## CV Matrix
 Play > CV Matrix routes CV 1 to 8 and the LFOs to the sound's parameters. Each row shows its CV or LFO live as a bar, which also helps to find the right cable (an LFO's bar moves once it has a destination). Press on a row, then turn to **Amount** or **Destination** and press:
-- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. (Here and in every list longer than the screen, the bar at the right edge shows where you are.) A press applies it; a long press goes one step back with nothing changed. Each destination can have one CV or LFO; the list says which one has it.
+- **Destination** opens a list: first the group (Voice 1, Voice 1: Macro Osc, Voice 1: WORM, the same for Voice 2, Delay, Tempo, or None), then the parameter. (Here and in every list longer than the screen, the bar at the right edge shows where you are.) A press applies it; a long press goes one step back with nothing changed. For a source that moves something already, the list of groups ends with **+ Another destination**: a further row for the same CV or LFO, its name in grey, with an amount of its own (16 of these in all). To take a row away, choose None.
+- A destination can have several sources too; the list says which ones it has. What they do is added up; CVs on Volume, a send or Speed each turn it down further (a CV on Volume makes an LFO's tremolo quieter, too). Several on a voice's Trigger each strike it. Tempo Clock takes one CV only.
 - **Amount** goes from -100 % to +100 %. A negative amount turns the CV round: what a rising CV raised, it now lowers.
 - A CV on **Speed** also sets the direction: below its middle the sound plays backwards. At 0 % it changes nothing.
 
-CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV).
+CV 1 and 2 always set the pitch of Voice 1 and 2 (Play > Voice > Pitch CV). CV 3 to 8 can bend it: on **Pitch** an amount of 100 % is an octave up and down, as with an LFO.
 
 On the [Antumbra](http://www.antumbra.eu/) version of the module, CV 6 and CV 7 are the other way round: turn on **More > Settings > Swap CV 6/7** (off by default).
 

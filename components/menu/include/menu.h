@@ -14,6 +14,7 @@ int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 M
 struct cJSON;
 void menuWormJson(int vid, struct cJSON *o);     // the WORM's text and edited values, as in presets
 const param_data_t *menuVoiceSettings(int vid);   // a voice's settings as the menus hold them
+const matrix_ui_row_t *menuMatrix(void);     // its MTX_ROWS rows
 const rec_cfg_t *menuRecordSettings(void);        // the Rec page's settings
 const effect_data_t *menuEffectSettings(void);    // Effects' settings as the menus hold them
 // Saves a Freesound API key in CONFIG.JSN and uses it at once (the UI task only); false if

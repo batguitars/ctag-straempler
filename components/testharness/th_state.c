@@ -399,6 +399,12 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "clock", clock);     /* 1 running, 0 not, -1 internal */
         cJSON_AddStringToObject(o, "delay_note", tempo_note_name(fx->delay.note));
         cJSON_AddNumberToObject(o, "delay_ms", fx->delay.time);
+        /* the matrix's connections: source (1 to 8 the CVs, 9 on the LFOs), destination, amount */
+        cJSON *mx = cJSON_AddArrayToObject(root, "matrix");
+        for (int i = 2; i < MTX_ROWS; i++) {
+            const matrix_ui_row_t *m = &menuMatrix()[i];
+            if (m->dst != MTX_NONE) cJSON_AddItemToArray(mx, cJSON_CreateIntArray((const int[]){m->src + 1, m->dst, m->amt}, 3));
+        }
         cJSON *a = cJSON_AddArrayToObject(root, "lfos");
         for (int k = 0; k < LFOS; k++) {
             const lfo_data_t *d = &fx->lfo[k];
