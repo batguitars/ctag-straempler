@@ -21,6 +21,11 @@ section.
 
 ## Now (2026-12-24)
 
+- **The module's card stopped giving data (2026-12-25 22:41, 838b2b1), about 5 minutes after start, on opening a tape:** `sdmmc_read_sectors_dma ... 0xffffffff`, then
+  each read `0x107` (timeout), status 0x900 (the card answers commands and is ready). No file could be read until the restart; then all was there, TAPE_01 unchanged. "The card failed" was
+  seen with ec7a598 at 16:11 too, so not from this build alone. Card: SC16G, 16 GB SDHC, 40 MHz, 1 bit. Card, contact, or the driver: not known. The pauses of 0.16 s and the takes
+  cut short may come from the same. To do: back the card up, the same runs with another card; the firmware could start the card again by itself (it does not).
+  Three test tapes of mine are still on it (CLAUDE_T, _U, _V): nothing more is written to it until it is backed up.
 - **`tape-save-later` (from `mod-matrix` fe84dbd; the user: "yes, build it in tape-save-later"): TAPE.JSN is written less often while voices play.** Not
   flashed, not merged. No matrix code in it.
   - While the tape runs and a sample voice plays, takes, undo, redo, the mixer and the loop only mark the list as not saved. It is saved when the voices
@@ -32,7 +37,13 @@ section.
     have recorded over sound still in use (needs a pool nearly full).
   - Tests: `tape`: 2400 random takes twice, half of them saved later, opened again as after a power cut: nothing the card's list plays written over; a power cut
     at each of the 32 writes of two takes and their save: always the old tape or the new. `deck`: saved when quiet, after the time, on stop, on close.
-    State: `unsaved`. CI_RESULT
+    State: `unsaved`.
+    838b2b1: ctest 20 of 20, QEMU boot test passed; full CI 921 ok, 4 failed, all from one lost press in phase 29 (the simulator's sound stood still for 812 ms, cause
+    unknown; no tape in that phase); phase 29 again and its whole group again (93 ok) without a failure.
+  - **On the module since 2026-12-25 22:12 (merged into `mod-matrix`, 838b2b1). Measured**, 8 runs of 60 s as before: 7 clean, one dry (1737 samples in voice 1; it waited 166 ms for
+    the card, 92 at most in the others). Writes over 50 ms 0 to 2 a minute (5 to 7 before), longest 132 ms in that run, 39 to 68 in the others. Slowest block 777 us, 10 blocks over 725 in all.
+  - **Open: takes cut short.** In the first basic session (new tape, 20 s a case) three takes ended early, each time the card was behind by the 1.95 s in hand (`cut_short` 3, least 0, 508
+    blocks dry). Not seen again in three repeats, one of them the same script after a restart with a new tape.
 - **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Cause: now
   and then the card holds everything up for 0.13 s or more beside a tape's writes. A voice had 93 ms in hand at most, 70 just after a
   trigger, and a write began with 46.
