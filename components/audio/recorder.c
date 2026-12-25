@@ -25,6 +25,7 @@
 #include "ff.h"
 #include "cJSON.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "wave.h"
 
 static const char *TAG = "REC";
@@ -333,7 +334,7 @@ static void finish(void)
     file_open = false;
     file_bytes &= ~3u;      // whole frames (a failed write can stop in between)
     if (file_bytes == 0) {
-        f_close(&file);
+        close_file(&file);
         f_unlink(TMP_PATH);
         atomic_store(&state, atomic_load(&write_failed) ? REC_ERROR : REC_IDLE);
         return;
@@ -343,7 +344,7 @@ static void finish(void)
         f_lseek(&file, file_bytes);
         f_truncate(&file);
     }
-    if (f_close(&file) != FR_OK) {
+    if (close_file(&file) != FR_OK) {
         f_unlink(TMP_PATH);
         error_msg = "card error while closing the file";
         atomic_store(&state, REC_ERROR);
@@ -409,7 +410,7 @@ static void writer_task(void *arg)
         if (st == REC_SAVING) {
             finish();
         } else if (st == REC_IDLE && file_open) {     // disarmed before anything was recorded
-            f_close(&file);
+            close_file(&file);
             f_unlink(TMP_PATH);
             file_open = false;
         }

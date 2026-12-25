@@ -89,7 +89,7 @@ const float lut_pitch_mod_sensitivity[8] = {
 };
 
 /* extern */
-const float lut_cube_root[17] = {
+const float lut_cube_root[18] = {   // straempler: one more, read (times 0) at velocity 1
   0.0f,
   0.39685062976f,
   0.50000000000f,

@@ -1,4 +1,5 @@
 #include "fileio.h"
+#include "close_file.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <string.h>
@@ -29,10 +30,9 @@ static void createSilenceFile(){
         return;
     }
     uint32_t zero = 0;
-    for(int i=0;i<8192*4;i++){
-        fwrite(&zero, sizeof(uint32_t), 1, f);
-    }
-    fclose(f);
+    bool ok = true;
+    for(int i=0;i<8192*4 && ok;i++) ok = fwrite(&zero, sizeof(uint32_t), 1, f) == 1;
+    if(!close_stream(f) || !ok) ESP_LOGE("SD", "The silence file is not complete");
 }
 
 void ensureSilenceFile(void){
@@ -75,6 +75,12 @@ static void createConfigFile(){
     cJSON_Delete(root);
 }
 
+// it is not there (and not only that the card did not answer)
+static bool missing(const char *path){
+    struct stat st;
+    return stat(path, &st) != 0 && errno == ENOENT;
+}
+
 void checkSDStructure(){
     // check if directory structure exists, if not, create
     struct stat st = {0};
@@ -102,13 +108,23 @@ void checkSDStructure(){
     recoverDir("/sdcard/pool");
 
     // check if config file exists & has valid structure, else create/rewrite
-    if (stat("/sdcard/CONFIG.JSN", &st) == -1 || validateConfig() == -1) {
+    // (asked again: one failed read must not cost the settings. One that makes no sense is kept as CONFIG.BAD)
+    bool config_ok = false;
+    for (int i = 0; i < 3 && !config_ok && !missing("/sdcard/CONFIG.JSN"); i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(100));
+        config_ok = validateConfig() != -1;
+    }
+    if (!config_ok) {
         ESP_LOGE("SD", "Config not found/invalid");
-        createConfigFile(); 
+        if (!missing("/sdcard/CONFIG.JSN")) {
+            remove("/sdcard/CONFIG.BAD");
+            rename("/sdcard/CONFIG.JSN", "/sdcard/CONFIG.BAD");
+        }
+        createConfigFile();
     }
     
     // check if default preset bank file exists, if not, create
-    if (stat("/sdcard/banks/default.JSN", &st) == -1) {
+    if (missing("/sdcard/banks/default.JSN")) {
         initBank("/sdcard/banks/default.JSN");
     }
 }
@@ -218,6 +234,9 @@ static bool write_json(const char *fileName, const char* data){
         ESP_LOGE("FILEIO", "Name too long: %s", fileName);
         return false;
     }
+    // the last rename of the save before failed: the .NEW is the only copy, not to be written over
+    struct stat st;
+    if(missing(fileName) && stat(tmp, &st) == 0) rename(tmp, fileName);
     FILE *fout = fopen(tmp, "wb");
     if(fout == NULL){
         ESP_LOGE("FILEIO", "Could not open file %s for writing", tmp);
@@ -225,14 +244,13 @@ static bool write_json(const char *fileName, const char* data){
     }
     size_t len = strlen(data);
     bool ok = fwrite(data, 1, len, fout) == len;
-    if(fclose(fout) != 0) ok = false;
+    if(!close_stream(fout)) ok = false;
     if(!ok){
         ESP_LOGE("FILEIO", "Short write to %s", tmp);
         remove(tmp);
         return false;
     }
     // FatFS does not rename over a file
-    struct stat st;
     if(stat(fileName, &st) == 0 && remove(fileName) != 0){
         ESP_LOGE("FILEIO", "Could not replace %s", fileName);
         remove(tmp);

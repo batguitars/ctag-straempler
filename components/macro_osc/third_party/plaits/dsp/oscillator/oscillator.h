@@ -157,6 +157,7 @@ class Oscillator {
         }
         if (high_ ^ (phase_ < pw)) {
           float t = (phase_ - pw) / frequency;
+          CONSTRAIN(t, 0.0f, 1.0f);   // straempler: pw moves too; at a low frequency t was thousands
           float discontinuity = (slope_up + slope_down) * frequency;
           if (through_zero_fm && frequency < 0.0f) {
             discontinuity = -discontinuity;
@@ -187,6 +188,7 @@ class Oscillator {
       } else {
         if (high_ ^ (phase_ >= pw)) {
           float t = (phase_ - pw) / frequency;
+          CONSTRAIN(t, 0.0f, 1.0f);   // straempler: pw moves too; at a low frequency t was thousands
           float discontinuity = 1.0f;
           if (through_zero_fm && frequency < 0.0f) {
             discontinuity = -discontinuity;

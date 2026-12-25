@@ -251,6 +251,12 @@ void LPCSpeechSynthController::Render(
     }
   }
   
+  // straempler: a word's frame is not one of the phonemes, when it goes from a bank to them
+  if (bank == -1 && playback_frame_ >= kLPCSpeechSynthNumVowels + kLPCSpeechSynthNumConsonants) {
+    playback_frame_ = -1;
+    last_playback_frame_ = -1;
+  }
+
   const int num_frames = bank == -1
       ? kLPCSpeechSynthNumVowels
       : word_bank_->num_frames();

@@ -94,6 +94,9 @@ inline float TerrainLookupWT(float x, float y, int bank) {
   const int table_size = 128;
   const int table_size_full = table_size + 4;  // Includes 4 wrapped samples
   const int num_waves = 64;
+  // straempler: the path goes up to 1.3 while pitch and radius move, past the table
+  CONSTRAIN(x, -1.0f, 1.0f);
+  CONSTRAIN(y, -1.0f, 1.0f);
   const float sample = (y + 1.0f) * 0.5f * float(table_size);
   const float wt = (x + 1.0f) * 0.5f * float(num_waves - 1);
   
@@ -102,6 +105,10 @@ inline float TerrainLookupWT(float x, float y, int bank) {
   
   MAKE_INTEGRAL_FRACTIONAL(sample);
   MAKE_INTEGRAL_FRACTIONAL(wt);
+  if (wt_integral > num_waves - 2) {   // straempler: at x = 1 it read the wave after the last
+    wt_integral = num_waves - 2;
+    wt_fractional = 1.0f;
+  }
   
   float xy[2];
 #ifdef DIFFERENTIATE_WAVE_DATA
@@ -228,7 +235,7 @@ void WaveTerrainEngine::Render(
       aux_s += y + z;
     }
     out[i] = kScale * out_s;
-    if (parameters.aux) aux[i] = Sine(1.0f + 0.5f * kScale * aux_s);
+    if (parameters.aux) aux[i] = Sine(2.0f + 0.5f * kScale * aux_s);   // straempler: 2 (1: could be below 0)
   }
 }
 

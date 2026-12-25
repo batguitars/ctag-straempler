@@ -47,7 +47,9 @@ static int plain_width(const char *s)
     int n = 0;
     for (; *s; s++) {
         const int p = look(cfont.font, (uint8_t)*s);
-        if (p) n += (cfont.font[p + 2] > cfont.font[p + 5] ? cfont.font[p + 2] : cfont.font[p + 5]) + 1;
+        if (!p) continue;
+        const int off = (int8_t)cfont.font[p + 4], w = cfont.font[p + 2] + (off > 0 ? off : 0);   // (as far as it reaches)
+        n += (w > cfont.font[p + 5] ? w : cfont.font[p + 5]) + 1;
     }
     return n - 1;
 }

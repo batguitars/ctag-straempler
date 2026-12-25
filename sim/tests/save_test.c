@@ -18,6 +18,8 @@
 static int power = -1;      // steps left; -1: no cut
 static int full;            // the card is full: writes come up short
 static jmp_buf cut;
+static int hiccups;         // so many times the card does not take what a close has to write
+static int waits;           // vTaskDelay's calls
 static atomic_int readers;   // files open for reading
 static FILE *open_file;     // (closed after a cut: what was written so far is on the card)
 
@@ -48,9 +50,14 @@ static size_t t_fwrite(const void *b, size_t s, size_t n, FILE *f)
     step();
     return fwrite(b, s, n, f);
 }
+static int locked;
 static int t_fclose(FILE *f)
 {
-    if (f == open_file) { step(); open_file = NULL; }
+    if (f == open_file) {
+        step();
+        open_file = NULL;
+        if (hiccups > 0) { hiccups--; locked = 1; fclose(f); errno = EIO; return -1; }
+    }
     else { usleep(20); readers--; }
     return fclose(f);
 }
@@ -68,7 +75,14 @@ static int t_rename(const char *a, const char *b)
     if (stat(b, &st) == 0) { errno = EEXIST; return -1; }
     return rename(a, b);
 }
+// (as FatFS's: a close that fails leaves the file locked, and fsync says so before it is too late)
+static int t_fsync(int fd)
+{
+    if (hiccups > 0) { hiccups--; errno = EIO; return -1; }
+    return 0;
+}
 #define fopen t_fopen
+#define fsync t_fsync
 #define fwrite t_fwrite
 #define fclose t_fclose
 #define remove t_remove
@@ -79,9 +93,12 @@ static int t_rename(const char *a, const char *b)
 #undef fclose
 #undef remove
 #undef rename
+#undef fsync
 
 bool initBank(char *fileName) { (void)fileName; return true; }
-int validateConfig() { return 0; }
+int validateConfig()
+{ return 0; }
+void vTaskDelay(TickType_t t) { (void)t; waits++; }
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
 
@@ -256,6 +273,22 @@ int main(void)
     put(left, "{\"v\": \"ne");
     recoverDir(dir);
     check(stat(path, &st) != 0 && stat(left, &st) != 0, "a cut in a first save: no half file");
+    put(path, "{\"v\": \"old\"}");
+    hiccups = 3;
+    ok = writeJSONFile(path, "{\"v\": \"new\"}");
+    check(ok && !locked && waits == 3 && what_is(path) == 2, "the card fails three times at the end of a save: it waits, all is written");
+    hiccups = 100;
+    ok = writeJSONFile(path, "{\"v\": \"old\"}");
+    hiccups = 0;
+    check(!ok && what_is(path) == 2, "a card that goes on failing: refused, the old one kept");
+    // the last rename had failed: the .NEW is all there is
+    remove(path);
+    put(left, "{\"v\": \"old\"}");
+    full = 1;
+    ok = writeJSONFile(path, "{\"v\": \"new\"}");
+    full = 0;
+    check(!ok && what_is(path) == 1, "the only copy is a .NEW and the card is full: it is not lost");
+    remove(path);
     test_reader(path);
     test_replace(dir, "/usr", ".RAW");
     test_replace(dir, "/pool", ".mp3");

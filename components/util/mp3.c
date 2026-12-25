@@ -8,6 +8,7 @@
 #include "mp3dec.h"
 #include "cJSON.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "esp_log.h"
 #include "ui_events.h"
 #include "mp3.h"
@@ -319,14 +320,14 @@ static void decoder_task(void* pvParams){
     result = decode(fin, fout, mp3FileSize);
     free(input);
     input = NULL;
-    if(f_close(fout) != FR_OK) result = DECODE_FAILED;      // (its last part is written here)
+    if(close_file(fout) != FR_OK) result = DECODE_FAILED;      // (its last part is written here)
     out_open = false;
     if(result == DECODE_OUT_RATE) mark_converted(params->id);
     ESP_LOGI("MP3", "Decoder task: %u bytes of its stack never used", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 
 done:
     if(in_open) f_close(fin);
-    if(out_open) f_close(fout);
+    if(out_open) close_file(fout);
     // part of a sound would pass for all of it, and never be decoded again
     if(created && result == DECODE_FAILED) f_unlink(params->fout);
     heap_caps_free(fin);

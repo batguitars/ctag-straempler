@@ -3627,6 +3627,7 @@ static int browse_id_res_def_handler(int it_id, int event, void* event_data){
         case EV_LONG_PRESS:
             if(isBusy) break;
             free(_state_data);
+            _state_data = NULL;
             menuTFTFlushMenuDataRect();
             return M_BROWSE;
             break;
@@ -4073,6 +4074,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
     static int menu_state_current = 0, list_pos = 0, selected = 0, submenu_active = 0;
     static cJSON *root = NULL, *bank = NULL;
 
+    if(root == NULL && event != EV_TIMER_MENU_FB) list_pos = 0;
     bool confirmed = false;
     if(ask_open && event != EV_ENTERED_MENU && event != EV_TIMER_MENU_FB){
         const int yes = ask_event(event);
@@ -4115,7 +4117,7 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
             if(selected){
                 //In list selection
                 list_pos--;
-                if(list_pos < 0) list_pos = cJSON_GetArraySize(bank) - 1;
+                if(list_pos < 0) list_pos = bank ? cJSON_GetArraySize(bank) - 1 : 0;
                 menuTFTSelectPreset(&list_pos, bank, selected);
             }else{
                 //In topmenu selection
@@ -4192,6 +4194,8 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                     //Preset to delete is not current preset
                                     deletePreset(bank, &list_pos);
                                     if(!saveBank(root, current_bank, NO_ACTION)){
+                                        cJSON_Delete(root);     // read again after the message: as it is on the card
+                                        root = bank = NULL;
                                         fb_state = MS_ERROR;
                                         ask_tell("Not deleted", "The card cannot be written");
                                         setTimerTopmenuFeedback(250, ui_ev_queue);
@@ -4228,7 +4232,11 @@ static int presets_menu_def_handler(int it_id, int event, void* event_data){
                                     savePresetConfig(current_preset_name, current_bank);
                                     settings_saved();
                                     print_current_preset();
-                                }else ask_tell("Not saved", "The card cannot be written");
+                                }else{
+                                    cJSON_Delete(root);     // (as above: or the next save would write this one too)
+                                    root = bank = NULL;
+                                    ask_tell("Not saved", "The card cannot be written");
+                                }
                                 setTimerTopmenuFeedback(250, ui_ev_queue);
                                 break;
                             default:

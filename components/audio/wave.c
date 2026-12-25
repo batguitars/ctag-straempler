@@ -9,6 +9,7 @@
 #include "ff.h"
 #include "cJSON.h"
 #include "fileio.h"
+#include "close_file.h"
 
 static const char *TAG = "WAVE";
 
@@ -68,7 +69,7 @@ int wave_peaks_write_path(const char *path, uint32_t frames, const int16_t *minm
     // the ESP32 is little-endian, as the file
     UINT bytes = n_blocks * 2 * sizeof(int16_t);
     ok = ok && f_write(f, minmax, bytes, &bw) == FR_OK && bw == bytes;
-    ok = f_close(f) == FR_OK && ok;
+    ok = close_file(f) == FR_OK && ok;
     heap_caps_free(f);
     if (!ok) f_unlink(path);
     return ok ? 0 : -1;
@@ -260,7 +261,7 @@ static int copy_range(const char *from, const char *to, uint32_t offset, uint32_
     }
     free(buf);
     f_close(src);
-    ok = f_close(dst) == FR_OK && ok;
+    ok = close_file(dst) == FR_OK && ok;
     heap_caps_free(src);
     heap_caps_free(dst);
     if (!ok) f_unlink(to);
@@ -679,7 +680,7 @@ int wave_kit(const char *const *names, int n, char *out, size_t out_sz, wave_pro
         f_close(src);
         done += len[i];
     }
-    if (dst_open) ok = f_close(dst) == FR_OK && ok;
+    if (dst_open) ok = close_file(dst) == FR_OK && ok;
     heap_caps_free(src);
     heap_caps_free(dst);
     free(buf);

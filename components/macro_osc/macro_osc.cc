@@ -107,7 +107,7 @@ struct Slow {
     const char *stage;
     char task[12];                  // silent: the task on core 0 at that moment
 };
-Slow slow_log[kSlowN];
+EXT_RAM_BSS_ATTR Slow slow_log[kSlowN];
 std::atomic<uint32_t> slow_n{0};
 
 void note_slow(int vid, uint32_t wait_us, bool silent)

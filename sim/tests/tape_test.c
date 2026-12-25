@@ -4,15 +4,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "ff.h"
 #include "diskio.h"
 #include "sdcard_sim.h"
 #include "fileio.h"
 #include "tape.h"
+#include "close_file.h"
 
 bool initBank(char *fileName) { (void)fileName; return true; }
-int validateConfig() { return 0; }
+static int bad_reads;                   // so many times CONFIG.JSN does not read
+int validateConfig() { return bad_reads > 0 ? bad_reads--, -1 : 0; }
+static int back_after;                  // waits until a card that failed answers again
+void vTaskDelay(TickType_t t);
 void esp_log_write(esp_log_level_t level, const char *tag, const char *format, ...) { (void)level; (void)tag; (void)format; }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 0; }
 
@@ -46,6 +51,7 @@ DRESULT __wrap_ff_disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n)
     if (n) __real_ff_disk_write(d, b, at, n);
     return half ? RES_ERROR : RES_OK;
 }
+void vTaskDelay(TickType_t t) { (void)t; if (back_after > 0 && --back_after == 0) power = -1; }
 static FATFS fs;
 static void restart(void)
 {
@@ -395,6 +401,45 @@ static void test_damage(void)
     remove_tape("MANY");
 }
 
+// the card fails just as a file is closed: it must not stay locked
+static void test_close(void)
+{
+    FIL f;
+    UINT n;
+    char b[8] = "";
+    check(f_open(&f, "/A.TMP", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK && f_write(&f, "hello", 5, &n) == FR_OK, "a file written");
+    power = -2;
+    back_after = 3;
+    check(close_file(&f) == FR_OK && back_after == 0, "closed at the fourth attempt");
+    check(f_open(&f, "/A.TMP", FA_READ) == FR_OK && f_read(&f, b, 8, &n) == FR_OK && n == 5 && strcmp(b, "hello") == 0, "all of it is there");
+    check(close_file(&f) == FR_OK && f_unlink("/A.TMP") == FR_OK, "and it can go");
+}
+
+static int config_is(const char *path, const char *text)
+{
+    char b[4096] = "";
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    return strcmp(b, text) == 0;
+}
+
+// at start-up: a failed read of the settings does not cost them
+static void test_config(void)
+{
+    const char *const mine = "{\"mine\": 1}";
+    struct stat st;
+    check(writeJSONFile("/sdcard/CONFIG.JSN", mine), "settings on the card");
+    bad_reads = 2;
+    checkSDStructure();
+    check(config_is("/sdcard/CONFIG.JSN", mine) && stat("/sdcard/CONFIG.BAD", &st) != 0, "two failed reads: kept");
+    bad_reads = 100;
+    checkSDStructure();
+    bad_reads = 0;
+    check(stat("/sdcard/CONFIG.JSN", &st) == 0 && st.st_size > 50 && config_is("/sdcard/CONFIG.BAD", mine), "settings that make no sense: new ones, the old ones aside");
+}
+
 int main(void)
 {
     // (in memory: the card's syncs would take most of the time)
@@ -417,6 +462,8 @@ int main(void)
     f_unlink("/TAPE");
     test_room();
     test_damage();
+    test_close();
+    test_config();
     printf("%d failed\n", failed);
     return failed != 0;
 }

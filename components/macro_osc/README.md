@@ -16,6 +16,9 @@ files are kept as they are.
   "straempler" (see `macro_osc.cc` below for the rest): `dsp/dsp.h` runs at 44100 Hz (`kSampleRate`, `kCorrectedSampleRate`),
   the codec's rate, so it plays in tune; time constants baked into the resource tables
   run about 9 % slower.
+  Reads past the end of tables put right (`sim/tests/macro_osc_fuzz.cc` found them, 2026-12-25): Wavetable at
+  the end of its three axes (a wild pointer), Waveshaping and others with Morph moving at a very low pitch
+  (`oscillator.h`), Wave Terrain's path beyond 1, Speech from a word bank back to vowels, 6-op FM at velocity 1.
 - `third_party/stmlib/`: the parts of stmlib that Plaits uses, from
   https://github.com/pichenettes/stmlib commit d18def816c51d1da0c108236928b2bbd25c17481
   (2023-09-03), unchanged; its `LICENSE` is beside them.

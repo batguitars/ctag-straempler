@@ -59,6 +59,23 @@ section.
 
     No voice dry, no block over 725 us, no underrun. The page: 0.36 s (0.14 before). Voice 1 had another sound than in the runs before
     (REC_0001_T); the number of card reads is the same.
+- **All code reviewed again, third party too, and tried with random input (branch `tape`; the user: "review all of the code including third party
+  looking for bugs"). In the simulator only, not on the module yet.** Two new tests run in ctest, under the address sanitizer: `macro_osc_fuzz.cc`
+  and `worm_fuzz.c` (random modes, settings, triggers, texts). Before the fixes both crashed; after them 30 and 60 runs of 250,000 steps are clean, and
+  the MP3 decoder with 3000 damaged files.
+  - **Macro Osc, Wavetable: Harmonics, Timbre or Morph at 100 %: a wild pointer** (rounding made the position 7, the waves' list ends before): it can
+    crash the module. Its list also had a quarter of the memory it uses.
+  - Macro Osc, Waveshaping (and others with this oscillator): Morph moving at a very low pitch: a huge value, then a read far outside a table.
+  - Macro Osc, smaller: Speech from words back to vowels, Wave Terrain, 6-op FM: reads past a table's end.
+  - **WORM, Compost Frzn: chosen again after another mode of the same speech core: a null pointer** (`worm.c`).
+  - The card failing for a moment while a file is closed: FatFS kept it locked until the next start. All writers now try again (`close_file.h`).
+  - A CONFIG.JSN that cannot be read is tried three times and kept as CONFIG.BAD before a new one is written.
+  - Presets: a refused Delete or Save left a list on the page that was not the card's.
+  - The display library (submodule, branch `glyph-columns`, 1cfcffa, not pushed): `K`, `l`, `s`, `J`, `f` had their last column at the other side of the
+    character. **To push before this branch.**
+  - Memory: 1.5 KB of internal RAM less in test builds (`slow_log` in PSRAM). gcc's analyzer over our C files: nothing real.
+  - ctest 20 of 20 (`text_test.c` reckoned with the old character widths: corrected), full CI 898 ok, 0 failed (58 phases), with the waveforms
+    of the next commit in it; the firmware builds, IRAM as before.
 - **The tape, steps 3 to 5: loop, overdub, the Tape pages, mix down (`tape_deck.c`, `menu_tape.c`, branch `tape`; the user: "Continue with work on the
   tape. Do as much as you can without the module"). In the simulator only, not on the module yet.** Two tracks. The new main-menu page Tape has Play, Rec, <<, Go,
   Trk, Loop, Undo, Redo and Set (source, Replace or Add, levels and pans, buttons, start on the beat, mix down, the tapes); see the readme.

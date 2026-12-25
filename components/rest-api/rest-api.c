@@ -16,6 +16,7 @@
 #include "ui_events.h"
 #include "string_tools.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "list.h"
 #include "freesound.h"
 #include "cJSON.h"
@@ -215,7 +216,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
 
     // a sound that a voice has open cannot be replaced: say so before the data comes
     fr = f_open(raw_file, file_name, FA_OPEN_EXISTING | FA_WRITE);
-    if(fr == FR_OK) fr = f_close(raw_file);
+    if(fr == FR_OK) fr = close_file(raw_file);
     if(fr == FR_OK || fr == FR_NO_FILE) fr = f_open(raw_file, part_name, FA_CREATE_ALWAYS | FA_WRITE);
     if(fr != FR_OK){
         ESP_LOGE(TAG, "Could not create %s (%d)", file_name, fr);
@@ -233,7 +234,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         sound_first();
         if(!wait_for_quiet(&wait_ms)){
             ESP_LOGW(TAG, "Upload given up: the module plays");
-            f_close(raw_file);
+            close_file(raw_file);
             f_unlink(part_name);
             free(buf);
             heap_caps_free(raw_file);
@@ -247,7 +248,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
                 continue;
             }
             ESP_LOGE(TAG, "Receiving data file error!");
-            f_close(raw_file);
+            close_file(raw_file);
             f_unlink(part_name);
             free(buf);
             heap_caps_free(raw_file);
@@ -260,7 +261,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
 
         if(f_write(raw_file, buf, ret, &bw) != FR_OK || bw != (UINT)ret){
             ESP_LOGE(TAG, "Writing %s failed (SD card full?)", part_name);
-            f_close(raw_file);
+            close_file(raw_file);
             f_unlink(part_name);
             free(buf);
             heap_caps_free(raw_file);
@@ -286,7 +287,7 @@ static esp_err_t drop_sample_receive(httpd_req_t *req){
         const char zeros[3] = {0};
         ok = f_write(raw_file, zeros, pad, &bw) == FR_OK && bw == (UINT)pad;
     }
-    if(f_close(raw_file) != FR_OK) ok = false;      // (the last of the data is written here)
+    if(close_file(raw_file) != FR_OK) ok = false;      // (the last of the data is written here)
     if(ok) ok = upload_put_in_place(part_name, file_name, base_name);
     free(buf);
     heap_caps_free(raw_file);
@@ -667,7 +668,7 @@ static esp_err_t logo_put_handler(httpd_req_t *req){
         if(fwrite(buf, 1, ret, f) != (size_t)ret){ why = "writing failed (card full?)"; break; }
     }
     free(buf);
-    if(f && fclose(f) != 0 && why == NULL) why = "writing failed (card full?)";
+    if(f && !close_stream(f) && why == NULL) why = "writing failed (card full?)";
     if(why == NULL){
         remove(LOGO_PATH);              // FatFS does not rename over a file
         if(rename(LOGO_TMP, LOGO_PATH) != 0) why = "cannot rename it on the card";

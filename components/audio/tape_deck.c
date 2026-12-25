@@ -25,6 +25,7 @@
 #include "freertos/task.h"
 #include "audio.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "tape_deck.h"
 #include "wave.h"
 
@@ -751,7 +752,7 @@ static tape_err_t mixdown(void)
             if (atomic_load(&mix_stop)) err = TAPE_NOTHING;
             vTaskDelay(1);              // (the tasks below it)
         }
-        if (f_close(f) != FR_OK && err == TAPE_OK) err = TAPE_CARD;
+        if (close_file(f) != FR_OK && err == TAPE_OK) err = TAPE_CARD;
         set_loops((loops_t){was.now, was.now, atomic_load(&now_v)});
     }
     char name[24], path[48];

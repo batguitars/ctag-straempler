@@ -15,6 +15,7 @@
 #include "wifi.h"
 #include "cJSON.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "ui_events.h"
 #include "list.h"
 #include "freesound.h"
@@ -356,7 +357,7 @@ static void download_task(void *pvParameters)
     }
 
     TH_STAGE("dl file close");
-    const bool closed = f_close(&mp3_file) == FR_OK;    // (its last part is written here)
+    const bool closed = close_file(&mp3_file) == FR_OK;    // (its last part is written here)
     file_open = false;
     // keep the sound's metadata next to it, only once the preview is complete
     snprintf(fnamebuf, sizeof(fnamebuf), "/sdcard/pool/%d.jsn", i_id);
@@ -378,7 +379,7 @@ static void download_task(void *pvParameters)
 done:
     if (file_open) {
         // don't leave a truncated mp3 in the pool
-        f_close(&mp3_file);
+        close_file(&mp3_file);
         snprintf(fnamebuf, sizeof(fnamebuf), "/pool/%d" UPLOAD_PART_EXT, i_id);
         f_unlink(fnamebuf);
     }

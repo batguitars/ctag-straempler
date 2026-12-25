@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "fileio.h"
+#include "close_file.h"
 #include "tape.h"
 
 static const char *TAG = "TAPE";
@@ -63,7 +64,7 @@ static void free_tape(tape_t *t)
 void tape_close(tape_t *t)
 {
     if (!t) return;
-    f_close(&t->pool);
+    close_file(&t->pool);
     free_tape(t);
 }
 
@@ -319,7 +320,7 @@ static tape_err_t make_pool(FIL *f, const char *path)
         else if ((uint64_t)left * fs->csize * 512 >= KEEP_FREE) err = TAPE_OK;
         else if (f_lseek(f, 0) != FR_OK || f_truncate(f) != FR_OK) err = TAPE_CARD;
     }
-    if (f_close(f) != FR_OK && err == TAPE_OK) err = TAPE_CARD;
+    if (close_file(f) != FR_OK && err == TAPE_OK) err = TAPE_CARD;
     return err;
 }
 

@@ -63,7 +63,7 @@ void WavetableEngine::Init(BufferAllocator* allocator) {
 
   diff_out_.Init();
   
-  wave_map_ = allocator->Allocate<const int16_t*>(kNumWavesPerBank);
+  wave_map_ = allocator->Allocate<const int16_t*>(kNumBanks * kNumWavesPerBank);   // straempler: all it uses
 }
 
 void WavetableEngine::Reset() {
@@ -138,12 +138,14 @@ void WavetableEngine::Render(
   y_fractional += quantization * (Clamp(y_fractional, 16.0f) - y_fractional);
   z_fractional += quantization * (Clamp(z_fractional, 16.0f) - z_fractional);
   
+  // straempler: at 7 (Clamp and rounding made it that) it read behind the waves' list
+  const float kLast = 6.9999f;
   ParameterInterpolator x_modulation(
-      &previous_x_, static_cast<float>(x_integral) + x_fractional, size);
+      &previous_x_, min(static_cast<float>(x_integral) + x_fractional, kLast), size);
   ParameterInterpolator y_modulation(
-      &previous_y_, static_cast<float>(y_integral) + y_fractional, size);
+      &previous_y_, min(static_cast<float>(y_integral) + y_fractional, kLast), size);
   ParameterInterpolator z_modulation(
-      &previous_z_, static_cast<float>(z_integral) + z_fractional, size);
+      &previous_z_, min(static_cast<float>(z_integral) + z_fractional, kLast), size);
 
   ParameterInterpolator f0_modulation(&previous_f0_, f0, size);
   

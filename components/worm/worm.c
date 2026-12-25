@@ -526,7 +526,11 @@ static void worm_render_now(int vid, const worm_params_t *p, bool trigger, float
         xy_pending = edited;
         xy_at[0] = -1.0f;
         // (nothing heard yet: the frozen one would stay silent)
-        if (mode == WORM_MODES - 1) compost_writes = heard_at < HEARD;
+        if (mode == WORM_MODES - 1)
+        {
+            compost_writes = heard_at < HEARD;
+            compost_mode = -1;      // (another mode may have set its core up anew in between: it has no phrase then)
+        }
         else from_start(m);
     }
     else if (trigger)
