@@ -553,9 +553,8 @@ int main(void)
         deck_mixdown();
         settle();
         check(st.err == TAPE_NOTHING && f_stat("/USR/TAPE_0002.RAW", &fi) == FR_NO_FILE && f_stat("/USR/TAPEMIX.TMP", &fi) == FR_NO_FILE, "given up: nothing is left");
-        uint8_t col[40];
-        deck_columns(1, st.loop_in, st.loop_out, col, 40);
-        deck_columns(0, 0, 400000, col, 40);
+        uint8_t col[40], level[40];
+        deck_columns(0, 0, 400000, col, level, 40);
         check(col[39] == 0 && (col[16] || col[17]), "the clips by columns");
     }
     deck_close();
@@ -587,6 +586,44 @@ int main(void)
         if (st.undo != at || st.redo != top - at) good = false, printf("      step %d: undo %d redo %d, not %d %d\n", i, st.undo, st.redo, at, top - at);
     }
     check(good, "60 random takes, undos and redos on two tracks: always the sound expected");
+
+    // ---- the waveform: the levels of what is on the tape, from the takes and, the tape opened again, from the card
+    for (int again = 0; again < 2; again++)
+    {
+        if (again)
+        {
+            deck_close();
+            settle();
+            deck_open("TWO", false);
+            settle();
+            for (uint32_t was = 0, same_for = 0; same_for < 2000; was = st.levels) { block(); same_for = st.levels == was ? same_for + 1 : 0; }
+        }
+        int off = 0, seen = 0, unknown = 0, empty = 0;
+        for (int k = 0; k < DECK_TRACKS; k++)
+        {
+            enum { COLS = 100 };
+            uint8_t col[COLS], level[COLS];
+            deck_columns(k, 0, ROOM, col, level, COLS);
+            for (int x = 0; x < COLS; x++)
+            {
+                // (a PEAK can lie on both sides of the column: so between the level inside it and that with one more on each side)
+                int in = 0, around = 0;
+                for (int i = ROOM / COLS * x - 1024; i < ROOM / COLS * (x + 1) + 1024; i++)
+                {
+                    const int a = i >= 0 && i < ROOM ? abs(m.s[k][i]) : 0;
+                    if (a > around) around = a;
+                    if (i >= ROOM / COLS * x && i < ROOM / COLS * (x + 1) && a > in) in = a;
+                }
+                if (!col[x]) { empty++; if (level[x] || in > 3) off++; continue; }
+                seen++;
+                if (!level[x]) unknown++;
+                else if (level[x] + 1 < in >> 7) off++;
+               
+            }
+        }
+        printf("      %d columns with a clip, %d without, %d not known, %d wrong\n", seen, empty, unknown, off);
+        check(seen > 40 && unknown == 0 && off == 0, again ? "the waveform, read from the card" : "the waveform, from the takes");
+    }
     deck_close();
     settle();
     printf("%d failed\n", failed);

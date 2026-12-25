@@ -128,6 +128,13 @@ static atomic_uint n_dry, n_cut, least;
 
 static tape_t *tape;                    // the deck's task's; its list changes only with list_m
 static bool broken;                     // the pool could not be opened again
+// The pool's waveform: the highest level of each PEAK samples, 1 to 255; 0: not read yet. It comes from what the
+// deck writes and reads anyway; the rest is read while the tape stands. Nothing of it is on the card
+#define PEAK 1024                       // (CHUNK is a multiple)
+static uint8_t *pool_level;             // NULL: no memory for it
+static uint32_t level_from;             // the clip looked at next for some that are missing
+static bool level_whole;                // none are
+static atomic_uint level_n;             // counts the changes
 static bool dirty;
 static TickType_t dirty_at;
 static SemaphoreHandle_t list_m;
@@ -385,6 +392,27 @@ static void gains(int k)
     mix_shown[k] = *m;
 }
 
+// the levels of the PEAKs that lie in n samples of the pool from `from` on
+static void see(uint32_t from, uint32_t n, const int16_t *x)
+{
+    if (!pool_level) return;
+    bool new = false;
+    for (uint32_t p = (from + PEAK - 1) / PEAK; (p + 1) * PEAK <= from + n; p++)
+    {
+        const int16_t *s = x + (p * PEAK - from);
+        int most = 0;
+        for (int i = 0; i < PEAK; i++)
+        {
+            const int a = s[i] < 0 ? -s[i] : s[i];
+            if (a > most) most = a;
+        }
+        const uint8_t v = most < 128 ? 1 : most > 32767 ? 255 : most >> 7;
+        new = new || pool_level[p] != v;
+        pool_level[p] = v;
+    }
+    if (new) atomic_store(&level_n, atomic_load(&level_n) + 1);
+}
+
 // n samples of the pool, in one card read, not over its end
 static bool pool_read(uint32_t from, uint32_t n, int16_t *out)
 {
@@ -394,8 +422,39 @@ static bool pool_read(uint32_t from, uint32_t n, int16_t *out)
     if (f_lseek(&tape->pool, (FSIZE_t)first * 2) != FR_OK || f_read(&tape->pool, io_buf, all * 2, &br) != FR_OK || br < (from + n - first) * 2)
         return false;
     memcpy(out, io_buf + (from - first), n * 2);
+    if (!level_whole) see(from, n, out);
     return true;
 }
+
+// a chunk with a PEAK that a clip shows and nobody has read. false: there is none, or the card failed
+static bool see_more(void)
+{
+    if (!pool_level || level_whole) return false;
+    const tape_list_t *l = &tape->list[tape->now];
+    for (; level_from < l->n; level_from++)
+    {
+        const tape_clip_t *c = &l->clip[level_from];
+        if (c->track >= DECK_TRACKS) continue;
+        for (uint32_t p = c->from / PEAK; p <= (c->from + c->len - 1) / PEAK; p++)
+        {
+            if (pool_level[p]) continue;
+            const uint32_t from = p * PEAK / CHUNK * CHUNK, n = tape->pool_len - from < CHUNK ? tape->pool_len - from : CHUNK;
+            UINT br = 0;
+            if (n < PEAK) break;
+            if (f_lseek(&tape->pool, (FSIZE_t)from * 2) != FR_OK || f_read(&tape->pool, io_buf, n * 2, &br) != FR_OK || br != n * 2)
+            {
+                broken = !tape_reopen(tape);        // (FatFS refuses the pool after an error)
+                level_whole = true;
+                return false;
+            }
+            see(from, n, io_buf);
+            return true;
+        }
+    }
+    level_whole = true;
+    return false;
+}
+static void see_again(void) { level_from = 0; level_whole = false; }     // the list is another
 
 // what plays at a place, as tape_find; a take that is not on the list yet counts, as far as it is recorded.
 // in_ring: it is still at that place of take_ring
@@ -539,8 +598,15 @@ static bool write_on(void)
         xSemaphoreGive(list_m);
         atomic_store(&redo_n, 0);
     }
+    // what follows a segment in its last chunk is an older take: silence, for the waveform
+    for (uint32_t i = atomic_load(&seg_done), n = atomic_load_explicit(&seg_closed, memory_order_acquire); i != n; i++)
+    {
+        const uint32_t end = seg[i % SEGS].start + seg[i % SEGS].len - t;
+        if (end > 0 && end < CHUNK) memset(&take_ring[(t + end) % RING], 0, (CHUNK - end) * 2);
+    }
     if (f_lseek(&tape->pool, (FSIZE_t)(uint32_t)(take_base + t) * 2) != FR_OK ||
         f_write(&tape->pool, &take_ring[t % RING], CHUNK * 2, &bw) != FR_OK || bw != CHUNK * 2) return false;
+    see(take_base + t, CHUNK, &take_ring[t % RING]);
     atomic_store_explicit(&take_tail, t + CHUNK, memory_order_release);
     return true;
 }
@@ -584,6 +650,8 @@ static void free_memory(void)
     heap_caps_free(take_ring);
     heap_caps_free(io_buf);
     take_ring = io_buf = NULL;
+    heap_caps_free(pool_level);         // (deck_columns: with list_m, and no tape by now)
+    pool_level = NULL;
 }
 
 static bool get_memory(void)
@@ -627,7 +695,9 @@ static tape_err_t open_it(const char *name, bool make)
     }
     xSemaphoreTake(list_m, portMAX_DELAY);
     tape = t;
+    pool_level = heap_caps_calloc(t->pool_len / PEAK + 1, 1, MALLOC_CAP_SPIRAM);     // (up to 78 KB)
     xSemaphoreGive(list_m);
+    see_again();
     strcpy(open_name, name);
     for (int k = 0; k < DECK_TRACKS; k++)
     {
@@ -861,6 +931,7 @@ static void serve(const request_t *r)
             err = r->what == RQ_UNDO ? tape_undo(tape) : tape_redo(tape);
             xSemaphoreGive(list_m);
             show();
+            see_again();
             if (err != TAPE_OK && err != TAPE_NOT_SAVED) break;
             if (!atomic_load(&held)) read_again(atomic_load(&now_v) + REFILL);
             else if (!cue(atomic_load(&now_place))) err = TAPE_CARD;
@@ -971,6 +1042,7 @@ static void deck_task(void *arg)
         if (which < 0)
         {
             if (dirty && xTaskGetTickCount() - dirty_at >= SAVE_AFTER) save_now();
+            else if (!running && !asked && !broken && !audioReadersShort() && see_more()) vTaskDelay(1);
             else ulTaskNotifyTake(pdTRUE, running || asked ? 1 : pdMS_TO_TICKS(50));
             continue;
         }
@@ -1117,18 +1189,20 @@ void deck_status(deck_status_t *st)
     st->undo = atomic_load(&undo_n);
     st->redo = atomic_load(&redo_n);
     st->clips = atomic_load(&clips_n);
+    st->levels = atomic_load(&level_n);
     st->dry = atomic_load(&n_dry);
     st->cut_short = atomic_load(&n_cut);
     st->least = atomic_load(&least);
 }
 
-bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, int n)
+bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, uint8_t *level, int n)
 {
     if (!list_m || to <= from || n <= 0 || xSemaphoreTake(list_m, 0) != pdTRUE) return false;
     const bool ok = tape != NULL;
     if (ok)
     {
         memset(col, 0, n);
+        memset(level, 0, n);
         const tape_list_t *l = &tape->list[tape->now];
         const uint64_t w = to - from;
         for (int i = 0; i < l->n; i++)
@@ -1137,7 +1211,18 @@ bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, int n)
             if (c->track != track || c->at >= to || c->at + c->len <= from) continue;
             const int a = c->at > from ? (int)((uint64_t)(c->at - from) * n / w) : -1;
             const int b = c->at + c->len < to ? (int)((uint64_t)(c->at + c->len - from) * n / w) : n - 1;
-            for (int x = a < 0 ? 0 : a; x <= b; x++) col[x] = x == a ? 2 : 1;
+            for (int x = a < 0 ? 0 : a; x <= b; x++)
+            {
+                col[x] = x == a ? 2 : 1;
+                // the part of the clip in this column, in the pool's PEAKs
+                uint32_t p = from + (uint32_t)(w * x / n), q = from + (uint32_t)(w * (x + 1) / n);
+                p = p < c->at ? 0 : p - c->at;
+                q = q <= c->at ? 1 : q - c->at;
+                if (q > c->len) q = c->len;
+                if (!pool_level || p >= q) continue;
+                for (uint32_t i = (c->from + p) / PEAK; i <= (c->from + q - 1) / PEAK; i++)
+                    if (pool_level[i] > level[x]) level[x] = pool_level[i];
+            }
         }
     }
     xSemaphoreGive(list_m);

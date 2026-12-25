@@ -116,21 +116,21 @@ static int col_of(uint32_t pos) { return (int)((uint64_t)(pos - win_from) * WAVE
 
 static void draw_lanes(const deck_status_t *st, bool all)
 {
-    EXT_RAM_BSS_ATTR static uint8_t clips[DECK_TRACKS][WAVE_COLS];
-    static uint32_t drawn_from, drawn_len, drawn_in, drawn_out;
+    EXT_RAM_BSS_ATTR static uint8_t clips[DECK_TRACKS][WAVE_COLS], levels[DECK_TRACKS][WAVE_COLS];
+    static uint32_t drawn_from, drawn_len, drawn_in, drawn_out, drawn_levels;
     static int drawn_clips = -1, drawn_undo, rec_from = -1, rec_track;
     static bool drawn_loop, was_rec;
     uint8_t col[WAVE_COLS];
     const uint32_t before = win_from;
     window_of(st->pos < TAPE_LEN ? st->pos : TAPE_LEN - 1);
     const bool moved = all || win_from != drawn_from || win_len != drawn_len;
-    const bool list = moved || st->clips != drawn_clips || st->undo != drawn_undo || (was_rec && !st->recording);
+    const bool list = moved || st->clips != drawn_clips || st->undo != drawn_undo || st->levels != drawn_levels || (was_rec && !st->recording);
     if (list)
     {
         bool ok = true;
-        for (int k = 0; k < DECK_TRACKS; k++) ok = deck_columns(k, win_from, win_from + win_len, clips[k], WAVE_COLS) && ok;
-        if (ok) drawn_clips = st->clips, drawn_undo = st->undo;     // (else at the next tick)
-        else if (moved) memset(clips, 0, sizeof(clips));
+        for (int k = 0; k < DECK_TRACKS; k++) ok = deck_columns(k, win_from, win_from + win_len, clips[k], levels[k], WAVE_COLS) && ok;
+        if (ok) drawn_clips = st->clips, drawn_undo = st->undo, drawn_levels = st->levels;     // (else at the next tick)
+        else if (moved) memset(clips, 0, sizeof(clips)), memset(levels, 0, sizeof(levels));
     }
     const int play = col_of(st->pos);
     if (!st->recording) rec_from = -1;
@@ -146,7 +146,7 @@ static void draw_lanes(const deck_status_t *st, bool all)
             memset(col + a, TAPE_K_LOOP, b - a);
         }
         for (int b = 0; b < WINDOW_BEATS; b++) col[b * WAVE_COLS / WINDOW_BEATS] = b % 4 ? TAPE_K_BEAT : TAPE_K_BAR;
-        menuTFTTapeLane(0, col, moved);
+        menuTFTTapeLane(0, col, NULL, moved);
         drawn_loop = st->loop;
         drawn_in = st->loop_in;
         drawn_out = st->loop_out;
@@ -159,7 +159,7 @@ static void draw_lanes(const deck_status_t *st, bool all)
         if (st->mix[k].mute)
             for (int x = 0; x < WAVE_COLS; x++) if (col[x] == TAPE_K_CLIP) col[x] = TAPE_K_MUTE;
         if (play < WAVE_COLS) col[play] = TAPE_K_PLAY;
-        menuTFTTapeLane(1 + k, col, moved);
+        menuTFTTapeLane(1 + k, col, levels[k], moved);
     }
     drawn_from = win_from;
     drawn_len = win_len;

@@ -150,7 +150,7 @@ A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voi
 ## Tape
 **Tape** is a two-track recorder on the SD card, in mono with level and pan for each track. It plays beside both voices. A tape is 6 minutes long and holds up to 30 minutes of recordings (as much as fits on the card in one piece, 5 minutes at the least): what a take replaces stays there for Undo.
 
-The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo), 32 beats of both tracks, and the loop in green. A turn chooses, a press does it:
+The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo), 32 beats of both tracks with their waveforms, and the loop in green. A turn chooses, a press does it:
 - **Play**: starts and stops. The first press, with no tape yet, opens the list: **New tape** makes `TAPE_01`, `TAPE_02` and so on.
 - **Rec**: records onto the chosen track, and starts the tape if it stands. Pressed again while it plays, it punches out and the tape goes on.
 - **<<**: back to the loop's start, or the tape's.

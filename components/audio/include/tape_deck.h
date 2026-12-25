@@ -34,6 +34,7 @@ typedef struct
     uint32_t pool_left;         // samples that can still be recorded
     int undo, redo;             // steps there are
     int clips;
+    uint32_t levels;            // another number: deck_columns has other levels
     int mixdown;                // percent, -1: none under way
     char mixed[16];             // the last mix down's sound in /USR, or ""
     // since it was opened: blocks a track had no sound for, takes the card ended early, the least read-ahead
@@ -60,8 +61,9 @@ bool deck_mixer(int track, float level, float pan, bool mute);
 bool deck_mixdown(void);
 void deck_input_delay(int samples);     // how much later the input comes in than what was heard with it
 void deck_status(deck_status_t *st);
-// What a track has between from and to, in n columns: 0 nothing, 1 a clip, 2 a clip starts. false: not now
-bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, int n);
+// What a track has between from and to, in n columns: 0 nothing, 1 a clip, 2 a clip starts; and its highest
+// level there, 1 to 255, 0: not known yet. false: not now
+bool deck_columns(int track, uint32_t from, uint32_t to, uint8_t *col, uint8_t *level, int n);
 const char *deck_err_name(tape_err_t e);
 const char *deck_src_name(deck_src_t s);
 
