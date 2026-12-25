@@ -2399,12 +2399,21 @@ void menuTFTPrintRowLabel(const char *const *items, int row){
     _fg = TFT_LIGHTGREY;
 }
 
+#define LANE_TOP (3 + (TFT_getfontheight() + 3) * 4 + 4)
+#define LANE_STEP (112 / TAPE_LANES)
+
+void menuTFTTapeTarget(int track){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    for(int k = 0; k < TAPE_LANES; k++)
+        TFT_fillRect(0, LANE_TOP + 14 + k * LANE_STEP, WAVE_X0 - 1, LANE_STEP - 3, k == track ? TFT_WHITE : TFT_BLACK);
+}
+
 void menuTFTTapeLane(int lane, const uint8_t *col, const uint8_t *level, bool all){
-    EXT_RAM_BSS_ATTR static uint8_t shown[3][WAVE_COLS], shown_level[3][WAVE_COLS];
+    EXT_RAM_BSS_ATTR static uint8_t shown[1 + TAPE_LANES][WAVE_COLS], shown_level[1 + TAPE_LANES][WAVE_COLS];
     static const color_t clip = {0, 60, 85}, wave = {40, 180, 230}, start = {130, 220, 250}, mute = {45, 45, 45}, mute_wave = {110, 110, 110},
                          beat = {90, 90, 90}, loop = {0, 130, 60};
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
-    const int top = 3 + (TFT_getfontheight() + 3) * 4 + 4 + (lane == 0 ? 0 : 14 + (lane - 1) * 56), h = lane == 0 ? 10 : 52;
+    const int top = LANE_TOP + (lane == 0 ? 0 : 14 + (lane - 1) * LANE_STEP), h = lane == 0 ? 10 : LANE_STEP - 3;
     if(all) TFT_fillRect(0, top, _width, h, TFT_BLACK);
     uint8_t high[WAVE_COLS];            // the waveform's part of a column, in pixels; 0: none
     for(int x = 0; x < WAVE_COLS; x++)

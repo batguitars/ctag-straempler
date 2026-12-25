@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include "tape.h"
 
-#define DECK_TRACKS 2           // of the tape's TAPE_TRACKS
+#define DECK_TRACKS 4           // (at the most the tape's TAPE_TRACKS)
 #define DECK_LOOP_MIN TAPE_RATE // samples: a shorter loop is made this long
 
 // a voice as it goes into the mix (as Rec's "voice 1"); mix: both voices, External In, delay and reverb,

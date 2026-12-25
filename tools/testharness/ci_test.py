@@ -1629,20 +1629,26 @@ def tape_page_phase(sim):
     # the loop: beats 2 to 4 (0.5 s to 1.5 s at 120), set with Move
     r.do(item("<<"))
     r.do(item("Go") + " fwd:1 wait:900 press")
-    r.do(item("Loop") + " fwd:1 press wait:300")
+    r.do(item("Loop") + " fwd:2 press wait:300")
     r.do(item("Go") + " fwd:1 wait:900 fwd:1 wait:900 press")
-    looped = tape(item("Loop", "press wait:200 fwd:3 press wait:300"))
+    looped = tape(item("Loop", "press wait:200 fwd:4 press wait:300"))
     r.do(f"shot:{OUT}/58-loop.png")
+    # Set start and end: the start a beat on with the end, the end two beats on; a long press changes nothing
+    r.do(item("Loop", f"press wait:200 fwd:2 press wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-start.png press"))
+    halfway = tape()
+    longer = tape(f"fwd:1 wait:900 fwd:1 wait:900 shot:{OUT}/58-loop-end.png press wait:300")
+    same = state("press wait:200 fwd:2 press wait:900 fwd:1 wait:900 long wait:300")
+    tape("tape:loop=500/1500 wait:300")
     # track 2 is silent; Undo and Redo; mix down into voice 2
     two = tape(item("Trk"))
     un = tape(item("Undo"))
     re_ = tape(item("Redo"))
-    r.do(item("Set") + " fwd:9 press fwd:2 press bwd:1 press wait:3000")
+    r.do(item("Set") + " fwd:8 press fwd:2 press bwd:1 press wait:3000")
     mixed = state("wait:1500")
     r.do(f"shot:{OUT}/58-setup.png")
     # Track 1 Level half; the buttons: trigger 1 plays and stops, the voices are silent
-    lev = tape("bwd:6 press " + "bwd:1 wait:300 " * 5 + "press")
-    r.do("fwd:4 press fwd:1 press long wait:300")
+    lev = tape("bwd:5 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
+    r.do("fwd:2 press fwd:1 press long wait:300")
     v0 = state()
     b1 = tape("gate:1=100 wait:300")
     b2 = tape("gate:2=on wait:300")
@@ -1667,6 +1673,10 @@ def tape_page_phase(sim):
     check(done.get("clips") == 1 and not done.get("playing") and not done.get("recording"), f"Play stops both ({done})")
     check(peak(back) > 7800, f"heard again ({peak(back)})")
     check(looped.get("loop") is True and abs(looped.get("loop_in_ms", 0) - 500) < 3 and abs(looped.get("loop_out_ms", 0) - 1500) < 3, f"In and Out on the beat ({looped})")
+    ms = lambda t: (t.get("loop_in_ms", 0), t.get("loop_out_ms", 0))
+    near = lambda t, a, b: t.get("loop") is True and abs(ms(t)[0] - a) < 3 and abs(ms(t)[1] - b) < 3
+    check(near(halfway, 500, 1500) and near(longer, 1000, 3000) and near(same.get("tape") or {}, 1000, 3000) and same.get("menu_name") == "tape",
+          f"Set start and end ({ms(halfway)}, {ms(longer)}); a long press leaves it ({ms(same.get('tape') or {})}, {same.get('menu_name')})")
     check(two.get("track") == 2 and un.get("clips") == 0 and un.get("redo") == 1 and re_.get("clips") == 1, f"Track, Undo, Redo ({two.get('track')}, {un.get('clips')}, {re_.get('clips')})")
     raw = find(d, "USR/TAPE_0001.RAW")
     check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200

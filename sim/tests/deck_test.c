@@ -576,7 +576,7 @@ int main(void)
         const int r = rand() % 10;
         if (r < 6)
         {
-            take(rand() % 2, (deck_src_t)(rand() % 2 ? DECK_SRC_MIX : DECK_SRC_VOICE1), rand() % (8 * TAPE_RATE), 1 + rand() % 2500, rand() % 100, rand() % 2);
+            take(rand() % DECK_TRACKS, (deck_src_t)(rand() % 2 ? DECK_SRC_MIX : DECK_SRC_VOICE1), rand() % (8 * TAPE_RATE), 1 + rand() % 2500, rand() % 100, rand() % 2);
             if (st.err != TAPE_OK) good = false, printf("      take: %s\n", deck_err_name(st.err));
             if (at == TAPE_UNDO) memmove(steps, steps + 1, sizeof(steps[0]) * TAPE_UNDO), at--;
             steps[top = ++at] = m;
@@ -586,7 +586,7 @@ int main(void)
         if (i % 6 == 5 && (compare() >= 0.0002f || st.dry)) good = false, printf("      step %d: %d wrong, dry %u\n", i, wrong, (unsigned)st.dry);
         if (st.undo != at || st.redo != top - at) good = false, printf("      step %d: undo %d redo %d, not %d %d\n", i, st.undo, st.redo, at, top - at);
     }
-    check(good, "60 random takes, undos and redos on two tracks: always the sound expected");
+    check(good, "60 random takes, undos and redos on all tracks: always the sound expected");
 
     // ---- the waveform: the levels of what is on the tape, from the takes and, the tape opened again, from the card
     for (int again = 0; again < 2; again++)

@@ -42,7 +42,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - External stereo input, with delay send, mix with voices.
 - Reverb (from Mutable Instruments Clouds), a send effect: Level, Time, Damping, Diffusion; a send per voice and for the input.
 - Recording of the input or the output to the SD card, a waveform editor with slices, and a Slice play mode (see [Recording and slicing](#recording-and-slicing)).
-- A tape on the SD card: two tracks, 6 minutes, with undo, loops and overdubs, mixed down into a sound for a voice (see [Tape](#tape)).
+- A tape on the SD card: four tracks, 6 minutes, with undo, loops and overdubs, mixed down into a sound for a voice (see [Tape](#tape)).
 - Modulation matrix, where many parameters can be modulated using external CV.
 - The play screen shows each voice's sound as a waveform, with its playhead moving across it.
 - Gate and latch modes for sample playback.
@@ -148,22 +148,22 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 A sound has up to 32 slice markers, kept in its description file (`.JSN`); a voice playing the sound picks up changes at once. In **Slice** play mode (Play > Voice 1/2 > Source > Mode) a voice plays one slice per trigger: the next one each time, or the one a CV picks when a CV Matrix row has **V1 Slice** or **V2 Slice** as its destination (0 V picks the first slice; the amount sets how far the CV reaches). WAV downloads from the web page carry the slices as cue markers.
 
 ## Tape
-**Tape** is a two-track recorder on the SD card, in mono with level and pan for each track. It plays beside both voices. A tape is 6 minutes long and holds up to 30 minutes of recordings (as much as fits on the card in one piece, 5 minutes at the least): what a take replaces stays there for Undo.
+**Tape** is a four-track recorder on the SD card, in mono with level and pan for each track. It plays beside both voices. A tape is 6 minutes long and holds up to 30 minutes of recordings (as much as fits on the card in one piece, 5 minutes at the least): what a take replaces stays there for Undo.
 
-The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo), 32 beats of both tracks with their waveforms, and the loop in green. A turn chooses, a press does it:
+The page shows the tape's place (time, and bar.beat at the tempo of Play > Tempo), 32 beats of the four tracks with their waveforms, and the loop in green. A turn chooses, a press does it:
 - **Play**: starts and stops. The first press, with no tape yet, opens the list: **New tape** makes `TAPE_01`, `TAPE_02` and so on.
 - **Rec**: records onto the chosen track, and starts the tape if it stands. Pressed again while it plays, it punches out and the tape goes on.
 - **<<**: back to the loop's start, or the tape's.
 - **Go**: press, turn to move along the tape by beats (turned fast: by bars), press.
-- **Trk**: the track Rec goes to.
-- **Loop**: press, turn to **on**, **off**, **in here** or **out here** (at the tape's place, on the beat), press. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
+- **Trk**: the next track for Rec; a white bar on the left marks it.
+- **Loop**: press, turn to **on**, **off**, **set start and end**, or **in here** or **out here** (at the tape's place, on the beat: for setting it by ear while it plays), press. To set start and end: turn to move the loop's start (its length stays), press, turn to move its end, press; by beats, turned fast by bars, and the page follows. A long press leaves the loop as it was. A loop is at least a second long. Rec goes on through a loop's jumps, and each pass hears the one before.
 - **Undo**, **Redo**: the last eight takes; in a loop each pass is one. Not while it records.
 - **Set**: the settings below.
 
 **Set** has:
 - **Source**: Voice 1, Voice 2, Input, or Mix (all that is heard but the tape).
 - **Record**: **Replace**, or **Add** (overdub: the new sound on top of what is on the track).
-- **Track 1/2 Level, Pan**: a press on Level and turning it below 0 mutes the track.
+- **Mixer**: the track that **Level** and **Pan** below it are of (at first the one Rec goes to). Level turned below 0 mutes the track.
 - **Buttons**: **Voices**, or **Tape**: while a tape is open, trigger 1 starts and stops it and trigger 2 records for as long as it is held. The voices are then played by V1 and V2 Trigger in the CV Matrix.
 - **Start**: at once, or on the beat (of the clock, or the tempo).
 - **Mix down**: the loop, or without one all of the tape, as a stereo sound `TAPE_0001`, `TAPE_0002` ... in My sounds. **Mix down to** puts it into a voice at once. Pressed again: stops it.

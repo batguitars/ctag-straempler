@@ -32,7 +32,10 @@
 static const char *TAG = "DECK";
 
 #define CHUNK TAPE_ALIGN                // samples a card read or write: 8 KB
-#define RING (32 * CHUNK)               // 256 KB, 3 s
+// 192 KB, 2.2 s, for each track and the take: 960 KB of PSRAM. On the module the read-ahead fell by 0.23 s at the most
+// (tapebench: 4 tracks, a take, two voices at +2 octaves, the web page). Not a power of two: after 27 hours of playing
+// without opening the tape again, v wraps and a second or so of what plays is wrong
+#define RING (24 * CHUNK)
 #define FRAMES 32                       // a block; the tape's place, a loop's points: always a multiple of it
 #define SECTOR 256                      // samples
 #define FADE 128                        // samples: 2.9 ms
