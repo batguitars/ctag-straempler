@@ -24,14 +24,17 @@
 #include "sysinfo.h"
 #include "worm.h"
 #include "audio.h"
+#include "tape_deck.h"
 #include "strampler_version.h"
 
 static const char *TAG="REST-API";
 
 // at each 4 KB moved: a WORM that sounds is rendered on this core, below WiFi, and a sample needs the card.
-// They get 10 to 20 ms
+// They get 10 to 20 ms. A tape that runs low (four tracks, a take and two fast samples are about what the card gives)
+// gets up to 0.3 s: the page is slow then, but it does not hang
 static void sound_first(void){
     if(worm_net_busy() || audioSamplePlaying()) vTaskDelay(2);
+    for(int i = 0; i < 15 && deck_runs_low(); i++) vTaskDelay(2);
 }
 
 // Uploads and WAV downloads need the card as much as the samples do: refused while one plays. One under way

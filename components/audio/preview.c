@@ -14,6 +14,7 @@
 #include "ff.h"
 
 static int16_t *buf;
+static uint32_t room;           // frames that it holds
 static atomic_int playing;
 static atomic_uint pos, len;    // frames into the buffer
 static uint32_t origin;         // the sound's frame at buf[0]
@@ -51,9 +52,16 @@ int preview_play_file(const char *path, uint32_t start, uint32_t frames)
     UINT br = 0;
     preview_stop();
     let_block_end();
-    if (buf == NULL) buf = heap_caps_malloc(PREVIEW_MAX_FRAMES * 4, MALLOC_CAP_SPIRAM);
-    if (buf == NULL) return -1;
     if (frames > PREVIEW_MAX_FRAMES) frames = PREVIEW_MAX_FRAMES;
+    if (buf && room < frames) {
+        heap_caps_free(buf);
+        buf = NULL;
+    }
+    // (an open tape leaves about 300 KB: then the part's first second or two)
+    if (buf == NULL)
+        for (room = frames; (buf = heap_caps_malloc(room * 4, MALLOC_CAP_SPIRAM)) == NULL && room > 8192;) room /= 2;
+    if (buf == NULL) return -1;
+    if (frames > room) frames = room;
     FIL *f = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA);    // over 4 KB: not on the stack
     int ok = f && f_open(f, path, FA_READ) == FR_OK;
     if (ok) {

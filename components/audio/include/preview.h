@@ -1,6 +1,6 @@
 // preview.h: plays part of a sound from memory, mixed into the output (auditioning a slice
 // in the editor). The UI task loads it; the audio task mixes it in. Up to PREVIEW_MAX_FRAMES
-// (about 5.9 s); a longer part is cut there.
+// (about 5.9 s), less if there is not the memory for it; a longer part is cut there.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

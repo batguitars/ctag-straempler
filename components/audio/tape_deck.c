@@ -150,6 +150,7 @@ static atomic_int hold, held;           // the deck's task has the tracks and th
 static atomic_uint now_v, now_place;
 static atomic_int rec_track, rec_src, rec_add, on_beat, input_delay;
 static atomic_int moving;
+static atomic_int runs_low;              // the deck's: less of the tracks in hand, or more of the take, than there should be
 static float deck_gain;                 // the audio task's
 static atomic_uint n_dry, n_cut, least;
 
@@ -202,6 +203,7 @@ HOT int deck_wants(void)
     return (MINE(&rec_on) ? 1 << rec.src : 0) | (atomic_load_explicit(&want_rec, memory_order_acquire) ? 1 << atomic_load(&rec_src) : 0);
 }
 bool deck_moving(void) { return atomic_load(&moving); }
+bool deck_runs_low(void) { return atomic_load(&runs_low) && atomic_load(&moving); }
 
 static inline int clip16(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
 static inline int to16(float x)
@@ -779,6 +781,7 @@ static void shut(void)
     vTaskDelay(2);                      // (a block of the audio task that is under way)
     atomic_store(&held, false);
     atomic_store(&moving, false);
+    atomic_store(&runs_low, false);
     xSemaphoreTake(list_m, portMAX_DELAY);
     tape_close(tape);
     tape = NULL;
@@ -1146,6 +1149,7 @@ static void deck_task(void *arg)
             if (h - at.v < close) close = h - at.v, which = k;
         }
         const uint32_t wait = atomic_load_explicit(&take_head, memory_order_acquire) - atomic_load(&take_tail);
+        atomic_store(&runs_low, running && (close < limit / 8 * 5 || wait > RING / 2));
         const uint32_t i = atomic_load(&seg_done);
         const bool closed = atomic_load_explicit(&seg_closed, memory_order_acquire) != i;
         const bool written = closed && past(atomic_load(&take_tail), seg[i % SEGS].start + seg[i % SEGS].len);

@@ -77,3 +77,4 @@ void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, boo
 // a trigger button as the tape's (0: play and stop, 1: records while down), at its edges
 void deck_button(int which, bool down);
 bool deck_moving(void);         // plays or records: it needs the card
+bool deck_runs_low(void);       // and has little in hand (for the web server)

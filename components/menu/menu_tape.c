@@ -305,7 +305,8 @@ static void loop_apply(const deck_status_t *st)
     const bool far = loop_choice == LP_SET && !st->loop && (st->pos < in || st->pos > out);
     if (out <= in || far)               // never set, or left behind: four bars from here
     {
-        in = to_beat(st->pos / (uint32_t)(4 * beat_len()) * (uint32_t)(4 * beat_len()));
+        // (the tape stands on a multiple of 32 samples, so just before a beat)
+        in = to_beat((uint32_t)((int)(st->pos / beat_len() + 0.1f) / 4 * 4 * beat_len() + 0.5f));
         if (in + bar4 > TAPE_LEN) in = to_beat(TAPE_LEN - bar4);
         out = in + bar4 < TAPE_LEN ? in + bar4 : TAPE_LEN;
     }
