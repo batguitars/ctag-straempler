@@ -1394,7 +1394,9 @@ def lfo_phase(sim):
     check(x.get("shape") in ("Sine", "Random") and 1 <= x.get("hz100", 0) <= 3000 and x.get("restart") in (0, 1, 2) and 0 <= x.get("phase", -1) < 360 and (bad.get("tempo") or {}).get("clock") == -1,
           f"a preset with impossible values: held to the range ({x})")
     check(all(0 <= v < 300 for v in begun), f"a trigger begins the cycle ({begun})")
-    check(all(abs((y - x) % 4095 - 1024) < 60 for x, y in apart), f"Phase 90: a quarter of the cycle ahead of the other one ({apart})")
+    # (a saw's jump takes about 2 ms, LFO_GLIDE: a reading in it says nothing of the phase; one of the four at most)
+    steady = [(x, y) for x, y in apart if (x + 1044) % 4095 >= 80 and (y - 1004) % 4095 >= 80]
+    check(len(steady) >= 3 and all(abs((y - x) % 4095 - 1024) < 60 for x, y in steady), f"Phase 90: a quarter of the cycle ahead of the other one ({apart})")
     check(len(last.get("lfos") or []) == 8 and abs(last_st[0] - 0.5) < 0.04 and abs(last_st[1] - 1) < 0.04 and last_st[2] in (3, 4, 5),
           f"the eighth LFO, from a preset, on Volume ({last_st})")
     check(bars[0] and bars[1] and bars[1][0] > bars[0][0] + 40 and bars[1][1] > bars[0][1] + 40, f"the matrix: a bar shows where its rows are ({bars[:2]})")
