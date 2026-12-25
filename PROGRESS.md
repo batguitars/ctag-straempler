@@ -21,6 +21,20 @@ section.
 
 ## Now (2026-12-24)
 
+- **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Not
+  flashed, not merged. Cause, not proven: a tape write the card takes 0.12 to 0.16 s for. A voice had 93 ms in hand at most, 70 just after a
+  trigger, and a write began with 46.
+  - The tape's state has the longest read and write and the writes over 50 ms (`read_max_ms`, `write_max_ms`, `long_writes`), each voice's reader its longest
+    read with the wait for the card (`read_max_ms`), since the tape was opened.
+  - A write begins only when both voices have nearly all they should in hand, as long as the tape itself has enough; the tracks read meanwhile.
+  - A voice has 128 ms in hand, 116 from the first buffer (`READ_BUFS` 12, `FIRST_BUFS` 10; 128 KB of PSRAM more). Beside a tape a moved loop is heard
+    up to 46 ms later than before.
+  - The tape's rings are 1.95 s instead of 2.2 (120 KB less), so that a voice with 33 slices (264 KB) still has its memory beside a tape.
+  - Simulator, both voices at +2 octaves, a take and an overdub, a 20th of the writes stalling (`SIM_SD_SLOW=2600,6500,20,STALL`), 20 s a run, samples dry
+    in voice 1 (voice 2: 0 in all), before and now: 65 ms 0, 0; 90 ms 670, 0; 110 ms 5947, 0; 130 ms 10808, 383; 160 ms 25013, 5498. The tape's
+    least 1.49 s at worst. So a pause of 130 ms or more can still be heard, but far less.
+  - Tests (b87fe80): CI 906 ok, 0 failed; ctest 20 of 20 (`sampler` needed a longer sound); QEMU boot test passed. Merged into `mod-matrix` 2026-12-25
+    (the user: "merge it into mod-matrix and flash it when the tests pass"); its tests: MERGE_RESULT
 - **Branch `mod-matrix` (from `synth-engines` 2988228; worktree `~/ctag-straempler-lfo8`): the CV Matrix with several destinations a source and several
   sources a destination** (the user: "yes, start with the cv matrix rework", "Let me test the new cv matrix in the new branch before deciding
   definitively"). **Not merged: the user decides after trying it.** The first step to four free envelopes (their wish below).

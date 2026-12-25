@@ -150,6 +150,7 @@ static volatile uint32_t unstaged[2];           // pieces the audio task had to 
 static TaskHandle_t stage_task_h;
 static volatile float voice_speed[2];           // the sampler's, at its last block
 static volatile int read_ahead_ms = READ_AHEAD_MS;
+static volatile uint32_t slow_read_us[2];      // the longest read, with the wait for the card
 TaskHandle_t file_manipulation_task_handle = NULL;
 
 // trig mode, usin stdatomic here as the variable may be changed from another thread / core
@@ -262,10 +263,13 @@ static void file_reader_task(void *pvParams)
             // (the audio task touches it only once it is counted)
             audio_b_t *next = &bufs[1 + read % READ_BUFS];
             reader_stage[vid] = RS_READ;
-            sd_read_at = esp_timer_get_time();
+            const int64_t sd_read_us = esp_timer_get_time();
+            sd_read_at = sd_read_us;
             int64_t th_t0 = TH_SD_READ_START();
             fill_audio_buffer(&voice[vid].playback_engine, next, &audio_files[vid], &file_mutex[vid]);
             TH_SD_READ_END(th_t0);   // test builds: timed for sdbench
+            const uint32_t took = (uint32_t)(esp_timer_get_time() - sd_read_us);
+            if (took > slow_read_us[vid]) slow_read_us[vid] = took;
             more = next->len > 0;       // (the card failed: tried again when the audio task calls)
             if (more) atomic_store_explicit(&bufs_read[vid], read + 1, memory_order_release);
             // time now: the first one for the next trigger (Slice mode has its own)
@@ -472,7 +476,11 @@ static IRAM_ATTR int read_ahead_want(int vid)
 }
 
 // a tape: a card write can take longer than the voices have in hand
-void audioReadAhead(bool tape) { read_ahead_ms = tape ? READ_AHEAD_TAPE_MS : READ_AHEAD_MS; }
+void audioReadAhead(bool tape)
+{
+    read_ahead_ms = tape ? READ_AHEAD_TAPE_MS : READ_AHEAD_MS;
+    slow_read_us[0] = slow_read_us[1] = 0;
+}
 
 // Pitch CV (CV 1 for voice 0, CV 2 for voice 1): V/oct through the jack's calibration
 // (cv_cal.h), worked out once a block. A one-pole low-pass (about 7 ms) takes out the ADC's
@@ -715,13 +723,17 @@ static IRAM_ATTR void update_direction(int vid)
 // output samples a voice played with its FIFO run dry (the file reader behind, or the
 // sound's end): the test harness's state
 static uint32_t fifo_dry[2];
-// a sample voice sounds and has less than half of what it should in hand: a tape lets it read first
-bool audioReadersShort(void)
+// a sample voice sounds and has less than half of what it should in hand: a tape lets it read first. A write cannot
+// be cut short, and now and then the card takes ten times as long for one: the voices nearly full before it
+bool audioReadersShort(bool write)
 {
     for (int vid = 0; vid < 2; vid++)
-        if (voice[vid].adsr.adsr_state != OFF && !voice_engine_is_macro(vid) && !voice_engine_is_worm(vid) &&
-            (restart_pending[vid] || 2 * (int)(bufs_read[vid] - bufs_begun[vid]) < read_ahead_want(vid)))
-            return true;
+    {
+        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
+        const int want = read_ahead_want(vid), ahead = (int)(bufs_read[vid] - bufs_begun[vid]);
+        // (a buffer has just begun, more often than not: one less than all will do)
+        if (restart_pending[vid] || (write ? ahead < want - (want > 2) : 2 * ahead < want)) return true;
+    }
     return false;
 }
 
@@ -769,6 +781,7 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->buf_index = (int)(voice[vid].voice_buffer - audio_buffers[vid]);
     d->buf_len = voice[vid].voice_buffer->len;
     d->buf_rpos = voice[vid].voice_buffer->rpos;
+    _Static_assert(sizeof(d->bufs_len) / sizeof(d->bufs_len[0]) == 1 + READ_BUFS, "audio_reader_diag_t: a length for each buffer");
     for (int i = 0; i <= READ_BUFS; i++) d->bufs_len[i] = audio_buffers[vid][i].len;
     d->b = bufs_begun[vid];
     d->ahead = bufs_read[vid] - bufs_begun[vid];
@@ -782,6 +795,7 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->reads = audio_files[vid].reads;
     d->read_errors = audio_files[vid].read_errors;
     d->reopens = audio_files[vid].reopens;
+    d->slow_read_us = slow_read_us[vid];
 }
 
 // test builds: the next read of the voice's file fails as a card error does (FatFS's

@@ -86,16 +86,18 @@ int audioWormMode(int vid);
 void audioWormValues(int vid, float v[4]);
 // a voice's reader task and buffers (the test harness's state, for a voice whose reader
 // stopped): the stage it is in, eTaskState, its counters, which task holds each lock,
-// the buffer in use and the three buffers' lengths, the FIFO, envelope and the last read
+// the buffer in use and all the buffers' lengths, the FIFO, envelope and the last read
 typedef struct {
     const char *stage, *file_lock, *buffer_lock;
     int task_state, manip_stage, buf_index, adsr_state, fade_state, last_fr;
-    uint32_t wakes, switches, stale, retrigs, buf_len, buf_rpos, bufs_len[9], b, ahead, ahead_want, fifo_free, fifo_size, last_n, reads;
-    uint32_t read_errors, reopens;
+    uint32_t wakes, switches, stale, retrigs, buf_len, buf_rpos, bufs_len[13], b, ahead, ahead_want, fifo_free, fifo_size, last_n, reads;
+    uint32_t read_errors, reopens, slow_read_us;       // slow_read_us: the longest read since a tape was opened or closed
 } audio_reader_diag_t;
 void audioReaderDiag(int vid, audio_reader_diag_t *d);
 void audioReadAhead(bool tape);         // the sample voices read further ahead, for a tape beside them
-bool audioReadersShort(void);           // a sounding sample voice needs the card first
+// a sounding sample voice needs the card first: it has less than half of what it should in hand; before a write,
+// which can take long, less than nearly all
+bool audioReadersShort(bool write);
 void audioInjectReadError(int vid);     // test builds: the voice's next card read fails
 void enableTrigModeLatch(uint8_t vid);
 void disableTrigModeLatch(uint8_t vid);

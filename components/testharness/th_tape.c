@@ -150,7 +150,7 @@ static void tape_task(void *arg)
         if (with_take && wait >= BLOCK && RING - wait < (last ? RING : least + BLOCK)) which = TB_TRACKS;
         /* a voice needs the card: it goes first while every stream has a second in hand */
         if (which >= 0 && !last && atomic_load(&prefilled) && least > RATE &&
-            (!with_take || RING - wait > RATE) && audioReadersShort()) {
+            (!with_take || RING - wait > RATE) && audioReadersShort(which == TB_TRACKS)) {
             held++;
             vTaskDelay(1);
             continue;
