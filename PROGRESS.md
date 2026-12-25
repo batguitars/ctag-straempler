@@ -21,6 +21,19 @@ section.
 
 ## Now (2026-12-24)
 
+- **Branch `mod-matrix` (from `synth-engines` 2988228; worktree `~/ctag-straempler-lfo8`): the CV Matrix with several destinations a source and several
+  sources a destination** (the user: "yes, start with the cv matrix rework", "Let me test the new cv matrix in the new branch before deciding
+  definitively"). **Not merged: the user decides after trying it.** The first step to four free envelopes (their wish below).
+  - Each CV and LFO keeps its row; "+ Another destination" at the end of its list of groups gives it a further one (16 in all, `MTX_MORE`; in presets
+    `modMatrixMore`, older firmware ignores it). One connection does what it did before. Several are added; CVs on a level or Speed multiply.
+    New: CV 3 to 8 on Pitch (an octave up and down at 100 %); two sources on a Trigger both strike, also while the other holds it.
+  - Audio: once a block `matrix_block` works out a sum and a factor for each destination in use; what uses them reads those. IRAM free in the test build
+    897 bytes (129 before).
+  - The block's time (`blocktime`, `slowblock`, the load) counts the tempo, the LFOs and the matrix now: "controls".
+  - Tests (ec7a598): ctest 20 of 20, full CI 915 ok, 0 failed, 59 phases (59 is new). Found by phase 52: the cursor went back when the page
+    scrolled. QEMU boot test not run.
+  - **On the module since 2026-12-25, 16:07 (the user: "yes, flash it once the tests pass").** At rest, nothing connected: controls 20.6 us (22 before). Not
+    measured: many connections, and the tape's worst case (757 us of 725 before it).
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
 - **`synth-engines` pushed as 7bd1702 (2026-12-25, the user: "yes, push it to github"), the TFT submodule's 1cfcffa first. GitHub's tests stopped at the
