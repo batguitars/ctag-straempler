@@ -23,6 +23,17 @@ section.
 
 - **`tape` merged with `synth-engines` (the slices' view), 59ffac7** (the user: "yes, merge them and flash it when the tests pass"). CI on the merge:
   all passed, ctest 20 of 20, QEMU boot test passed. `synth-engines` is at it, not pushed; the TFT submodule's 1cfcffa has to be pushed first.
+- **HIGH PRIORITY to do on the module, before 0.2 (the user, 2026-12-25: "make a note to do this as a high priority"): try the four-track tape.** The module
+  has it (9ca8ac5). In this order:
+  1. The user listens: Loop fade Off against 50 ms on a pad or held note (with sound on the tape before the loop's start); overdubs on tracks 3 and 4
+     beside both voices, for clicks and gaps; Loop > set start and end, whether it feels right; a slice played in Rec > Edit while a tape is open.
+  2. The input's delay: two cables from the outputs to the inputs (the user), then measure how late a take from Input lies and set
+     `deck_input_delay` (0 now).
+  3. Start on the beat with an external clock at a CV jack.
+  4. Release 0.2, when GitHub's tests have passed and the user is happy with the sound.
+
+  After that, one at a time: Lift, Drop and Split (recommended first); speed and reverse (more card reads; IRAM first: the test build has 129 bytes free);
+  track levels and speed in the CV Matrix.
 - **Release notes for 0.2 drafted (2026-12-25; the user: "yes, draft the 0.2 release notes"), not published:** `ci-out/release-0.2-notes.md`, not in git.
   Brought up to the four-track tape the same day. Still open in them: how late a recording of the input lies on the tape, and starting the tape on an external
   clock (neither tried on a module).
