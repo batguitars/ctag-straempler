@@ -7,7 +7,7 @@ section.
 ## Start here (2026-12-26, 16:30)
 
 **The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all, and `slice-whole`; released as 0.2 on 2026-12-26 (tag v0.2, `master`, "Forestcaver 0.2" with binaries.zip; GitHub's tests passed), the user: "yes, publish release 0.2 once the tests pass".** Two Claude
-sessions work here; one full CI at a time. The branches `mod-matrix`, `card-restart`, `input-delay` and `tape-edit` are merged and can go.
+sessions work here; one full CI at a time. What each branch is for: Branches, below.
 
 New since the matrix (all on the module):
 - **Tape: Edit, Trk, a level meter, a mix onto a track** (the user: "do 1, 2, 4 and 5", from TAPE_IDEAS.md). Edit: lift, copy, drop, split, redo, of the take at the tape's place or the
@@ -45,18 +45,39 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 
 ## Branches
 
-| Branch | Contents | Pushed |
+(2026-12-26.) Work goes on a branch of its own from `synth-engines`, is tested there, and is merged into `synth-engines` at the user's word. `master` follows only when the user asks and
+GitHub's tests have passed.
+
+**In use**
+
+| Branch | What it is for | On GitHub |
 |---|---|---|
-| `idf-v5-port` | ESP-IDF v5.5.6 port, fixes, timezones, long file names, freesound search | yes (no PR) |
-| `simulator` | `idf-v5-port` plus the simulator, audio fixes, mono MP3 fix, screensaver, test harness, sample rate conversion, CI | yes (no PR) |
-| `recording` | `simulator` plus input sampling, steps 0-5 (recorder, editor, slices, Slice play mode, file management), the boot logo page, the button rule; since `master` (2026-12-14): Rec > Monitor, kits, WAV markers both ways, any-audio upload, the left/right fix, More > About, less IRAM, harness and CI work | yes; PR #1 merged into `master` (2026-12-13); `master` fast-forwarded to `7760fd4` (2026-12-14) |
-| `synth-engines` | `master` (8294e3e) plus the Macro Osc (Plaits) as a voice source, its CV destinations, the API key form, the UI rounds of 2026-12-20, the distortion types, web rename/delete, Granular in IRAM; since then the encoder and text entry, internal sampling, reverb, Crush, the new filter and the optimisations; **`asteroids` merged in on 2026-12-22 (7696ea3)**: the game and the review's fixes | yes; `master` fast-forwarded to it at `284026d` (2026-12-23) |
-| `asteroids` | **`review-fixes` merged in on 2026-12-22** (at the user's request). `synth-engines` (eb88dab) plus the easter egg game, steps 1 to 4 of 5 (2026-12-22): the logic (`components/game`) with its ctest, the screen, controls and menu entry (5 presses on More > About, CI phase 37); everything else the module plays is muted during it (`audioGame`, CI phase 38), its own sounds are made as they play (`game_sound.c`, with a ctest). **On the module since 2026-12-22, 19:38** (test build 0x1b1730; it replaced a build of `synth-engines` with uncommitted work): 28-29 frames a second, 4-5 ms of work each, audio blocks 116 us average and 340 at most, no memory lost over three games; a sequencer in the TRIG jacks plays it. The user: all good | no |
-| `worm-voice` | the merge cb6586b plus the WORM's speech cores (`components/worm`), steps 1 to 3 of the plan below, and the optimisations of 2026-12-23; worktree `~/ctag-straempler-worm` | no |
-| `game-extras` | `synth-engines` (7696ea3) plus the saucer and best score, the review's smaller points, the lock around JSON files (2026-12-22), and four sampler faults found by listening (Open issues). Merged into `synth-engines`, see Now | no |
-| `review-fixes` | `synth-engines` (eb88dab) plus the fixes for problems 1 to 7 of the code review, and the Start point (8), of 2026-12-22, each with a test (Open issues) | no |
-| `review-fixes-3` | `synth-engines` (1bf20c8) plus the fixes and savings of the third code review (2026-12-24; Open issues); worktree `~/ctag-straempler-worm`. Its display library commit (a405ed8, branch `font-index` in the submodule) goes to GitHub before it | no |
-| `master` | **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag) | yes |
+| `master` | what is released: 0.2 (94990d5). A push to it makes GitHub build a draft release | yes |
+| `synth-engines` | the main line of work, for 0.3: since 0.2 the three fixes, `menu-split` and `optimise-0.3` | yes |
+| `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); not planned for 0.3 | no |
+
+**Kept, not merged**
+
+| Branch | What it is for | On GitHub |
+|---|---|---|
+| `light-core1` | an experiment: the menus, web server and MP3 decoder on core 1 (harness `lightcore:1`). Left off on 2026-12-24: the WORMs were held slower. Kept because Link needs much of core 0 | no |
+| `ble-midi` | a study of Bluetooth MIDI. On hold (the user, 2026-12-24) | no |
+
+**Merged into `synth-engines`, nothing left in them: can go** (at the user's word; those marked * have a worktree)
+
+- Until 2026-12-14, on GitHub: `idf-v5-port` (the port to ESP-IDF v5), `simulator` (the desktop simulator, the test harness, CI), `recording` (input sampling, the wave editor, kits).
+- The game: `asteroids`, `game-extras`*. MP3 decoding: `mp3-work`.
+- The WORM: `worm-voice` (its speech cores), `worm-two` (on both voices), `worm-fast` (its speed), `worm-merge`. `source-playmode` (the pages of Voice > Source). `core0-watch` (a harness command).
+- The web page gives way to the sound: `web-gives-way`, `web-play-limit`.
+- Modulation: `lfo8` (eight LFOs), `mod-matrix` (several connections a source), `envelopes` (four envelopes as sources).
+- The tape: `tape`* (first version), `tape-fixes`, `tape-save-later`, `tape-edit`, `tape-parts`, `tape-cv` (the tape by CV), `input-delay` (a take lies where it was played).
+- The card and the voices: `card-restart` (a card that stops is started again), `voice-reserve` (a larger first buffer). Slices: `slice-wave`, `slice-whole`.
+- Code reviews: `review-fixes`, `review-fixes-2`, `review-fixes-3`, `review-fixes-4`*.
+- For 0.3: `menu-split` (menu.c in five files, the preset table), `optimise-0.3`* (IRAM, envelopes, delay line, idle LFOs).
+
+**Deleted 2026-12-26** (the user's word): `tape-4` (merged but for a commit that `synth-engines` has in other words; 2282dd2), `worm-core1` (the WORM on core 1: up to 42 late blocks in 7 s; 38b4755).
+
+**`master` before 0.1:** **fast-forwarded to `synth-engines` at `284026d` on 2026-12-23** (41 commits; the user: "push it to github and merge to master if appropriate"). Before: **fast-forwarded to `synth-engines` at `b6df588` on 2026-12-20 (12 commits); published as pre-release `bleeding-edge-b6df588`** (the user: "merge and release"; a full release was offered, not asked for yet). Before: `8294e3e`, pre-release `bleeding-edge-8294e3e` (2026-12-16). Before: fast-forwarded to `recording` at `e8f81f1` on 2026-12-14 (11 commits; V/oct Pitch CV and calibration, kits from the web page); **published** as pre-release `bleeding-edge-e8f81f1` (the workflow's short tag worked on its first run), the only release now: `bleeding-edge-7760fd4` (release and tag) deleted on 2026-12-14 at the user's request. Before: fast-forwarded to `7760fd4` on 2026-12-14 (24 commits, all with the noreply identity, CI green; no PR), published as pre-release `bleeding-edge-7760fd4`: the workflow's firmware with the release notes (Fixed, New, Changed, Known issues, Testing) under its warning line; its own files flashed to the module first (boot, WiFi, web page, WAV download, Freesound search; the user: both slots play, About works). GitHub refuses the workflow's tag (the full 40-character commit id: "branch or tag names consisting of 40 or 64 hex characters are not allowed"), so a draft needed a tag like `bleeding-edge-<short id>` when published; the workflow now creates its drafts with that tag (committed on `recording`, reaches `master` with the next release; untried until then). The drafts of `559e081` and `567b981` deleted. Before: fast-forwarded to `recording` on 2026-12-13 (`9292754`, PR #1: pushed as a fast-forward, so the commits keep their ids and noreply identities; GitHub marked the PR merged). Before: fast-forwarded to `simulator` (`9b323f7`, no PR). A push to `master` runs `draft-release`: firmware build and a draft pre-release with the binaries (needs `permissions: contents: write`, added after its first run failed with "Resource not accessible by integration"). It also runs on pull requests into `master`: PR #1 left two drafts for GitHub's test merge commits (`e2b1ce5`, `e26400f`, on no branch), deleted on 2026-12-13. Drafts kept: none (2026-12-14) (the older ones deleted 2026-12-13; none had a tag)
 
 ## Now (2026-12-24)
 
@@ -69,7 +90,7 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
   | 1 (IRAM) | 518 | 582 to 587 | 347 | 494 to 496 | 23.3 | 51.8 | 36.6 |
   | all four | 488 | 538, 539 | 315 | 439, 442 | 20.5 | 32.6 | 29.6 |
 
-  No late block in any. Internal heap 2 KB more free, PSRAM 1.40 -> 1.68 MB. The module has this build (b2516da's code).
+  Full CI 968 ok, 0 failed, 61 phases; ctest 25 of 25. No late block in any measurement. Internal heap 2 KB more free, PSRAM 1.40 -> 1.68 MB. The module has this build (b2516da's code).
   1. IRAM: heap and libc string functions in flash (nothing that runs with the flash cache off calls them), the LFOs, envelopes, triggers and tempo of each block in IRAM. 5485 bytes free, 405 before.
      `periph_ctrl` (1.9 KB) stays: ESP-IDF selects it through a hidden setting (ESP_HW_SUPPORT_FUNC_IN_IRAM).
   2. Envelopes: Attack, Decay, Release in one run a block. Same output to the bit (19.5 million samples; ctest `sampler`).
@@ -2309,7 +2330,7 @@ whichever core reads: ESP-IDF's LOWHIGH mode.) A late audio block is a gap in al
 worse than slow menus. SAM works out a phrase at its trigger, 3.6 ms alone: beside the audio task over 5 of the 5.8 ms ahead.
 
 **Steps.**
-1. **Written 2026-12-24 (branch `worm-core1`, from 61fb60e; worktree `~/ctag-straempler-core1`; not on the module):** a harness command
+1. **Written 2026-12-24 (branch `worm-core1`, from 61fb60e; deleted 2026-12-26 after the result below, the user's word; last commit 38b4755):** a harness command
    `wormcore:0|1` moves the task to the other core, also while it plays: the same build, patch and minute for both
    measurements. The default stays core 0. On core 1: priority 21, under the card readers; the speed is held at 620 us a
    block with the audio task's time in it (a first guess; `wormbusy` tries others); web traffic does not matter. `core1:<ms>`
