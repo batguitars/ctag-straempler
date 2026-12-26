@@ -540,6 +540,38 @@ static void parts(void)
             for (int i = 0; i < 20000 && st.loop_in != A + L; i++) block();
             settle();
             check(ok && st.loop_in == A + L && st.pos == A + L, "parts by triggers: two at once, one back");
+            // triggers while the tape is copied, or mixed down: not done afterwards
+            enum { SHORT = (TAPE_RATE + N - 1) / N * N };
+            for (int mix = 0; mix < 2; mix++)
+            {
+                deck_loop(true, 0, SHORT);
+                deck_seek(0);
+                settle();
+                deck_play(true);                // (it stops for it)
+                blocks(100);
+                if (mix) deck_mixdown(-1);
+                else deck_copy("TRIGGERS");
+                int during = 0;
+                for (int i = 0; i < 400000 && (st.busy || during < 40); i++)
+                {
+                    block();
+                    if ((mix ? st.mixdown : st.copying) < 0 || during == 40) continue;
+                    deck_part_trigger(1);
+                    if (during == 5) deck_button(0, true);
+                    if (during == 7) deck_button(1, true);      // Rec's gate goes high, and stays so
+                    during++;
+                }
+                settle();
+                blocks(2000);
+                settle();
+                check(during == 40 && st.err == TAPE_OK && st.loop_in == 0 && st.loop_out == SHORT && !st.playing && !st.waiting && !st.armed && !st.recording,
+                      mix ? "triggers during a mixdown are forgotten" : "triggers during a copy are forgotten");
+                deck_button(1, false);
+            }
+            deck_part_trigger(1);
+            for (int i = 0; i < 20000 && st.loop_in != SHORT; i++) block();
+            settle();
+            check(st.loop_in == SHORT, "one after it counts again, once");
             deck_loop(false, A, A + L);
             settle();
         }

@@ -5121,7 +5121,7 @@ static void wormFromJson(const cJSON *voice, int vid){
     w->extras = worm_extras_set(vid, e);
 }
 
-// a voice's own envelope, of a preset from before 2026-12-26; false: it had it off
+// a voice's own envelope, of a preset without "envelopes" (from before 2026-12-26); false: it had it off
 static bool envFromVoice(const cJSON *voice, env_data_t *d){
     d->attack = macroJsonInt(voice, "adsr_attack", msLut[255], msLut[112]);
     d->decay = macroJsonInt(voice, "adsr_decay", msLut[255], msLut[138]);
@@ -5204,6 +5204,12 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "play_state_loop_length", val);
         macroToJson(paramObject, &data[i].macro);
         wormToJson(paramObject, i);
+        // the envelope on its volume as firmware 0.2 and older has it, a voice's own; this one reads "envelopes" below
+        int n;
+        const int k = voice_env(i, &n);
+        const env_data_t *e = &effectData.env[k < 0 ? i : k];
+        const struct { const char *key; int v; } ak[] = {{"adsr_attack", e->attack}, {"adsr_decay", e->decay}, {"adsr_sustain", e->sustain}, {"adsr_release", e->release}, {"adsr_active", k >= 0}};
+        for(size_t a = 0; a < sizeof(ak) / sizeof(ak[0]); a++) cJSON_AddItemToObject(paramObject, ak[a].key, cJSON_CreateString(itoa(ak[a].v, buf, 10)));
 
         cJSON_AddItemToArray(voiceParamArray, paramObject);
     }

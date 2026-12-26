@@ -177,6 +177,12 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
     no fault either, no take cut. No further test planned; the log lines of the next real one decide.
   - The serial line went silent at 14:43 (2026-12-26) in the middle of small commands: the USB adapter (CP2102N) again, as in the earlier cases; the module ran on (web page, uptime). A USB reset of the
     adapter alone brought it back.
+- **Branch `review-fixes-4` (2026-12-26, from `tape-cv`): three findings of the other session's review of 0.3** (the user decided there: fix 1 to 3 before 0.3; copying a tape faster, in pieces of
+  32 KB, later):
+  1. Triggers during a copy or a mix down piled up: 40 for Next, and the loop was 40 parts on afterwards and the tape played by itself. They are forgotten at its end, Play's and Rec's too
+     (`forget_triggers`). deck-test parts: fails without it.
+  2. During the game the matrix's Tape Play, Rec, Next and Previous went on working. Not now; Rec is let go of as it begins, and one still held at its end starts nothing (`tape_block`). Phase 61.
+  3. A preset saved here had a 260 ms attack in 0.2: the envelope on each voice's Volume is written as the voice's own again (`adsr_*`), beside "envelopes", which this firmware reads. Phases 55, 60. The four phases (38, 55, 60, 61) pass; full CI next.
 - **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3. CI 965 ok, 0 failed, 61 phases; ctest 22 of 22; QEMU boot test passed; **on the module since 2026-12-26, 15:21** (6f7680e).
   - Destinations 110 to 117 (`MTX_TAPE_*`): Play (each trigger), Rec (while high), Next, Previous, the tracks' levels. audio.c `tape_block`, only while the matrix has one of them; the parts' triggers
     are counted, the deck's task asks for them. Taken away while held: Rec is let go of.

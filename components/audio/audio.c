@@ -622,13 +622,18 @@ static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
     matrix_trig = held & ~(struck & matrix_trig);
 }
 
-// The tape by the matrix: Play as its button (each trigger starts or stops it), Rec while held, the parts, the tracks' levels
+static volatile bool game_wanted;       // the UI task's (audioGame)
+
+// The tape by the matrix: Play as its button (each trigger starts or stops it), Rec while held, the parts, the tracks' levels.
+// During the game no triggers, as from its buttons: Rec is let go of, and one held on to its end starts nothing
 static __attribute__((noinline)) void tape_block(void)
 {
     static uint8_t was;
-    const uint8_t trig = matrix_trig >> TRIG_TAPE & 15, begin = trig & ~was;
+    static bool rec_held;
+    const uint8_t trig = matrix_trig >> TRIG_TAPE & 15, begin = game_wanted ? 0 : trig & ~was;
     if (begin & 1) deck_button(0, true);
-    if ((trig ^ was) & 2) deck_button(1, trig >> 1 & 1);
+    const bool rec = (trig & 2) && !game_wanted && (rec_held || (begin & 2));
+    if (rec != rec_held) deck_button(1, rec_held = rec);
     if (begin & 4) deck_part_trigger(1);
     if (begin & 8) deck_part_trigger(-1);
     was = trig;
@@ -1443,7 +1448,6 @@ IRAM_ATTR static void startup_gate(float *buf, int n_words)
 // The game (audioGame): the finished mix (voices, External In, Monitor, the editor's preview,
 // delay and reverb) fades out; then the voices are ended, so they take no time, and nothing
 // goes into the effects, whose tails die away unheard; the game's sounds (game_sound.c) take the output. At its end the mix fades in again.
-static volatile bool game_wanted;       // the UI task's
 static bool game_on;                    // faded out: the voices are off
 static float game_gain = 1.0f;          // the mix's
 void audioGame(bool on) { game_wanted = on; }
