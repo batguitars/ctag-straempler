@@ -34,8 +34,10 @@ typedef struct {
 void link_audio_status(link_audio_status_t *s);
 // the name of channel i ("device / channel"); false: there is none
 bool link_audio_channel(int i, char *name, int size);
-// takes channel i for voice vid (0, 1; -1: the voices with Source > Link), target_ms in hand, or -1, -2: played so many beats late, on the module's beats; i -1: none any more. false: no such channel, Link is off, no memory
+// takes channel i for voice vid (0, 1; -1: the voices with Source > Link), target_ms in hand, or -1, -2, -4: played so many beats late (4: a bar), on the module's beats (half as many, if there is no memory); i -1: none any more. false: no such channel, Link is off, no memory
 bool link_audio_take(int i, int vid, int target_ms);
+// it is played fewer beats late than was asked for, and by now there is memory for all of them: take it again
+bool link_audio_grow(void);
 
 #ifdef __cplusplus
 }

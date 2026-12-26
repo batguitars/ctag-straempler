@@ -30,7 +30,7 @@
 
 static const char *TAG = "REC";
 
-#define RING_SAMPLES   (512 * 1024)     // int16: 1 MB
+#define RING_SAMPLES   (128 * 1024)     // int16: 256 KB, 1.5 s (the card's slowest write beside two voices: 13 ms)
 #define WRITE_SAMPLES  4096             // 8 KB per card write
 #define TMP_PATH       "/USR/REC.TMP"   // FatFS paths
 #define WRITER_PERIOD_MS 20

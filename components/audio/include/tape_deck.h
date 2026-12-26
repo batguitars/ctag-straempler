@@ -58,6 +58,9 @@ typedef struct
 // The memory (0.9 MB of PSRAM) and the task's work are there only while a tape is open. false: no memory, or
 // too many requests are waiting. When a tape cannot be made or opened, the one that was open stays
 bool deck_open(const char *name, bool make);
+// asked by the deck's task when a tape does not fit into the memory: something else gives back what it can spare
+// (true: it did). NULL: there is nothing
+extern bool (*deck_make_room)(void);
 void deck_close(void);
 bool deck_delete(void);         // the open tape
 // Another tape with what is on the open one, as compact as it goes, without its undo steps; the open one stops and stays open.

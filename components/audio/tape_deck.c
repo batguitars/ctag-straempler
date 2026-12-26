@@ -944,9 +944,13 @@ static void free_memory(void)
     pool_level = NULL;
 }
 
+bool (*deck_make_room)(void);
+
 static bool get_memory(void)
 {
     bool ok = true;
+    const size_t all = (DECK_TRACKS + 1) * RING * 2 + (CHUNK + SECTOR) * 2 + 4 * DECK_TRACKS * FADE_MAX + 150 * 1024;   // (its lists, too)
+    if (deck_make_room && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < all) deck_make_room();
     for (int k = 0; k < DECK_TRACKS; k++) ok = (trk[k].ring = heap_caps_malloc(RING * 2, MALLOC_CAP_SPIRAM)) && ok;
     ok = (take_ring = heap_caps_malloc(RING * 2, MALLOC_CAP_SPIRAM)) && ok;
     ok = (io_buf = heap_caps_malloc((CHUNK + SECTOR) * 2, MALLOC_CAP_SPIRAM)) && ok;

@@ -61,6 +61,23 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   recordings beginning up to 100 ms apart; corrected in 11f4969, phase 57 then ok); ctest 26/26, QEMU ok.
 - On the module 21:07 (2aaefa5's firmware), voice 1 on Source > Link by the menu: Live / Main by itself, 90 BPM, 0 of 24,000 packets lost, 0 gaps, off_ms within 0.2, heap 41 KB, PSRAM 1.39 MB free (no tape open).
   Link alone: core 0 38 % free, blocks avg 333, max 626 us. With voice 2's WORM: core 0 16.5 % free, avg 412, **max 709 of 725 us** (43 of 5567 over 544): little room; to be looked at before step 3 (the module's sound to Live).
+- **Next, at the user's word (2026-12-26): stereo pairs on the tape** ("yes, build stereo pairs once 1 bar is on - make it an option in the settings"): tracks 1+2 and/or 3+4 as one stereo track, left and right each in its own mono track;
+  Rec, mute, level, cut, loop, undo act on both; an option of the tape in Tape > Set, off for tapes there are. Not four stereo tracks (twice the memory and card traffic). To measure: a stereo take beside two samples.
+- **After the stereo pairs, at the user's word (2026-12-26: "yes, add Mix and the tape sends after stereo pairs"):**
+  1. **Mix** on each voice's Distortion page (dry beside the distorted: Soft, Warm and Fold run at twice the rate, so the dry way has to be as late as they are, or the two comb). Preset, preset_test.c, CV Matrix perhaps.
+  2. **Delay Send and Reverb Send for each tape track or stereo pair.** deck_block runs after the delay and reverb: its sends go into the next block's dly_send/rev_send (0.7 ms). A take from Mix then has the tape's echoes in it, a mix
+     down stays dry: say so in the readme. Saved with the tape.
+  3. Then measure whether one shared distortion for the tape fits (a voice's costs 72 us a block; Link + WORM peaked at 709 of 725). The voices keep their own: no distortion send in their place.
+  4. **Main compressor** (the user: "yes, add the main compressor after the tape sends"; not a send): on the sum of voices, effects and tape. Amount (one knob, loudness made up), Mix (parallel), Duck (voice 1's trigger or the beat
+     pushes the rest down). Estimated 5 to 15 us a block, to be measured, with Link + WORM (709 of 725 at the peak): find savings there first. **Per voice too, if there is
+     enough CPU** (the user: "Also add it per voice if there is enough cpu"): the same code, Amount and Mix, after the voice's filter and before its sends; built after the main one is measured, kept only if two voices with it, Link, a
+     heavy WORM and a tape stay under 725 us. Order of all: 1 bar, stereo pairs, Mix, tape sends, main compressor, chorus send, voice compressors,
+     then the shared distortion measured.
+     Each is flashed when its tests pass (the user: "flash each one once the tests pass").
+  5. **Chorus send** (the user: "yes, add the chorus send after the main compressor"): one stereo chorus for all, wet only; Chorus Send for each voice, the input and each tape track or pair; its page in Play > Effects: Rate, Depth, Width.
+     Estimated 10 to 20 us a block and a few KB; measured as the compressors, before the voice compressors are built. Preset, preset_test.c.
+- **Delay 1 bar** (written, not built yet): "Should it be at the next bar start? I think that should be an option"; "It needs to work slower than 88 with the tape open". net_in.c's store is in pieces of 32 KB, as many as the tempo needs
+  (`net_in_pieces`; ctest: a bar at 41 to 125 BPM within 0.7 ms), given back for a tape that is opened (`deck_make_room`); the recorder's ring 1 MB -> 256 KB (1.5 s; slowest write measured 13 ms).
 - The user's decision: Link and Sound's move are for 0.4; 0.3 is released from b49f3c1 without them.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.

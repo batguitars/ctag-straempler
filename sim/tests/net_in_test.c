@@ -15,7 +15,8 @@ static void check(int ok, const char *what, double a, double b)
     failed += !ok;
 }
 
-static int16_t buf[2 * SIZE];
+static int16_t store[NET_IN_PIECES][2 * (NET_IN_PIECE + NET_IN_GUARD)], *const buf = store[0];     // (the short ones stay in the first)
+static int16_t *piece[NET_IN_PIECES];
 static net_in_t in;
 static double sent, phase_l, phase_r;   // frames sent; the sines
 static uint64_t number;
@@ -65,13 +66,14 @@ static void run(double secs, double rate, double ppm, int frames, int channels, 
 
 static void begin(uint32_t target)
 {
-    net_in_init(&in, buf, SIZE, target);
+    net_in_init(&in, piece, SIZE / NET_IN_PIECE, target);
 }
 
 int main(void)
 {
     const double bend = 0.4883 * pow(2 * M_PI * 440 / 44100, 2);
     srand(3);
+    for (int i = 0; i < NET_IN_PIECES; i++) piece[i] = store[i];
     begin(11025);
     run(0.2, 44100, 0, 294, 2, 0, 0);
     check(silent > 200 && out_peak == 0, "silent while it fills up", silent, out_peak);
@@ -111,16 +113,18 @@ int main(void)
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
     {   // by the beats: a click on each beat of the sender, heard on the module's beats, `late` of them later.
         // Its sound card 150 ppm off, packets up to 60 ms late; the tempo goes from 120 to 90 at half the time
-        static const struct { float beats, bpm, to; int late; } cases[] = {{1, 120, 120, 1}, {2, 120, 120, 2}, {1, 120, 90, 1}, {1, 30, 30, 0}, {1, 300, 300, 1}, {1, 174, 174, 1}};
-        for (int c = 0; c < 6; c++) {
+        static const struct { float beats, bpm, to; int late; } cases[] = {{1, 120, 120, 1}, {2, 120, 120, 2}, {1, 120, 90, 1}, {1, 30, 30, 0}, {1, 300, 300, 1}, {1, 174, 174, 1},
+                     {4, 120, 120, 4}, {4, 90, 90, 4}, {4, 41, 41, 4}, {4, 174, 120, 2}, {4, 125, 122, 4}};
+        for (int c = 0; c < 11; c++) {
             static net_in_mark_t marks[NET_IN_MARKS];
             const double rate = 44100 * 1.00015;
             double at = 0, sent = 187.3, heard = 187.3;     // (round at 192: the beats go over it)
             double worst = 0, worst_start = 0;
             int clicks = 0, wrong = 0;
             uint64_t k = 0;
-            static int16_t big[2 * 65536];
-            net_in_init(&in, big, 65536, 11025);
+            const int pieces = cases[c].beats < 4 ? 8 : net_in_pieces(cases[c].beats, 44100 * 60 / cases[c].bpm);
+            net_in_init(&in, piece, pieces, 11025);
+            memset(marks, 0, sizeof(marks));
             net_in_by_beats(&in, marks, cases[c].beats);
             static struct { double due, beat; int16_t x[250]; uint64_t k; float per; } line[64];
             for (long f = 0; f < 40 * 44100L; f += N) {
@@ -155,19 +159,21 @@ int main(void)
                         double b = heard + i * bpm / 60 / 44100, off = (b - floor(b + 0.5)) * 60000 / bpm;
                         if (in.late == 0.5f) off = (b - 0.5 - floor(b)) * 60000 / bpm;
                         clicks++;
-                        if ((t > 3 && t < 20) || t > 24) { if (fabs(off) > worst) worst = fabs(off); }
+                        if ((t > 7 && t < 20) || t > 28) { if (fabs(off) > worst) worst = fabs(off); }
                         else if (fabs(off) > worst_start) worst_start = fabs(off);
-                        wrong += (t > 3) && fabs(off) > 40;
+                        wrong += (t > 7) && fabs(off) > 40;
                     }
                 heard += N * bpm / 60 / 44100;
             }
             printf("      %g beats at %g to %g BPM: %d clicks, late %.1f, off %.2f ms at the most (%.1f while it begins), gaps %u\n", cases[c].beats, cases[c].bpm, cases[c].to, clicks, in.late, worst, worst_start, (unsigned)in.gaps);
-            check(worst < 1.0 && clicks > 38 * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
+            check(worst < 1.0 && clicks > (cases[c].beats < 4 ? 38 : 34) * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
         }
         const uint32_t w = atomic_load(&in.w);
         for (int i = 0; i < 2000; i++) { int16_t x[250] = {0}; net_in_put(&in, in.next, x, 125, 2, 44100); net_in_skip(&in); }
         check(in.dropped == 0 && atomic_load(&in.w) - w == 250000, "nobody listens: the oldest goes, nothing is refused", in.dropped, 0);
     }
+    check(net_in_pieces(1, 22050) == 8 && net_in_holds(net_in_pieces(4, 29400), 4, 29400 * 1.03f) && net_in_pieces(4, 29400) == 16 && net_in_holds(15, 4, 29400) &&
+          net_in_pieces(4, 1e6) == NET_IN_PIECES && net_in_holds(NET_IN_PIECES, 4, 44100 * 60 / 40.0f), "pieces for a bar at 90 BPM; at 40 there is room", net_in_pieces(4, 29400), net_in_pieces(4, 66150));
     {   // one packet of 125 lost, then three in a row, in a 220 Hz tone: no step where they were
         int16_t x[250];
         int worst = 0, quiet = 0;

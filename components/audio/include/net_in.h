@@ -15,12 +15,19 @@ using std::atomic_uint;             // (the same word as C's)
 
 // where a beat is in the stream. Beats: millionths, round after NET_IN_ROUND beats (as BEATS_ROUND, tempo.h)
 #define NET_IN_ROUND 192
-#define NET_IN_MARKS 128                // a power of 2; one each 512 frames or more
+#define NET_IN_MARKS 128                // a power of 2; the store has them at even distances
+// the store is in pieces, so that it fits between what else is in memory: frames of each, and room for the first
+// ones of the next (they are read in fours)
+#define NET_IN_PIECE 8192
+#define NET_IN_GUARD 4
+#define NET_IN_PIECE_BYTES ((NET_IN_PIECE + NET_IN_GUARD) * 4)
+#define NET_IN_PIECES 36                // 6.7 s: a bar at 40 BPM
 typedef struct { uint32_t at; int32_t beat; float per; } net_in_mark_t;     // frame, its beat, frames a beat
 
 typedef struct {
-    int16_t *buf;               // stereo frames
-    uint32_t size;              // of them, a power of 2
+    int16_t *piece[NET_IN_PIECES];      // stereo frames
+    uint32_t pieces, size;      // of them; frames in all
+    uint32_t every;             // frames from mark to mark, or a little more
     uint32_t target;            // frames in hand
     atomic_uint w, r;           // frames put in, taken out
     atomic_uint rate;           // the packets'
@@ -39,12 +46,15 @@ typedef struct {
     float beats;                // so many late; 0: `target` frames in hand
     float late, off;            // as played (twice or half as many, if they do not fit); frames behind that place
     int32_t now;                // the module's beat
+    uint32_t found;             // the mark last played by
     uint8_t turn, far;
     atomic_uint gaps;           // times it ran dry
 } net_in_t;
 
-// buf: size frames of stereo; size a power of 2
-void net_in_init(net_in_t *n, int16_t *buf, uint32_t size, uint32_t target);
+// piece: so many, NET_IN_PIECE_BYTES each. (After 2^32 frames, 24 hours, the count of frames wraps: begin anew before)
+void net_in_init(net_in_t *n, int16_t *const *piece, int pieces, uint32_t target);
+int net_in_pieces(float beats, float per);  // enough for a sound so many beats late, with so many frames a beat
+bool net_in_holds(int pieces, float beats, float per);
 void net_in_by_beats(net_in_t *n, net_in_mark_t *marks, float beats);       // (after net_in_init)
 // the next packet begins at this beat (millionths), with so many frames a beat
 void net_in_beat(net_in_t *n, int64_t beat, float per);

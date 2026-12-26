@@ -416,7 +416,7 @@ int th_exec(const char *cmd, const char *val)
     } else if (strcmp(cmd, "link") == 0 && val) {
         // Ableton Link: link:on, link:off, link:126.5 (the session's tempo); the state has "link"
         // Link Audio: link:channels lists what is offered, link:from=I/V[/MS] takes channel I for voice V
-        // (1, 2) with MS in hand (-1, -2: so many beats late), link:from=off gives the voice its own source back
+        // (1, 2) with MS in hand (-1, -2, -4: so many beats late), link:from=off gives the voice its own source back
         bool ok = true;
         int i, v, ms = 0;
         char name[64];

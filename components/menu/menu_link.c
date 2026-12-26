@@ -9,9 +9,12 @@
 #include "audio.h"
 #include "esp_timer.h"
 #include "link_sync.h"
+#include "tape_deck.h"
 #include "wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
-static const int16_t hands[] = {-1, -2, 100, 150, 200, 250, 300, 400, 500};     // beats late, on the module's; ms
+static const int16_t hands[] = {-1, -2, -4, 100, 150, 200, 250, 300, 400, 500};     // beats late, on the module's (4: a bar); ms
 #define HANDS (int)(sizeof(hands) / sizeof(hands[0]))
 
 static bool on;                 // Play > Tempo > Link
@@ -20,11 +23,30 @@ static int hand;
 static bool changed;            // not on the card yet
 static bool kept, mine;         // Link is on for what is set here; the sound that comes, too
 static bool again;              // another channel or delay: connect anew
+static volatile bool give;      // a tape needs the memory
+
+static bool make_room(void)     // (the tape's task)
+{
+    if (!mine) return false;
+    give = true;
+    for (int i = 0; i < 40 && give; i++) vTaskDelay(pdMS_TO_TICKS(50));
+    const bool done = !give;
+    give = false;
+    return done;
+}
+
+static const char *late(char *s, size_t n, float beats)
+{
+    if (beats == 4) snprintf(s, n, "1 bar");
+    else snprintf(s, n, beats == 0.5f ? "half a beat" : beats > 1 ? "%g beats" : "%g beat", beats);
+    return s;
+}
 
 void menuLinkInit(void)
 {
     int ms;
     initLink(&on, from, sizeof(from), &ms);
+    deck_make_room = make_room;
     for (int i = 0; i < HANDS; i++) if (hands[i] == ms) hand = i;
 }
 
@@ -54,12 +76,19 @@ static int find(void)           // the wanted one's place in the session's list,
 // a few times a second, on any page: Link and the sound as the settings want them (the harness's are left alone)
 void menuLinkKeep(void)
 {
-    static int64_t next, seen_at;
+    static int64_t next, seen_at, since;
     static unsigned seen;
     const int64_t now = esp_timer_get_time();
+    if (give) {                 // (the sound comes back when the tape has what it needs)
+        if (mine) link_audio_take(-1, -1, 0);
+        mine = give = false;
+        next = now + 3000000;
+        return;
+    }
     if (now < next && !again) return;
     next = now + 500000;
     const bool plays = data[0].macro.source == VOICE_SOURCE_LINK || data[1].macro.source == VOICE_SOURCE_LINK;
+    if (mine && (link_audio_grow() || now - since > 20 * 3600 * 1000000LL)) again = true;       // (net_in.h: a day at the most)
     if (mine && (!plays || again)) {
         link_audio_take(-1, -1, 0);
         mine = false;
@@ -88,7 +117,7 @@ void menuLinkKeep(void)
     if (i < 0) return;
     mine = link_audio_take(i, -1, hands[hand]);
     seen = 0;
-    seen_at = now;
+    seen_at = since = now;
 }
 
 // ---- Voice > Source with Link: its rows 1 and 2, and a line below
@@ -97,19 +126,20 @@ static char chosen[64];         // while it is turned
 void linkRows(int row)          // a row, PRINT_ALL, or -1: what changed
 {
     static char shown[3][64];
-    char s[3][64];
+    char s[3][64], b[16];
     link_status_t l;
     link_audio_status_t a;
     link_status(&l);
     link_audio_status(&a);
     snprintf(s[0], sizeof(s[0]), "%s", chosen[0] ? chosen : a.on ? a.from : from[0] ? from : "(none yet)");
-    if (hands[hand] < 0) snprintf(s[1], sizeof(s[1]), "%d beat%s", -hands[hand], hands[hand] < -1 ? "s" : "");
+    if (hands[hand] < 0) late(s[1], sizeof(s[1]), -hands[hand]);
     else snprintf(s[1], sizeof(s[1]), "%d ms", hands[hand]);
     if (!wifiWaitForConnectedTimeout(0)) snprintf(s[2], sizeof(s[2]), "No WiFi: Link needs it");
     else if (!l.on) snprintf(s[2], sizeof(s[2]), "Link starts");
     else if (!a.on) snprintf(s[2], sizeof(s[2]), a.channels ? "It is not there now: choose another" : "No sound offered: turn on Link Audio there");
     else if (a.packets == 0) snprintf(s[2], sizeof(s[2]), "Connected, no sound comes yet");
-    else if (a.beats > 0) snprintf(s[2], sizeof(s[2]), "Sound comes, %g beat%s late, %u gaps", a.beats, a.beats > 1 ? "s" : "", a.gaps);
+    else if (a.beats > 0 && a.beats < -hands[hand]) snprintf(s[2], sizeof(s[2]), "No memory for that: %s late", late(b, sizeof(b), a.beats));
+    else if (a.beats > 0) snprintf(s[2], sizeof(s[2]), "Sound comes, %s late, %u gaps", late(b, sizeof(b), a.beats), a.gaps);
     else snprintf(s[2], sizeof(s[2]), "Sound comes, %u gaps", a.gaps);
     for (int i = 0; i < 3; i++) {
         if (row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i + 1) continue;

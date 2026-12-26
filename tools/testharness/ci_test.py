@@ -1849,7 +1849,8 @@ def link_phase(sim):
     SRC = "tab:play idle {}press idle fwd:8 press idle "
     chosen = state(SRC.format("fwd:1 ") + f"press fwd:9 press wait:1500 shot:{OUT}/62-source.png")
     beats2 = state(f"fwd:2 press fwd:1 press wait:1500 shot:{OUT}/62-beats.png")
-    r.do("press bwd:1 press idle long wait:300 long wait:300 tab:main wait:300")
+    bar = state(f"press fwd:1 press wait:4500 shot:{OUT}/62-bar.png")
+    r.do("press bwd:2 press idle long wait:300 long wait:300 tab:main wait:300")
     both = state(SRC.format("") + "press fwd:9 press wait:500 tab:main gate:1=on gate:2=on wait:1500")
     r.do("gate:1=off gate:2=off wait:500 " + SRC.format("") + "press bwd:9 press idle tab:main wait:300")
     ended = state(SRC.format("fwd:1 ") + "press bwd:9 press wait:1500")
@@ -1884,6 +1885,8 @@ def link_phase(sim):
     check(page.get("menu_name") == "link" and of(page)[0] is False and of(lit)[0] is True and of(dark)[0] is False, f"Play > Tempo > Link: a page, on and off ({page.get('menu_name')}, {of(page)}, {of(lit)}, {of(dark)})")
     ca, cb = chosen["link"]["audio"], beats2["link"]["audio"]
     check(of(chosen)[0] is True and ca["from"] == "Tone / Sine" and ca["beats"] == 1 and cb["beats"] == 2 and cb["packets"] > 100, f"Voice > Source > Link: on by itself, with its Delay ({of(chosen)}, {ca}, {cb})")
+    cc = bar["link"]["audio"]
+    check(cc["beats"] == 4 and cc["gaps"] == 0 and cc["packets"] > 300, f"and a bar late ({cc})")
     check(eng2(both) == ["Link", "Link"] and both["link"]["audio"]["gaps"] == 0 and abs(both["link"]["audio"]["off_ms"]) < 8, f"both voices play it ({eng2(both)}, {both['link']['audio']})")
     check(of(ended)[0] is False and ended["link"]["audio"]["from"] == "" and "Link" not in eng2(ended), f"Sample again: Link goes off ({of(ended)}, {eng2(ended)})")
     by = [[round(b["link"]["audio"].get(k), 1) for k in ("beats", "off_ms", "ms", "gaps")] for b in by]

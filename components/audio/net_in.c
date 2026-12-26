@@ -6,9 +6,35 @@
 #define PULL_MAX 0.002f
 #define MEAN 0.0007f            // a block's part in the average: about 1 s
 
-void net_in_init(net_in_t *n, int16_t *buf, uint32_t size, uint32_t target)
+#define RESERVE 4096            // frames that are never in hand: room for what comes next
+
+void net_in_init(net_in_t *n, int16_t *const *piece, int pieces, uint32_t target)
 {
-    *n = (net_in_t){.buf = buf, .size = size, .target = target};
+    *n = (net_in_t){.pieces = pieces, .size = pieces * NET_IN_PIECE, .every = pieces * NET_IN_PIECE / (NET_IN_MARKS - 16), .target = target};
+    for (int i = 0; i < pieces; i++) n->piece[i] = piece[i];
+}
+
+int net_in_pieces(float beats, float per)
+{
+    const float want = (beats * per * 1.04f + RESERVE) / NET_IN_PIECE;     // (a tempo a little slower, too)
+    return want < 7.0f ? 8 : want > NET_IN_PIECES - 1 ? NET_IN_PIECES : (int)want + 1;
+}
+
+bool net_in_holds(int pieces, float beats, float per) { return beats * per <= pieces * (float)NET_IN_PIECE - RESERVE; }
+
+// frame i of the store (below size)
+static inline int16_t *frame(const net_in_t *n, uint32_t i) { return n->piece[i / NET_IN_PIECE] + 2 * (i % NET_IN_PIECE); }
+static inline void set(net_in_t *n, uint32_t i, int16_t left, int16_t right)
+{
+    int16_t *to = frame(n, i);
+    to[0] = left;
+    to[1] = right;
+    if (i % NET_IN_PIECE < NET_IN_GUARD)        // (behind the piece before it, too)
+    {
+        to = n->piece[(i / NET_IN_PIECE + n->pieces - 1) % n->pieces] + 2 * (NET_IN_PIECE + i % NET_IN_PIECE);
+        to[0] = left;
+        to[1] = right;
+    }
 }
 
 static bool room(net_in_t *n, uint32_t w, uint32_t frames)
@@ -39,26 +65,35 @@ void net_in_now(net_in_t *n, int beat, float part)
 
 void net_in_skip(net_in_t *n)
 {
-    const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), most = n->size - n->size / 8;
+    const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), most = n->size - RESERVE;
     if (w - atomic_load_explicit(&n->r, memory_order_relaxed) > most) atomic_store_explicit(&n->r, w - most, memory_order_release);
 }
 
 // the frame that was `late` beats ago; false: not known
-static bool place(const net_in_t *n, float late, uint32_t *at)
+static int32_t since(const net_in_t *n, uint32_t mark, int32_t want)
+{
+    int32_t d = (want - n->marks[mark & (NET_IN_MARKS - 1)].beat) % ROUND;
+    if (d > ROUND / 2) d -= ROUND;
+    if (d < -ROUND / 2) d += ROUND;
+    return d;
+}
+
+static bool place(net_in_t *n, float late, uint32_t *at)
 {
     const uint32_t count = atomic_load_explicit(&n->marked, memory_order_acquire);
     if (count == 0) return false;
     const int32_t want = n->now - (int32_t)(late * 1e6f);
     const uint32_t all = count < NET_IN_MARKS - 8 ? count : NET_IN_MARKS - 8;
-    for (uint32_t k = 1; k <= all; k++)
+    uint32_t k = 1;                             // (from the newest on, or from the one after the last one found)
+    if (n->found < count && count - n->found < all && count - n->found > 3 && since(n, n->found + 2, want) < 0) k = count - n->found - 2;
+    for (; k <= all; k++)
     {
         const net_in_mark_t *m = &n->marks[(count - k) & (NET_IN_MARKS - 1)];
-        int32_t d = (want - m->beat) % ROUND;
-        if (d > ROUND / 2) d -= ROUND;
-        if (d < -ROUND / 2) d += ROUND;
+        const int32_t d = since(n, count - k, want);
         if (d < 0) continue;                    // (it begins later than that: one before it)
         if (d > 4000000) return false;
         *at = m->at + (uint32_t)(d * 1e-6f * m->per);
+        n->found = count - k;
         return true;
     }
     return false;                               // (longer ago than anything there is)
@@ -69,7 +104,7 @@ static bool place(const net_in_t *n, float late, uint32_t *at)
 // many if there is no room for them
 static bool seek(net_in_t *n, uint32_t w, uint32_t *at)
 {
-    const int32_t most = n->size - n->size / 8;
+    const int32_t most = n->size - RESERVE;
     float late = n->beats;
     const net_in_mark_t *m = &n->marks[(atomic_load(&n->marked) - 1) & (NET_IN_MARKS - 1)];
     if (atomic_load(&n->marked) == 0) return false;
@@ -89,16 +124,14 @@ static bool seek(net_in_t *n, uint32_t w, uint32_t *at)
 // the same way: no step at either end. Longer than a packet: silence in the middle
 static void bridge(net_in_t *n, uint32_t w, uint32_t total, const int16_t *x, uint32_t frames, int channels)
 {
-    const uint32_t mask = n->size - 1, len = total < frames ? total : frames, had = w < len ? w : len;
+    const uint32_t len = total < frames ? total : frames, had = w < len ? w : len;
     const float per = 1.0f / (len + 1);
     for (uint32_t i = 0; i < total; i++)
     {
         const uint32_t left = total - i;            // (to the first new one)
         const float a = i < had ? 1.0f - (i + 1) * per : 0.0f, b = left <= len ? 1.0f - left * per : 0.0f;
-        const int16_t *from = n->buf + 2 * ((w - 1 - (i < had ? i : 0)) & mask), *to = x + (left <= len ? left - 1 : 0) * channels;
-        int16_t *out = n->buf + 2 * ((w + i) & mask);
-        out[0] = (int16_t)(a * from[0] + b * to[0]);
-        out[1] = (int16_t)(a * from[1] + b * to[channels > 1]);
+        const int16_t *from = frame(n, (w - 1 - (i < had ? i : 0)) % n->size), *to = x + (left <= len ? left - 1 : 0) * channels;
+        set(n, (w + i) % n->size, (int16_t)(a * from[0] + b * to[0]), (int16_t)(a * from[1] + b * to[channels > 1]));
     }
 }
 
@@ -123,17 +156,17 @@ void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, 
     else
     {
         const uint32_t k = atomic_load_explicit(&n->marked, memory_order_relaxed);
-        if (n->marks && n->has_beat && (k == 0 || w - n->marks[(k - 1) & (NET_IN_MARKS - 1)].at >= 512))
+        if (n->marks && n->has_beat && (k == 0 || w - n->marks[(k - 1) & (NET_IN_MARKS - 1)].at >= n->every))
         {
             n->marks[k & (NET_IN_MARKS - 1)] = (net_in_mark_t){w, n->beat, n->per};
             atomic_store_explicit(&n->marked, k + 1, memory_order_release);
         }
-        for (uint32_t i = 0; i < frames; i++, w++, x += channels)
+        for (uint32_t i = 0, at = w % n->size; i < frames; i++, x += channels)
         {
-            int16_t *to = n->buf + 2 * (w & (n->size - 1));
-            to[0] = x[0];
-            to[1] = x[channels > 1];
+            set(n, at, x[0], x[channels > 1]);
+            if (++at == n->size) at = 0;
         }
+        w += frames;
     }
     n->has_beat = false;
     atomic_store_explicit(&n->w, w, memory_order_release);
@@ -155,7 +188,7 @@ void net_in_note(net_in_t *n)
 
 bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
 {
-    const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), mask = n->size - 1;
+    const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire);
     uint32_t r = atomic_load_explicit(&n->r, memory_order_relaxed);
     const uint32_t have = w - r;
     float gain = 1.0f, fade = 0.0f;
@@ -207,17 +240,26 @@ bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
         if (dry) atomic_fetch_add(&n->gaps, 1);
     }
     float f = n->frac;
+    uint32_t in = r % n->size / NET_IN_PIECE;
+    const int16_t *a = frame(n, r % n->size), *end = n->piece[in] + 2 * NET_IN_PIECE;
     for (int i = 0; i < n_frames; i++)
     {
-        const int16_t *a = n->buf + 2 * (r & mask), *b = n->buf + 2 * ((r + 1) & mask), *c = n->buf + 2 * ((r + 2) & mask), *d = n->buf + 2 * ((r + 3) & mask);
         const float g = gain * (1.0f / 32768.0f);
-        left[i] = g * cubic(a[0], b[0], c[0], d[0], f);
-        right[i] = g * cubic(a[1], b[1], c[1], d[1], f);
+        left[i] = g * cubic(a[0], a[2], a[4], a[6], f);
+        right[i] = g * cubic(a[1], a[3], a[5], a[7], f);
         gain += fade;
         f += step;
         const int on = (int)f;
         r += on;
+        a += 2 * on;
         f -= on;
+        if (a >= end)
+        {
+            const uint32_t over = (a - end) / 2;
+            if (++in == n->pieces) in = 0;
+            a = n->piece[in] + 2 * over;
+            end = n->piece[in] + 2 * NET_IN_PIECE;
+        }
     }
     n->frac = f;
     atomic_store_explicit(&n->r, r, memory_order_release);

@@ -178,10 +178,56 @@ extern "C" bool link_audio_channel(int i, char *name, int size)
     return true;
 }
 
+static int16_t *piece[NET_IN_PIECES];               // PSRAM; there while a channel is taken
+static int pieces;
+static net_in_mark_t *marks;
+static float want_beats;                            // so many late as was asked for
+constexpr size_t SPARE = 48 * 1024;                 // of PSRAM: left for the rest of the module
+
+static float per_beat()
+{
+    const unsigned rate = atomic_load(&in.rate);
+    const float bpm = now_bpm;
+    return (rate ? rate : 44100) * 60.0f / (bpm > 20 ? bpm : 120.0f);
+}
+
+static int room_for()                               // pieces there is memory for, with those it has
+{
+    const size_t left = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) + pieces * NET_IN_PIECE_BYTES;
+    return left > SPARE ? (int)((left - SPARE) / (NET_IN_PIECE_BYTES + 16)) : 0;
+}
+
+static void give_back(int down_to)
+{
+    while (pieces > down_to) heap_caps_free(piece[--pieces]);
+}
+
+static bool get_store(float beats)
+{
+    const float per = per_beat();
+    int most = room_for();
+    if (most > NET_IN_PIECES) most = NET_IN_PIECES;
+    while (beats > 1 && !net_in_holds(most, beats, per)) beats /= 2;      // (net_in.c does the same)
+    int n = net_in_pieces(beats, per);
+    if (n > most) n = most;
+    give_back(n);
+    while (pieces < n && (piece[pieces] = (int16_t *)heap_caps_malloc(NET_IN_PIECE_BYTES, MALLOC_CAP_SPIRAM)) != nullptr) pieces++;
+    if (marks == nullptr) marks = (net_in_mark_t *)heap_caps_malloc(NET_IN_MARKS * sizeof(net_in_mark_t), MALLOC_CAP_SPIRAM);
+    if (pieces >= 4 && marks != nullptr) return true;
+    give_back(0);
+    return false;
+}
+
+extern "C" bool link_audio_grow(void)
+{
+    if (source == nullptr || want_beats <= 0 || net_in_holds(pieces, want_beats, per_beat())) return false;
+    int most = room_for();
+    if (most > NET_IN_PIECES) most = NET_IN_PIECES;
+    return most > pieces && net_in_holds(most, want_beats, per_beat());
+}
+
 extern "C" bool link_audio_take(int i, int vid, int target_ms)
 {
-    static int16_t *buf;
-    constexpr uint32_t SIZE = 65536;                // 1.5 s
     static_assert(NET_IN_ROUND == BEATS_ROUND);
     taking = false;
     if (source != nullptr) {                        // (its thread may be in link_sound: told to stop first)
@@ -192,17 +238,21 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
     voice = -1;
     from[0] = 0;
     audioLiveIn(-1, nullptr);
-    if (i < 0) return true;
-    if (!on || vid < -1 || vid > 1) return false;
+    if (pieces > 0) vTaskDelay(pdMS_TO_TICKS(20));  // (the audio task is through with the old one)
+    if (i < 0 || !on || vid < -1 || vid > 1) {
+        give_back(0);
+        return i < 0;
+    }
     const auto all = session->channels();
-    if (i >= (int)all.size()) return false;
-    if (buf == nullptr) buf = (int16_t *)heap_caps_malloc(SIZE * 4 + NET_IN_MARKS * sizeof(net_in_mark_t), MALLOC_CAP_SPIRAM);
-    if (buf == nullptr) return false;
-    vTaskDelay(pdMS_TO_TICKS(20));                  // (the audio task is through with the old one)
-    const int beats = target_ms == -1 || target_ms == -2 ? -target_ms : 0;
+    const int beats = target_ms < 0 && target_ms >= -4 ? -target_ms : 0;
+    if (i >= (int)all.size() || !get_store(beats)) {
+        give_back(0);
+        return false;
+    }
+    want_beats = beats;
     if (target_ms < 20 || target_ms > 500) target_ms = 250;
-    net_in_init(&in, buf, SIZE, target_ms * 441 / 10);
-    if (beats) net_in_by_beats(&in, (net_in_mark_t *)(buf + 2 * SIZE), beats);
+    net_in_init(&in, piece, pieces, target_ms * 441 / 10);
+    if (beats) net_in_by_beats(&in, marks, beats);
     packets = 0;
     try {
         std::copy(all[i].id.begin(), all[i].id.end(), wanted);
