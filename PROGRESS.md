@@ -4,28 +4,29 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
-## Start here (2026-12-25, 22:55; laptop suspended, module off)
+## Start here (2026-12-26, 12:15)
 
-**The module** has `mod-matrix` 838b2b1 (matrix, Volume to 200 %, CLIP, output meter, tape fixes, `voice-reserve`, `tape-save-later`). **Nothing is pushed since
-d7a13ba.** Two Claude sessions work here; one full CI at a time.
+**The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all since today, the same code. Nothing is pushed since d7a13ba.** Two Claude
+sessions work here; one full CI at a time. The branches `mod-matrix`, `card-restart`, `input-delay` and `tape-edit` are merged and can go.
 
-| Local branch | What | State |
-|---|---|---|
-| `synth-engines` | has `mod-matrix` up to fe84dbd (5497402; the user: "yes, keep the new matrix and merge it") | tested as d40fdea |
-| `mod-matrix` 054db46 | plus `tape-save-later`: the tape's list is saved less often while voices play | on the module; CI 921 ok, 4 failed by one lost press, that group clean when repeated. Merge into `synth-engines` waits for the card |
-| `card-restart` 779d07c (from 054db46, the other session, `~/ctag-straempler-tape4`) | a card that stops giving data is started again | ctest 21 of 21; full CI, QEMU, release build not run; never on the module |
-| `input-delay` 0625238 (from 054db46, `~/ctag-straempler-lfo8`) | a take from Input is moved back by the 299 samples measured | not built, not tested |
+New since the matrix (all on the module):
+- **Tape: Edit, Trk, a level meter, a mix onto a track** (the user: "do 1, 2, 4 and 5", from TAPE_IDEAS.md). Edit: lift, copy, drop, split, redo, of the take at the tape's place or the
+  loop, one track or all; only the list of clips changes, each is a step for Undo, and what is held is not recorded over (`tape_lift`, `tape_drop`, `tape_split`, `tape_bounce`; `t->held`).
+  Trk: track, mute, level. The meter measures what Rec would record while the page asks for it (`deck_level`). Mix down to Track 1 to 4: in mono, into the pool, one step with the track's
+  mixer in it. Harness: `tape:lift=TRACK/take|loop|all`, `copy=`, `drop=TRACK`, `split=TRACK`, `mixdown=TRACK`, `level`.
+  - Tests: ctest 21 of 21 (random edits against the model on the card and by ear, power cuts); QEMU boot test passed; full CI 931 ok, 1 failed: phase 44, S&S Bend, where the test's
+    preset was not loaded (mode 4, not 11) while a fourth simulator ran beside the CI; phase 44 twice again, clean. iram0.text 129623 (421 bytes left).
+  - On the module, WORM on both voices: 8 rounds of lift, drop, copy, undo while it plays: no block late, dry 0, no write over 50 ms. A 2 s loop onto a track 1.0 s, 4 s of tape 2.3 s.
+    Not measured: two samples at +2 octaves beside it with the meter on.
+- **The input's delay**: 299 samples built in. Measured 299, after a restart 300 (0.02 ms); with it built in 0 at three places.
+- **The card reset** and **TAPE.JSN saved later**: under Now.
 
-**The card fault (22:41):** a read failed at once (0xffffffff), then each read had no answer for 1 s while the card said it was ready; a restart cured it.
-Read from IDF's driver, not proven: the controller's data path in the ESP32 hangs after one bad transfer (its own 100 ms timeout never came, and the driver
-never resets it). The user has no backup of the card and wants none: fault tests on reads only, takes only on test tapes. CLAUDE_T, _U and _V on it are ours.
+The user has no backup of the card and wants none: fault tests on reads only, takes only on test tapes (deleted; TAPE_01 is the user's).
 
 **Next, in this order:**
-1. `card-restart`: full CI, QEMU, release build, flash (the user: "yes, build the reset and flash it once tests pass"), then `cardcut` on the module.
-2. `input-delay` onto it: build, tests, flash; measure again with the user's two cables, also whether it is 299 after a restart.
-3. All of it into `synth-engines`.
-4. The four free envelopes, in a branch of their own (settled with the user, below under "Asked by the user").
-5. Release 0.2, with the matrix (the user: "yes"), after the checks: tracks 3 and 4, a slice in Rec > Edit with a tape open, the external clock. Done: loop fade,
+1. The user tries the tape's new parts.
+2. The four free envelopes, in a branch of their own (settled with the user, below under "Asked by the user").
+3. Release 0.2, with the matrix (the user: "yes"), after the checks: tracks 3 and 4, a slice in Rec > Edit with a tape open, the external clock. Done: loop fade,
    loop start and end, the input's delay. Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
 
 ## Branches
