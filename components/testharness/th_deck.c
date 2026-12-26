@@ -34,6 +34,7 @@ cJSON *th_tape_state(void)
     cJSON_AddBoolToObject(o, "recording", st.recording);
     cJSON_AddNumberToObject(o, "pos_ms", ms(st.pos));
     cJSON_AddNumberToObject(o, "track", st.track + 1);
+    cJSON_AddNumberToObject(o, "stereo", st.stereo);
     cJSON_AddStringToObject(o, "source", deck_src_name(st.src));
     cJSON_AddBoolToObject(o, "add", st.add);
     cJSON_AddBoolToObject(o, "armed", st.armed);
@@ -91,6 +92,7 @@ void th_tape(const char *val)
     else if (!strcmp(what, "stop")) deck_play(false);
     else if (!strcmp(what, "rec")) deck_record(true);
     else if (!strcmp(what, "recoff")) deck_record(false);
+    else if (!strcmp(what, "stereo")) ok = deck_stereo(atoi(arg));              // 1: tracks 1+2, 2: 3+4, 3: both
     else if (!strcmp(what, "undo")) ok = deck_undo();
     else if (!strcmp(what, "redo")) ok = deck_redo();
     else if (!strcmp(what, "seek")) ok = deck_seek((uint32_t)((uint64_t)strtoul(arg, NULL, 10) * TAPE_RATE / 1000));

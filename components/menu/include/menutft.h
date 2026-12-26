@@ -103,7 +103,7 @@ enum { TAPE_K_NONE, TAPE_K_CLIP, TAPE_K_CLIP_START, TAPE_K_REC, TAPE_K_PLAY, TAP
 // lane 0: the ruler, 1 to TAPE_LANES: the tracks
 #define TAPE_LANES 4
 void menuTFTTapeMeter(float peak, bool all);     // a bar along the screen's lower edge (1: full scale)
-void menuTFTTapeTarget(int track);      // the bar beside the track that Rec goes to
+void menuTFTTapeTarget(int tracks);        // a bit each      // the bar beside the track that Rec goes to
 void menuTFTTapeLane(int lane, const uint8_t *col, const uint8_t *level, bool all);
 void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel);
 void menuTFTPrintLine(int row, const char *text, int error);

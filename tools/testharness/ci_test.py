@@ -2108,11 +2108,20 @@ def tape_page_phase(sim):
     r.do(f"bwd:3 shot:{OUT}/58-rename.png press wait:300 type:b shot:{OUT}/58-name.png key:save wait:1500")
     named = state()
     at[0] = items.index("Set")
+    # Set > Tracks: 1+2 a stereo pair, when the row is released; a take has a clip a side; Undo takes both
+    r.do("tab:tape wait:300 " + item("Set") + " bwd:1 press fwd:1 wait:200")
+    turning = tape()
+    r.do(f"press wait:800 shot:{OUT}/58-tracks.png fwd:1 long wait:300")
+    pair = tape(f"tape:rec tape:play wait:1000 tape:stop wait:500 shot:{OUT}/58-pair.png")
+    unpaired = tape("tape:undo wait:300")
     r.do("tab:tape wait:300 " + item("Set") + " press wait:300")
     gone = tape(f"bwd:1 shot:{OUT}/58-delete.png press wait:200 press wait:1500")
     r.do(f"shot:{OUT}/58-deleted.png")
     r.finish()
     d = export(sim, img, "card-58")
+    check(turning.get("stereo") == 0 and pair.get("stereo") == 1 and pair.get("track") == 1 and pair.get("clips") == turning.get("clips", 0) + 2 and pair.get("undo") == turning.get("undo", 0) + 1
+          and unpaired.get("clips") == turning.get("clips") and unpaired.get("stereo") == 1, f"Set > Tracks: 1+2 stereo: a take is a clip a side, one step for Undo "
+          f"({[[t.get(k) for k in ('stereo', 'track', 'clips', 'undo')] for t in (turning, pair, unpaired)]})")
     check(empty.get("menu_name") == "tape" and not (empty.get("tape") or {}).get("open") and made.get("name") == "TAPE_01" and page == "tape",
           f"no tape: the list; New makes TAPE_01 ({empty.get('menu_name')}, {made}, {page})")
     check(src.get("source") == "voice1" and recs.get("recording") is True and recs.get("playing") is True, f"Setup > Source; Rec starts both ({src.get('source')}, {recs})")

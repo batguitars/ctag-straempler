@@ -148,6 +148,19 @@ static int item, choosing, loop_choice;
 // Trk: the tracks, then their mutes, then their levels. A level is turned after one more press
 enum { TR_MUTE = DECK_TRACKS, TR_LEVEL = 2 * DECK_TRACKS, TR_COUNT = 3 * DECK_TRACKS };
 static int track_choice;
+// tracks 1+2 or 3+4 can be a stereo pair (Setup > Tracks): one track to choose, by its first
+static bool paired(const deck_status_t *st, int k) { return st->stereo >> (k >> 1) & 1; }
+static const char *track_name(const deck_status_t *st, int k)
+{
+    static const char *const one[] = {"1", "2", "3", "4"}, *const two[] = {"1+2", "3+4"};
+    return paired(st, k) ? two[k >> 1] : one[k];
+}
+// from track k on by dir, over a pair's second one; n: all there is to choose, in fours
+static int next_track(const deck_status_t *st, int k, int dir, int n)
+{
+    do k = (k + n + dir) % n; while ((k & 1) && paired(st, k % DECK_TRACKS));
+    return k;
+}
 static bool level_edit, level_late;     // late: the deck was too busy to take the last one
 static tape_track_t level_mix;
 // Edit
@@ -213,7 +226,7 @@ static void draw_lanes(const deck_status_t *st, uint32_t view, bool all)
     for (int k = 0; k < DECK_TRACKS; k++)
     {
         memcpy(col, clips[k], sizeof(col));     // 0 none, 1 a clip, 2 its start: TAPE_K_*
-        if (rec_from >= 0 && rec_track == k)
+        if (rec_from >= 0 && (rec_track == k || (rec_track + 1 == k && paired(st, rec_track) && !(rec_track & 1))))
             for (int x = rec_from; x <= play && x < WAVE_COLS; x++) col[x] = TAPE_K_REC;
         if (st->mix[k].mute)
             for (int x = 0; x < WAVE_COLS; x++) if (col[x] == TAPE_K_CLIP) col[x] = TAPE_K_MUTE;
@@ -221,8 +234,9 @@ static void draw_lanes(const deck_status_t *st, uint32_t view, bool all)
         menuTFTTapeLane(1 + k, col, levels[k], moved);
     }
     const int track = choosing && item == IT_TRACK ? track_choice % DECK_TRACKS : st->track;        // (the one that is being looked at)
-    if (moved || track != drawn_track) menuTFTTapeTarget(track);
-    drawn_track = track;
+    const int marks = (paired(st, track) ? 3 : 1) << track;
+    if (moved || marks != drawn_track) menuTFTTapeTarget(marks);
+    drawn_track = marks;
     drawn_from = win_from;
     drawn_len = win_len;
 }
@@ -249,9 +263,9 @@ static void len_text(char *t, size_t n, uint32_t len)
 static void track_text(char *t, size_t n, const deck_status_t *st)
 {
     const int k = track_choice % DECK_TRACKS, level = (int)((level_edit ? level_mix.level : st->mix[k].level) * 100.0f + 0.5f);
-    if (track_choice < TR_MUTE) snprintf(t, n, "Track %d: %d %%%s", k + 1, level, st->mix[k].mute ? ", muted" : "");
-    else if (track_choice < TR_LEVEL) snprintf(t, n, "Mute %d: %s   (hold: done)", k + 1, st->mix[k].mute ? "on" : "off");
-    else snprintf(t, n, "Level %d: %d %%   (%s)", k + 1, level, level_edit ? "turn, press" : "hold: done");
+    if (track_choice < TR_MUTE) snprintf(t, n, "Track %s: %d %%%s", track_name(st, k), level, st->mix[k].mute ? ", muted" : "");
+    else if (track_choice < TR_LEVEL) snprintf(t, n, "Mute %s: %s   (hold: done)", track_name(st, k), st->mix[k].mute ? "on" : "off");
+    else snprintf(t, n, "Level %s: %d %%   (%s)", track_name(st, k), level, level_edit ? "turn, press" : "hold: done");
 }
 
 static bool edit_needs_loop(void) { return edit_choice == ED_LIFT_LOOP || edit_choice == ED_LIFT_ALL || edit_choice == ED_COPY_LOOP || edit_choice == ED_COPY_ALL; }
@@ -259,21 +273,21 @@ static bool edit_needs_loop(void) { return edit_choice == ED_LIFT_LOOP || edit_c
 static void edit_text(char *t, size_t n, const deck_status_t *st)
 {
     char len[16];
-    const int k = st->track + 1;
+    const char *const k = track_name(st, st->track);
     const char *const what = edit_choice < ED_COPY ? "Lift" : "Copy";
     len_text(len, sizeof(len), st->held);
     if (edit_needs_loop() && !st->loop) snprintf(t, n, "%s the loop: none is set", what);
     else switch (edit_choice)
     {
-        case ED_LIFT: case ED_COPY: snprintf(t, n, "%s the take here, track %d", what, k); break;
-        case ED_LIFT_LOOP: case ED_COPY_LOOP: snprintf(t, n, "%s the loop, track %d", what, k); break;
+        case ED_LIFT: case ED_COPY: snprintf(t, n, "%s the take here, track %s", what, k); break;
+        case ED_LIFT_LOOP: case ED_COPY_LOOP: snprintf(t, n, "%s the loop, track %s", what, k); break;
         case ED_LIFT_ALL: case ED_COPY_ALL: snprintf(t, n, "%s the loop, all tracks", what); break;
         case ED_DROP:
             if (!st->held) snprintf(t, n, "Drop: nothing lifted yet");
             else if (st->held_all) snprintf(t, n, "Drop %s here, all tracks", len);
-            else snprintf(t, n, "Drop %s here, track %d", len, k);
+            else snprintf(t, n, "Drop %s here, track %s", len, k);
             break;
-        case ED_SPLIT: snprintf(t, n, "Split the take here, track %d", k); break;
+        case ED_SPLIT: snprintf(t, n, "Split the take here, track %s", k); break;
         default: snprintf(t, n, "Redo: %d step%s", st->redo, st->redo == 1 ? "" : "s"); break;
     }
 }
@@ -325,7 +339,7 @@ static void draw_text(const deck_status_t *st, bool all)
         else if (choosing && item == IT_MOVE) snprintf(t[1], sizeof(t[1]), "Go: turn to move, hold to stop");
         else if (choosing && item == IT_TRACK) track_text(t[1], sizeof(t[1]), st);
         else if (choosing && item == IT_EDIT) edit_text(t[1], sizeof(t[1]), st);
-        else snprintf(t[1], sizeof(t[1]), "Track %d: %s%s   Loop %s%s%s", st->track + 1, src_labels[st->src], st->add ? ", add" : "",
+        else snprintf(t[1], sizeof(t[1]), "Track %s: %s%s   Loop %s%s%s", track_name(st, st->track), src_labels[st->src], st->add ? ", add" : "",
                       st->loop ? in : "off", st->loop ? " to " : "", st->loop ? out : "");
         if (st->mixdown >= 0) snprintf(t[2], sizeof(t[2]), "Mixing down: %d %%", st->mixdown);
         else if (st->copying >= 0) snprintf(t[2], sizeof(t[2]), "Copying the tape: %d %%", st->copying);
@@ -344,7 +358,7 @@ static void draw_text(const deck_status_t *st, bool all)
         else if (st->dry) snprintf(t[2], sizeof(t[2]), "The card was too slow: gaps"), alert = true;
         else if (st->playing) snprintf(t[2], sizeof(t[2]), "Playing");
         else if (st->mixed[0]) snprintf(t[2], sizeof(t[2]), "Mixed down to %s%s", st->mixed, st->mixed_cut ? ": too loud" : ""), alert = st->mixed_cut;
-        else if (st->mixed_track) snprintf(t[2], sizeof(t[2]), "Mixed onto track %d%s", st->mixed_track, st->mixed_cut ? ": too loud" : ""), alert = st->mixed_cut;
+        else if (st->mixed_track) snprintf(t[2], sizeof(t[2]), "Mixed onto track %s%s", track_name(st, st->mixed_track - 1), st->mixed_cut ? ": too loud" : ""), alert = st->mixed_cut;
         else snprintf(t[2], sizeof(t[2]), "Undo %d, redo %d, %u min left", st->undo, st->redo, (unsigned)(st->pool_left / TAPE_RATE / 60));
     }
     static const uint8_t rows[] = {ROW_POS, ROW_TARGET, ROW_STATUS};
@@ -609,7 +623,12 @@ static void turn(int dir)
             level_mix.level = (v < 0 ? 0 : v > 100 ? 100 : v) * 0.01f;
             set_level(track_choice % DECK_TRACKS);
         }
-        else track_choice = (track_choice + TR_COUNT + dir) % TR_COUNT;
+        else
+        {
+            deck_status_t st;
+            deck_status(&st);
+            track_choice = next_track(&st, track_choice, dir, TR_COUNT);
+        }
     }
     else if (choosing)                  // Move: by beats, turned fast by bars
     {
@@ -707,9 +726,12 @@ int menuTape(int it_id, int event, void *event_data)
 
 // ---- Setup
 
-enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_LEVEL, ST_PAN, ST_BUTTONS, ST_START, ST_COUNT_IN, ST_FADE, ST_GRID, ST_MIXDOWN, ST_MIXTO, ST_TAPES };
+enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_LEVEL, ST_PAN, ST_BUTTONS, ST_START, ST_COUNT_IN, ST_FADE, ST_GRID, ST_MIXDOWN, ST_MIXTO, ST_TRACKS, ST_TAPES };
 static const char *const setup_items[] = {"Source", "Record", "Mixer", "Level", "Pan", "Buttons", "Start", "Count-in", "Loop fade", "Grid",
-                                          "Mix down", "Mix down to", "Tapes"};
+                                          "Mix down", "Mix down to", "Tracks", "Tapes"};
+static const char *const pair_labels[] = {"4 mono", "1+2 stereo", "3+4 stereo", "Both stereo"};
+static int pairs;                       // Tracks: turned to; it is done when the row is released (the tape stops for it)
+static bool pairs_turned, pairs_asked;
 static const int n_setup_items = sizeof(setup_items) / sizeof(setup_items[0]);
 static tape_track_t mix[DECK_TRACKS];
 static bool mix_late[DECK_TRACKS];       // turned fast, the deck was too busy to take the last one
@@ -727,7 +749,7 @@ static void setup_value(int row, bool all)
     {
         case ST_SOURCE: snprintf(t, sizeof(t), "%s", src_labels[set.src]); break;
         case ST_RECORD: snprintf(t, sizeof(t), "%s", set.add ? "Add" : "Replace"); break;
-        case ST_MIXER: snprintf(t, sizeof(t), "Track %d", mixed + 1); break;
+        case ST_MIXER: snprintf(t, sizeof(t), "Track %s", track_name(&st, mixed)); break;
         case ST_LEVEL:
             if (!st.open) strcpy(t, "-");
             else if (m->mute) strcpy(t, "Mute");
@@ -757,13 +779,19 @@ static void setup_value(int row, bool all)
             else if (st.busy) snprintf(t, sizeof(t), "Wait...");
             else if (st.mixed[0]) snprintf(t, sizeof(t), "%s%s", st.mixed, st.mixed_cut ? ": too loud" : "");
             else if (st.mixed_track)
-                snprintf(t, sizeof(t), "Track %d%s", st.mixed_track, st.mixed_cut ? ": too loud" : st.mix[st.mixed_track - 1].mute ? ": muted" : ": done");
+                snprintf(t, sizeof(t), "Track %s%s", track_name(&st, st.mixed_track - 1), st.mixed_cut ? ": too loud" : st.mix[st.mixed_track - 1].mute ? ": muted" : ": done");
             else if (mix_asked && st.err != TAPE_OK) snprintf(t, sizeof(t), "%s", st.err == TAPE_NOTHING ? "Nothing mixed" : deck_err_name(st.err));
             else snprintf(t, sizeof(t), "%s", !st.open ? "-" : st.loop ? "Press: the loop" : "Press: all");
             break;
         case ST_MIXTO:
             if (set.mix_to == 0) strcpy(t, "Nothing");
-            else snprintf(t, sizeof(t), set.mix_to < MIX_TRACK ? "Voice %d" : "Track %d", set.mix_to < MIX_TRACK ? set.mix_to : set.mix_to - MIX_TRACK + 1);
+            else if (set.mix_to < MIX_TRACK) snprintf(t, sizeof(t), "Voice %d", set.mix_to);
+            else snprintf(t, sizeof(t), "Track %s", track_name(&st, set.mix_to - MIX_TRACK));
+            break;
+        case ST_TRACKS:
+            if (!st.open) strcpy(t, "-");
+            else if (pairs_asked && !pairs_turned && st.err == TAPE_MEMORY) strcpy(t, deck_err_name(st.err));
+            else strcpy(t, pair_labels[pairs_turned ? pairs : st.stereo]);
             break;
         default: snprintf(t, sizeof(t), "%s", st.open ? st.name : "Press: open"); break;
     }
@@ -783,7 +811,7 @@ static void setup_change(int row, int dir)
         case ST_SOURCE: set.src = (deck_src_t)((set.src + DECK_SRC_COUNT + dir) % DECK_SRC_COUNT); break;
         case ST_RECORD: set.add = !set.add; break;
         case ST_MIXER:
-            mixed = (mixed + DECK_TRACKS + dir) % DECK_TRACKS;
+            mixed = next_track(&st, mixed, dir, DECK_TRACKS);
             for (int i = ST_MIXER; i <= ST_PAN; i++) setup_value(i, i == ST_MIXER);
             return;
         case ST_LEVEL:
@@ -808,7 +836,17 @@ static void setup_change(int row, int dir)
         case ST_FADE: set.fade = set.fade + dir < 0 ? 0 : set.fade + dir >= FADES ? FADES - 1 : set.fade + dir; break;
         case ST_COUNT_IN: set.count_in = (set.count_in + COUNT_BARS + 1 + dir) % (COUNT_BARS + 1); break;
         case ST_GRID: set.grid = set.grid + dir < 0 ? 0 : set.grid + dir >= GRID_COUNT ? GRID_COUNT - 1 : set.grid + dir; break;
-        case ST_MIXTO: set.mix_to = (set.mix_to + MIX_TRACK + DECK_TRACKS + dir) % (MIX_TRACK + DECK_TRACKS); break;
+        case ST_MIXTO:
+            do set.mix_to = (set.mix_to + MIX_TRACK + DECK_TRACKS + dir) % (MIX_TRACK + DECK_TRACKS);
+            while (set.mix_to > MIX_TRACK && (set.mix_to - MIX_TRACK) & 1 && paired(&st, set.mix_to - MIX_TRACK));
+            break;
+        case ST_TRACKS:
+            if (!st.open) return;
+            if (!pairs_turned) pairs = st.stereo;
+            pairs = pairs + dir < 0 ? 0 : pairs + dir > 3 ? 3 : pairs + dir;
+            pairs_turned = true;
+            setup_value(row, true);
+            return;
         default: return;
     }
     if (mixer)
@@ -821,6 +859,15 @@ static void setup_change(int row, int dir)
         apply();
     }
     setup_value(row, true);
+}
+
+static void set_pairs(void)             // Tracks is released
+{
+    if (!pairs_turned) return;
+    pairs_asked = deck_stereo(pairs);
+    pairs_turned = false;
+    mixed &= ~1;
+    for (int i = ST_MIXER; i <= ST_PAN; i++) setup_value(i, false);
 }
 
 int menuTapeSetup(int it_id, int event, void *event_data)
@@ -836,7 +883,7 @@ int menuTapeSetup(int it_id, int event, void *event_data)
             memset(mix_late, 0, sizeof(mix_late));
             mixed = st.track;
             selected = 0;
-            mix_asked = false;
+            mix_asked = pairs_turned = pairs_asked = false;
             menuTFTPrintMenu(setup_items, &n_setup_items);
             menuTFTSelectMenuItem(&pos, selected, setup_items, &n_setup_items);
             for (int i = 0; i < n_setup_items; i++) setup_value(i, true);
@@ -865,11 +912,13 @@ int menuTapeSetup(int it_id, int event, void *event_data)
             }
             selected = !selected;
             menuTFTSelectMenuItem(&pos, selected, setup_items, &n_setup_items);
+            if (!selected) set_pairs();
             break;
         case EV_TIMER_REPEATING_FAST:
         {
             setup_value(ST_MIXDOWN, false);
             setup_value(ST_TAPES, false);
+            setup_value(ST_TRACKS, false);
             deck_status_t st;
             deck_status(&st);
             for (int k = 0; k < DECK_TRACKS && st.open && !st.busy; k++)
@@ -879,6 +928,7 @@ int menuTapeSetup(int it_id, int event, void *event_data)
             break;
         }
         case EV_LONG_PRESS:
+            if (selected) set_pairs();
             save_settings();
             menuTFTFlushMenuDataRect();
             return M_TAPE;

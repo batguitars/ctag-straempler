@@ -61,6 +61,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   recordings beginning up to 100 ms apart; corrected in 11f4969, phase 57 then ok); ctest 26/26, QEMU ok.
 - On the module 21:07 (2aaefa5's firmware), voice 1 on Source > Link by the menu: Live / Main by itself, 90 BPM, 0 of 24,000 packets lost, 0 gaps, off_ms within 0.2, heap 41 KB, PSRAM 1.39 MB free (no tape open).
   Link alone: core 0 38 % free, blocks avg 333, max 626 us. With voice 2's WORM: core 0 16.5 % free, avg 412, **max 709 of 725 us** (43 of 5567 over 544): little room; to be looked at before step 3 (the module's sound to Live).
+- **Stereo pairs: built, not on the module yet** (2026-12-26, 22:05): each side is a mono track with its own clips; tape.c `tape_put_pair`, `TAPE_PAIR`, "stereo" in TAPE.JSN; tape_deck.c `pairs`: a second ring for the take's right side (168 KB, while the
+  tape has a pair), written in turns with the left one, `take_right` further on in the pool (half of what is free, 10 minutes at the most); the first track's mixer is both's. Page: Set > Tracks. ctest tape and deck-pairs (new) ok, deck ok; CI phase 58 has it.
 - **Next, at the user's word (2026-12-26): stereo pairs on the tape** ("yes, build stereo pairs once 1 bar is on - make it an option in the settings"): tracks 1+2 and/or 3+4 as one stereo track, left and right each in its own mono track;
   Rec, mute, level, cut, loop, undo act on both; an option of the tape in Tape > Set, off for tapes there are. Not four stereo tracks (twice the memory and card traffic). To measure: a stereo take beside two samples.
 - **After the stereo pairs, at the user's word (2026-12-26: "yes, add Mix and the tape sends after stereo pairs"):**

@@ -2461,10 +2461,10 @@ void menuTFTTapeMeter(float peak, bool all){
     shown = len;
 }
 
-void menuTFTTapeTarget(int track){
+void menuTFTTapeTarget(int tracks){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     for(int k = 0; k < TAPE_LANES; k++)
-        TFT_fillRect(0, LANE_TOP + 14 + k * LANE_STEP, WAVE_X0 - 1, LANE_STEP - 3, k == track ? TFT_WHITE : TFT_BLACK);
+        TFT_fillRect(0, LANE_TOP + 14 + k * LANE_STEP, WAVE_X0 - 1, LANE_STEP - 3, tracks >> k & 1 ? TFT_WHITE : TFT_BLACK);
 }
 
 void menuTFTTapeLane(int lane, const uint8_t *col, const uint8_t *level, bool all){
