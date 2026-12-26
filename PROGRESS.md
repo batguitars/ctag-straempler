@@ -30,8 +30,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 **Next, in this order:**
 1. The user tries the tape's new parts.
 2. The four free envelopes, in a branch of their own (settled with the user, below under "Asked by the user").
-3. Release 0.2, with the matrix (the user: "yes"), after the checks: tracks 3 and 4, a slice in Rec > Edit with a tape open, the external clock. Done: loop fade,
-   loop start and end, the input's delay. Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
+3. Release 0.2, with the matrix (the user: "yes"). **All checks are done (2026-12-26)**: loop fade, loop start and end, the input's delay; overdubs on tracks 3 and 4 beside both voices (no gap;
+   the user listened: "clean"); the start on their clock at CV 3 (three starts, within 1 ms); a slice in Rec > Edit with a tape open (it was cut short: now `slice-whole`). Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
 
 ## Branches
 
