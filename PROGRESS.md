@@ -60,8 +60,16 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 
 ## Now (2026-12-24)
 
-- **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written and tested in the simulator;
-  **not measured on the module yet, not flashed; what gains nothing there goes again.**
+- **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written, tested in the simulator, measured on
+  the module 2026-12-26 (a bank of its own, removed again; 6 s each, 2 or 3 times, within 0.3 us; four envelopes in their attack, LFO 1 to 3 connected, Delay and Reverb on). All four gain, all stay:
+
+  | us a block | two samplers, filter, drive: average | slowest | two WORMs: average | slowest | controls | envelopes (misc) | delay |
+  |---|---|---|---|---|---|---|---|
+  | before | 520 | 618 to 648 | 357 | 539 to 553 | 30.0 | 52.8 | 35.5 |
+  | 1 (IRAM) | 518 | 582 to 587 | 347 | 494 to 496 | 23.3 | 51.8 | 36.6 |
+  | all four | 488 | 538, 539 | 315 | 439, 442 | 20.5 | 32.6 | 29.6 |
+
+  No late block in any. Internal heap 2 KB more free, PSRAM 1.40 -> 1.68 MB. The module has this build (b2516da's code).
   1. IRAM: heap and libc string functions in flash (nothing that runs with the flash cache off calls them), the LFOs, envelopes, triggers and tempo of each block in IRAM. 5485 bytes free, 405 before.
      `periph_ctrl` (1.9 KB) stays: ESP-IDF selects it through a hidden setting (ESP_HW_SUPPORT_FUNC_IN_IRAM).
   2. Envelopes: Attack, Decay, Release in one run a block. Same output to the bit (19.5 million samples; ctest `sampler`).
