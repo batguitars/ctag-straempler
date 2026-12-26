@@ -93,6 +93,38 @@ void clock_in_block(clock_in_t *c, uint16_t cv, int pulses)
     c->err = err;
 }
 
+// one block on, a little faster or slower towards beat + part: there in about 40 ms, never backwards
+static float towards(const beat_t *b, int beat, float part, float step)
+{
+    float off = beat - b->beat + part - b->part - step;
+    if (off > BEATS_ROUND / 2) off -= BEATS_ROUND;
+    if (off < -BEATS_ROUND / 2) off += BEATS_ROUND;
+    off *= 0.02f;
+    return step + (off > 0.5f * step ? 0.5f * step : off < -0.5f * step ? -0.5f * step : off);
+}
+
+static void go(beat_t *b, float step)
+{
+    b->part += step;
+    while (b->part >= 1.0f) {
+        b->part -= 1.0f;
+        b->beat = (b->beat + 1) % BEATS_ROUND;
+    }
+}
+
+void beat_follow(beat_t *b, float at, float bpm)
+{
+    const float step = bpm * (CLOCK_BLOCK_MS / 60000.0f);
+    const int beat = (int)at;
+    if (!b->clocked) {
+        b->beat = beat % BEATS_ROUND;
+        b->part = at - beat;
+        b->clocked = true;
+        return;
+    }
+    go(b, towards(b, beat, at - beat, step));
+}
+
 void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm)
 {
     float step = bpm * (CLOCK_BLOCK_MS / 60000.0f);
@@ -109,18 +141,8 @@ void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm)
         if (begins) {
             b->beat = beat;
             b->part = part;
-        } else {
-            float off = beat - b->beat + part - b->part - step;
-            if (off > BEATS_ROUND / 2) off -= BEATS_ROUND;
-            if (off < -BEATS_ROUND / 2) off += BEATS_ROUND;
-            off *= 0.02f;                       // there in about 40 ms, never backwards
-            step += off > 0.5f * step ? 0.5f * step : off < -0.5f * step ? -0.5f * step : off;
-        }
+        } else step = towards(b, beat, part, step);
     }
     b->clocked = c && c->running;
-    b->part += step;
-    while (b->part >= 1.0f) {
-        b->part -= 1.0f;
-        b->beat = (b->beat + 1) % BEATS_ROUND;
-    }
+    go(b, step);
 }

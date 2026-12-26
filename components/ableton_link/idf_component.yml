@@ -1,0 +1,3 @@
+dependencies:
+  # Link's network code is written for Asio
+  espressif/asio: "~1.32"

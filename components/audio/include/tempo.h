@@ -44,3 +44,5 @@ typedef struct {
 } beat_t;
 // once per block; c: the clock, NULL without one
 void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm);
+// instead, by a timeline from outside (Ableton Link): it is at this beat, 0 to BEATS_ROUND
+void beat_follow(beat_t *b, float at, float bpm);

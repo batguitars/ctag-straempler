@@ -1,0 +1,3 @@
+Ableton Link 4.1.1, commit 5ba907ae027a8c2ec8824463e37296dcefc5e9be, unmodified.
+https://github.com/Ableton/link - only include/, cmake_include/ and the licence are kept.
+Asio comes from the espressif/asio component (firmware) or Link's submodule (host test).

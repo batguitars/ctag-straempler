@@ -558,6 +558,19 @@ static volatile bool clock_runs;
 
 void audioClockPulses(int pulses) { clock_pulses = pulses; }
 
+static struct { bool on; uint32_t at; float beat, bpm; } follow[2];    // the one in use, and the next
+static atomic_int follow_i;
+
+void audioFollow(bool on, uint32_t at_us, float beat, float bpm)
+{
+    const int i = !atomic_load(&follow_i);
+    follow[i].on = on;
+    follow[i].at = at_us;
+    follow[i].beat = beat;
+    follow[i].bpm = bpm;
+    atomic_store(&follow_i, i);
+}
+
 float audioTempo(int *clock)
 {
     if (clock) *clock = clock_cv ? clock_runs : -1;
@@ -581,6 +594,14 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
     had_pulses = pulses;
     if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
     clock_runs = in && clock_in.running;
+    const int f = atomic_load(&follow_i);
+    if (follow[f].on && !in) {
+        tempo_now = follow[f].bpm;
+        float at = follow[f].beat + (uint32_t)((uint32_t)esp_timer_get_time() - follow[f].at) * follow[f].bpm * (1.0f / 60e6f);
+        while (at >= BEATS_ROUND) at -= BEATS_ROUND;
+        beat_follow(&beats, at, tempo_now);
+        return;
+    }
     tempo_use(menu_bpm);
     beat_block(&beats, in ? &clock_in : NULL, pulses, tempo_now);
 }
