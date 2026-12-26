@@ -24,7 +24,7 @@ enum{
  * @param width             width of adsr window
  * @param height            heigth of adsr window
  */
-void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec2d_t* startPoint, const int* width, const int* height);
+void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, vec2d_t* startPoint, const int* width, const int* height);
 
 /**
  * @brief Updates decay point, redraws if value has changed
@@ -35,7 +35,7 @@ void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, ve
  * @param width             width of adsr window
  * @param height            heigth of adsr window
  */
-void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec2d_t* startPoint, const int* width, const int* height);
+void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, vec2d_t* startPoint, const int* width, const int* height);
 
 /**
  * @brief Updates sustain point, redraws if value has changed
@@ -46,7 +46,7 @@ void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec
  * @param width             width of adsr window
  * @param height            heigth of adsr window
  */
-void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, const int* width, const int* height);
+void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, const int* width, const int* height);
 
 
 /**
@@ -58,7 +58,7 @@ void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, c
  * @param width             width of adsr window
  * @param height            heigth of adsr window
  */
-void updateReleasePoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, const int* width, const int* height);
+void updateReleasePoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, const int* width, const int* height);
 
 
 /**

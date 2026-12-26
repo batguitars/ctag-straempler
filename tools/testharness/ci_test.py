@@ -1284,7 +1284,7 @@ def lfo_rows(*lfo):
 
 
 def lfo_card(sim, n, bank, voices=()):
-    """a card with (name, matrix, LFOs) as its presets; voice 1 a constant sound, voice 2 the Macro Osc, or a preset's own voices"""
+    """a card with (name, matrix, LFOs or a dict of paramData) as its presets; voice 1 a constant sound, voice 2 the Macro Osc, or a preset's own voices"""
     d, img = os.path.join(OUT, f"card-{n}"), os.path.join(OUT, f"{n}.img")
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
@@ -1302,7 +1302,7 @@ def lfo_card(sim, n, bank, voices=()):
     macro = {"volume": "100", "adsr_sustain": "100", "macro_osc": {"source": "1", "model": "0"}}
     with open(os.path.join(d, "BANKS", "DEFAULT.JSN"), "w") as f:
         json.dump({"bank": [{"presetName": name, "paramData": dict({"voiceParameters": list((voices[k] if k < len(voices) else None) or (voice, macro)), "modMatrixParameters": m,
-                                                                 "effectsParameters": {"tempo_bpm": "120"}}, **({"lfos": l} if l else {}))}
+                                                                 "effectsParameters": {"tempo_bpm": "120"}}, **(l if isinstance(l, dict) else {"lfos": l} if l else {}))}
                             for k, (name, m, l) in enumerate(bank)]}, f)
     compare.make_card(sim, d, img)
     return img
@@ -1503,7 +1503,12 @@ def matrix_more_phase(sim):
     json.dump(bank, open(path, "w"))
     compare.make_card(sim, os.path.join(OUT, "card-59"), img)
     r = Run(sim, img, "59-matrix", no_wifi=True)
-    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+
+    def state(cmd=""):
+        st = ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+        # (beside what this phase is about: the older presets' envelopes on the volumes)
+        if "matrix" in st: st["matrix"] = [m for m in st["matrix"] if m not in ([17, 1, 100], [18, 17, 100])]
+        return st
     load = lambda n: (load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:300"), state("tab:main wait:300"))[1]
 
     def plays(**cvs):
@@ -1591,8 +1596,8 @@ def matrix_more_phase(sim):
 
 
 def envelope_off_phase(sim):
-    """Voice > Envelope > Active: Off: a trigger starts the sound and does not end it (its own card)"""
-    print("== 55: Voice > Envelope off: plays on after the trigger, what stops it, an LFO shapes it; presets")
+    """a voice without an envelope (an old preset's, off) sounds on; the envelopes and Settings > Voice Start (its own card)"""
+    print("== 55: a voice without an envelope: sounds by itself or from a trigger, what stops it, an LFO shapes it; presets")
     env = {"volume": "100", "adsr_attack": "3000", "adsr_decay": "100", "adsr_sustain": "20", "adsr_release": "5"}
     loop = dict(env, play_state_mode="1", play_state_loop_end="800")
     off, other = dict(loop, adsr_active="0"), {"volume": "100"}
@@ -1604,6 +1609,7 @@ def envelope_off_phase(sim):
     state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
     load = lambda n: load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:300")
     PAGE, BACK = "tab:play idle press idle {}", "long wait:200 long wait:200 long wait:200 tab:main wait:200"
+    START = "tab:more idle press idle bwd:1 press fwd:1 press wait:300 long wait:500 long wait:300 tab:main wait:200"     # Settings > Voice Start, its last row
 
     def levels(cmd, ms):
         """after cmd: voice 1's level in each 50 ms, 8000 at full volume"""
@@ -1613,22 +1619,33 @@ def envelope_off_phase(sim):
     silent = lambda w: bool(w) and max(w) < 80
     r.do("wait:1500 idle")
     was = state()
-    hold = levels("gate:1=60 wait:200", 300)                    # On: a short trigger's sound ends with it
+    hold = levels("gate:1=60 wait:200", 300)                    # with its envelope: a short trigger's sound ends with it
     load(1)
-    silent_first = levels("wait:200", 200)
+    by_itself = levels("wait:200", 200)
     now = state()
-    begins = levels("gate:1=60 wait:20", 200)                   # at full level at once, not in 3 s
-    on = levels("wait:1500", 500)
-    again = levels("gate:1=60 wait:100", 500)
+    r.do(START)                                                 # On trigger
     r.do(f"{PAGE.format('fwd:7')} press fwd:1 press idle {BACK}")       # Trigger: On/off: the next one stops it
     latch = [levels("gate:1=60 wait:200", 300) for _ in range(3)]
     r.do(f"{PAGE.format('fwd:7')} press bwd:1 press idle {BACK}")
-    page = r.do(f"{PAGE.format('fwd:11')} press wait:300 shot:{OUT}/55-off.png press fwd:1 wait:300 shot:{OUT}/55-on.png")
-    ended = levels("wait:200", 300)                             # switched on with no trigger there: ends
-    r.do(f"fwd:1 press {BACK}")
-    after = levels("wait:200", 300)                             # off again: silent until a trigger
-    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
+    load(0)
+    load(1)                                                     # (the voice goes on through a preset: stopped by the envelope's)
+    silent_first = levels("wait:400", 200)
+    begins = levels("gate:1=60 wait:20", 200)                   # at full level at once, not in 3 s
+    on = levels("wait:1500", 500)
+    again = levels("gate:1=60 wait:100", 500)
+    page = state(f"{PAGE.format('fwd:11')} press wait:300 shot:{OUT}/55-none.png")      # no envelope on it: the list
+    r.do(BACK)
+    given = matrix_set(r, 17, "Voice 1", "V1 Volume", 100)      # Envelope 1 on Volume with no trigger there: ends
+    ended = levels("wait:200", 300)
+    mine_page = state(f"{PAGE.format('fwd:11')} shot:{OUT}/55-voice.png press wait:300 shot:{OUT}/55-envelope.png")
+    r.do(BACK)
+    matrix_set(r, 17, "None")
+    after = levels("wait:400", 300)                             # taken away: silent until a trigger
+    r.do(START)                                                 # By itself again
+    alone = levels("wait:400", 300)
+    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:900 long wait:300 long wait:300")
     load(2)
+    unplayed = levels("wait:300", 300)                          # without a loop it waits for its trigger all the same
     shot = levels("gate:1=20", 3000)                            # 2 s of sound
     load(3)
     shaped = levels("gate:1=60 wait:100", 2000)
@@ -1638,16 +1655,105 @@ def envelope_off_phase(sim):
     mine = state()
     r.finish()
     of = lambda st: (st.get("voice_settings") or [{}])[0].get("envelope")
-    check(of(was) is True and of(now) is False and of(mine) is False, f"an older preset has the envelope, the others as saved ({of(was)}, {of(now)}, {of(mine)})")
+    check(of(was) is True and of(now) is False and of(mine) is False, f"an older preset has Envelope 1 on Volume, the others as saved ({of(was)}, {of(now)}, {of(mine)})")
+    e1 = (was.get("envelopes") or [{}])[0]
+    check([1, 1, 100] in [[m[0] - 16, m[1], m[2]] for m in was.get("matrix") or []] and e1.get("release") == 5 and e1.get("trigger") == "Voice 1",
+          f"its voice's envelope is Envelope 1 ({e1}, {was.get('matrix')})")
     check(silent(hold), f"with it a short trigger's sound ends ({hold})")
-    check(silent(silent_first) and full(begins) and full(on) and full(again), f"off: silent until a trigger, then at full level at once and on ({silent_first}, {begins}, {on[-3:]}, {again[-3:]})")
-    check([silent(w) for w in latch] == [True, False, True] and full(latch[1]), f"Trigger On/off: the next trigger stops it, one more starts it ({[w[:2] for w in latch]})")
-    check(bool(page) and silent(ended) and silent(after), f"switched on in the menu it ends, and off again it stays silent ({ended[:3]}, {after[:3]})")
+    check(full(by_itself), f"without one a loop sounds by itself ({by_itself})")
+    check(silent(silent_first) and full(begins) and full(on) and full(again), f"Voice Start: On trigger: silent until one, then at full level at once and on ({silent_first}, {begins}, {on[-3:]}, {again[-3:]})")
+    check([silent(w) for w in latch] == [False, True, False] and full(latch[0]), f"Trigger On/off: the next trigger stops it, one more starts it ({[w[:2] for w in latch]})")
+    check(page.get("menu_name") == "envelopes" and mine_page.get("menu_name") == "adsr", f"Voice > Envelope: the list without one, else its page ({page.get('menu_name')}, {mine_page.get('menu_name')})")
+    check(given and silent(ended) and silent(after) and full(alone), f"given one it ends, without it again it stays silent, By itself it sounds ({ended[:3]}, {after[:3]}, {alone[:3]})")
     n = sum(x > 7000 for x in shot)
-    check(36 <= n <= 41, f"a sample without a loop plays to its end after a trigger of 20 ms ({n} x 50 ms of 2 s)")
+    check(silent(unplayed) and 36 <= n <= 41, f"a sample without a loop waits for a trigger and plays to its end after one of 20 ms ({n} x 50 ms of 2 s)")
     ups = sum(a < 4000 <= b for a, b in zip(shaped, shaped[1:]))
     check(ups in (3, 4, 5) and min(shaped or [1]) < 80 and max(shaped or [0]) > 7800, f"an LFO on Volume shapes it on and on (up {ups} times in 2 s)")
     check(silent(back), f"a preset with the envelope ends it ({back})")
+
+
+def envelopes_phase(sim):
+    """Play > Envelopes: on a volume, at less than 100 %, turned round, by another trigger, on other destinations (its own card)"""
+    print("== 60: Play > Envelopes: the pages, levels, amounts, triggers, their settings moved; presets")
+    voice = {"volume": "100", "play_state_mode": "1", "play_state_loop_end": "800"}
+    mute = {"volume": "0", "macro_osc": {"source": "1", "model": "0"}}
+    env = lambda **kw: dict({"attack": "1", "decay": "1", "sustain": "100", "release": "100", "trigger": "0"}, **{k: str(v) for k, v in kw.items()})
+    def data(envs, more, **kw):
+        return dict({"envelopes": envs, "modMatrixMore": [{"source": str(a), "amount": str(b), "destination": str(c)} for a, b, c in more]}, **kw)
+    E1, E2 = 16, 17                         # the sources' numbers
+    V1_VOL, V1_PAN, E1_RELEASE, E1_TRIG, L1_LEVEL, L1_SPEED = 1, 2, 13, 66, 78, 79
+    lfo = [{"shape": "4", "hz100": "200", "unipolar": "1"}]
+    bank = [("OLD", lfo_rows(), None),
+            ("HALF", [], data([env()], [(E1, 50, V1_VOL)])),
+            ("DUCK", [], data([env(trigger=1)], [(E1, -100, V1_VOL)])),
+            ("OTHER", [], data([env(trigger=1, sustain=50)], [(E1, 100, V1_VOL)])),
+            ("PULSE", lfo_rows((100, E1_TRIG)), data([env(trigger=3, release=20)], [(E1, 100, V1_VOL)], lfos=lfo)),
+            ("PANNED", [], data([env(trigger=1, attack=100)], [(E1, 100, V1_PAN)])),
+            ("LONGER", [], data([env(release=20), env(release=3000)], [(E1, 100, V1_VOL), (E2, 5, E1_RELEASE)])),
+            ("SHALLOW", lfo_rows((100, V1_VOL)), data([env(trigger=1)], [(E1, 100, L1_LEVEL)], lfos=[dict(lfo[0], unipolar="0")])),
+            ("FASTER", lfo_rows((-100, V1_VOL)), data([env(trigger=1)], [(E1, 50, L1_SPEED)], lfos=lfo)),
+            ("TWO", [], data([env(), env(trigger=1)], [(E1, 100, V1_VOL), (E2, 100, V1_VOL)]))]
+    img = lfo_card(sim, 60, bank, [None] + [(voice, mute)] * 9)
+    r = Run(sim, img, "60-envelopes", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: load_now(r, f"tab:preset idle press idle press idle fwd:{n} idle press wait:600", "wait:500")
+    ENVS, BACK = "tab:play idle fwd:5 press idle", "long wait:200 long wait:200 long wait:200 tab:main wait:200"
+
+    def both(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [(x[1], x[2]) for x in (res.audio[-1][2] if res and res.audio else [])]
+    levels = lambda cmd, ms: [x[0] for x in both(cmd, ms)]
+    about = lambda w, v, by=120: bool(w) and all(abs(x - v) <= by for x in w)
+    r.do("wait:1500 idle")
+    # the pages: Envelope 3's Attack, Sustain and Trigger turned, then saved
+    listed = state(f"{ENVS} shot:{OUT}/60-envelopes.png")
+    st = state(f"fwd:2 press idle press lfwd:9 press fwd:2 press lbwd:40 press fwd:2 press fwd:2 press idle shot:{OUT}/60-envelope.png")
+    r.do(BACK)
+    matrix_set(r, 19, "Voice 1", "V1 Cutoff", 60)
+    r.do(f"tab:play idle bwd:1 press wait:300 bwd:3 wait:300 shot:{OUT}/60-matrix.png {BACK}")
+    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
+    load(1)
+    half = levels("wait:300", 200), levels("gate:1=on wait:300", 200), levels("gate:1=off wait:600", 200)
+    load(2)
+    duck = levels("wait:300", 200), levels("gate:2=on wait:300", 200), levels("gate:2=off wait:600", 200)
+    load(3)
+    other = levels("wait:300", 200), levels("gate:2=on wait:300", 200), levels("gate:2=off wait:600", 200), levels("gate:1=on wait:100", 150)
+    r.do("gate:1=off")
+    load(4)
+    pulses = levels("wait:100", 2000)
+    load(5)
+    pan = both("wait:300", 200), both("gate:2=on wait:500", 200), both("gate:2=off wait:600", 200)
+    load(6)
+    longer = levels("gate:1=200", 1200)
+    load(7)
+    shallow = levels("wait:300", 1000), levels("gate:2=on wait:100", 1000)
+    r.do("gate:2=off")
+    load(8)
+    faster = levels("wait:300", 2000), levels("gate:2=on wait:100", 1000)
+    r.do("gate:2=off")
+    load(9)
+    two = levels("gate:1=on wait:200", 150), levels("gate:2=on wait:200", 150), levels("gate:2=off wait:400", 150)
+    r.do("gate:1=off")
+    load(10)
+    mine = state()
+    r.finish()
+    check(listed.get("menu_name") == "envelopes" and st.get("menu_name") == "adsr", f"Play > Envelopes: the list and a page ({listed.get('menu_name')}, {st.get('menu_name')})")
+    e3 = lambda s: {k: v for k, v in ((s.get("envelopes") or [{}] * 3)[2]).items() if k != "level"}
+    check(e3(st).get("attack") == 11 and e3(st).get("sustain") == 60 and e3(st).get("trigger") == "Either voice", f"its settings by the encoder ({e3(st)})")
+    check(e3(mine) == e3(st) and [19, 7, 60] in (mine.get("matrix") or []), f"saved and loaded with the preset ({e3(mine)}, {mine.get('matrix')})")
+    check(about(half[0], 4000) and about(half[1], 8000) and about(half[2], 4000), f"at 50 % on Volume: from half up to the setting, and the voice sounds on ({half})")
+    check(about(duck[0], 8000) and about(duck[1], 0) and about(duck[2], 8000), f"at -100 % voice 2's trigger turns voice 1 down ({duck})")
+    check(about(other[0], 0) and about(other[1], 4000) and about(other[2], 0) and about(other[3], 0),
+          f"voice 2's trigger opens voice 1's loop, its own trigger does not ({other})")
+    ups = sum(a < 4000 <= b for a, b in zip(pulses, pulses[1:]))
+    check(ups in (3, 4, 5) and min(pulses or [1]) < 80 and max(pulses or [0]) > 7800, f"an LFO on Env 1 Trigger strikes it ({ups} times in 2 s)")
+    check(all(abs(a - b) < 200 for a, b in pan[0] + pan[2]) and all(a < 200 < 7800 < b for a, b in pan[1]), f"an envelope on Pan: to the right and back ({pan})")
+    n = sum(x > 1000 for x in longer)
+    check(4 <= n <= 9, f"Envelope 2 on Env 1 Release makes it longer ({n} x 50 ms over an eighth; without it none)")
+    check(about(shallow[0], 8000) and max(shallow[1] or [0]) > 15000 and min(shallow[1] or [1]) < 80, f"an envelope on LFO 1 Level lets it in ({shallow})")
+    ups = [sum(a < 4000 <= b for a, b in zip(w, w[1:])) for w in faster]
+    check(3 <= ups[0] <= 5 and 7 <= ups[1] <= 9, f"and on LFO 1 Speed at 50 % makes it 4 times as fast (up {ups[0]} times in 2 s, {ups[1]} in 1 s)")
+    check(about(two[0], 0) and about(two[1], 8000) and about(two[2], 0), f"two on a Volume: only with both open ({two})")
 
 
 def tape_phase(sim):
@@ -2336,7 +2442,7 @@ def main():
     want = json.loads(json.dumps(before))
     want["settings"]["apikey"] = FAKE.key
     for c in (want, after):                     # leaving Settings also stores these
-        for k in ("timezone", "screensaver", "long_press", "preview", "swap_cv67"):
+        for k in ("timezone", "screensaver", "long_press", "preview", "swap_cv67", "voice_start"):
             c["settings"].pop(k, None)
     check(after == want, "and is in CONFIG.JSN, the rest unchanged")
     # a slot's file browser holds it too, and writes it when a sound is chosen
@@ -3647,7 +3753,8 @@ def main():
             titles[page, v] = (t, t is not None and t == turned == back)
         r.do("long idle")
     t0, t1 = titles["voice", 0][0], titles["voice", 1][0]
-    same = all(titles[k][0] == (t1 if k[1] else t0) and titles[k][1] for k in titles)
+    e0, e1 = titles["adsr", 0][0], titles["adsr", 1][0]     # (its title: Envelope 1, Envelope 2)
+    same = e0 != e1 and all(titles[k][0] == ((e1 if k[1] else e0) if k[0] == "adsr" else t1 if k[1] else t0) and titles[k][1] for k in titles)
     plain = area("tab:play idle fwd:2 press idle press idle", *TITLE)           # Delay: its own title
 
     def play_names():
@@ -3678,7 +3785,7 @@ def main():
     check(column(loop, 30, GREEN) and moved is not None and moved != loop and any(column(moved, x, RED) for x in range(1, 300))
           and back == loop, "the loop's start moves over the waveform, which is whole again behind it")
     check(t0 and t1 and t0 != t1 and any(t0) and same,
-          "each page of a voice says which: Voice, Source, Filter, ADSR, Distortion, also after its first value turns "
+          "each page of a voice says which: Voice, Source, Filter, Envelope, Distortion, also after its first value turns "
           f"({[k for k in titles if not titles[k][1] or titles[k][0] != (t1 if k[1] else t0)]})")
     check(plain is not None and any(plain) and plain not in (t0, t1), "the Delay page has a title of its own")
     check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
@@ -3809,9 +3916,9 @@ def main():
     r.do(f"{PRE} bwd:1 press idle fwd:1 press idle wait:800")
     r.do(f"{PRE} press idle press idle wait:800")
     r.finish()
-    s3 = next((p["paramData"]["voiceParameters"] for p in json.load(open(find(export(sim, img, "card-46"), "BANKS/DEFAULT.JSN")))["bank"]
-               if p.get("presetName") == "s3"), [{}, {}])
-    dly, attack = s3[1].get("delay_send"), s3[0].get("adsr_attack")
+    s3 = next((p["paramData"] for p in json.load(open(find(export(sim, img, "card-46"), "BANKS/DEFAULT.JSN")))["bank"]
+               if p.get("presetName") == "s3"), {})
+    dly, attack = (s3.get("voiceParameters") or [{}] * 2)[1].get("delay_send"), (s3.get("envelopes") or [{}])[0].get("attack")
     check(ok_put and slots(s1) == ["ps_one", "ps_two"] and s1.get("unsaved") is False and changed.get("unsaved") is True,
           f"another sound in a slot shows as unsaved ({ok_put}, {slots(s1)}, {s1.get('unsaved')}, {changed.get('unsaved')})")
     check(clean_q == "" and slots(back1) == ["ps_one", "ps_two"] and back1.get("preset_now") == "s1" and back1.get("unsaved") is False,
@@ -4820,6 +4927,7 @@ def main():
     lfo_trigger_phase(sim)
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
+    envelopes_phase(sim)
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)

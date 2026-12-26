@@ -45,7 +45,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected);
 //Print parameter values
 void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_data_t *fx, int);
 void menuTFTPrintVoiceSound(int vid, int source);
-void menuTFTPrintADSRValues(adsr_data_t* data, int);
+void menuTFTPrintVoiceEnvelope(const char *name);
 void menuTFTPrintDistortionValues(param_data_t* data, int);
 void menuTFTPrintFilterValues(filter_data_t* data, int);
 int filterShapeSid(const filter_data_t *d);
@@ -114,7 +114,7 @@ void menuTFTWaveMarks(const uint8_t *kinds, int play_col);    // play_col -1: no
 void menuTFTPrintChoice(int row, const char *text, int selected);
 void menuTFTPrintPlaymodeIndicators(int vid, const play_state_data_t* data, bool all);
 void menuTFTPrintPlaymodeSlice(int vid, bool all);     // all false: only what has changed
-void menuTFTPrintADSRCurve(adsr_data_t* data);
+void menuTFTPrintADSRCurve(env_data_t* data);
 void menuTFTPrintMatrixRowIndicator(int select, int row);
 void menuTFTInitAdsrCurve();
 void menuTFTPrintCurrentSettings(param_data_t*);

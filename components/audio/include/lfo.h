@@ -28,6 +28,8 @@ typedef struct {                        // the menu's settings; no gaps: compare
     uint8_t width;                      // Square's: high for 1 to 99 % of the cycle
     uint8_t chance;                     // 0 to 100 %: that a cycle comes; else it rests (Random: keeps its value)
     uint16_t hz100;
+    uint8_t level;                      // 0 to 100 %: how far it goes, before the CV Matrix's amounts
+    uint8_t zero;
 } lfo_data_t;
 
 typedef struct {
@@ -45,8 +47,9 @@ typedef struct {
 void lfo_defaults(lfo_data_t *d);
 float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart);
 // all of them. restart: for each, the bit of trigs that begins its cycle again, 0: none. Those by Hz with
-// the same speed and restart run together (else their Phase would say nothing about one another)
-void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, float *out);
+// the same speed and restart run together (else their Phase would say nothing about one another), but for moved's
+// (a bit each): their speed is moved
+void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, unsigned moved, float *out);
 const char *lfo_shape_name(int shape);
 const char *lfo_div_name(int div);      // "x4", "/16"
 float lfo_div_beats(int div);           // a cycle's length

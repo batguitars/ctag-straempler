@@ -42,7 +42,7 @@ static const char *const menu_names[] = {
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
     "worm_text", "worm_values",
-    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "tape", "tape_setup", "tape_list",
+    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "envelopes", "tape", "tape_setup", "tape_list",
 };
 _Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_TAPE_LIST - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
@@ -133,7 +133,9 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "pitch", p->pitch);
         cJSON_AddNumberToObject(o, "pan", p->pan);
         cJSON_AddNumberToObject(o, "playback_speed", p->playback_speed);
-        cJSON_AddBoolToObject(o, "envelope", !p->adsr.off);
+        bool shaped = false;        /* an envelope on its Volume */
+        for (int i = 0; i < MTX_ROWS; i++) shaped |= menuMatrix()[i].src >= MTX_ENVS && menuMatrix()[i].dst == (v ? MTX_V1_VOLUME : MTX_V0_VOLUME);
+        cJSON_AddBoolToObject(o, "envelope", shaped);
         cJSON_AddNumberToObject(o, "drive", p->dist_drive);
         cJSON_AddNumberToObject(o, "dist_type", p->dist_type);
         cJSON_AddNumberToObject(o, "dist_bits", p->dist_bits);
@@ -429,7 +431,20 @@ char *th_state_json(void)
             cJSON_AddNumberToObject(q, "width", d->width);
             cJSON_AddNumberToObject(q, "probability", d->chance);
             cJSON_AddNumberToObject(q, "restart", d->restart);
+            cJSON_AddNumberToObject(q, "level", d->level);
             cJSON_AddNumberToObject(q, "reading", audioCVReading(CV_JACKS + k));
+            cJSON_AddItemToArray(a, q);
+        }
+        a = cJSON_AddArrayToObject(root, "envelopes");
+        for (int k = 0; k < ENVS; k++) {
+            const env_data_t *d = &fx->env[k];
+            cJSON *q = cJSON_CreateObject();
+            cJSON_AddNumberToObject(q, "attack", d->attack);
+            cJSON_AddNumberToObject(q, "decay", d->decay);
+            cJSON_AddNumberToObject(q, "sustain", d->sustain);
+            cJSON_AddNumberToObject(q, "release", d->release);
+            cJSON_AddStringToObject(q, "trigger", env_trigger_name(d->trigger));
+            cJSON_AddNumberToObject(q, "level", audioEnvLevel(k));
             cJSON_AddItemToArray(a, q);
         }
     }

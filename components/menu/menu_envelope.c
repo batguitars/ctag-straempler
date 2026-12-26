@@ -1,6 +1,6 @@
 #include "menu_envelope.h"
 
-void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec2d_t* startPoint, const int* width, const int* height){
+void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, vec2d_t* startPoint, const int* width, const int* height){
     curve[I_ATTACK].x = 2 + menuTFTScaleToWidth(data->attack, 10000, *width - 2);
     curve[I_ATTACK].y = 2;
 
@@ -12,7 +12,7 @@ void updateAttackPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, ve
 }
 
 
-void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec2d_t* startPoint, const int* width, const int* height){
+void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, vec2d_t* startPoint, const int* width, const int* height){
     curve[I_DECAY].x = curve[I_ATTACK].x + menuTFTScaleToWidth(data->decay, 10000, *width - 2);
     curve[I_DECAY].y = 2 + abs(data->sustain - 100);
 
@@ -28,7 +28,7 @@ void updateDecayPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, vec
 }
 
 
-void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, const int* width, const int* height){
+void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, const int* width, const int* height){
     if(curve[I_DECAY].x >= 190){
         curve[I_SUSTAIN].x = curve[I_DECAY].x;
     }else{
@@ -44,7 +44,7 @@ void updateSustainPoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, c
 }
 
 
-void updateReleasePoint(vec2d_t* curve, vec2d_t* prevCurve, adsr_data_t* data, const int* width, const int* height){
+void updateReleasePoint(vec2d_t* curve, vec2d_t* prevCurve, env_data_t* data, const int* width, const int* height){
     curve[I_RELEASE].x = curve[I_SUSTAIN].x + menuTFTScaleToWidth(data->release, 10000, *width - 2);
     curve[I_RELEASE].y = 102;
 

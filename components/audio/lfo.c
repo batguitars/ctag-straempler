@@ -39,6 +39,7 @@ void lfo_defaults(lfo_data_t *d)
     d->hz100 = 100;
     d->width = 50;
     d->chance = 100;
+    d->level = 100;
 }
 
 static float triangle(float p)          // from 0 up, as a sine
@@ -104,13 +105,13 @@ float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
     return l->out;
 }
 
-void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, float *out)
+void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, unsigned moved, float *out)
 {
     for (int k = 0; k < n; k++) {
         out[k] = lfo_block(&l[k], &d[k], beat, trigs & restart[k]);
-        if (d[k].clocked) continue;
+        if (d[k].clocked || moved >> k & 1) continue;
         for (int j = 0; j < k; j++)
-            if (!d[j].clocked && d[j].hz100 == d[k].hz100 && restart[j] == restart[k]) {
+            if (!d[j].clocked && !(moved >> j & 1) && d[j].hz100 == d[k].hz100 && restart[j] == restart[k]) {
                 l[k].pos = l[j].pos;            // (heard from the next block on)
                 break;
             }

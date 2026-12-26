@@ -30,6 +30,8 @@ void initClock(int *pulses);  // Play > Tempo's clock, from CONFIG.JSN
 bool storeClock(int pulses);
 bool initPreview(void);
 void storePreview(cJSON *settings, bool on);
+bool initVoiceStart(void);
+void storeVoiceStart(cJSON *settings, bool on);
 
 // Record menu settings: stored in CONFIG.JSN as settings.record
 void initRecordSettings(rec_cfg_t *cfg);   // defaults, then what CONFIG.JSN has

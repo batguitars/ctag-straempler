@@ -1,7 +1,6 @@
 #include "esp_attr.h"
 #include "modulation.h"
 #include "vfilter.h"
-#include "adsr.h"
 #include "audio_luts.h"
 
 void init_ui_params(ui_param_holder_t* params){
@@ -25,10 +24,6 @@ void init_ui_params(ui_param_holder_t* params){
     params->forward = true;
     params->volume = 1.0f;
     params->pitch = 12;
-    params->attack_time = 44100.0f;
-    params->decay_time = 22050.0f;
-    params->release_time = 88200.0f;
-    params->sustain_level = 0.7f;
     params->sample_start = 0;
     params->loop_start = 0;
     params->loop_end = 0;
@@ -61,20 +56,6 @@ OS IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, u
             }
             ui_params->delay_send = params->delay_send*0.01f;
 
-            // no envelope: full level at once, and a short release for what stops the sound
-            const adsr_data_t *env = &params->adsr;
-            ui_params->env_off = env->off;
-            ui_params->attack_time = env->off ? 1 : env->attack;
-            ui_params->decay_time = env->off ? 1 : env->decay;
-            ui_params->sustain_level = env->off ? 100 : env->sustain;
-            ui_params->release_time = env->off ? 5 : env->release;
-
-            voice->adsr.attack_time = ui_params->attack_time * 44.1f;
-            voice->adsr.decay_time = ui_params->decay_time * 44.1f;
-            voice->adsr.sustain_level = ui_params->sustain_level * 0.01f;
-            voice->adsr.release_time = ui_params->release_time * 44.1f;
-            calculate_adsr_phase_increment(&voice->adsr);       // (heard at once, in the stage it is in)
-            
             ui_params->dist_type = params->dist_type;
             ui_params->dist_step = params->dist_drive;
             ui_params->dist_level = params->dist_level;

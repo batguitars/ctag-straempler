@@ -18,7 +18,7 @@ const int n_record_menus = sizeof(record_menus) / sizeof(record_menus[0]);
 const char *const browse_menus[] = {"Tag", "ID", "Text", "Upload"};
 const int n_browse_menus = sizeof(browse_menus) / sizeof(browse_menus[0]);
 
-const char *const play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "LFOs", "CV Matrix"};
+const char *const play_menus[] = {"Voice 1", "Voice 2", "Effects", "Tempo", "LFOs", "Envelopes", "CV Matrix"};
 const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 
 const char *const effect_menus[] = {"Delay", "External In", "Reverb"};
@@ -46,7 +46,7 @@ const char *filter_menus[] = {"Filter", "Type", "Cutoff", "Resonance", "Slope", 
 const char *const filter_type_items[] = {"Low-pass", "High-pass", "Band-pass", "Notch", "Morph"};   // VF_LP, ...
 const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 
-const char *const adsr_menus[] = {"Active", "Attack", "Decay", "Sustain", "Release"};
+const char *const adsr_menus[] = {"Attack", "Decay", "Sustain", "Release", "Trigger", "Moves"};
 const int n_adsr_menus = sizeof(adsr_menus) / sizeof(adsr_menus[0]);
 
 const char *const playmode_menus[] = {"Source", "Mode", "Start", "Loop Start", "Loop End", "Loop Position"};
@@ -60,7 +60,7 @@ const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
 const char *const tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat"};
 const int n_tempo_menus = sizeof(tempo_menus) / sizeof(tempo_menus[0]);
-const char *const lfo_menus[] = {"Shape", "Width", "Range", "Speed by", "Speed", "Phase", "Probability", "Restart", "Moves"};
+const char *const lfo_menus[] = {"Shape", "Width", "Range", "Speed by", "Speed", "Phase", "Probability", "Restart", "Level", "Moves"};
 const int n_lfo_menus = sizeof(lfo_menus) / sizeof(lfo_menus[0]);
 const char *const delay_mode_items[] = {"Stereo", "Ping Pong"};
 const int n_delay_mode_items = sizeof(toggle_items) / sizeof(toggle_items[0]);
@@ -72,9 +72,9 @@ const int n_cv_matrix_items = sizeof(cv_matrix_items) / sizeof(cv_matrix_items[0
 const char *const matrix_parameter_items[] = {
     "None",
     "V1 Volume", "V1 Pan", "V1 Pitch", "V1 Speed", "V1 Drive", "V1 Delay Send", "V1 Cutoff", "V1 Flt Width",
-    "V1 Resonance", "V1 Attack", "V1 Decay", "V1 Sustain", "V1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
+    "V1 Resonance", "Env 1 Attack", "Env 1 Decay", "Env 1 Sustain", "Env 1 Release", "V1 Start", "V1 Loop Start", "V1 Loop End",
     "V2 Volume", "V2 Pan", "V2 Pitch", "V2 Speed", "V2 Drive", "V2 Delay Send", "V2 Cutoff", "V2 Flt Width",
-    "V2 Resonance", "V2 Attack", "V2 Decay", "V2 Sustain", "V2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
+    "V2 Resonance", "Env 2 Attack", "Env 2 Decay", "Env 2 Sustain", "Env 2 Release", "V2 Start", "V2 Loop Start", "V2 Loop End",
     "Delay Time", "Delay Pan", "Dly Feedback", "Delay Level",
     "V1 Slice", "V2 Slice",
     "V1 Harmonics", "V1 Timbre", "V1 Morph", "V1 Osc Decay", "V1 Model",
@@ -84,6 +84,17 @@ const char *const matrix_parameter_items[] = {
     "V2 WORM Mode", "V2 WORM X", "V2 WORM Y", "V2 WORM Z", "V2 WORM Speed",
     "Tempo Clock",
     "V1 Trigger", "V2 Trigger",
+    "Env 1 Trigger", "Env 2 Trigger", "Env 3 Trigger", "Env 4 Trigger",
+    "Env 3 Attack", "Env 3 Decay", "Env 3 Sustain", "Env 3 Release",
+    "Env 4 Attack", "Env 4 Decay", "Env 4 Sustain", "Env 4 Release",
+    "LFO 1 Level", "LFO 1 Speed", "LFO 1 Width", "LFO 1 Probab.",
+    "LFO 2 Level", "LFO 2 Speed", "LFO 2 Width", "LFO 2 Probab.",
+    "LFO 3 Level", "LFO 3 Speed", "LFO 3 Width", "LFO 3 Probab.",
+    "LFO 4 Level", "LFO 4 Speed", "LFO 4 Width", "LFO 4 Probab.",
+    "LFO 5 Level", "LFO 5 Speed", "LFO 5 Width", "LFO 5 Probab.",
+    "LFO 6 Level", "LFO 6 Speed", "LFO 6 Width", "LFO 6 Probab.",
+    "LFO 7 Level", "LFO 7 Speed", "LFO 7 Width", "LFO 7 Probab.",
+    "LFO 8 Level", "LFO 8 Speed", "LFO 8 Width", "LFO 8 Probab.",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);
@@ -106,5 +117,5 @@ const int n_more_menus = sizeof(more_menus) / sizeof(more_menus[0]);
 const char *const slot_menus[] = {"Freesound", "My sounds"};
 const int n_slot_menus = sizeof(slot_menus) / sizeof(slot_menus[0]);
 
-const char *const settings_menus[] = {"WiFi name", "WiFi password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview", "Swap CV 6/7"};
+const char *const settings_menus[] = {"WiFi name", "WiFi password", "API Key", "Timezone", "Screensaver", "Long Press", "Preview", "Swap CV 6/7", "Voice Start"};
 const int n_settings_menus = sizeof(settings_menus) / sizeof(settings_menus[0]);

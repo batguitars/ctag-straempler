@@ -3,6 +3,7 @@
 #include "fill_buffer.h"
 #include "read_ahead.h"
 #include "adsr.h"
+#include "envelope.h"
 #include "modulation.h"
 #include <math.h>
 #include <stdlib.h>
@@ -275,27 +276,20 @@ int xQueueReceive(QueueHandle_t q, void *item, int ticks)
 static void run_moved_envelope(void)
 {
     static voice_t v;
-    static ui_param_holder_t ui;
-    static param_data_t got;
-    QueueHandle_t q = NULL;
     char msg[160];
     init_adsr(&v.adsr);
-    sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 10000;
-    sent.adsr.sustain = 50;
+    v.adsr.sustain_level = 0.5f;
     int took[3] = {0};
     float step = 0;
     for (int stage = 0; stage < 3; stage++) {
         const int state = stage == 0 ? A : stage == 1 ? D : R;
-        sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 10000;
-        waiting = 1;
-        parse_voice_param_data(&q, &v, &ui, &got);
+        v.adsr.attack_time = v.adsr.decay_time = v.adsr.release_time = 10000 * 44.1f;
         if (stage != 1) update_eg_state(&v.adsr, stage == 0 ? 1 : 2);
         else { update_eg_state(&v.adsr, 1); v.adsr.adsr_state = D; calculate_adsr_phase_increment(&v.adsr); }
         float g, prev = 0;
         for (int i = 0; i < 44100; i++) adsr_block(&v.adsr, &prev, 1);      // a second of the ten
-        sent.adsr.attack = sent.adsr.decay = sent.adsr.release = 100;
-        waiting = 1;
-        parse_voice_param_data(&q, &v, &ui, &got);
+        v.adsr.attack_time = v.adsr.decay_time = v.adsr.release_time = 100 * 44.1f;
+        calculate_adsr_phase_increment(&v.adsr);
         while (v.adsr.adsr_state == state && took[stage] < 1000000) {
             adsr_block(&v.adsr, &g, 1);
             if (fabsf(g - prev) > step) step = fabsf(g - prev);
@@ -307,6 +301,19 @@ static void run_moved_envelope(void)
     snprintf(msg, sizeof(msg), "from 10 s to 100 ms after 1 s: the rest of the attack %d, decay %d, release %d samples, steps to %.4f",
              took[0], took[1], took[2], step);
     check(took[0] < 4500 && took[1] < 4500 && took[2] < 4500 && took[0] > 3000 && step < 0.01f, "envelope times moved during a stage", msg);
+}
+
+// the times' steps: up and down again, from a time between two of the table, at its ends
+static void run_env_steps(void)
+{
+    char msg[160];
+    int ms = 1, back = 1;
+    for (int i = 0; i < 300; i++) ms = env_ms_step(ms, 1);
+    const int top = ms;
+    for (int i = 0; i < 255; i++) ms = env_ms_step(ms, -1);
+    for (int i = 0; i < 256; i++) if (env_ms_step(env_ms_step(msLut[i], -1), 1) != msLut[i ? i : 1]) back = 0;
+    snprintf(msg, sizeof(msg), "to %d ms and back to %d; from 505 up %d, down %d; five from 1 ms: %d", top, ms, env_ms_step(505, 1), env_ms_step(505, -1), env_ms_step(1, 5));
+    check(top == 10000 && ms == 1 && back && env_ms_step(505, 1) > 505 && env_ms_step(505, -1) < 505 && env_ms_step(1, 5) == 6, "the envelopes' times by the encoder", msg);
 }
 
 int main(void)
@@ -361,6 +368,7 @@ int main(void)
     static const float ms[] = {1, 2, 5, 10, 12, 50, 500};
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) run_envelope(ms[i]);
     run_moved_envelope();
+    run_env_steps();
     free(card_data);
     printf("%d failed\n", failed);
     return failed != 0;

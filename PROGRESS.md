@@ -146,14 +146,28 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
   speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. Pushed as
   d7a13ba (the user: "yes, push the test fix to github"); **GitHub's tests on it: 901 ok, 0 failed, 58 phases, ctest 20 of 20, QEMU ok.**
-- **Asked by the user (2026-12-25), not started: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
+- **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3.
+  - `components/audio/envelope.c` (settings), audio.c "the envelopes": worked out once a block, sample by sample; a voice's volume is multiplied with them (`voice_gain`), the rest of the
+    matrix takes their value at the block's end (0.7 ms later). `voice[].adsr` says now whether a voice sounds, and is its level where no envelope shuts it. An envelope struck by a voice
+    begins with its note (after a retrigger's fade, a sample's card read). Struck anew while another voice hears it, or connected anew: a fade of 3 ms.
+  - Play > Envelopes: Attack, Decay, Sustain, Release, Trigger (Voice 1, Voice 2, Either voice, CV Matrix only), what it moves, the curve. Voice > Envelope opens the one on that voice's Volume,
+    or the list. The matrix: Env 1 to 4 as sources 17 to 20; their times, Sustain and Trigger as destinations. The old V1/V2 Attack ... are Env 1's and 2's (the same numbers).
+  - On a level an envelope opens from silence (its amount: how far down) up to the setting; negative it ducks. Elsewhere up from the setting.
+  - A voice ends with an envelope that shuts it (100 % on Volume). Without one it goes on: a trigger's end does not end it, On/off stops it. Settings > Voice Start (`voice_start` in
+    CONFIG.JSN): By itself (at first): the Macro Osc, the WORM and loops sound without a trigger, 0.2 s after a preset's settings are there. An envelope opened by another trigger starts such a voice too.
+  - LFOs: a Level of their own; Level, Speed (4 octaves; by the clock six steps), Width and Probability as destinations. An LFO whose speed is moved runs apart from the others of its speed.
+  - Presets: `envelopes`; one without them gets its voices' `adsr_*` as Envelopes 1 and 2 on the volumes (none with `adsr_active` 0). Older firmware does not read them back.
+  - Tests (2026-12-26): ctest 21 of 21; full CI 942 ok, 8 failed, all of them checks that still expected an envelope per voice (phases 5a, 22, 46, 59); corrected, those phases and 1 to 6, 13 to 18,
+    23, 24, 40, 47, 49, 55, 60 again on the final code: 354 ok, 0 failed. New: phase 60; 55 rewritten. iram0.text 129559.
+  - All waiting changes of the matrix are taken in one block (one a block before: a preset half there let a voice sound without its envelope).
+- **Asked by the user (2026-12-25), built in `envelopes`: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
   destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
   (65 now); 129 bytes of IRAM free in the test build; slowest block 718 of 725 us with a tape and two fast samples.
   The user's wish (2026-12-25): no fixed volume envelope per voice; the four are free, and a voice's volume need not have one. "Breaking existing
   settings is fine for now." To keep in mind: the voice's envelope also says when a voice sounds and when it ends (`adsr_state`: rendering, the gate,
   the release), so a voice without one needs that rule from elsewhere (as Envelope > Active: Off has now); on Volume an envelope has to multiply,
   sample by sample, where an LFO adds, block by block.
-  **Settled with the user (2026-12-25), the matrix rework is kept, so this comes next; not started:**
+  **Settled with the user (2026-12-25):**
   - An envelope on Volume: the Volume setting is the loudest point (0 stays silent), the envelope opens from silence up to it and closes again; the
     amount says how far down (50 %: to half). LFOs add to the setting as now, and the envelope multiplies the result. My proposal; the user's one
     remark: "I want to be able to have continuous sound if there is no envelope though".

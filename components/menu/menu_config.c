@@ -216,6 +216,22 @@ void storePreview(cJSON *settings, bool on){
         cJSON_AddItemToObject(settings, "preview", v);
 }
 
+// Settings > Voice Start (settings.voice_start in CONFIG.JSN): what no envelope closes sounds by itself, or
+// waits for a trigger (false)
+bool initVoiceStart(void){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const bool on = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "voice_start"));
+    cJSON_Delete(root);
+    return on;
+}
+
+void storeVoiceStart(cJSON *settings, bool on){
+    if(settings == NULL) return;
+    cJSON *v = cJSON_CreateBool(on);
+    if(!cJSON_ReplaceItemInObjectCaseSensitive(settings, "voice_start", v))
+        cJSON_AddItemToObject(settings, "voice_start", v);
+}
+
 void storeTimezone(cJSON *settings, int idx){
     if(settings == NULL) return;
     // tz_shift is still written: validateConfig() requires it

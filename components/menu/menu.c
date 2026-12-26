@@ -148,7 +148,6 @@ static bool web_decoding = false;
 static param_data_t data [2]; //data that gets displayed
 EXT_RAM_BSS_ATTR static worm_extras_t worm_extras[2];   // the WORM's text and values (their number is in data)
 static effect_data_t effectData;
-static uint16_t envelopeIndex[2][3];
 static bool pbs_state_v0, pbs_state_v1;
 static matrix_ui_row_t matrix[MTX_ROWS];
 static QueueHandle_t m_event_queue = NULL;
@@ -215,6 +214,7 @@ static int tz_index = 0;   // see timezoneLabel()
 static int ss_index = 0;   // see screensaverLabel()
 static int lp_index = 0;   // see longPressLabel()
 static bool preview_on;    // Settings > Preview
+static bool voice_start = true;     // Settings > Voice Start
 static bool swap_cv67;     // Settings > Swap CV 6/7
 static menu_fb_state_t fb_state;
 
@@ -1514,8 +1514,11 @@ static int more_def_handler(int it_id, int event, void* event_data){
     return 0; // remain in current menu
 }
 
+// a voice that no envelope closes (Macro Osc, WORM, a looped sample): sounds on its own, or from its first trigger
+static const char *voiceStartLabel(void){ return voice_start ? "By itself" : "On trigger"; }
+
 static int settings_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS, SID_PREVIEW, SID_SWAP_CV67};
+    const int menu_items[] = {SID_WIFI_SSID, SID_WIFI_PASSWD, SID_APIKEY, SID_TIMEZONE, SID_SCREENSAVER, SID_LONG_PRESS, SID_PREVIEW, SID_SWAP_CV67, SID_VOICE_START};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0, selected = 0;
     static cJSON *cfgData = NULL, *settings = NULL;
@@ -1545,6 +1548,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Long Press", longPressLabel(lp_index));
             menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Preview", preview_on ? "On" : "Off");
             menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
+            menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Voice Start", voiceStartLabel());
             break;
         case EV_FWD:
             if(!selected){
@@ -1564,6 +1568,10 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 swap_cv67 = !swap_cv67;
                 audioCVSwap67(swap_cv67);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
+            }else if(menu_items[menu_pos] == SID_VOICE_START){
+                voice_start = !voice_start;
+                audioSelfStart(voice_start);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Voice Start", voiceStartLabel());
             }else{
                 incSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -1587,6 +1595,10 @@ static int settings_def_handler(int it_id, int event, void* event_data){
                 swap_cv67 = !swap_cv67;
                 audioCVSwap67(swap_cv67);
                 menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Swap CV 6/7", swap_cv67 ? "On" : "Off");
+            }else if(menu_items[menu_pos] == SID_VOICE_START){
+                voice_start = !voice_start;
+                audioSelfStart(voice_start);
+                menuTFTPrintSettingValue(settings_menus, &n_settings_menus, "Voice Start", voiceStartLabel());
             }else{
                 decSettingsItem(&tz_index, menu_items[menu_pos]);
                 menuTFTPrintTimezone(settings_menus, &n_settings_menus, timezoneLabel(tz_index));
@@ -1595,7 +1607,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             if(menu_items[menu_pos] != SID_TIMEZONE && menu_items[menu_pos] != SID_SCREENSAVER
                && menu_items[menu_pos] != SID_LONG_PRESS && menu_items[menu_pos] != SID_PREVIEW
-               && menu_items[menu_pos] != SID_SWAP_CV67){
+               && menu_items[menu_pos] != SID_SWAP_CV67 && menu_items[menu_pos] != SID_VOICE_START){
                 ESP_LOGI("SETTINGS", "Opening input for %s", settings_menus[menu_pos]);
                 _state_json = (void*) cfgData;
                 _state_data = (void*) &menu_pos;
@@ -1618,6 +1630,7 @@ static int settings_def_handler(int it_id, int event, void* event_data){
             storeLongPress(settings, lp_index);
             storePreview(settings, preview_on);
             storeSwapCV67(settings, swap_cv67);
+            storeVoiceStart(settings, voice_start);
             //save current settings on menu exit
             const bool saved = writeJSONObject("/sdcard/CONFIG.JSN", cfgData);
             ESP_LOGI("SETTINGS", "CONFIG.JSN %s", saved ? "written" : "NOT updated");
@@ -1862,7 +1875,7 @@ static int browse_def_handler(int it_id, int event, void* event_data){
 }
 
 static int play_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_TEMPO, M_LFOS, M_CV_MATRIX};
+    const int menu_states[] = {M_VOICE0, M_VOICE1, M_EFFECTS, M_TEMPO, M_LFOS, M_ENVS, M_CV_MATRIX};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0;
 
@@ -1957,6 +1970,9 @@ static int slot_back(void){
     return M_VOICE;
 }
 
+static void voiceEnvelope(int vid);     // (with the envelopes' pages)
+static int voiceEnvelopeOpen(int vid);
+
 static int voice_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_SLOT_TYPESELECT, M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION};
     const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
@@ -1975,6 +1991,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             menuTFTSelectVoiceMenu(menu_pos,selected);
             menuTFTPrintVoiceValues(&data[vid], vid, &effectData, PRINT_ALL);
             menuTFTPrintVoiceSound(vid, data[vid].macro.source);
+            voiceEnvelope(vid);
             menuTFTPrintVoiceTitle(vid);
             break;
         case EV_FWD:
@@ -2006,6 +2023,7 @@ static int voice_def_handler(int it_id, int event, void* event_data){
         case EV_SHORT_PRESS:
             if(!selected){
                 if(menu_pos >= items){
+                    if(menu_states[menu_pos - items] == M_ADSR) return voiceEnvelopeOpen(vid);
                     if(menu_states[menu_pos - items] == M_SLOT_TYPESELECT) _state_data = (void*) vid;     // Sound
                     return menu_states[menu_pos - items];
                 }else{
@@ -2451,64 +2469,6 @@ static int filter_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-static int adsr_def_handler(int it_id, int event, void* event_data){
-    const int sids[] = {SID_ENV_ACTIVE, SID_ATTACK, SID_DECAY, SID_SUSTAIN, SID_RELEASE};
-    static int menu_pos = 0;
-    static int vid = 0; //pass current voice state to next handler
-    static int selected = 0;
-    adsr_data_t *a = &data[vid].adsr;
-    bool draw = event == EV_ENTERED_MENU;
-
-    switch(event){
-        case EV_ENTERED_MENU:
-            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
-            vid = (int) _state_voice;
-            a = &data[vid].adsr;
-            break;
-        case EV_FWD:
-        case EV_BWD:
-            if(!selected){
-                menu_pos = (menu_pos + (event == EV_FWD ? 1 : n_adsr_menus - 1)) % n_adsr_menus;
-                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-                break;
-            }
-            if(menu_pos == 0){
-                a->off = !a->off;
-                draw = true;                // the other rows: dim or not
-            }else{
-                for(int k = encoderSteps(sids[menu_pos]); k > 0; k--){
-                    if(event == EV_FWD) incADSRValue(a, envelopeIndex[vid], sids[menu_pos]);
-                    else decADSRValue(a, envelopeIndex[vid], sids[menu_pos]);
-                }
-                menuTFTPrintADSRValues(a, sids[menu_pos]);
-                menuTFTPrintADSRCurve(a);
-            }
-            xQueueOverwrite(vid ? v1_queue : v0_queue, (void*) &data[vid]);
-            break;
-        case EV_SHORT_PRESS:
-            selected = !selected;
-            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            break;
-        case EV_LONG_PRESS:
-            if(!selected) return M_VOICE;
-            selected = 0;       // one step back: release the value first
-            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-            break;
-        default:
-            break;
-    }
-    if(draw){
-        menuTFTSetDimRows(adsr_menus, a->off ? ~1u : 0);
-        menuTFTPrintADSRMenu();
-        menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
-        menuTFTPrintADSRValues(a, PRINT_ALL);
-        menuTFTPrintVoiceTitle(vid);
-        menuTFTInitAdsrCurve(a);
-        menuTFTPrintADSRCurve(a);
-    }
-    return 0;
-}
-
 // the filter's settings for a new preset or one saved before 2026-12: Low-pass at 1 kHz, flat
 void filterDefaults(filter_data_t *f){
     f->is_active = false;
@@ -2527,13 +2487,14 @@ void filterDefaults(filter_data_t *f){
 static const uint8_t v0_order[] = {
     MTX_V0_VOLUME, MTX_V0_PAN, MTX_V0_PITCH, MTX_V0_PB_SPEED, MTX_V0_DIST_DRIVE, MTX_V0_DLY_SEND,
     MTX_V0_FILTER_BASE, MTX_V0_FILTER_WIDTH, MTX_V0_FILTER_Q, MTX_V0_FLT_MORPH, MTX_V0_FLT_VOCT,
-    MTX_V0_ADSR_ATTACK, MTX_V0_ADSR_DECAY, MTX_V0_ADSR_SUSTAIN, MTX_V0_ADSR_RELEASE,
     MTX_V0_MODE_START, MTX_V0_MODE_LSTART, MTX_V0_MODE_LEND, MTX_V0_SLICE, MTX_V0_TRIGGER};
 static const uint8_t v1_order[] = {
     MTX_V1_VOLUME, MTX_V1_PAN, MTX_V1_PITCH, MTX_V1_PB_SPEED, MTX_V1_DIST_DRIVE, MTX_V1_DLY_SEND,
     MTX_V1_FILTER_BASE, MTX_V1_FILTER_WIDTH, MTX_V1_FILTER_Q, MTX_V1_FLT_MORPH, MTX_V1_FLT_VOCT,
-    MTX_V1_ADSR_ATTACK, MTX_V1_ADSR_DECAY, MTX_V1_ADSR_SUSTAIN, MTX_V1_ADSR_RELEASE,
     MTX_V1_MODE_START, MTX_V1_MODE_LSTART, MTX_V1_MODE_LEND, MTX_V1_SLICE, MTX_V1_TRIGGER};
+static const uint8_t env_order[] = {
+    MTX_E0_ATTACK, MTX_E0_DECAY, MTX_E0_SUSTAIN, MTX_E0_RELEASE, MTX_E0_TRIGGER, MTX_E1_ATTACK, MTX_E1_DECAY, MTX_E1_SUSTAIN, MTX_E1_RELEASE, MTX_E1_TRIGGER,
+    MTX_E2_ATTACK, MTX_E2_DECAY, MTX_E2_SUSTAIN, MTX_E2_RELEASE, MTX_E2_TRIGGER, MTX_E3_ATTACK, MTX_E3_DECAY, MTX_E3_SUSTAIN, MTX_E3_RELEASE, MTX_E3_TRIGGER};
 static const struct { const char *name; uint8_t first, last; const uint8_t *order; uint8_t n_order; } dst_groups[] = {
     {"None", MTX_NONE, MTX_NONE, NULL, 0},
     {"Voice 1", 0, 0, v0_order, sizeof(v0_order)},
@@ -2543,9 +2504,14 @@ static const struct { const char *name; uint8_t first, last; const uint8_t *orde
     {"Voice 2: Macro Osc", MTX_V1_MO_HARMONICS, MTX_V1_MO_MODEL, NULL, 0},
     {"Voice 2: WORM", MTX_V1_WORM_MODE, MTX_V1_WORM_SPEED, NULL, 0},
     {"Delay", MTX_DELAY_TIME, MTX_DELAY_VOL, NULL, 0},
+    {"Envelopes", 0, 0, env_order, sizeof(env_order)},
+    {"LFOs 1 to 4", MTX_L0_LEVEL, MTX_L0_LEVEL + 15, NULL, 0},
+    {"LFOs 5 to 8", MTX_L0_LEVEL + 16, MTX_L0_LEVEL + 31, NULL, 0},
     {"Tempo", MTX_CLOCK, MTX_CLOCK, NULL, 0},
 };
 #define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))
+
+_Static_assert(LFOS == 8, "their groups");
 
 static int dst_count(int group){
     return dst_groups[group].order ? dst_groups[group].n_order : dst_groups[group].last - dst_groups[group].first + 1;
@@ -2583,7 +2549,7 @@ static void set_matrix_row(int row, int src, int dst, int amt){
     send_matrix_row(row);
 }
 
-// (an LFO is no clock). One entry more, "+ Another destination", for a row that has one
+// (an LFO or an envelope is no clock). One entry more, "+ Another destination", for a row that has one
 static int groups_of(int src){ return src < CV_JACKS ? N_DST_GROUPS : N_DST_GROUPS - 1; }
 static bool more_offered(int row){ return matrix[row].dst != MTX_NONE && matrix_free_row(matrix[row].src) >= 0; }
 
@@ -2595,16 +2561,21 @@ static int dst_others(int row, int d, int *first){
     return n;
 }
 
+// an envelope striking itself would never come beyond its first part
+static bool own_trigger(int src, int d){ return src >= MTX_ENVS && d == MTX_E0_TRIGGER + src - MTX_ENVS; }
+
 // source src on this row cannot have d: it has it already, or d is the clock, which has one source
 static bool dst_refused(int row, int src, int d){
     if(d == MTX_NONE) return false;
+    if(own_trigger(src, d)) return true;
     for(int k = 0; k < MTX_ROWS; k++) if(k != row && matrix[k].dst == d && (d == MTX_CLOCK || matrix[k].src == src)) return true;
     return false;
 }
 
 static const char *source_name(int src, char *s, size_t n){
     if(src < CV_JACKS) snprintf(s, n, "CV %d", src + 1);
-    else snprintf(s, n, "LFO %d", src - CV_JACKS + 1);
+    else if(src < MTX_ENVS) snprintf(s, n, "LFO %d", src - CV_JACKS + 1);
+    else snprintf(s, n, "Envelope %d", src - MTX_ENVS + 1);
     return s;
 }
 
@@ -2629,7 +2600,8 @@ static void dst_list_show(int row, int of, int group, int sel){
         const int others = dst_others(row, d, &k);
         const char *name = matrix_parameter_items[d];
         source_name(matrix[k].src, src, sizeof(src));
-        if(dst_refused(row, of, d)) snprintf(text[i], sizeof(text[i]), "%s  (%s has it)", name, src);
+        if(own_trigger(of, d)) snprintf(text[i], sizeof(text[i]), "%s  (its own)", name);
+        else if(dst_refused(row, of, d)) snprintf(text[i], sizeof(text[i]), "%s  (%s has it)", name, src);
         else if(others > 1) snprintf(text[i], sizeof(text[i]), "%s  (also %d others)", name, others);
         else if(others) snprintf(text[i], sizeof(text[i]), "%s  (also %s)", name, src);
         else snprintf(text[i], sizeof(text[i]), "%s", name);
@@ -2688,7 +2660,7 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
         if(dst_refused(row, src, d)) return 0;
         if(d != matrix[row].dst){
             // (Trigger: at 0 it does nothing)
-            set_matrix_row(row, src, d, (d == MTX_V0_TRIGGER || d == MTX_V1_TRIGGER) && matrix[row].amt == 0 ? 100 : matrix[row].amt);
+            set_matrix_row(row, src, d, d >= MTX_V0_TRIGGER && d <= MTX_E3_TRIGGER && matrix[row].amt == 0 ? 100 : matrix[row].amt);
         }
         list = 0;
         draw = true;
@@ -2757,7 +2729,8 @@ static int matrix_def_handler(int it_id, int event, void* event_data){
             for(int i = 0; i < matrix_n; i++){              // redrawn when it moved by a pixel
                 const matrix_ui_row_t *m = &matrix[matrix_rows[i]];
                 if(i > 0 && matrix[matrix_rows[i - 1]].src == m->src) continue;     // (its first row has the bar)
-                const int cv = m->src >= CV_JACKS && m->dst == MTX_NONE ? 0 : audioCVReading(m->src);      // (an LFO that moves nothing: still)
+                int cv = m->src >= CV_JACKS && m->dst == MTX_NONE ? 0 : audioCVReading(m->src);      // (an LFO that moves nothing: still)
+                if(m->src >= MTX_ENVS && cv) cv = cv > 2048 ? 2 * (cv - 2048) : 0;      // (an envelope: from the left)
                 if(cv_shown[i] >= 0 && abs(cv - cv_shown[i]) < 4096 / MATRIX_CV_W) continue;
                 cv_shown[i] = cv;
                 menuTFTPrintMatrixCV(i, (cv * MATRIX_CV_W + 2048) / 4096);
@@ -3198,6 +3171,143 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
+// Play > Envelopes: a row for each, with its times and what it moves (in the CV Matrix)
+static int env_at;              // the one whose page is open
+static int env_from;            // the page it was opened from
+
+static int envs_def_handler(int it_id, int event, void* event_data){
+    static char text[ENVS][20];
+    static const char *names[ENVS];
+    static const int count = ENVS;
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) env_at = 0; }
+            for(int k = 0; k < ENVS; k++) names[k] = source_name(MTX_ENVS + k, text[k], sizeof(text[k]));
+            menuTFTPrintMenu(names, &count);
+            menuTFTSelectMenuItem(&env_at, 0, names, &count);
+            for(int k = 0; k < ENVS; k++){
+                char s[48];
+                if(!source_moves(MTX_ENVS + k, true, s, sizeof(s))[0]) snprintf(s, sizeof(s), "moves nothing");
+                menuTFTPrintValueFit(k, s);
+            }
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            env_at = (env_at + (event == EV_FWD ? 1 : ENVS - 1)) % ENVS;
+            menuTFTSelectMenuItem(&env_at, 0, names, &count);
+            break;
+        case EV_SHORT_PRESS:
+            env_from = M_ENVS;
+            return M_ADSR;
+        case EV_LONG_PRESS: return M_PLAY;
+        default: break;
+    }
+    return 0;
+}
+
+// the first envelope on a voice's Volume, -1: none
+static int voice_env(int vid, int *n){
+    int first = -1;
+    *n = 0;
+    for(int i = 0; i < MTX_ROWS; i++){
+        if(matrix[i].src < MTX_ENVS || matrix[i].dst != (vid ? MTX_V1_VOLUME : MTX_V0_VOLUME)) continue;
+        if((*n)++ == 0) first = matrix[i].src - MTX_ENVS;
+    }
+    return first;
+}
+
+// Voice > Envelope: which it is; its page, or the list if there is none
+static void voiceEnvelope(int vid){
+    int n;
+    char s[36];
+    const int k = voice_env(vid, &n);
+    if(k < 0) snprintf(s, sizeof(s), "none on Volume");
+    else if(n > 1) snprintf(s, sizeof(s), "Envelope %d +%d", k + 1, n - 1);
+    else snprintf(s, sizeof(s), "Envelope %d", k + 1);
+    menuTFTPrintVoiceEnvelope(s);
+}
+
+static int voiceEnvelopeOpen(int vid){
+    int n;
+    const int k = voice_env(vid, &n);
+    if(k < 0) return M_ENVS;
+    env_at = k;
+    env_from = M_VOICE;
+    return M_ADSR;
+}
+
+enum { ENV_ROW_ATTACK, ENV_ROW_DECAY, ENV_ROW_SUSTAIN, ENV_ROW_RELEASE, ENV_ROW_TRIGGER, ENV_ROW_MOVES };
+
+static void envPrint(int row){          // or PRINT_ALL
+    const env_data_t *d = &effectData.env[env_at];
+    char s[48];
+    for(int i = 0; i < n_adsr_menus; i++){
+        if(row != PRINT_ALL && row != i) continue;
+        switch(i){
+            case ENV_ROW_ATTACK: snprintf(s, sizeof(s), "%d ms", d->attack); break;
+            case ENV_ROW_DECAY: snprintf(s, sizeof(s), "%d ms", d->decay); break;
+            case ENV_ROW_SUSTAIN: snprintf(s, sizeof(s), "%d %%", d->sustain); break;
+            case ENV_ROW_RELEASE: snprintf(s, sizeof(s), "%d ms", d->release); break;
+            case ENV_ROW_TRIGGER: snprintf(s, sizeof(s), "%s", env_trigger_name(d->trigger)); break;
+            default: if(!source_moves(MTX_ENVS + env_at, true, s, sizeof(s))[0]) snprintf(s, sizeof(s), "set in CV Matrix");
+        }
+        if(i == 0) menuTFTPrintRowValue(i, s);      // (the title is beside it)
+        else menuTFTPrintValueFit(i, s);
+    }
+}
+
+static int adsr_def_handler(int it_id, int event, void* event_data){
+    static int menu_pos = 0, selected = 0;
+    env_data_t *d = &effectData.env[env_at];
+    const int dir = event == EV_FWD ? 1 : -1;
+    char s[20];
+    switch(event){
+        case EV_ENTERED_MENU:
+            { static unsigned seen; if(place_forgotten(&seen)) menu_pos = 0; }
+            menuTFTSetDimRows(adsr_menus, 1u << ENV_ROW_MOVES);
+            menuTFTPrintADSRMenu();
+            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+            envPrint(PRINT_ALL);
+            menuTFTPrintPageTitle(source_name(MTX_ENVS + env_at, s, sizeof(s)));
+            menuTFTInitAdsrCurve();
+            menuTFTPrintADSRCurve(d);
+            break;
+        case EV_FWD:
+        case EV_BWD:
+            if(!selected){
+                menu_pos = (menu_pos + dir + n_adsr_menus) % n_adsr_menus;
+                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+                break;
+            }
+            switch(menu_pos){
+                case ENV_ROW_ATTACK: d->attack = env_ms_step(d->attack, dir * encoderSteps(SID_ATTACK)); break;
+                case ENV_ROW_DECAY: d->decay = env_ms_step(d->decay, dir * encoderSteps(SID_DECAY)); break;
+                case ENV_ROW_SUSTAIN: turn_percent(&d->sustain, dir * encoderSteps(SID_SUSTAIN)); break;
+                case ENV_ROW_RELEASE: d->release = env_ms_step(d->release, dir * encoderSteps(SID_RELEASE)); break;
+                default: d->trigger = (d->trigger + dir + ENV_TRIGGERS) % ENV_TRIGGERS;
+            }
+            envPrint(menu_pos);
+            if(menu_pos < ENV_ROW_TRIGGER) menuTFTPrintADSRCurve(d);
+            xQueueOverwrite(eff_queue, &effectData);
+            break;
+        case EV_SHORT_PRESS:
+            if(menu_pos == ENV_ROW_MOVES) break;        // (set in the CV Matrix)
+            selected = !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+            break;
+        case EV_LONG_PRESS:
+            if(selected){       // one step back: release the value first
+                selected = 0;
+                menuTFTSelectMenuItem(&menu_pos, selected, adsr_menus, &n_adsr_menus);
+                break;
+            }
+            return env_from;
+        default:
+            break;
+    }
+    return 0;
+}
+
 // Play > LFOs: a row for each, with its speed and what it moves (in the CV Matrix)
 static int lfo_at;              // the one whose page is open
 
@@ -3237,7 +3347,7 @@ static int lfos_def_handler(int it_id, int event, void* event_data){
     return 0;
 }
 
-enum { LFO_ROW_SHAPE, LFO_ROW_WIDTH, LFO_ROW_RANGE, LFO_ROW_BY, LFO_ROW_SPEED, LFO_ROW_PHASE, LFO_ROW_CHANCE, LFO_ROW_RESTART, LFO_ROW_MOVES };
+enum { LFO_ROW_SHAPE, LFO_ROW_WIDTH, LFO_ROW_RANGE, LFO_ROW_BY, LFO_ROW_SPEED, LFO_ROW_PHASE, LFO_ROW_CHANCE, LFO_ROW_RESTART, LFO_ROW_LEVEL, LFO_ROW_MOVES };
 
 static void lfoDimRows(const lfo_data_t *d){
     menuTFTSetDimRows(lfo_menus, 1u << LFO_ROW_MOVES | (d->shape == LFO_SQUARE ? 0 : 1u << LFO_ROW_WIDTH));
@@ -3252,6 +3362,7 @@ static void lfoPrint(int row){          // or PRINT_ALL
             case LFO_ROW_SHAPE: snprintf(s, sizeof(s), "%s", lfo_shape_name(d->shape)); break;
             case LFO_ROW_WIDTH: snprintf(s, sizeof(s), "%d %%", d->width); break;
             case LFO_ROW_CHANCE: snprintf(s, sizeof(s), "%d %%", d->chance); break;
+            case LFO_ROW_LEVEL: snprintf(s, sizeof(s), "%d %%", d->level); break;
             case LFO_ROW_RANGE: snprintf(s, sizeof(s), "%s", d->unipolar ? "Unipolar (+)" : "Bipolar (-/+)"); break;
             case LFO_ROW_BY: snprintf(s, sizeof(s), "%s", d->clocked ? "Clock (Tempo)" : "Hz"); break;
             case LFO_ROW_SPEED: {
@@ -3317,6 +3428,7 @@ static int lfo_def_handler(int it_id, int event, void* event_data){
                     else d->chance = v < 0 ? 0 : v > 100 ? 100 : v;
                     break;
                 }
+                case LFO_ROW_LEVEL: turn_percent(&d->level, dir * encoderSteps(SID_LFO_PERCENT)); break;
                 case LFO_ROW_RANGE: d->unipolar = !d->unipolar; break;
                 case LFO_ROW_BY: d->clocked = !d->clocked; lfoPrint(LFO_ROW_SPEED); break;
                 case LFO_ROW_SPEED:             // clockwise: faster, by either
@@ -4828,12 +4940,18 @@ static void wormDefaults(int vid){
     w->extras = worm_extras_set(vid, &worm_extras[vid]);
 }
 
-void initParams(){
-    memset(envelopeIndex,0,sizeof(envelopeIndex));
-
+// the LFOs, the envelopes and the matrix of a new preset: an envelope on each voice's Volume
+static void sourcesDefaults(void){
     matrix_clear();
+    for(int k = 0; k < LFOS; k++) lfo_defaults(&effectData.lfo[k]);
+    for(int k = 0; k < ENVS; k++) env_defaults(&effectData.env[k], k);
+    for(int v = 0; v < 2; v++) matrix[MTX_ENVS + v] = (matrix_ui_row_t){MTX_ENVS + v, v ? MTX_V1_VOLUME : MTX_V0_VOLUME, 100};
+}
 
-    //Init Volume, Pitch, ADSR & Delay parameter
+void initParams(){
+    sourcesDefaults();
+
+    //Init Volume, Pitch & Delay parameter
     for(int i = 0; i < 2; i++)
     {
         data[i].trig_mode_latch = false;
@@ -4858,14 +4976,6 @@ void initParams(){
         data[i].dist_snap = false;
         data[i].delay_send = 0;
         filterDefaults(&data[i].filter);
-        data[i].adsr.attack = msLut[1];     // fast: a drum keeps its hit (260 ms until 2026-12-23)
-        data[i].adsr.decay = msLut[138];
-        data[i].adsr.sustain = 100;         //Q1.7; 0 = 0; 128 = 1.0; INCR: 0.0078125
-        data[i].adsr.release = msLut[192];
-        data[i].adsr.off = 0;
-        envelopeIndex[i][0] = 1;
-        envelopeIndex[i][1] = 138;
-        envelopeIndex[i][2] = 192;
         data[i].play_state.mode = SINGLE;     // 0 = SINGLE, 1 = LOOP, 2 = PIPO
         data[i].play_state.start = 0;       // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
         data[i].play_state.loop_start = 0;  // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
@@ -4891,7 +5001,6 @@ void initParams(){
     effectData.extInData.pan = 0;         // center
     effectData.extInData.delay_send = 0;   // don't send anything into delay
     reverbDefaults(&effectData.reverb);
-    for(int k = 0; k < LFOS; k++) lfo_defaults(&effectData.lfo[k]);
 
     //Init Audio-Thread params via. queue
     xQueueOverwrite(v1_queue, (void*) &data[1]);
@@ -5013,6 +5122,15 @@ static void wormFromJson(const cJSON *voice, int vid){
     w->extras = worm_extras_set(vid, e);
 }
 
+// a voice's own envelope, of a preset from before 2026-12-26; false: it had it off
+static bool envFromVoice(const cJSON *voice, env_data_t *d){
+    d->attack = macroJsonInt(voice, "adsr_attack", msLut[255], msLut[112]);
+    d->decay = macroJsonInt(voice, "adsr_decay", msLut[255], msLut[138]);
+    d->sustain = macroJsonInt(voice, "adsr_sustain", 100, 100);
+    d->release = macroJsonInt(voice, "adsr_release", msLut[255], msLut[192]);
+    return macroJsonInt(voice, "adsr_active", 1, 1);
+}
+
 cJSON* buildPreset(const char* name){
     char buf[20];
     cJSON *val;
@@ -5073,24 +5191,6 @@ cJSON* buildPreset(const char* name){
         cJSON_AddItemToObject(paramObject, "filter_width_oct", cJSON_CreateString(itoa(data[i].filter.width, buf, 10)));
         cJSON_AddItemToObject(paramObject, "filter_morph", cJSON_CreateString(itoa(data[i].filter.morph, buf, 10)));
         cJSON_AddItemToObject(paramObject, "filter_track", cJSON_CreateString(itoa(data[i].filter.track, buf, 10)));
-        val = cJSON_CreateString (itoa(data[i].adsr.attack, buf, 10));
-        cJSON_AddItemToObject(paramObject, "adsr_attack", val);
-        val = cJSON_CreateString (itoa(data[i].adsr.decay, buf, 10));
-        cJSON_AddItemToObject(paramObject, "adsr_decay", val);
-        val = cJSON_CreateString (itoa(data[i].adsr.sustain, buf, 10));
-        cJSON_AddItemToObject(paramObject, "adsr_sustain", val);
-        val = cJSON_CreateString (itoa(data[i].adsr.release, buf, 10));
-        cJSON_AddItemToObject(paramObject, "adsr_release", val);
-        cJSON_AddItemToObject(paramObject, "adsr_active", cJSON_CreateString(data[i].adsr.off ? "0" : "1"));
-        cJSON *arr = cJSON_CreateArray();
-        cJSON_AddItemToObject(paramObject, "envelope_indices", arr);
-        val = cJSON_CreateString (itoa(envelopeIndex[i][0], buf, 10));
-        cJSON_AddItemToArray(arr, val);
-        val = cJSON_CreateString (itoa(envelopeIndex[i][1], buf, 10));
-        cJSON_AddItemToArray(arr, val);
-        val = cJSON_CreateString (itoa(envelopeIndex[i][2], buf, 10));
-        cJSON_AddItemToArray(arr, val);
-
         val = cJSON_CreateString (itoa(data[i].play_state.mode, buf, 10));
         cJSON_AddItemToObject(paramObject, "play_state_mode", val);
         val = cJSON_CreateString (itoa(data[i].play_state.start, buf, 10));
@@ -5155,11 +5255,22 @@ cJSON* buildPreset(const char* name){
     for(int k = 0; k < LFOS; k++){
         const lfo_data_t *d = &effectData.lfo[k];
         const struct { const char *key; int v; } lk[] = {{"shape", d->shape}, {"unipolar", d->unipolar}, {"clocked", d->clocked},
-            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"width", d->width}, {"probability", d->chance}, {"restart", d->restart}};
+            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"width", d->width}, {"probability", d->chance}, {"restart", d->restart}, {"level", d->level}};
         cJSON *o = cJSON_CreateObject();
         for(size_t i = 0; i < sizeof(lk) / sizeof(lk[0]); i++)
             cJSON_AddItemToObject(o, lk[i].key, cJSON_CreateString(itoa(lk[i].v, buf, 10)));
         cJSON_AddItemToArray(lfos, o);
+    }
+
+    // the envelopes (until 2026-12-26 each voice had its own: envFromVoice)
+    cJSON *envs = cJSON_CreateArray();
+    cJSON_AddItemToObject(paramData, "envelopes", envs);
+    for(int k = 0; k < ENVS; k++){
+        const env_data_t *d = &effectData.env[k];
+        const struct { const char *key; int v; } ek[] = {{"attack", d->attack}, {"decay", d->decay}, {"sustain", d->sustain}, {"release", d->release}, {"trigger", d->trigger}};
+        cJSON *o = cJSON_CreateObject();
+        for(size_t i = 0; i < sizeof(ek) / sizeof(ek[0]); i++) cJSON_AddItemToObject(o, ek[i].key, cJSON_CreateString(itoa(ek[i].v, buf, 10)));
+        cJSON_AddItemToArray(envs, o);
     }
 
     cJSON *modMatrixArray = cJSON_CreateArray();
@@ -5299,16 +5410,6 @@ void loadParams(cJSON* preset){
         if(data[i].filter.width < 1) data[i].filter.width = 1;
         data[i].filter.morph = macroJsonInt(voiceParams, "filter_morph", 100, data[i].filter.morph);
         data[i].filter.track = macroJsonInt(voiceParams, "filter_track", 100, data[i].filter.track);
-        data[i].adsr.attack = macroJsonInt(voiceParams, "adsr_attack", msLut[255], msLut[112]);
-        data[i].adsr.decay = macroJsonInt(voiceParams, "adsr_decay", msLut[255], msLut[138]);
-        data[i].adsr.sustain = macroJsonInt(voiceParams, "adsr_sustain", 100, 100);
-        data[i].adsr.release = macroJsonInt(voiceParams, "adsr_release", msLut[255], msLut[192]);
-        data[i].adsr.off = !macroJsonInt(voiceParams, "adsr_active", 1, 1);
-    
-        static const uint8_t env_def[3] = {112, 138, 192};     // as initParams
-        const cJSON *env = cJSON_GetObjectItemCaseSensitive(voiceParams, "envelope_indices");
-        for(int k = 0; k < 3; k++) envelopeIndex[i][k] = presetInt(cJSON_GetArrayItem(env, k), 0, 255, env_def[k]);
-
         data[i].play_state.mode = macroJsonInt(voiceParams, "play_state_mode", 255, SINGLE);
         if(data[i].play_state.mode > SLICE) data[i].play_state.mode = SINGLE;   // a damaged preset
         data[i].play_state.start = macroJsonInt(voiceParams, "play_state_start", 800, 0);
@@ -5366,6 +5467,19 @@ void loadParams(cJSON* preset){
         d->width = presetInt(cJSON_GetObjectItemCaseSensitive(o, "width"), 1, 99, d->width);
         d->chance = presetInt(cJSON_GetObjectItemCaseSensitive(o, "probability"), 0, 100, d->chance);
         d->restart = presetInt(cJSON_GetObjectItemCaseSensitive(o, "restart"), 0, 2, d->restart);
+        d->level = presetInt(cJSON_GetObjectItemCaseSensitive(o, "level"), 0, 100, d->level);
+    }
+
+    paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "envelopes");
+    for(int k = 0; k < ENVS; k++){
+        const cJSON *o = cJSON_GetArrayItem(paramObject, k);
+        env_data_t *d = &effectData.env[k];
+        env_defaults(d, k);
+        d->attack = macroJsonInt(o, "attack", msLut[255], d->attack);
+        d->decay = macroJsonInt(o, "decay", msLut[255], d->decay);
+        d->sustain = macroJsonInt(o, "sustain", 100, d->sustain);
+        d->release = macroJsonInt(o, "release", msLut[255], d->release);
+        d->trigger = macroJsonInt(o, "trigger", ENV_TRIGGERS - 1, d->trigger);
     }
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData,"modMatrixParameters");
@@ -5386,6 +5500,13 @@ void loadParams(cJSON* preset){
         if(src < 2 || src >= MTX_SOURCES || dst == MTX_NONE || dst >= MTX_COUNT || dst_refused(i, src, dst) || (src >= CV_JACKS && dst == MTX_CLOCK)) continue;
         matrix[i] = (matrix_ui_row_t){src, dst, presetInt(cJSON_GetObjectItemCaseSensitive(o, "amount"), -100, 100, 0)};
     }
+
+    // a preset with an envelope for each voice: Envelopes 1 and 2 on their volumes
+    if(!cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(paramData, "envelopes")))
+        for(int v = 0; v < 2; v++)
+            if(envFromVoice(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(paramData, "voiceParameters"), v), &effectData.env[v]))
+                matrix[MTX_ENVS + v] = (matrix_ui_row_t){MTX_ENVS + v, v ? MTX_V1_VOLUME : MTX_V0_VOLUME, 100};
+    audioVoicesAnew();
 
     //pass param data to audio thread
     xQueueOverwrite(v1_queue, (void*) &data[1]);
@@ -5467,13 +5588,17 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
         slot_sounds_read(cfg);
         cJSON_Delete(cfg);
     }
+    sourcesDefaults();
     settings_saved();       // the defaults, when there is no preset to load
+    send_matrix();
     initParamsFromPreset(current_preset_name, current_bank);
     tz_index = initTimezone();
     ss_index = initScreensaver();
     lp_index = initLongPress();
     preview_on = initPreview();
     swap_cv67 = initSwapCV67();
+    voice_start = initVoiceStart();
+    audioSelfStart(voice_start);
     initClock(&clock_pulses);
     audioClockPulses(clock_pulses);
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)
@@ -5515,6 +5640,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_LFOS, lfos_def_handler);
             menusys_new_item(_ms, M_LFO);
             menusys_item_set_default_cb(_ms, M_LFO, lfo_def_handler);
+            menusys_new_item(_ms, M_ENVS);
+            menusys_item_set_default_cb(_ms, M_ENVS, envs_def_handler);
 
         menusys_new_item(_ms, M_SLOT_TYPESELECT);
         menusys_item_set_default_cb(_ms, M_SLOT_TYPESELECT, typeselect_def_handler);

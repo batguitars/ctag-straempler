@@ -140,7 +140,7 @@ int main(void)
         double off = 0;
         for (int i = 0; i < BLOCKS(20); i++) {
             beat_block(&b, NULL, 1, 120);
-            lfo_block_all(two, set, 2, &b, restart, i == 700, out);
+            lfo_block_all(two, set, 2, &b, restart, i == 700, 0, out);
             double by = two[1].phase - two[0].phase;
             if (by < 0) by += 1;
             if (i > 710 && fabs(by - 0.25) > off) off = fabs(by - 0.25);

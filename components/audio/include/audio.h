@@ -10,6 +10,10 @@
 #include "dsp_lib.h"
 #include "fill_buffer.h"
 
+void audioSelfStart(bool on);         // Settings > Voice Start: what no envelope closes sounds without a trigger
+void audioVoicesAnew(void);           // a preset was loaded: also what a trigger had stopped
+float audioEnvLevel(int k);           // an envelope now, 0 to 1
+
 void initAudio(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_t eff_queue, 
     QueueHandle_t cv_queue_v0, QueueHandle_t cv_queue_v1, QueueHandle_t _mode_handle_v0, QueueHandle_t _mode_handle_v1, 
     QueueHandle_t matrix_event_queue, QueueHandle_t ui_ev_q);

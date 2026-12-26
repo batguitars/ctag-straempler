@@ -30,7 +30,7 @@ typedef enum{
     M_REVERB,
     M_FILTER,
     M_DISTORTION,
-    M_ADSR,
+    M_ADSR,                 // one of the envelopes
     M_PRESET,
     M_PRESET_P,
     M_PRESET_B,
@@ -58,6 +58,7 @@ typedef enum{
     M_TEMPO,                // Play > Tempo
     M_LFOS,                 // Play > LFOs: the list
     M_LFO,                  // one of them
+    M_ENVS,                 // Play > Envelopes: the list
     M_TAPE,                 // the tape (menu_tape.c)
     M_TAPE_SETUP,
     M_TAPE_LIST
@@ -108,10 +109,10 @@ typedef enum{
     SID_SCREENSAVER,
     SID_LONG_PRESS,
     SID_SWAP_CV67,
+    SID_VOICE_START,        // Settings > Voice Start
     SID_REVERB_SEND,        // a voice's or External In's (in effectData.reverb)
     SID_DELAY_NOTE,         // Effects > Delay > Note
     SID_TEMPO,              // Play > Tempo > BPM
-    SID_ENV_ACTIVE,         // Voice > Envelope
     SID_LFO_HZ,             // Play > LFOs > Speed
     SID_LFO_PHASE,
     SID_LFO_PERCENT,        // Width, Probability

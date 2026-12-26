@@ -381,9 +381,10 @@ void menuTFTPrintVoiceMenu(){
     _fg = TFT_LIGHTGREY;
 }
 
+#define ADSR_LOWER 11            // the curve, below the page's six rows
 void menuTFTPrintADSRMenu(){
     menuTFTPrintMenu(adsr_menus, &n_adsr_menus);
-    TFT_drawRect(16, TFT_getfontheight() * 7, _width - 32, (TFT_getfontheight() * 8) + 8 , TFT_WHITE);
+    TFT_drawRect(16, TFT_getfontheight() * 7 + ADSR_LOWER, _width - 32, (TFT_getfontheight() * 8) + 8 , TFT_WHITE);
 }
 
 void menuTFTPrintPlaymodeMenu(){
@@ -475,7 +476,8 @@ void menuTFTPrintMatrixMenu(const matrix_ui_row_t *matrix){
         // (a source's further rows: grey, and without its bar)
         _fg = i > 0 && matrix[mtx_rows[i - 1]].src == src ? dim_colour : TFT_LIGHTGREY;
         if(src < CV_JACKS) snprintf(tmp, sizeof(tmp), "CV %d", src + 1);
-        else snprintf(tmp, sizeof(tmp), "LFO %d", (src - CV_JACKS + 1) % 100);
+        else if(src < MTX_ENVS) snprintf(tmp, sizeof(tmp), "LFO %d", (src - CV_JACKS + 1) % 100);
+        else snprintf(tmp, sizeof(tmp), "Env %d", (src - MTX_ENVS + 1) % 100);
         TFT_print(tmp, src < CV_JACKS ? 23 : 17, 3 + MATRIX_ROW_H * k);
     }
     _fg = TFT_LIGHTGREY;
@@ -976,16 +978,12 @@ void menuTFTPrintVoiceSound(int vid, int source){
     TFT_print((char *)source_items[source < VOICE_SOURCES ? source : 0], x, y2);
 }
 
-void menuTFTPrintADSRValues(adsr_data_t* data, int r){
-    static const int sids[] = {SID_ENV_ACTIVE, SID_ATTACK, SID_DECAY, SID_SUSTAIN, SID_RELEASE};
-    char tmp[24];
-    for(int row = 0; row < 5; row++){
-        if(r != PRINT_ALL && r != sids[row]) continue;
-        if(row == 0) snprintf(tmp, sizeof(tmp), "%s", toggle_items[!data->off]);
-        else if(row == 3) snprintf(tmp, sizeof(tmp), "%d %%", data->sustain);
-        else snprintf(tmp, sizeof(tmp), "%" PRIu32 " ms", row == 1 ? data->attack : row == 2 ? data->decay : data->release);
-        value_row(row, tmp);
-    }
+// the envelope on the voice's Volume, in the row of its page
+void menuTFTPrintVoiceEnvelope(const char *name){
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    _bg = TFT_BLACK;
+    _fg = TFT_LIGHTGREY;
+    TFT_print((char *)name, _width / 2, 3 + voice_row_y(VOICE_FIRST_SUB + 3));
 }
 
 // Voice > Macro Osc: one row (its SID_...) or PRINT_ALL
@@ -1655,14 +1653,14 @@ void menuTFTPrintPlaymodeSlice(int vid, bool all){
     TFT_print(tmp, 10, y);
 }
 
-void menuTFTPrintADSRCurve(adsr_data_t* data){
+void menuTFTPrintADSRCurve(env_data_t* data){
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     TFT_saveClipWin();
 
     //Window params
     const int x1 = 17;
     const int x2 = x1 + _width - 35;
-    const int y1 = (TFT_getfontheight() * 9);
+    const int y1 = (TFT_getfontheight() * 9) + ADSR_LOWER;
     const int y2 = (y1 + TFT_getfontheight() * 8);
     const int width = x2 - x1;
     const int height = y2 - y1;

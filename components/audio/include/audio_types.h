@@ -1,5 +1,6 @@
 #pragma once
 #include "lfo.h"
+#include "envelope.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -45,10 +46,10 @@ typedef enum{
     MTX_V0_FILTER_BASE,
     MTX_V0_FILTER_WIDTH,
     MTX_V0_FILTER_Q,
-    MTX_V0_ADSR_ATTACK,
-    MTX_V0_ADSR_DECAY,
-    MTX_V0_ADSR_SUSTAIN,
-    MTX_V0_ADSR_RELEASE,
+    MTX_E0_ATTACK,     // envelope 1's (until 2026-12-26 voice 1's envelope)
+    MTX_E0_DECAY,
+    MTX_E0_SUSTAIN,
+    MTX_E0_RELEASE,
     MTX_V0_MODE_START,
     MTX_V0_MODE_LSTART,
     MTX_V0_MODE_LEND, 
@@ -61,10 +62,10 @@ typedef enum{
     MTX_V1_FILTER_BASE,
     MTX_V1_FILTER_WIDTH,
     MTX_V1_FILTER_Q,
-    MTX_V1_ADSR_ATTACK,
-    MTX_V1_ADSR_DECAY,
-    MTX_V1_ADSR_SUSTAIN,
-    MTX_V1_ADSR_RELEASE,
+    MTX_E1_ATTACK,     // envelope 2's
+    MTX_E1_DECAY,
+    MTX_E1_SUSTAIN,
+    MTX_E1_RELEASE,
     MTX_V1_MODE_START,
     MTX_V1_MODE_LSTART,
     MTX_V1_MODE_LEND, 
@@ -101,12 +102,30 @@ typedef enum{
     MTX_CLOCK,              // the tempo's clock (Play > Tempo): the CV as it is, without the amount
     MTX_V0_TRIGGER,         // starts the voice as its trigger input does
     MTX_V1_TRIGGER,
+    MTX_E0_TRIGGER,         // (the triggers one after the other: trigs_block)
+    MTX_E1_TRIGGER,
+    MTX_E2_TRIGGER,
+    MTX_E3_TRIGGER,
+    MTX_E2_ATTACK,
+    MTX_E2_DECAY,
+    MTX_E2_SUSTAIN,
+    MTX_E2_RELEASE,
+    MTX_E3_ATTACK,
+    MTX_E3_DECAY,
+    MTX_E3_SUSTAIN,
+    MTX_E3_RELEASE,
+    MTX_L0_LEVEL,           // the LFOs' settings: four for each, one LFO after the other
+    MTX_L0_SPEED,
+    MTX_L0_WIDTH,
+    MTX_L0_CHANCE,
+    MTX_LFOS_END = MTX_L0_LEVEL + 4 * LFOS - 1,
     MTX_COUNT
 } matrix_param_t;
 
-// the matrix's sources: the 8 CVs, then the LFOs
+// the matrix's sources: the 8 CVs, the LFOs, the envelopes
 #define CV_JACKS 8
-#define MTX_SOURCES (CV_JACKS + LFOS)
+#define MTX_ENVS (CV_JACKS + LFOS)      // the first envelope
+#define MTX_SOURCES (MTX_ENVS + ENVS)
 // Its connections, a source on a destination each. The first MTX_SOURCES are the sources' own, in their
 // order (0 and 1: Pitch CV's, only for show); then those a source has beside its own (one with
 // destination MTX_NONE is free). So a source can move several things, and a thing have several sources
@@ -183,7 +202,7 @@ typedef struct{
 typedef struct
 {
     audio_b_t *voice_buffer;
-    adsr_t adsr;
+    adsr_t adsr;                // whether it sounds, and its level where no envelope opens and closes it
     bool filter_on;             // Filter > Active
     voice_play_mode_t playback_engine;
     fade_t fade[2];
@@ -206,8 +225,6 @@ typedef struct{
     float filter_hz, filter_res, filter_width, filter_morph, filter_track;
     float volume, pan;
     int8_t pitch;
-    float attack_time, decay_time, sustain_level, release_time;
-    bool env_off;
     uint32_t sample_start, loop_start, loop_end, mode;
 } ui_param_holder_t;
 
@@ -215,15 +232,6 @@ typedef struct
 {
     int ctrl[8];
 } ctrl_t;
-typedef struct
-{
-    uint32_t attack;
-    uint32_t decay;
-    uint8_t sustain;        //Q1.7 
-    uint8_t off;            // 1: no envelope: a trigger starts the sound, which goes on after it (handle_trigs)
-    uint32_t release;
-} adsr_data_t;
-
 typedef struct 
 {
     voice_play_state_t mode;
@@ -289,6 +297,7 @@ typedef struct{
     reverb_data_t reverb;
     uint16_t tempo_bpm;     // Play > Tempo; a clock at a CV jack goes before it
     lfo_data_t lfo[LFOS];   // Play > LFOs
+    env_data_t env[ENVS];   // Play > Envelopes
 } effect_data_t;
 
 // Voice > Pitch CV (saved as "0", "1", "2": the old "On" is Semitones)
@@ -337,7 +346,6 @@ typedef struct
     int16_t playback_speed;  //Range -100/100
     uint8_t delay_send;
     filter_data_t filter;
-    adsr_data_t adsr;
     play_state_data_t play_state;
     macro_osc_data_t macro;     // (and the voice's source)
     worm_data_t worm;

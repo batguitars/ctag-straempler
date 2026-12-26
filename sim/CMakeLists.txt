@@ -277,7 +277,7 @@ add_test(NAME reverb COMMAND reverb-test)
 # the sampler's loops and envelope, the card a file in memory (tests/stubs, before the
 # simulator's own FreeRTOS and FatFS)
 set(AU ${FW}/components/audio)
-add_executable(sampler-test tests/sampler_test.c ${AU}/fill_buffer.c ${AU}/modulation.c ${AU}/adsr.c ${AU}/audio_utils.c ${AU}/audio_luts.c)
+add_executable(sampler-test tests/sampler_test.c ${AU}/fill_buffer.c ${AU}/modulation.c ${AU}/adsr.c ${AU}/envelope.c ${AU}/audio_utils.c ${AU}/audio_luts.c)
 target_include_directories(sampler-test PRIVATE tests/stubs ${AU}/include ${FW}/components/drivers/include ${FW}/components/util/include)
 set_property(TARGET sampler-test PROPERTY C_STANDARD 11)
 set_property(TARGET sampler-test PROPERTY C_EXTENSIONS ON)

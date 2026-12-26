@@ -39,8 +39,6 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
  * @param adsrIndex pointer to array that holds the current indexes, used for LUT
  * @param index     index of parameter 
  */
-void incADSRValue(adsr_data_t* data, uint16_t* adsrIndex, int index);
-void decADSRValue(adsr_data_t* data, uint16_t* adsrIndex, int index);
 
 /**
  * @brief increments/decrements ui - filter parameters at certain index

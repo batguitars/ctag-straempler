@@ -590,9 +590,16 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
 // 0 up (or cuts down) adds an LFO to its setting (matrix_block)
 static lfo_t lfos[LFOS];
 static uint8_t lfo_restart;             // since the last block: bit 0, 1 the voices' triggers, 2, 3 their inputs'
-static uint8_t matrix_trig;             // bit 0, 1: the matrix holds the voice's trigger
+static uint8_t matrix_trig;             // bit 0, 1: the matrix holds the voice's trigger; 2 on: envelope's
 
-// V1 and V2 Trigger: high while a source times its amount is above about 1 V (a fifth of an LFO's
+static float lfo_level[LFOS];           // each one's Level, with the matrix on it
+static uint32_t lfo_moved;              // bit k: the matrix moves a setting of LFO k
+#define LFO_SPEED_OCT 4.0f              // LFO n Speed at 100 %: up to 16 times as fast, or as slow
+
+static inline bool is_trigger(int dst) { return dst >= MTX_V0_TRIGGER && dst <= MTX_E0_TRIGGER + ENVS - 1; }
+static void envs_source(uint16_t *cv);
+
+// V1 and V2 Trigger, Env n Trigger: high while a source times its amount is above about 1 V (a fifth of an LFO's
 // height). An LFO counts without its glide, in which a short pulse got lost. One that rises while another
 // holds the trigger lets go of it for a block, so that it strikes too
 static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
@@ -601,10 +608,10 @@ static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
     for (int k = 0; k < n_matrix_used; k++)
     {
         const int row = matrix_used[k], src = matrix[row].src;
-        if (matrix[row].dst != MTX_V0_TRIGGER && matrix[row].dst != MTX_V1_TRIGGER) continue;
+        if (!is_trigger(matrix[row].dst)) continue;
         const uint8_t bit = 1 << (matrix[row].dst - MTX_V0_TRIGGER);
         const float x = matrix[row].amt * (matrix[row].inverted ? -1.0f : 1.0f) *
-                        (src >= CV_JACKS ? lfos[src - CV_JACKS].raw : (cv[src] - 2048.0f) * (1.0f / 2047.0f));
+                        (src >= CV_JACKS && src < MTX_ENVS ? lfos[src - CV_JACKS].raw * lfo_level[src - CV_JACKS] : (cv[src] - 2048.0f) * (1.0f / 2047.0f));
         const bool was = matrix[row].high;
         matrix[row].high = x > 0.2f || (was && x >= 0.1f);
         if (matrix[row].high) held |= bit;
@@ -613,7 +620,29 @@ static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
     matrix_trig = held & ~(struck & matrix_trig);
 }
 
-static bool lfo_unipolar[LFOS];
+static bool src_unipolar[LFOS + ENVS];   // an inner source goes one way from 0 (an envelope always)
+
+static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline float modulated_level(int d, float level, float most);
+
+// the LFOs' settings with the matrix on them (as it was a block ago)
+static __attribute__((noinline)) const lfo_data_t *lfos_moved(const lfo_data_t *set, lfo_data_t *to)
+{
+    memcpy(to, set, LFOS * sizeof(*to));
+    for (int k = 0; k < LFOS; k++)
+    {
+        if (!(lfo_moved >> k & 1)) continue;
+        lfo_data_t *l = &to[k];
+        const int d = MTX_L0_LEVEL + 4 * k;
+        lfo_level[k] = modulated_level(d, l->level * 0.01f, 1.0f);
+        const float by = mod_add[d + MTX_L0_SPEED - MTX_L0_LEVEL];
+        l->hz100 = clampf(l->hz100 * fast_exp2f(LFO_SPEED_OCT * by), LFO_HZ_MIN, LFO_HZ_MAX);
+        l->div = clampf(l->div - roundf(by * (LFO_DIVS / 2)), 0, LFO_DIVS - 1);
+        l->width = clampf(l->width + 100.0f * mod_add[d + MTX_L0_WIDTH - MTX_L0_LEVEL], 1, 99);
+        l->chance = clampf(l->chance + 100.0f * mod_add[d + MTX_L0_CHANCE - MTX_L0_LEVEL], 0, 100);
+    }
+    return to;
+}
 
 static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
 {
@@ -621,6 +650,8 @@ static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t
     lfo_restart = 0;
     float out[LFOS];
     uint8_t restart[LFOS];
+    lfo_data_t moved[LFOS];
+    if (lfo_moved) set = lfos_moved(set, moved);
     for (int k = 0; k < LFOS; k++)
     {
         // one that triggers a voice begins again by the input alone: two could go on setting off one another
@@ -628,16 +659,17 @@ static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t
         if (lfos[k].seed == 0) lfos[k].seed = ((uint32_t)esp_timer_get_time() + k) * 2654435761u | 1;   // not all the same chances
         restart[k] = set[k].restart ? 1 << (set[k].restart - 1 + (triggers ? 2 : 0)) : 0;
     }
-    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, out);
+    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, lfo_moved, out);
     for (int k = 0; k < LFOS; k++)
     {
-        lfo_unipolar[k] = set[k].unipolar;
+        src_unipolar[k] = set[k].unipolar;
+        if (!(lfo_moved >> k & 1)) lfo_level[k] = set[k].level * 0.01f;
+        out[k] *= lfo_level[k];
         cv_now[CV_JACKS + k] = cv[CV_JACKS + k] = 2048.5f + 2047.0f * out[k];
     }
+    envs_source(cv);
     trigs_block(cv);
 }
-
-static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 uint16_t audioCVReading(int ch) { return ch >= 0 && ch < MTX_SOURCES ? cv_now[ch] : 0; }
 
@@ -764,6 +796,7 @@ static const char *mutex_holder(SemaphoreHandle_t m)
     return h ? pcTaskGetName(h) : "";
 }
 
+static int audioVoiceState(int vid);
 void audioReaderDiag(int vid, audio_reader_diag_t *d)
 {
     static const char *const stages[RS_N] = {"wait", "read", "retrig_buffer_lock", "retrig_jump"};
@@ -789,7 +822,7 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->ahead_want = read_ahead_want(vid);
     d->fifo_free = voice_fifos[vid].free_slots;
     d->fifo_size = voice_fifos[vid].size;
-    d->adsr_state = voice[vid].adsr.adsr_state;
+    d->adsr_state = audioVoiceState(vid);
     d->fade_state = voice[vid].fade[0].state;
     d->last_fr = audio_files[vid].last_fr;
     d->last_n = audio_files[vid].last_n;
@@ -960,8 +993,12 @@ enum { MK_BOTH = 0,     // added, -1 to 1
        MK_SETTING,      // scales what is left to the setting's end (modulated_setting)
        MK_LOOP_END,     // scales it down, a rising CV less
        MK_PAN, MK_SPEED, MK_VOCT, MK_SLICE,
+       MK_OPENS,        // an envelope on a level: from as far down as its amount says up to the setting
        MK_NONE };       // the clock and the triggers: not a value
 
+static const uint8_t env_dst[ENVS] = {MTX_E0_ATTACK, MTX_E1_ATTACK, MTX_E2_ATTACK, MTX_E3_ATTACK};     // then Decay, Sustain, Release
+
+static void envs_route(void);
 static int kind_of(int dst)
 {
     for (int vid = 0; vid < 2; vid++)
@@ -969,13 +1006,14 @@ static int kind_of(int dst)
         static const uint8_t kinds[][2] = {
             {MTX_V0_VOLUME, MK_LEVEL}, {MTX_V0_DLY_SEND, MK_LEVEL}, {MTX_V0_PAN, MK_PAN}, {MTX_V0_PB_SPEED, MK_SPEED},
             {MTX_V0_DIST_DRIVE, MK_DRIVE}, {MTX_V0_FILTER_WIDTH, MK_UP}, {MTX_V0_FILTER_Q, MK_UP}, {MTX_V0_FLT_VOCT, MK_VOCT},
-            {MTX_V0_ADSR_ATTACK, MK_SETTING}, {MTX_V0_ADSR_DECAY, MK_SETTING}, {MTX_V0_ADSR_SUSTAIN, MK_SETTING},
-            {MTX_V0_ADSR_RELEASE, MK_SETTING}, {MTX_V0_MODE_START, MK_SETTING}, {MTX_V0_MODE_LSTART, MK_SETTING},
+            {MTX_V0_MODE_START, MK_SETTING}, {MTX_V0_MODE_LSTART, MK_SETTING},
             {MTX_V0_MODE_LEND, MK_LOOP_END}, {MTX_V0_SLICE, MK_SLICE}};
         for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
             if (dst == mtx_dst(vid, kinds[i][0])) return kinds[i][1];
     }
-    return dst == MTX_CLOCK || dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER ? MK_NONE : MK_BOTH;
+    for (int k = 0; k < ENVS; k++) if (dst >= env_dst[k] && dst < env_dst[k] + 4) return MK_SETTING;
+    if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) return (dst - MTX_L0_LEVEL) % 4 ? MK_BOTH : MK_LEVEL;
+    return dst == MTX_CLOCK || is_trigger(dst) ? MK_NONE : MK_BOTH;
 }
 
 // the rows that do something, and what follows from them. (Not once a block: only after a change)
@@ -987,6 +1025,7 @@ static void route_rows(void)
     n_matrix_used = 0;
     clock_src = -1;
     lfo_triggers = 0;
+    lfo_moved = 0;
     for (int d = 0; d < MTX_COUNT; d++) mod_add[d] = 0.0f, mod_mul[d] = 1.0f;
     speed_cv[0] = speed_cv[1] = 0;
     for (int row = 2; row < MTX_ROWS; row++)        // (0 and 1: Pitch CV's, not the matrix's)
@@ -995,10 +1034,13 @@ static void route_rows(void)
         if (dst == MTX_CLOCK && src < CV_JACKS && clock_src < 0) clock_src = src;     // (without its amount)
         if (dst == MTX_NONE || matrix[row].amt == 0.0f) continue;
         matrix[row].kind = kind_of(dst);
-        if (src >= CV_JACKS && (dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER)) lfo_triggers |= 1 << (src - CV_JACKS);
+        if (src >= MTX_ENVS && matrix[row].kind == MK_LEVEL) matrix[row].kind = dst == MTX_V0_VOLUME || dst == MTX_V1_VOLUME ? MK_NONE : MK_OPENS;     // (Volume's: voice_gain)
+        if (src >= CV_JACKS && src < MTX_ENVS && (dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER)) lfo_triggers |= 1 << (src - CV_JACKS);
+        if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) lfo_moved |= 1u << (dst - MTX_L0_LEVEL) / 4;
         mod_n[dst]++;
         matrix_used[n_matrix_used++] = row;
     }
+    envs_route();
     // nothing moves these any more: the voice's start and loop points are the settings again (each
     // block they are moved, the last position stayed)
     for (int vid = 0; vid < 2; vid++)
@@ -1030,8 +1072,8 @@ static IRAM_ATTR __attribute__((noinline, optimize("Os", "no-jump-tables"))) voi
         const float amt = matrix[row].amt;
         int v = cv[src];
         if (matrix[row].inverted) v = v == 0 ? 4095 : v >= 4095 ? 0 : 4096 - v;
-        const bool lfo = src >= CV_JACKS;
-        if (lfo && kind != MK_VOCT && kind != MK_SLICE && kind != MK_NONE) kind = MK_BOTH;
+        const bool inner = src >= CV_JACKS;
+        if (inner && kind < MK_VOCT) kind = MK_BOTH;
         const float up = (v >> 3) * (1.0f / 512.0f);    // (512 steps: a CV's noise is not to move what has the card read)
         float by = 0.0f, mul = 1.0f;
         switch (kind)
@@ -1059,7 +1101,11 @@ static IRAM_ATTR __attribute__((noinline, optimize("Os", "no-jump-tables"))) voi
             by = src < CV_CAL_JACKS ? cv_volts(src, v) : (v - 2048) * (1.0f / CV_CAL_OTHER_CPV);
             break;
         case MK_SLICE:          // 0 the first, 1 the last; a one-sided LFO's half of the range is all of it
-            by = !lfo || !lfo_unipolar[src - CV_JACKS] ? up : matrix[row].inverted ? 2.0f * up : 2.0f * up - 1.0f;
+            by = !inner || !src_unipolar[src - CV_JACKS] ? up : matrix[row].inverted ? 2.0f * up : 2.0f * up - 1.0f;
+            break;
+        case MK_OPENS:
+            mul = (v - 2048) * (1.0f / 2047.0f) * amt;
+            mul += matrix[row].inverted ? 1.0f : 1.0f - amt;
             break;
         default: continue;
         }
@@ -1070,17 +1116,20 @@ static IRAM_ATTR __attribute__((noinline, optimize("Os", "no-jump-tables"))) voi
 
 IRAM_ATTR static void parse_matrix_params(QueueHandle_t event_queue, matrix_event_t *m_ev)
 {
-    //Fetch matrix events
-    if (queue_poll(event_queue, m_ev) && m_ev->row < MTX_ROWS && m_ev->set.src < MTX_SOURCES && m_ev->set.dst < MTX_COUNT)
+    //Fetch matrix events: all there are (a preset's: a half of them would let an envelope's voice sound without it)
+    bool some = false;
+    while (queue_poll(event_queue, m_ev))
     {
+        if (m_ev->row >= MTX_ROWS || m_ev->set.src >= MTX_SOURCES || m_ev->set.dst >= MTX_COUNT) continue;
         const int row = m_ev->row;
         if (matrix[row].src != m_ev->set.src || matrix[row].dst != m_ev->set.dst || m_ev->set.amt == 0) matrix[row].high = false;
         matrix[row].src = m_ev->set.src;
         matrix[row].dst = m_ev->set.dst;
         matrix[row].amt = abs(m_ev->set.amt) * 0.01f;
         matrix[row].inverted = m_ev->set.amt < 0;
-        route_rows();
+        some = true;
     }
+    if (some) route_rows();
 }
 
 // The voices' distortion. A CV moves the drive from its setting: up to the whole range up
@@ -1157,23 +1206,6 @@ IRAM_ATTR static float modulated_setting(int d, float set, float max)
 {
     if (mod_n[d] == 0) return set;
     return clampf(set + (max - set) * (1.0f - mod_mul[d]) + max * mod_add[d], 0.0f, max);
-}
-
-IRAM_ATTR static void modulate_adsr_parameter(int vid)
-{
-    const ui_param_holder_t *u = &ui_params[vid];
-    adsr_t *a = &voice[vid].adsr;
-    if (u->env_off)
-    {
-        if (a->adsr_state == D) a->adsr_state = S;      // (switched off meanwhile: on from its level)
-        return;                                         // (its times: modulation.c, without the matrix)
-    }
-    const int at = mtx_dst(vid, MTX_V0_ADSR_ATTACK), de = mtx_dst(vid, MTX_V0_ADSR_DECAY), re = mtx_dst(vid, MTX_V0_ADSR_RELEASE);
-    a->attack_time = modulated_setting(at, u->attack_time, 10000) * 44.1f;
-    a->decay_time = modulated_setting(de, u->decay_time, 10000) * 44.1f;
-    a->sustain_level = modulated_setting(mtx_dst(vid, MTX_V0_ADSR_SUSTAIN), u->sustain_level, 100) * 0.01f;
-    a->release_time = modulated_setting(re, u->release_time, 10000) * 44.1f;
-    if (mod_n[at] | mod_n[de] | mod_n[re]) calculate_adsr_phase_increment(a);
 }
 
 IRAM_ATTR static void modulatePlaymodeParameters(int vid)
@@ -1397,6 +1429,8 @@ static volatile bool game_wanted;       // the UI task's
 static bool game_on;                    // faded out: the voices are off
 static float game_gain = 1.0f;          // the mix's
 void audioGame(bool on) { game_wanted = on; }
+static void envs_off(void);
+static bool voice_goes_on(int vid);
 
 // (in flash: the audio task calls it only during the game and its fades)
 static __attribute__((noinline)) void game_mix(float *buf, int n_words)
@@ -1415,9 +1449,9 @@ static __attribute__((noinline)) void game_mix(float *buf, int n_words)
         game_sound_reset();
         for (int v = 0; v < 2; v++) {
             voice[v].adsr.adsr_state = OFF;
-            voice[v].adsr.last_val = 0.0f;      // a button let go after the game: a release from 0
             init_fade(&voice[v]);               // (a retrigger's fade may have been under way)
         }
+        envs_off();
         game_on = true;
     }
     memset(buf, 0, sizeof(float) * n_words);
@@ -1528,20 +1562,26 @@ static IRAM_ATTR void macro_block(int vid)
     macro_update(vid, false);
 }
 
+static bool let_go[2];                  // the voice's trigger ended, and its envelope with it
+// the gate: from a trigger until then
+static inline bool voice_gate(int vid)
+{
+    const int st = voice[vid].adsr.adsr_state;
+    return st != OFF && st != R && !let_go[vid];
+}
+
 static IRAM_ATTR void macro_render(int vid, float *left, float *right, int frames)
 {
     (void)right;
-    const int st = voice[vid].adsr.adsr_state;     // the gate: until the envelope's release
-    macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, NULL, frames);
-    scope_push(vid, left, frames, st != OFF);       // the live waveform while it sounds
+    macro_osc_render(vid, macro_note[vid], voice_gate(vid), left, NULL, frames);
+    scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);       // the live waveform while it sounds
 }
 
 // Aux on: OUT on the left, AUX on the right (the chain in stereo, Pan balances them)
 static IRAM_ATTR void macro_render_aux(int vid, float *left, float *right, int frames)
 {
-    const int st = voice[vid].adsr.adsr_state;
-    macro_osc_render(vid, macro_note[vid], st == A || st == D || st == S, left, right, frames);
-    scope_push(vid, left, frames, st != OFF);       // its OUT
+    macro_osc_render(vid, macro_note[vid], voice_gate(vid), left, right, frames);
+    scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);       // its OUT
 }
 
 static const voice_engine_t macro_engine = {
@@ -1667,6 +1707,263 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const wor
 const char *audioEngineName(int vid) { return vid >= 0 && vid < 2 ? voice_engine[vid]->name : "?"; }
 float audioMacroNote(int vid) { return vid >= 0 && vid < 2 ? macro_note[vid] : 0.0f; }
 
+// ---- the envelopes (Play > Envelopes, envelope.h): the matrix's sources after the LFOs. Those in use are
+// worked out once a block, sample by sample (env_buf): a voice's volume is multiplied with them so, the
+// rest of the matrix takes where they are at the block's end.
+// A voice's trigger strikes them when its note begins: after a retrigger's fade, and once a sample's sound is there
+static struct {
+    adsr_t a;
+    env_data_t set;         // the menu's
+    uint8_t held;           // who holds it: bit 0, 1 the voices, 2 the matrix
+    uint8_t by;             // who struck it last: 0, 1, 2 as those
+    bool used, moved;       // moves something; its times are moved by the matrix
+} env[ENVS];
+static float env_buf[ENVS][BUF_SZ / 2];
+
+// what envelopes do to a voice's volume: times least + by * envelope, for each of them
+#define VCA_XF 128          // frames (3 ms) a jump of it is faded over: another connection, an envelope struck anew
+static struct {
+    uint8_t n;
+    bool closes;            // one of them (100 %) shuts it: the voice ends with it
+    struct { uint8_t env; float least, by; } on[ENVS];
+    float last;             // at the last block's end
+    float from;             // where it was before the jump
+    int xf;                 // frames of the fade left
+} vca[2] = {{.last = 1.0f}, {.last = 1.0f}};
+
+static bool struck_now[2];              // the voice began in this or the last block
+static bool plays_shut[2];              // it began with another's envelope shut: it goes on unheard
+static bool rec_held[2];                // its trigger was Rec > Start: Play's
+static bool stopped[2];                 // stopped by hand (Trigger: On/off): it does not start by itself
+static uint16_t start_wait[2];          // blocks it could have started by itself
+static volatile bool self_start = true; // Settings > Voice Start
+static volatile bool voices_anew;       // a preset was loaded
+#define START_WAIT 276                  // 0.2 s: a preset's settings are all there
+
+void audioSelfStart(bool on) { self_start = on; }
+void audioVoicesAnew(void) { voices_anew = true; }
+
+static inline bool env_shut(int k) { return env[k].a.adsr_state == OFF; }
+// struck, and not begun: its note's sound is still to come
+static inline bool env_waits(int k) { return env[k].by < 2 && env[k].a.adsr_state == A && env[k].a.adsr_phase == 0.0f && note_waits(env[k].by); }
+
+static bool vca_shut(int vid)
+{
+    for (int i = 0; i < vca[vid].n; i++) if (vca[vid].on[i].least <= 0.0f && env_shut(vca[vid].on[i].env)) return true;
+    return false;
+}
+
+static void vca_jump(int vid, int at)
+{
+    vca[vid].from = vca[vid].last;
+    vca[vid].xf = VCA_XF + at;
+}
+
+// after a change of the matrix: which are in use, and what they do to the volumes
+static __attribute__((noinline)) void envs_route(void)
+{
+    for (int k = 0; k < ENVS; k++) env[k].used = env[k].moved = false;
+    typeof(vca[0]) was[2];
+    memcpy(was, vca, sizeof(vca));
+    for (int v = 0; v < 2; v++) vca[v].n = 0, vca[v].closes = false, memset(vca[v].on, 0, sizeof(vca[v].on));
+    for (int i = 0; i < n_matrix_used; i++)
+    {
+        const int row = matrix_used[i], dst = matrix[row].dst, src = matrix[row].src;
+        for (int k = 0; k < ENVS; k++) if (dst >= env_dst[k] && dst < env_dst[k] + 4) env[k].moved = true;
+        if (src < MTX_ENVS) continue;
+        env[src - MTX_ENVS].used = true;
+        if (dst != MTX_V0_VOLUME && dst != MTX_V1_VOLUME) continue;
+        const int v = dst != MTX_V0_VOLUME, n = vca[v].n;
+        if (n == ENVS) continue;
+        const float amt = matrix[row].amt;
+        vca[v].on[n].env = src - MTX_ENVS;
+        vca[v].on[n].least = matrix[row].inverted ? 1.0f : 1.0f - amt;     // (turned round it ducks: down from the setting)
+        vca[v].on[n].by = matrix[row].inverted ? -amt : amt;
+        if (vca[v].on[n].least <= 0.0f) vca[v].closes = true;
+        vca[v].n = n + 1;
+    }
+    for (int v = 0; v < 2; v++)
+        if (was[v].n != vca[v].n || memcmp(was[v].on, vca[v].on, sizeof(was[v].on))) vca_jump(v, 0);
+}
+
+static void env_times(int k)
+{
+    adsr_t *a = &env[k].a;
+    const env_data_t *d = &env[k].set;
+    const int m = env_dst[k];
+    const float at = modulated_setting(m, d->attack, 10000), de = modulated_setting(m + 1, d->decay, 10000), re = modulated_setting(m + 3, d->release, 10000);
+    a->attack_time = (at < 1.0f ? 1.0f : at) * 44.1f;
+    a->decay_time = (de < 1.0f ? 1.0f : de) * 44.1f;
+    a->sustain_level = modulated_setting(m + 2, d->sustain, 100) * 0.01f;
+    a->release_time = (re < 1.0f ? 1.0f : re) * 44.1f;
+    calculate_adsr_phase_increment(a);          // (heard at once, in the stage it is in)
+}
+
+// by voice 0 or 1, whose note begins (at: in this block), or by the matrix (2)
+static void env_strike(int k, int by, int at)
+{
+    env[k].held |= 1 << by;
+    env[k].by = by;
+    if (!env_shut(k))       // from 0 again, also for a voice that sounds on
+        for (int v = 0; v < 2; v++)
+            for (int i = 0; i < vca[v].n; i++) if (v != by && vca[v].on[i].env == k) vca_jump(v, at);
+    update_eg_state(&env[k].a, EV_TRG_DOWN);
+}
+
+static void env_let_go(int k, int by)
+{
+    if (!(env[k].held >> by & 1)) return;
+    env[k].held &= ~(1 << by);
+    if (!env[k].held && env[k].a.adsr_state != R) update_eg_state(&env[k].a, EV_TRG_UP);
+}
+
+static inline bool env_by_voice(int k, int vid) { return env[k].set.trigger == vid || env[k].set.trigger == ENV_BY_BOTH; }
+
+static void envs_off(void)
+{
+    for (int k = 0; k < ENVS; k++) env[k].a.adsr_state = OFF, env[k].held = 0;
+}
+
+// a voice's note begins, at frame at of this block
+static void voice_begins(int vid, int at)
+{
+    for (int k = 0; k < ENVS; k++) if (env_by_voice(k, vid)) env_strike(k, vid, at);
+    adsr_t *a = &voice[vid].adsr;
+    update_eg_state(a, EV_TRG_DOWN);
+    if (vca[vid].closes) a->adsr_state = S, a->last_val = 1.0f;    // (its envelope opens it)
+    vca[vid].xf = 0;
+    let_go[vid] = stopped[vid] = false;
+    struck_now[vid] = true;
+}
+
+// its trigger ends: its envelopes with it, and the voice if they shut it. Else it goes on, until a trigger
+// stops it (On/off) or Rec, which had started it, is done
+static void voice_up(int vid)
+{
+    for (int k = 0; k < ENVS; k++) env_let_go(k, vid);
+    if (vca[vid].closes) let_go[vid] = true;
+    else if (trigModeLatch[vid] || (rec_held[vid] && !(self_start && voice_goes_on(vid))))
+    {
+        update_eg_state(&voice[vid].adsr, EV_TRG_UP);
+        stopped[vid] = true;
+    }
+}
+
+// what sounds as long as it is let: not a sample played once
+static bool voice_goes_on(int vid)
+{
+    if (voice_engine[vid] != &sampler_engine) return true;
+    const int mode = voice[vid].playback_engine.mode;
+    return audio_files[vid].fsize > 0 && (mode == LOOP || mode == PIPO);
+}
+
+// once a block, before the voice's: it ends when an envelope has shut it; with none that does, or when one
+// that is not its own opens, it starts without a trigger
+static __attribute__((noinline)) void voice_starts_or_ends(int vid)
+{
+    const bool shut = vca_shut(vid);
+    if (struck_now[vid]) plays_shut[vid] = shut, struck_now[vid] = false;
+    if (!shut) plays_shut[vid] = false;
+    if (voice[vid].adsr.adsr_state != OFF)
+    {
+        start_wait[vid] = 0;
+        // (not in a retrigger's fade: the new note comes after it)
+        if (shut && !plays_shut[vid] && vca[vid].xf == 0 && voice[vid].fade[0].state != R) voice[vid].adsr.adsr_state = OFF;
+        return;
+    }
+    if (shut || stopped[vid] || game_wanted || game_on || !voice_goes_on(vid) || (!vca[vid].closes && !self_start))
+    {
+        start_wait[vid] = 0;
+        return;
+    }
+    if (!vca[vid].closes && ++start_wait[vid] < START_WAIT) return;
+    voice_engine[vid]->start(vid);
+    vfilter_reset(&vfilter[vid]);
+    adsr_t *a = &voice[vid].adsr;
+    update_eg_state(a, EV_TRG_DOWN);
+    if (vca[vid].closes) a->adsr_state = S, a->last_val = 1.0f;
+    vca[vid].xf = 0;
+    let_go[vid] = false;
+}
+
+// the state of what a voice's sound ends with, for the test harness
+static int audioVoiceState(int vid)
+{
+    const int st = voice[vid].adsr.adsr_state;
+    for (int i = 0; st != OFF && i < vca[vid].n; i++)
+        if (vca[vid].on[i].least <= 0.0f && !env_shut(vca[vid].on[i].env)) return env[vca[vid].on[i].env].a.adsr_state;
+    return st;
+}
+
+float audioEnvLevel(int k) { return k >= 0 && k < ENVS && env[k].used && !env_shut(k) ? env_buf[k][BUF_SZ / 2 - 1] : 0.0f; }
+
+// their values as the matrix's sources, as an LFO's of one side. (Of the block before: a trigger is taken after this)
+static void envs_source(uint16_t *cv)
+{
+    for (int k = 0; k < ENVS; k++)
+    {
+        src_unipolar[LFOS + k] = true;
+        cv_now[MTX_ENVS + k] = cv[MTX_ENVS + k] = 2048.5f + 2047.0f * audioEnvLevel(k);
+    }
+}
+
+// the envelopes voice vid has just struck, from its note's begin (frame at) on
+static IRAM_ATTR __attribute__((noinline)) void envs_begin(int vid, int at)
+{
+    for (int k = 0; k < ENVS; k++)
+    {
+        if (!env[k].used || env[k].by != vid || env[k].a.adsr_state != A || env[k].a.adsr_phase != 0.0f) continue;
+        if (note_waits(vid)) memset(env_buf[k] + at, 0, (BUF_SZ / 2 - at) * sizeof(float));
+        else adsr_block(&env[k].a, env_buf[k] + at, BUF_SZ / 2 - at);
+    }
+}
+
+// all of them, once a block, after the triggers
+static __attribute__((noinline)) void envs_block(const env_data_t *set)
+{
+    static uint8_t trig_was;
+    const uint8_t trig = matrix_trig >> 2;
+    if (voices_anew) voices_anew = false, stopped[0] = stopped[1] = false;
+    for (int k = 0; k < ENVS; k++)
+    {
+        const bool changed = memcmp(&env[k].set, &set[k], sizeof(set[k])) != 0;
+        if (changed) env[k].set = set[k];
+        if (changed || env[k].moved || env[k].a.attack_time == 0.0f) env_times(k);
+        if ((trig & ~trig_was) >> k & 1) env_strike(k, 2, 0);
+        if ((trig_was & ~trig) >> k & 1) env_let_go(k, 2);
+        if (!env[k].used) env[k].a.adsr_state = OFF;
+        else if (env_waits(k)) memset(env_buf[k], 0, sizeof(env_buf[k]));
+        else adsr_block(&env[k].a, env_buf[k], BUF_SZ / 2);
+    }
+    trig_was = trig;
+}
+
+// a voice's level but for Volume, for n frames from frame start of the block on: whether it sounds, times its envelopes
+static IRAM_ATTR __attribute__((noinline, optimize("Os"))) void voice_gain(int vid, float *eg, int start, int n)
+{
+    float g[BUF_SZ / 2];
+    for (int i = 0; i < n; i++) g[i] = 1.0f;
+    for (int c = 0; c < vca[vid].n; c++)
+    {
+        const float *e = env_buf[vca[vid].on[c].env] + start, least = vca[vid].on[c].least, by = vca[vid].on[c].by;
+        for (int i = 0; i < n; i++) g[i] *= least + by * e[i];
+    }
+    if (vca[vid].xf > 0)
+    {
+        const float from = vca[vid].from;
+        int left = vca[vid].xf;
+        for (int i = 0; i < n && left > 0; i++, left--)
+        {
+            const float w = left < VCA_XF ? left * (1.0f / VCA_XF) : 1.0f;
+            g[i] += w * (from - g[i]);
+        }
+        vca[vid].xf = left;
+    }
+    vca[vid].last = g[n - 1];
+    adsr_block(&voice[vid].adsr, eg, n);
+    for (int i = 0; i < n; i++) eg[i] *= g[i];
+}
+
 // A voice's block: its engine's sound, then what every engine shares (envelope, volume,
 // distortion, filter, pan, delay send, the retrigger fade). When a retrigger's fade ends
 // mid-block the engine starts again and renders the rest of the block afresh.
@@ -1691,8 +1988,6 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
     if (voice[vid].filter_on)
         modulateFilterParameter(vid);
 
-    modulate_adsr_parameter(vid);
-
     const float dsend = modulated_level(mtx_dst(vid, MTX_V0_DLY_SEND), ui_params[vid].delay_send, 1.0f);
     const float mod_pan = modulated_pan(vid);
     const bool distorted = ui_params[vid].dist_type != DIST_OFF;
@@ -1707,7 +2002,9 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
 
     TH_PART(TH_P_CH_SETUP, th_c0);
     uint32_t th_r0 = TH_PART_T();
+    const bool waited = note_waits(vid);
     eng->render(vid, eng_l, eng_r, frames);
+    if (waited) envs_begin(vid, 0);     // (the note's sound came: its envelopes with it)
     TH_PART(vid ? TH_P_V1_RENDER : TH_P_V0_RENDER, th_r0);
     // in passes over the samples (a distortion pass in one go is much cheaper); a fade that
     // ends restarts the engine, and the passes go on from the next sample
@@ -1737,9 +2034,9 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         {                                   // envelope and volume (mono: one channel up to the pan)
             float eg[BUF_SZ / 2];
             if (note_waits(vid)) memset(eg, 0, n * sizeof(float));
-            else adsr_block(&voice[vid].adsr, eg, n);
+            else voice_gain(vid, eg, start, n);
             if (note_release[vid] >= 0 && !note_waits(vid) && (note_release[vid] -= n) < 0)
-                update_eg_state(&voice[vid].adsr, EV_TRG_UP);
+                voice_up(vid);
             const float v0 = mix->vol + vol_by * (start + 1);
             for (int i = 0; i < n; i++) eg[i] *= v0 + vol_by * i;
             if (eng->mono)
@@ -1864,13 +2161,14 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             filter_shape_xf[vid] = 0;       // (a new note: nothing to fade from)
             dist_reset(&dist[vid]);
             dist_xfade[vid] = 0;            // (a new note: nothing to fade from)
-            update_eg_state(&voice[vid].adsr, 1);
+            voice_begins(vid, next);
             note_release[vid] = fade_release[vid];
             fade_release[vid] = -1;
             voice[vid].fade[0].state = LISTEN;
             voice[vid].fade[1].state = LISTEN;
             if (next < frames)    // the rest of the block from the new start
                 eng->render(vid, eng_l + next, eng_r + next, frames - next);
+            envs_begin(vid, next);
         }
         TH_PART(TH_P_CH_OUT, th_c0);    // (a restart's render in it: rare)
         start = next;
@@ -2017,22 +2315,6 @@ bool audioTrigger(int vid, uint32_t *presses)
     return trig_held[vid];
 }
 
-// Voice > Envelope off: a trigger's end does not end the sound (Trigger: On/off: the second trigger
-// does). Its event, or EV_NONE; switched on again with no trigger there, the sound ends
-static bool env_was_off[2], rec_held[2];
-static __attribute__((noinline)) audio_ev_t envelope_off_event(int vid, audio_ev_t event, bool held, audio_ev_t *latch)
-{
-    const bool off = ui_params[vid].env_off, was = env_was_off[vid];
-    env_was_off[vid] = off;
-    if (event == EV_TRG_DOWN) return event;
-    const int st = voice[vid].adsr.adsr_state;
-    if (!off) return was && !held && !trigModeLatch[vid] && (st == A || st == D || st == S) ? EV_TRG_UP : event;
-    // (Rec > Start: Play holds the trigger for as long as it records: that ends the sound)
-    if (event != EV_TRG_UP || trigModeLatch[vid] || rec_held[vid]) return event;
-    *latch = EV_TRG_DOWN;       // (Trigger set to On/off now: the next one stops it)
-    return EV_NONE;
-}
-
 static volatile bool tape_buttons;
 void audioTapeButtons(bool on) { tape_buttons = on; }
 
@@ -2057,7 +2339,8 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             if (edge && !game_wanted) deck_button(vid, held);
             trigVal[vid] = 1;
         }
-        if (recorder_play_gate(vid)) rec_held[vid] = true, trigVal[vid] = 0;     // Rec > Start: Play holds the gate (active low)
+        const bool rec = recorder_play_gate(vid);
+        if (rec) trigVal[vid] = 0;      // Rec > Start: Play holds the gate (active low)
         if (matrix_trig >> vid & 1) trigVal[vid] = 0;
         if (game_wanted) {      // the game's buttons: no events, and none from one still held at its end
             trigPreVal[vid] = trigVal[vid];
@@ -2085,9 +2368,8 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
             //ESP_LOGI("AUDIO", "Trigger happened vid %d event %d", vid, event);
         }
 
-        if (ui_params[vid].env_off || env_was_off[vid])
-            event = envelope_off_event(vid, event, trigVal[vid] == 0, &eventPreVal[vid]);
-        if (trigVal[vid] != 0) rec_held[vid] = false;
+        // (goes on after its trigger; Trigger set to On/off now: the next one stops it)
+        if (event == EV_TRG_UP && !vca[vid].closes && !trigModeLatch[vid]) eventPreVal[vid] = EV_TRG_DOWN;
 
         // action
         if(event == EV_TRG_DOWN && voice[vid].playback_engine.mode == SLICE)
@@ -2096,13 +2378,14 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         if(event == EV_TRG_DOWN)
         {
             gate_frames[vid] = 0;
+            rec_held[vid] = rec;
             lfo_restart |= 1 << vid;
             note_release[vid] = fade_release[vid] = -1;
             if (voice[vid].adsr.adsr_state == OFF)
             {
                 voice_engine[vid]->start(vid);  // from the beginning
                 vfilter_reset(&vfilter[vid]);
-                update_eg_state(&voice[vid].adsr, event);
+                voice_begins(vid, 0);
             }
             else
             {
@@ -2118,10 +2401,7 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
         {
             note_release[vid] = gate_frames[vid];
         }
-        else
-        {
-            update_eg_state(&voice[vid].adsr, event);
-        }
+        else if (event == EV_TRG_UP) voice_up(vid);
     }
 }
 
@@ -2168,6 +2448,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // effects data
     effect_data_t effectData;
     memset(&effectData, 0, sizeof(effectData));     // all off until the menus send theirs
+    for (int k = 0; k < ENVS; k++) env_defaults(&effectData.env[k], k);
     effectData.delay.is_active = 0;
     // delay data
     delay_t delay;
@@ -2314,8 +2595,10 @@ static IRAM_ATTR void audio_task(void *pvParams)
             else if (tape_wants >> (DECK_SRC_VOICE1 + i) & 1) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
             if (tap[i]) memset(voice_tap[i], 0, sizeof(voice_tap[i]));
         }
+        envs_block(effectData.env);
         for (int i = 0; i < 2; i++)
         {
+            voice_starts_or_ends(i);
             const int skip = check_state(i);
             TH_PART(TH_P_MISC, th_m0);
             if (skip)
@@ -2794,7 +3077,10 @@ static void initAudioStructs()
     for (int i = 0; i < 2; i++)
     {
         voice[i].voice_buffer = &audio_buffers[i][0];
-        init_adsr(&voice[i].adsr);
+        init_adsr(&voice[i].adsr);      // a voice without an envelope: full level at once, stopped in 5 ms
+        voice[i].adsr.attack_time = voice[i].adsr.decay_time = 44.1f;
+        voice[i].adsr.release_time = 5 * 44.1f;
+        voice[i].adsr.sustain_level = 1.0f;
         init_ui_params(&ui_params[i]);
         init_play_mode(&voice[i].playback_engine);
         init_fade(&voice[i]);

@@ -52,6 +52,7 @@ IRAM_ATTR void update_eg_state(adsr_t* adsr, int ev)
         adsr->adsr_increment = ENV_LUT_SIZE / adsr->attack_time;
         break;
     case 2:
+        if (adsr->adsr_state == OFF) break;
         adsr->adsr_phase = 0;
         adsr->adsr_state = R;
         adsr->adsr_increment = ENV_LUT_SIZE / adsr->release_time;
