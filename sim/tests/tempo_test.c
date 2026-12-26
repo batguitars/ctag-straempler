@@ -88,6 +88,25 @@ int main(void)
     check(fabs(tempo_note_ms(8, 120) - 375) < 0.01, "1/8 dotted at 120: 375 ms", tempo_note_ms(8, 120));
     check(fabs(tempo_note_ms(4, 120) - 500 / 3.0) < 0.01, "1/8 triplet at 120: 167 ms", tempo_note_ms(4, 120));
     check(tempo_note_ms(0, 120) == 0, "off: none", 0);
+    // ---- a timeline from outside (Ableton Link): with it at once, then never backwards, back within a beat after a jump
+    {
+        beat_t b = {0};
+        double at = 190.3, off = 0, back = 0, was = at, late = 0;
+        for (int i = 0; i < 200000; i++) {
+            const double bpm = i < 100000 ? 126.5 : 90, step = bpm * CLOCK_BLOCK_MS / 60000;
+            if (i == 150000) at += 0.4;
+            beat_follow(&b, (float)fmod(at, BEATS_ROUND), bpm);
+            const double got = b.beat + b.part, d = fabs(remainder(got - at, BEATS_ROUND)), on = remainder(got - was, BEATS_ROUND);
+            if (i < 150000 || i > 152000) off = fmax(off, d);
+            if (i > 150000 && d > 0.01) late = (i - 150000) * step;
+            back = fmin(back, on);
+            was = got;
+            at += step;
+        }
+        check(off < 0.004, "Link's beats: never further off than this part of one", off);
+        check(back >= 0, "they never go back", back);
+        check(late > 0.3 && late < 1.5, "a jump of 0.4 beats is made up in this many", late);
+    }
     int bad = 0;
     for (int n = 1; n < TEMPO_NOTES; n++)
         for (int b = TEMPO_MIN; b <= TEMPO_MAX; b++) {

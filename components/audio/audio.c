@@ -594,8 +594,12 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
     had_pulses = pulses;
     if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
     clock_runs = in && clock_in.running;
+    static bool followed;
     const int f = atomic_load(&follow_i);
-    if (follow[f].on && !in) {
+    const bool follows = follow[f].on && !in;
+    if (follows != followed) beats.clocked = false;     // (from the other's beats at once)
+    followed = follows;
+    if (follows) {
         tempo_now = follow[f].bpm;
         float at = follow[f].beat + (uint32_t)((uint32_t)esp_timer_get_time() - follow[f].at) * follow[f].bpm * (1.0f / 60e6f);
         while (at >= BEATS_ROUND) at -= BEATS_ROUND;
