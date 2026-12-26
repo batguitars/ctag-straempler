@@ -24,6 +24,7 @@
 #include "diskio.h"
 #include "esp_log.h"
 #include "sdcard_sim.h"
+#include "card_retry.h"
 
 static const char *TAG = "SIM-SD";
 static int img_fd = -1;
@@ -52,20 +53,42 @@ static void card_takes(int write, UINT count)
     usleep(us);
 }
 
+/* as on the module: a card that stops (th: cardstop=N) is started again under the file system */
+typedef struct { void *in; const void *out; LBA_t sector; UINT count; } sectors_t;
+
+static int card_access(void *arg)
+{
+    const sectors_t *s = arg;
+    const size_t len = (size_t)s->count * SECTOR;
+    const off_t at = (off_t)s->sector * SECTOR;
+    card_takes(!s->in, s->count);
+    return (s->in ? pread(img_fd, s->in, len, at) : pwrite(img_fd, s->out, len, at)) == (ssize_t)len ? 0 : -1;
+}
+
+static bool card_fault(int err) { (void)err; return false; }     /* (an error of the image file is one) */
+static bool card_answers(void) { return true; }
+static card_start_t card_start(card_level_t level, bool ask) { (void)ask; if (level) usleep(60000); return CARD_STARTED; }
+static void card_wait(uint32_t ms) { usleep(ms * 1000); }
+static uint32_t card_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+static const card_ops_t card_ops = { card_access, card_fault, card_answers, card_start, card_ms, card_wait };
+
 DRESULT disk_read(BYTE pdrv, BYTE *buf, LBA_t sector, UINT count)
 {
     if (pdrv != 0 || img_fd < 0) return RES_NOTRDY;
-    card_takes(0, count);
-    ssize_t n = pread(img_fd, buf, (size_t)count * SECTOR, (off_t)sector * SECTOR);
-    return n == (ssize_t)count * SECTOR ? RES_OK : RES_ERROR;
+    sectors_t s = { .in = buf, .sector = sector, .count = count };
+    return cardAccess(&card_ops, &s) == 0 ? RES_OK : RES_ERROR;
 }
 
 DRESULT disk_write(BYTE pdrv, const BYTE *buf, LBA_t sector, UINT count)
 {
     if (pdrv != 0 || img_fd < 0) return RES_NOTRDY;
-    card_takes(1, count);
-    ssize_t n = pwrite(img_fd, buf, (size_t)count * SECTOR, (off_t)sector * SECTOR);
-    return n == (ssize_t)count * SECTOR ? RES_OK : RES_ERROR;
+    sectors_t s = { .out = buf, .sector = sector, .count = count };
+    return cardAccess(&card_ops, &s) == 0 ? RES_OK : RES_ERROR;
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buf)

@@ -14,6 +14,7 @@
 #include "ui_events.h"
 #include "esp_timer.h"
 #include "testharness.h"
+#include "card_retry.h"
 #include "cv_cal.h"
 #include "display.h"
 #include "wifi.h"
@@ -390,6 +391,14 @@ int th_exec(const char *cmd, const char *val)
             th_reply("err codec: a word in hex, (register << 9) | data, register 0 to 15, or setup");
         else if (spiPerCodecWrite((uint16_t)w) != 0) th_reply("err codec: the ULP did not send it");
         else th_reply("codec %04lx sent", w);
+    } else if (strcmp(cmd, "cardstop") == 0 && val) {      // (card_retry.h) the card gives no data until it was started N times
+        cardStop(atoi(val));
+        th_reply("cardstop %d", atoi(val));
+#ifndef STRAEMPLER_SIM
+    } else if (strcmp(cmd, "cardcut") == 0 && val) {       // the next N reads with the card's data line cut
+        cardCut(atoi(val));
+        th_reply("cardcut %d", atoi(val));
+#endif
     } else if (strcmp(cmd, "sdbench") == 0 && val) {
         th_sdbench(val);
     } else if (strcmp(cmd, "sdread") == 0 && val) {
