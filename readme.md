@@ -143,7 +143,7 @@ The module rejects a measurement that does not fit (a jack not unplugged, a note
 
 **Rec > Edit** lists your User sounds in name order (after a recording it opens on the new one), and two more entries: **+ Copy a sound** (copies a Freesound or User sound into the User folder, to edit it without touching the original) and **+ Make a kit** (joins up to 16 sounds into one, with a slice at each joint). Choose a sound to see its waveform: turning moves the cursor; pressing opens the actions:
 - **Turning: cursor > zoom** switches turning to zoom (each step halves or doubles the view around the cursor) and back.
-- **Play the slice** under the cursor.
+- **Play the slice** under the cursor, all of it (press again to stop).
 - **Add a slice here**, **Delete the nearest slice**, **Clear the slices**.
 - **Set the start here**, **Set the end here**, **Reset start and end**.
 - **Grid: 4, 8 or 16 slices** (equal parts), **Auto slices: few, more or many** (at the sound's attacks).
