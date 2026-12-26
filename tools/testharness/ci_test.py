@@ -4737,6 +4737,7 @@ def main():
     ok_set.append(rec_set("source", "input"))
     r.do("long idle long idle")
     r.finish()
+    d = export(sim, img, "card-34")                             # (audio_of's)
 
     def runs(x):
         out, n = [], 1
