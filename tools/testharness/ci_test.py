@@ -1826,6 +1826,31 @@ def tape_matrix_phase(sim):
           and find(d, "TAPE/SONG_2/POOL.RAW") is not None, f"Tapes > Copy makes SONG_2; a press opens it ({(copied.get('tape') or {}).get('name')}, {opened.get('name')}, {opened.get('clips')})")
 
 
+def link_phase(sim):
+    """Ableton Link: its tempo and beats are the module's (its own card; the simulator has a session of its own)"""
+    print("== 62: Ableton Link: the tempo from its session, an LFO by it; off again")
+    # LFO 1 a square of a beat on Volume: the level heard is silent and full in turns
+    img = lfo_card(sim, 62, [("OLD", lfo_rows((-100, 1)), [{"shape": "4", "unipolar": "1", "clocked": "1", "div": "3"}])])
+    r = Run(sim, img, "62-link", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    def turns(ms):
+        res = r.do(f"rec:{ms} audio")
+        w = [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+        return sum(a < 4000 <= b for a, b in zip(w, w[1:]))
+    r.do("wait:1500 idle gate:1=on")
+    before = state()
+    on = state("link:on wait:300")
+    fast = state("link:180 wait:500")
+    n = turns(4000)
+    off = state("link:off wait:300")
+    slow = turns(4000)
+    r.finish()
+    of = lambda s: ((s.get("link") or {}).get("on"), (s.get("tempo") or {}).get("bpm"))
+    check(of(before) == (False, 120) and of(on) == (True, 120), f"off at first; on it begins with the menu's tempo ({of(before)}, {of(on)})")
+    check(of(fast) == (True, 180) and of(off) == (False, 120), f"the session's tempo is the module's; off, the menu's again ({of(fast)}, {of(off)})")
+    check(n > slow >= 1 and abs(n / slow - 1.5) < 0.35, f"an LFO by the clock goes by it ({n} times in 4 s at 180, {slow} at 120)")
+
+
 def tape_phase(sim):
     """the tape in the whole firmware, by the harness (it has no page yet); its own card"""
     print("== 57: the tape: a voice recorded and played back in its place, a second track, undo, kept on the card")
@@ -5026,6 +5051,7 @@ def main():
     envelope_off_phase(sim)
     envelopes_phase(sim)
     tape_matrix_phase(sim)
+    link_phase(sim)
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)
