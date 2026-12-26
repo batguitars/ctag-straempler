@@ -27,12 +27,19 @@ section.
   the FAT in memory may not fit it. State: `card` {controller, restarts, failed, longest_ms, gone}. Commands: `cardstop=N` (no data until started N times), `cardcut=N` (module: the data line
   cut for N reads, never writes).
   - Simulator, two samples and a take: controller 3 ms, no sample missed; card 1.06 s, voices dry, the take goes on; both 2.1 s, the take ends; never back: the tape can be opened after it.
-  - ctest 21 of 21 (`card` is new); firmware builds, iram0.text 129371. **To do: full CI, QEMU boot test, the release build, then the module (`cardcut`).** Not flashed.
+  - Tests (779d07c): full CI 924 ok, 0 failed, 59 phases; ctest 21 of 21 (`card` is new); QEMU boot test passed; the release build builds. After the fix below (`storage.c` only,
+    not in the simulator): QEMU and the release build again, passed. iram0.text 129371.
+  - **On the module since 2026-12-26 11:20.** Found there: after the controller's reset no command had an answer (its inside forgets the clock setting), 6.2 s until the full start.
+    Now the clock is set again after the reset; reads wait 300 ms for the controller, not 1 s; the card is asked for 100 ms.
+  - Measured with `cardcut` (true controller errors, reads only): controller 132 to 144 ms (100 of it the controller's own data timeout), card 0.29 s, both 0.46 s. Two samples at +2 octaves,
+    a tape and a take, 9 faults: no take cut, no read error, tape and take go on, the tape opens after it. Voices dry 0 to 16 ms a fault (controller), 0.15 s (card), 0.3 s (both).
+    Least stack left 1216 bytes.
+  - **Not proven: that it helps with the fault of 2026-12-25 22:41** (that one stayed; a cut line does not make it). The next time the log says which step helped (`CARD: it goes on after`).
 - **The module's card stopped giving data (2026-12-25 22:41, 838b2b1), about 5 minutes after start, on opening a tape:** `sdmmc_read_sectors_dma ... 0xffffffff`, then
   each read `0x107` (timeout), status 0x900 (the card answers commands and is ready). No file could be read until the restart; then all was there, TAPE_01 unchanged. "The card failed" was
   seen with ec7a598 at 16:11 too, so not from this build alone. Card: SC16G, 16 GB SDHC, 40 MHz, 1 bit. Card, contact, or the driver: not known. The pauses of 0.16 s and the takes
-  cut short may come from the same. To do: back the card up, the same runs with another card; the firmware could start the card again by itself (it does not).
-  Three test tapes of mine are still on it (CLAUDE_T, _U, _V): nothing more is written to it until it is backed up.
+  cut short may come from the same. To do: the same runs with another card. The firmware starts the card again by itself now (`card-restart`).
+  The user needs no backup of the card (2026-12-25). The test tapes CLAUDE_T, _U and _V are deleted.
 - **`tape-save-later` (from `mod-matrix` fe84dbd; the user: "yes, build it in tape-save-later"): TAPE.JSN is written less often while voices play.** Not
   flashed, not merged. No matrix code in it.
   - While the tape runs and a sample voice plays, takes, undo, redo, the mixer and the loop only mark the list as not saved. It is saved when the voices
