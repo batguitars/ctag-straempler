@@ -19,9 +19,12 @@
 #include "freertos/task.h"
 
 extern "C" {
-#include "audio.h"
 #include "tempo.h"
 }
+
+// (Link asks this of its atomics; the compiler leaves it to a libatomic that is not there. A core's words are)
+extern "C" bool lock_free(size_t size, const volatile void *) __asm__("__atomic_is_lock_free");
+extern "C" bool lock_free(size_t size, const volatile void *) { return size == 1 || size == 2 || size == 4; }
 
 static const char *TAG = "LINK";
 static constexpr int PERIOD_MS = 50;

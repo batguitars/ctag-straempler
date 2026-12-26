@@ -72,3 +72,5 @@ CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
 # Ableton Link (components/ableton_link): its code throws; its sockets beside the web server's
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_LWIP_MAX_SOCKETS=16
+# heap functions run from flash: 7 KB of IRAM free (with Link it was 28 bytes over)
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y

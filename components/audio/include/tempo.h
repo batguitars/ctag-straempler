@@ -46,3 +46,7 @@ typedef struct {
 void beat_block(beat_t *b, const clock_in_t *c, int pulses, float bpm);
 // instead, by a timeline from outside (Ableton Link): it is at this beat, 0 to BEATS_ROUND
 void beat_follow(beat_t *b, float at, float bpm);
+
+// ---- the audio task (audio.c): the tempo and the beats come from outside (Ableton Link), unless a clock is at a CV jack: at the time
+// at_us (esp_timer's, its low 32 bits) it was at this beat (0 to BEATS_ROUND). By one task, not more often than every few ms
+void audioFollow(bool on, uint32_t at_us, float beat, float bpm);

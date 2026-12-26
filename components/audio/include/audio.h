@@ -39,9 +39,6 @@ void audioClockPulses(int pulses);
 // the tempo in use; clock: 1 the jack's clock runs, 0 it does not (its last tempo, or the
 // menu's before it ever came), -1 there is none
 float audioTempo(int *clock);
-// The tempo and the beats come from outside (Ableton Link), unless a clock is at a CV jack: at the time
-// at_us (esp_timer's, its low 32 bits) it was at this beat (0 to BEATS_ROUND). By one task, not more often than every few ms
-void audioFollow(bool on, uint32_t at_us, float beat, float bpm);
 // voice vid's pitch CV: the smoothed reading in volts, the semitones played from the root
 // (CV_PITCH_ROOT_V, before the Pitch setting) and the playback speed (0 with Pitch CV off)
 void audioPitchCV(int vid, float *volts, float *semis, float *speed);
