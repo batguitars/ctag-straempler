@@ -90,7 +90,7 @@ GitHub's tests have passed.
   | 1 (IRAM) | 518 | 582 to 587 | 347 | 494 to 496 | 23.3 | 51.8 | 36.6 |
   | all four | 488 | 538, 539 | 315 | 439, 442 | 20.5 | 32.6 | 29.6 |
 
-  Full CI 968 ok, 0 failed, 61 phases; ctest 25 of 25. No late block in any measurement. Internal heap 2 KB more free, PSRAM 1.40 -> 1.68 MB. The module has this build (b2516da's code).
+  Full CI 968 ok, 0 failed, 61 phases; ctest 25 of 25. QEMU boot test ok. Merged into `synth-engines` 2026-12-26 (the user's word) and pushed. No late block in any measurement. Internal heap 2 KB more free, PSRAM 1.40 -> 1.68 MB. The module has this build (b2516da's code).
   1. IRAM: heap and libc string functions in flash (nothing that runs with the flash cache off calls them), the LFOs, envelopes, triggers and tempo of each block in IRAM. 5485 bytes free, 405 before.
      `periph_ctrl` (1.9 KB) stays: ESP-IDF selects it through a hidden setting (ESP_HW_SUPPORT_FUNC_IN_IRAM).
   2. Envelopes: Attack, Decay, Release in one run a block. Same output to the bit (19.5 million samples; ctest `sampler`).
