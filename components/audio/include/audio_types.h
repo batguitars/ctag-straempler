@@ -310,12 +310,12 @@ typedef struct{
 enum { PITCH_CV_OFF = 0, PITCH_CV_SEMITONES = 1, PITCH_CV_VOCT = 2, PITCH_CV_MODES };
 
 // Voice > Macro Osc > Source: what the voice plays (synth plan, 2026-12)
-enum { VOICE_SOURCE_SAMPLE = 0, VOICE_SOURCE_MACRO_OSC = 1, VOICE_SOURCE_WORM = 2, VOICE_SOURCES };
+enum { VOICE_SOURCE_SAMPLE = 0, VOICE_SOURCE_MACRO_OSC = 1, VOICE_SOURCE_WORM = 2, VOICE_SOURCE_LINK = 3, VOICE_SOURCES };
 
 // Voice > Macro Osc: its source and the Macro Osc's settings (percentages 0..100)
 typedef struct
 {
-    uint8_t source;         // VOICE_SOURCE_SAMPLE, _MACRO_OSC, _WORM
+    uint8_t source;         // VOICE_SOURCE_SAMPLE, _MACRO_OSC, _WORM, _LINK
     uint8_t model;          // 0 .. MACRO_OSC_MODELS-1 (macro_osc.h)
     uint8_t harmonics;
     uint8_t timbre;

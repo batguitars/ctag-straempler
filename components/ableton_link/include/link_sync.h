@@ -24,7 +24,8 @@ void link_status(link_status_t *s);
 typedef struct {
     int channels;               // offered in the session
     char from[64];              // the one taken: "device / channel"; "": none
-    int voice;                  // 0, 1; -1: none
+    bool on;                    // one is taken
+    int voice;                  // 0, 1: for this voice whatever its Source; -1: for those with Source > Link
     unsigned packets, frames, rate, chans;      // that came; the last one's
     unsigned lost, dropped, gaps;               // net_in.h
     float ms;                                   // in hand
@@ -33,7 +34,7 @@ typedef struct {
 void link_audio_status(link_audio_status_t *s);
 // the name of channel i ("device / channel"); false: there is none
 bool link_audio_channel(int i, char *name, int size);
-// takes channel i for voice vid (0, 1), target_ms in hand, or -1, -2: played so many beats late, on the module's beats; i -1: none any more. false: no such channel, Link is off, no memory
+// takes channel i for voice vid (0, 1; -1: the voices with Source > Link), target_ms in hand, or -1, -2: played so many beats late, on the module's beats; i -1: none any more. false: no such channel, Link is off, no memory
 bool link_audio_take(int i, int vid, int target_ms);
 
 #ifdef __cplusplus

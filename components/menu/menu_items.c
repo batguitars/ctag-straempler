@@ -24,7 +24,7 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char *const effect_menus[] = {"Delay", "External In", "Reverb"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char *const voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Sound", "Source", "Filter", "Envelope", "Distortion"};
+const char *const voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Source", "Filter", "Envelope", "Distortion"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
 const char *const externel_in_menus[] = {"External In", "Volume", "Pan", "Delay Send", "Reverb Send"};
@@ -38,7 +38,9 @@ const int n_macro_menus = sizeof(macro_menus) / sizeof(macro_menus[0]);
 const char *worm_menus[] = {"Source", "Mode", "X", "Y", "Z", "Speed", "Text", "Play"};    // the page with the WORM (X, Y, Z, Text: wormRows)
 const char *const worm_play_items[] = {"Loop", "Once"};
 const int n_worm_menus = sizeof(worm_menus) / sizeof(worm_menus[0]);
-const char *const source_items[] = {"Sample", "Macro Osc", "WORM"};
+const char *const source_items[] = {"Sample", "Macro Osc", "WORM", "Link"};
+const char *const link_menus[] = {"Source", "Sound from", "Delay"};     // the page with Link (menu_link.c)
+const int n_link_menus = sizeof(link_menus) / sizeof(link_menus[0]);
 const char *const distortion_menus[] = {"Type", "Drive", "Keep Level", "Bits", "Snap"};
 const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
 // row 4 is Slope, Width or Morph by the type (filter_shape_label)
@@ -49,7 +51,7 @@ const int n_filter_menus = sizeof(filter_menus) / sizeof(filter_menus[0]);
 const char *const adsr_menus[] = {"Attack", "Decay", "Sustain", "Release", "Trigger", "Moves"};
 const int n_adsr_menus = sizeof(adsr_menus) / sizeof(adsr_menus[0]);
 
-const char *const playmode_menus[] = {"Source", "Mode", "Start", "Loop Start", "Loop End", "Loop Position"};
+const char *const playmode_menus[] = {"Source", "Sound", "Mode", "Start", "Loop Start", "Loop End", "Loop Position"};
 // (Voice > Source's rows with a sample)
 const char *const playmode_modes[] = {"Single Shot", "Loop", "Ping Pong", "Slice"};   // audio_types.h order
 const int n_playmode_menus = sizeof(playmode_menus) / sizeof(playmode_menus[0]);

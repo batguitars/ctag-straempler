@@ -44,6 +44,7 @@ void menuTFTSelectPresetBank(int* activeSlot, list_t* list, int selected);
 
 //Print parameter values
 void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_data_t *fx, int);
+void menuTFTPrintSourceSound(int vid);
 void menuTFTPrintVoiceSound(int vid, int source);
 void menuTFTPrintVoiceEnvelope(const char *name);
 void menuTFTPrintDistortionValues(param_data_t* data, int);

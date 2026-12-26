@@ -58,5 +58,5 @@ void net_in_note(net_in_t *n);
 // n_frames at 44100 Hz, full scale 1.0; false: silence (nothing there, or it fills up)
 bool net_in_get(net_in_t *n, float *left, float *right, int n_frames);
 
-// ---- audio.c: from is voice vid's source instead of its own; -1: no voice's. from stays for good (NULL: the one given before)
+// ---- audio.c: what Source > Link plays (NULL: nothing, any more); vid 0, 1: that voice plays it whatever its Source, -1: none
 void audioLiveIn(int vid, net_in_t *from);

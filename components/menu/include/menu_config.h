@@ -26,6 +26,9 @@ void storeLongPress(cJSON *settings, int idx);
 int longPressMs(void);                 // held this long, the encoder's press is a long one
 bool initSwapCV67(void);               // Swap CV 6/7: loads it from CONFIG.JSN and applies it
 void storeSwapCV67(cJSON *settings, bool on);
+// Ableton Link (settings.link): on by itself, the channel and the Delay (ms, or -beats) of a voice's Source
+void initLink(bool *on, char *from, size_t size, int *delay);
+bool storeLink(bool on, const char *from, int delay);           // false: not saved
 void initClock(int *pulses);  // Play > Tempo's clock, from CONFIG.JSN
 bool storeClock(int pulses);
 bool initPreview(void);

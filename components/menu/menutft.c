@@ -1,3 +1,4 @@
+#include "menu.h"
 #include "distortion.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -963,19 +964,25 @@ void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_dat
     }
 }
 
-// the Voice page's first two rows below the line: the sound's name, and what the voice plays
+// the Voice page's first row below the line: what the voice plays, a sample by its name
 void menuTFTPrintVoiceSound(int vid, int source){
-    char name[PLAYVIEW_NAME_SZ + 2];        // (fit_text)
-    playViewNameNow(vid, name, PLAYVIEW_NAME_SZ);
-    const int x = _width / 2, h = TFT_getfontheight(), y = 3 + voice_row_y(VOICE_FIRST_SUB), y2 = 3 + voice_row_y(VOICE_FIRST_SUB + 1);
+    char name[PLAYVIEW_NAME_SZ + 2] = "";       // (fit_text)
+    if(source == VOICE_SOURCE_SAMPLE) playViewNameNow(vid, name, PLAYVIEW_NAME_SZ);
+    if(!name[0]) snprintf(name, sizeof(name), "%s%s", source_items[source < VOICE_SOURCES ? source : 0], source == VOICE_SOURCE_SAMPLE ? " (none)" : "");
+    const int x = _width / 2, h = TFT_getfontheight(), y = 3 + voice_row_y(VOICE_FIRST_SUB);
     TFT_setclipwin(0, h + 9, _width - 1, _height);
     _bg = TFT_BLACK;
-    TFT_fillRect(x, y, _width - x, y2 + h - y, _bg);
+    TFT_fillRect(x, y, _width - x, h, _bg);
     fit_text(name, _width - x - 4);
     _fg = TFT_LIGHTGREY;
-    TFT_print(name[0] ? name : "(none)", x, y);
-    _fg = TFT_LIGHTGREY;
-    TFT_print((char *)source_items[source < VOICE_SOURCES ? source : 0], x, y2);
+    TFT_print(name, x, y);
+}
+
+// Voice > Source > Sound, with a sample
+void menuTFTPrintSourceSound(int vid){
+    char name[PLAYVIEW_NAME_SZ + 2];
+    playViewNameNow(vid, name, PLAYVIEW_NAME_SZ);
+    menuTFTPrintValueFit(1, name[0] ? name : "(none)");
 }
 
 // the envelope on the voice's Volume, in the row of its page
@@ -983,7 +990,7 @@ void menuTFTPrintVoiceEnvelope(const char *name){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    TFT_print((char *)name, _width / 2, 3 + voice_row_y(VOICE_FIRST_SUB + 3));
+    TFT_print((char *)name, _width / 2, 3 + voice_row_y(VOICE_FIRST_SUB + 2));
 }
 
 // Voice > Macro Osc: one row (its SID_...) or PRINT_ALL
@@ -1306,7 +1313,7 @@ void menuTFTFilterGraph(const filter_data_t *d, float live_hz, bool all){
 }
 
 void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
-    int y = 1;      // (Source is above)
+    int y = 2;      // (Source and Sound are above)
     char tmp[16];   // must hold the longest playmode name ("Single Shot" = 12 incl. NUL)
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     
@@ -1322,74 +1329,74 @@ void menuTFTPrintPlaymodeValues(play_state_data_t *data, int r){
     {
         case SID_MODE:
             snprintf(tmp, sizeof(tmp), "%s", playmode_modes[data->mode]);
-            menuTFTFlush(1, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 1);
+            menuTFTFlush(2, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-                menuTFTFlush(3, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+                menuTFTFlush(4, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
                 
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-                menuTFTFlush(5, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
+                menuTFTFlush(6, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
             }
             break;
         case SID_START:
 
             snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-            menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+            menuTFTFlushValue(data->start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-                menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+                menuTFTFlushValue(data->loop_start, 4, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
 
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-                menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
+                menuTFTFlushValue(data->loop_position, 6, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
             }
             break;
         case SID_LSTART:
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-            menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+            menuTFTFlushValue(data->loop_start, 4, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
             
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-            menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
+            menuTFTFlushValue(data->loop_position, 6, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-                menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+                menuTFTFlushValue(data->start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             } 
             break;
         case SID_LEND:
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
-            menuTFTFlushValue(data->loop_end, 4, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
+            menuTFTFlushValue(data->loop_end, 5, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);
             break;
         
         case SID_LPOSITION: ;
             //Reprint LoopStart/LoopEnd/LoopPosition
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLStart);
-            menuTFTFlushValue(data->loop_start, 3, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
+            menuTFTFlushValue(data->loop_start, 4, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
 
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLEnd);
-            menuTFTFlushValue(data->loop_end, 4, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 4);
+            menuTFTFlushValue(data->loop_end, 5, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5);
             
             snprintf(tmp, sizeof(tmp), "%d %%", scaledLPos);
-            menuTFTFlushValue(data->loop_position, 5, playmode_conditions, &playmode_cond_size, &_bg);
-            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 5); 
+            menuTFTFlushValue(data->loop_position, 6, playmode_conditions, &playmode_cond_size, &_bg);
+            TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 6); 
 
             if(data->mode == SINGLE){
                 snprintf(tmp, sizeof(tmp), "%d %%", scaledStart);
-                menuTFTFlushValue(data->start, 2, playmode_conditions, &playmode_cond_size, &_bg);
-                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 2);
+                menuTFTFlushValue(data->start, 3, playmode_conditions, &playmode_cond_size, &_bg);
+                TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * 3);
             }   
             break;
 
@@ -1640,7 +1647,7 @@ void menuTFTPrintPlaymodeSlice(int vid, bool all){
     _bg = TFT_BLACK;
     if(all){
         _fg = TFT_DARKGREY;
-        for(int r = 2; r < 6; r++){
+        for(int r = 3; r < 7; r++){
             menuTFTFlush(r, &_bg);
             TFT_print("-", _width/2, 3 + (h + 3) * r);
         }
@@ -1777,8 +1784,8 @@ void menuTFTUpdateSampleLabel(int v, const param_data_t *data){
 // the model or mode a Macro Osc or WORM voice plays now, when a CV picked another than the one shown
 void menuTFTUpdateMacroModel(int v){
     const char *engine = audioEngineName(v);
-    const int source = strcmp(engine, source_items[VOICE_SOURCE_WORM]) == 0 ? VOICE_SOURCE_WORM : VOICE_SOURCE_MACRO_OSC;
-    const char *now = source == VOICE_SOURCE_WORM ? worm_mode_name(audioWormMode(v)) : macro_osc_model_name(audioMacroModel(v));
+    const int source = strcmp(engine, source_items[VOICE_SOURCE_LINK]) == 0 ? VOICE_SOURCE_LINK : strcmp(engine, source_items[VOICE_SOURCE_WORM]) == 0 ? VOICE_SOURCE_WORM : VOICE_SOURCE_MACRO_OSC;
+    const char *now = source == VOICE_SOURCE_LINK ? menuLinkFrom() : source == VOICE_SOURCE_WORM ? worm_mode_name(audioWormMode(v)) : macro_osc_model_name(audioMacroModel(v));
     const char *shown = playViewMacro(v);
     if(!shown[0] || strcmp(now, shown) == 0) return;
     TFT_saveClipWin();
@@ -1802,7 +1809,7 @@ void menuTFTPrintCurrentSettings(param_data_t* data){
         TFT_print(buf, 10, y);
         // the Macro Osc, the WORM: the model or mode on the label line (the panel: the live waveform)
         if(source != VOICE_SOURCE_SAMPLE){
-            print_macro_label(v, source, source == VOICE_SOURCE_WORM ? worm_mode_name(data[v].worm.mode) : macro_osc_model_name(data[v].macro.model));
+            print_macro_label(v, source, source == VOICE_SOURCE_LINK ? menuLinkFrom() : source == VOICE_SOURCE_WORM ? worm_mode_name(data[v].worm.mode) : macro_osc_model_name(data[v].macro.model));
         }else{
             playViewSetMacro(v, NULL);
             print_sample_label(v, data[v].play_state.mode);

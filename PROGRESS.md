@@ -54,6 +54,10 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   ago (or 2; twice as many if the network takes longer, half as many below about 46 BPM), on the module's beats, held by up to 0.2 % of speed, sought anew if more than 30 ms off (another tempo). Page: Delay = "1 beat"
   (the default), "2 beats", ms. Harness: `link:from=I/V/-1`; state `beats`, `off_ms`. ctest net-in: clicks 0.3 ms off at the most, 30 to 300 BPM; phase 62. The store is 1.5 s (256 KB of PSRAM) while a source is on.
 - Asked by the user: they looked for Link in the voice's menu ("couldnt see an option to assign it to voice 1"): Source > Link there is a candidate. Tempo alone: Link on, Sound from None.
+- On the module 20:17 (7cfb2bc): in time, off_ms within 0.25, no loss; the user had set Live to 90 BPM, the module followed.
+- At the user's word ("source should allow selection of link audio or sample or worm or macr osc", "Voice->Sound should be in the source menu for samples"): **Source has Link** (VOICE_SOURCE_LINK, in the preset; menu_link.c
+  `menuLinkKeep` turns Link on for it, finds the channel again, one channel for both voices; Play > Tempo > Link keeps On/Off and Devices; both in CONFIG.JSN settings.link), and **Sound is Source's second row** for a
+  sample (the Voice page: Source, Filter, Envelope, Distortion below the line; tests adapted). Full CI on it: running since 20:25.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 

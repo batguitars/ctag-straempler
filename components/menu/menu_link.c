@@ -1,154 +1,201 @@
-// Play > Tempo > Link: Ableton Link, and another device's sound as a voice's source (Link Audio). Nothing of it
-// is kept: off after each start
+// Ableton Link. Play > Tempo > Link: on or off, the tempo and beats of the session. Voice > Source > Link:
+// another device's sound (Link Audio) as what the voice plays; Link is on by itself while a voice does.
+// One channel at a time, both voices may play it. Which, and the Delay, are the module's (CONFIG.JSN)
 #include <stdio.h>
 #include <string.h>
 #include "menu_priv.h"
 #include "menu_config.h"
 #include "menu_items.h"
 #include "audio.h"
+#include "esp_timer.h"
 #include "link_sync.h"
+#include "wifi.h"
 
-enum { ROW_ON, ROW_DEVICES, ROW_FROM, ROW_VOICE, ROW_HAND, ROWS };
-static const char *const rows[] = {"Link", "Devices", "Sound from", "Plays on", "Delay"};
-static const int n_rows = ROWS;
-static const int16_t hands[] = {-1, -2, 100,      // beats late, on the module's; ms
-                                 150, 200, 250, 300, 400, 500};
+static const int16_t hands[] = {-1, -2, 100, 150, 200, 250, 300, 400, 500};     // beats late, on the module's; ms
 #define HANDS (int)(sizeof(hands) / sizeof(hands[0]))
 
-static int channel = -1;        // in the session's list, -1: none
-static int voice, hand;
-static char wanted[64];         // the channel's name: the list changes as devices come and go
-static const char *said;
+static bool on;                 // Play > Tempo > Link
+static char from[64];           // the channel wanted; "": the first device's Main
+static int hand;
+static bool changed;            // not on the card yet
+static bool kept, mine;         // Link is on for what is set here; the sound that comes, too
+static bool again;              // another channel or delay: connect anew
 
-static void link_print(int row)         // row, PRINT_ALL, or -1: what changed
+void menuLinkInit(void)
 {
-    static char shown[ROWS + 1][64];
-    char s[ROWS + 1][64] = {""};
+    int ms;
+    initLink(&on, from, sizeof(from), &ms);
+    for (int i = 0; i < HANDS; i++) if (hands[i] == ms) hand = i;
+}
+
+static void store(void)
+{
+    if (changed && storeLink(on, from, hands[hand])) changed = false;
+}
+
+const char *menuLinkFrom(void)
+{
+    static link_audio_status_t a;
+    link_audio_status(&a);
+    return a.on ? a.from : from[0] ? from : "Live";
+}
+
+static int find(void)           // the wanted one's place in the session's list, -1: not there
+{
+    char name[64];
+    int i = 0;
+    for (; link_audio_channel(i, name, sizeof(name)); i++) {
+        const size_t n = strlen(name);
+        if (from[0] ? strcmp(name, from) == 0 : n > 7 && strcmp(name + n - 7, " / Main") == 0) return i;
+    }
+    return from[0] || i == 0 ? -1 : 0;
+}
+
+// a few times a second, on any page: Link and the sound as the settings want them (the harness's are left alone)
+void menuLinkKeep(void)
+{
+    static int64_t next, seen_at;
+    static unsigned seen;
+    const int64_t now = esp_timer_get_time();
+    if (now < next && !again) return;
+    next = now + 500000;
+    const bool plays = data[0].macro.source == VOICE_SOURCE_LINK || data[1].macro.source == VOICE_SOURCE_LINK;
+    if (mine && (!plays || again)) {
+        link_audio_take(-1, -1, 0);
+        mine = false;
+    }
+    again = false;
+    if (on || plays) {
+        link_status_t l;
+        link_status(&l);
+        if (!l.on) {
+            if (!wifiWaitForConnectedTimeout(0)) return;
+            if (!link_set(true, audioTempo(NULL))) next = now + 10000000;       // (no memory: not each time)
+        }
+        kept = true;
+    } else if (kept) {
+        link_set(false, 0);
+        kept = false;
+    }
+    if (!plays || !kept) return;
+    link_audio_status_t a;
+    link_audio_status(&a);
+    if (mine) {                 // nothing for 5 s: it may be back under another number
+        if (a.packets != seen) seen = a.packets, seen_at = now;
+        if (now - seen_at < 5000000) return;
+    }
+    const int i = find();
+    if (i < 0) return;
+    mine = link_audio_take(i, -1, hands[hand]);
+    seen = 0;
+    seen_at = now;
+}
+
+// ---- Voice > Source with Link: its rows 1 and 2, and a line below
+static char chosen[64];         // while it is turned
+
+void linkRows(int row)          // a row, PRINT_ALL, or -1: what changed
+{
+    static char shown[3][64];
+    char s[3][64];
     link_status_t l;
     link_audio_status_t a;
     link_status(&l);
     link_audio_status(&a);
-    snprintf(s[ROW_ON], sizeof(s[0]), "%s", l.on ? "On" : "Off");
-    if (l.on) snprintf(s[ROW_DEVICES], sizeof(s[0]), "%d, %.1f BPM", l.peers, l.bpm);
-    if (l.on) snprintf(s[ROW_FROM], sizeof(s[0]), "%s", wanted[0] ? wanted : a.channels ? "None" : "None offered");
-    snprintf(s[ROW_VOICE], sizeof(s[0]), "Voice %d", voice + 1);
-    if (hands[hand] < 0) snprintf(s[ROW_HAND], sizeof(s[0]), "%d beat%s", -hands[hand], hands[hand] < -1 ? "s" : "");
-    else snprintf(s[ROW_HAND], sizeof(s[0]), "%d ms", hands[hand]);
-    if (said) snprintf(s[ROWS], sizeof(s[0]), "%s", said);
-    else if (a.voice >= 0 && a.packets && a.beats > 0) snprintf(s[ROWS], sizeof(s[0]), "Sound comes, %g beat%s late, %u gaps", a.beats, a.beats > 1 ? "s" : "", a.gaps);
-    else if (a.voice >= 0) snprintf(s[ROWS], sizeof(s[0]), a.packets ? "Sound comes, %u gaps" : "No sound comes yet", a.gaps);
-    for (int i = 0; i <= ROWS; i++) {
-        if (row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
+    snprintf(s[0], sizeof(s[0]), "%s", chosen[0] ? chosen : a.on ? a.from : from[0] ? from : "(none yet)");
+    if (hands[hand] < 0) snprintf(s[1], sizeof(s[1]), "%d beat%s", -hands[hand], hands[hand] < -1 ? "s" : "");
+    else snprintf(s[1], sizeof(s[1]), "%d ms", hands[hand]);
+    if (!wifiWaitForConnectedTimeout(0)) snprintf(s[2], sizeof(s[2]), "No WiFi: Link needs it");
+    else if (!l.on) snprintf(s[2], sizeof(s[2]), "Link starts");
+    else if (!a.on) snprintf(s[2], sizeof(s[2]), a.channels ? "It is not there now: choose another" : "No sound offered: turn on Link Audio there");
+    else if (a.packets == 0) snprintf(s[2], sizeof(s[2]), "Connected, no sound comes yet");
+    else if (a.beats > 0) snprintf(s[2], sizeof(s[2]), "Sound comes, %g beat%s late, %u gaps", a.beats, a.beats > 1 ? "s" : "", a.gaps);
+    else snprintf(s[2], sizeof(s[2]), "Sound comes, %u gaps", a.gaps);
+    for (int i = 0; i < 3; i++) {
+        if (row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i + 1) continue;
         strcpy(shown[i], s[i]);
-        if (i < ROWS) menuTFTPrintRowValue(i, s[i]);
-        else menuTFTPrintLine(ROWS + 1, s[i], said != NULL);
+        if (i == 2) menuTFTPrintLine(4, s[i], 0);
+        else menuTFTPrintValueFit(i + 1, s[i]);
     }
 }
 
-static void take(void)
+void linkTurn(int row, int dir)
 {
-    char name[64];
-    channel = -1;
-    for (int i = 0; wanted[0] && link_audio_channel(i, name, sizeof(name)); i++)
-        if (strcmp(name, wanted) == 0) channel = i;
-    said = NULL;
-    if (wanted[0] && channel < 0) said = "That channel is gone";
-    else if (!link_audio_take(channel, voice, hands[hand])) said = "It cannot be used now";
-    if (said) link_audio_take(-1, -1, 0), wanted[0] = '\0';
-}
-
-// the next channel's name, or none
-static void turn_channel(int dir)
-{
-    char name[64];
-    int n = 0, at = -1;
-    while (link_audio_channel(n, name, sizeof(name))) {
-        if (strcmp(name, wanted) == 0) at = n;
-        n++;
+    if (row == 2) {
+        if (hand + dir < 0 || hand + dir >= HANDS) return;
+        hand += dir;
+        changed = true;
+    } else {
+        link_audio_status_t a;
+        char name[64];
+        int n = 0, at = -1;
+        link_audio_status(&a);
+        if (!chosen[0]) snprintf(chosen, sizeof(chosen), "%s", a.on ? a.from : from);
+        for (; link_audio_channel(n, name, sizeof(name)); n++) if (strcmp(name, chosen) == 0) at = n;
+        if (at + dir < 0 || at + dir >= n) return;
+        link_audio_channel(at + dir, chosen, sizeof(chosen));
     }
-    at += dir;
-    if (at < -1 || at >= n) return;
-    if (at < 0 || !link_audio_channel(at, wanted, sizeof(wanted))) wanted[0] = '\0';
+    linkRows(row);
 }
 
+void linkRelease(void)          // the row is released: heard from now on
+{
+    if (chosen[0] && strcmp(chosen, from)) {
+        strcpy(from, chosen);
+        changed = true;
+    }
+    chosen[0] = 0;
+    again = changed;
+    store();
+}
+
+// ---- Play > Tempo > Link
 int link_def_handler(int it_id, int event, void *event_data)
 {
-    static int menu_pos, selected;
-    static char had[64];
-    static int had_voice, had_hand;
-    const int dir = event == EV_FWD ? 1 : -1;
+    static const char *const rows[] = {"Link", "Devices"};
+    static const int n_rows = 2;
+    static int selected;
+    static char shown[2][32];
+    int menu_pos = 0;           // (the other row only says it)
+    const bool plays = data[0].macro.source == VOICE_SOURCE_LINK || data[1].macro.source == VOICE_SOURCE_LINK;
+    char s[2][32];
     link_status_t l;
 
     switch (event) {
         case EV_ENTERED_MENU:
-            said = NULL;
-            link_status(&l);
-            if (!selected) {            // (as it is: it may have been connected or ended elsewhere)
-                link_audio_status_t a;
-                link_audio_status(&a);
-                snprintf(wanted, sizeof(wanted), "%s", a.voice >= 0 ? a.from : "");
-                if (a.voice >= 0) voice = a.voice;
-            }
-            menuTFTSetDimRows(rows, l.on ? 1u << ROW_DEVICES : ~1u);
+            selected = 0;
+            menuTFTSetDimRows(rows, 2);
             menuTFTPrintMenu(rows, &n_rows);
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
-            link_print(PRINT_ALL);
             menuTFTPrintPageTitle("Link");
-            break;
-        case EV_TIMER_REPEATING_FAST:
-            link_print(-1);
+            menuTFTPrintLine(4, "Tempo and beats, shared with Live.", 0);
+            menuTFTPrintLine(5, "Their sound: Voice > Source > Link", 0);
+            shown[0][0] = shown[1][0] = 0;
             break;
         case EV_FWD:
         case EV_BWD:
-            if (!selected) {
-                menu_pos = (menu_pos + dir + n_rows) % n_rows;
-                menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
-                break;
-            }
-            if (menu_pos == ROW_ON) {
-                link_status(&l);
-                if ((dir > 0) == l.on) break;
-                if (l.on) wanted[0] = '\0';
-                said = link_set(dir > 0, audioTempo(NULL)) ? NULL : "No memory for it: restart the module";
-                link_status(&l);
-                menuTFTSetDimRows(rows, l.on ? 1u << ROW_DEVICES : ~1u);
-                menuTFTPrintMenu(rows, &n_rows);
-                menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
-                link_print(PRINT_ALL);
-                menuTFTPrintPageTitle("Link");
-                break;
-            }
-            if (menu_pos == ROW_FROM) turn_channel(dir);
-            if (menu_pos == ROW_VOICE) voice = dir > 0;
-            if (menu_pos == ROW_HAND && hand + dir >= 0 && hand + dir < HANDS) hand += dir;
-            link_print(menu_pos);
+            if (!selected || on == (event == EV_FWD)) break;
+            on = event == EV_FWD;
+            changed = true;
             break;
         case EV_SHORT_PRESS:
-            link_status(&l);
-            if (menu_pos == ROW_DEVICES || (menu_pos != ROW_ON && !l.on)) break;
-            selected = !selected;
-            menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
-            if (selected) {
-                strcpy(had, wanted);
-                had_voice = voice;
-                had_hand = hand;
-            } else if (menu_pos != ROW_ON && (strcmp(had, wanted) || ((had_voice != voice || had_hand != hand) && wanted[0]))) take(), link_print(PRINT_ALL);
-            break;
         case EV_LONG_PRESS:
-            if (selected) {         // one step back: the value as it was
-                selected = 0;
-                if (menu_pos != ROW_ON) {
-                    strcpy(wanted, had);
-                    voice = had_voice;
-                    hand = had_hand;
-                }
-                menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
-                link_print(PRINT_ALL);
-                break;
-            }
-            return M_TEMPO;
+            if (event == EV_LONG_PRESS && !selected) return M_TEMPO;
+            selected = event == EV_SHORT_PRESS && !selected;
+            menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);
+            if (!selected) store();
+            break;
         default:
             break;
     }
+    link_status(&l);
+    snprintf(s[0], sizeof(s[0]), "%s", on ? "On" : plays ? "On (for a voice)" : "Off");
+    if (!l.on) snprintf(s[1], sizeof(s[1]), "%s", on || plays ? wifiWaitForConnectedTimeout(0) ? "Starts" : "No WiFi" : "-");
+    else snprintf(s[1], sizeof(s[1]), "%d, %.1f BPM", l.peers, l.bpm);
+    for (int i = 0; i < 2; i++)
+        if (strcmp(s[i], shown[i])) {
+            strcpy(shown[i], s[i]);
+            menuTFTPrintRowValue(i, s[i]);
+        }
     return 0;
 }

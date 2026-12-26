@@ -183,6 +183,31 @@ void storeSwapCV67(cJSON *settings, bool on){
 }
 
 // Play > Tempo > Pulses a Beat: settings.clock_pulses in CONFIG.JSN (the clock's jack is in the CV Matrix)
+void initLink(bool *on, char *from, size_t size, int *delay){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    const cJSON *l = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "link");
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(l, "from"), *d = cJSON_GetObjectItemCaseSensitive(l, "delay");
+    *on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(l, "on"));
+    snprintf(from, size, "%s", cJSON_IsString(f) ? f->valuestring : "");
+    *delay = cJSON_IsNumber(d) ? d->valueint : -1;
+    cJSON_Delete(root);
+}
+
+bool storeLink(bool on, const char *from, int delay){
+    cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+    cJSON_DeleteItemFromObjectCaseSensitive(settings, "link");
+    cJSON *l = settings != NULL ? cJSON_AddObjectToObject(settings, "link") : NULL;
+    if(l != NULL){
+        cJSON_AddBoolToObject(l, "on", on);
+        cJSON_AddStringToObject(l, "from", from);
+        cJSON_AddNumberToObject(l, "delay", delay);
+    }
+    const bool ok = l != NULL && writeJSONObject("/sdcard/CONFIG.JSN", root);
+    cJSON_Delete(root);
+    return ok;
+}
+
 void initClock(int *pulses){
     cJSON *root = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
     const cJSON *p = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "settings"), "clock_pulses");

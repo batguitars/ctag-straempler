@@ -42,6 +42,8 @@ extern const char *worm_menus[];
 extern const int n_worm_menus;
 extern const char *const worm_play_items[];
 extern const char *const source_items[];
+extern const char *const link_menus[];
+extern const int n_link_menus;
 extern const char *const aux_items[];
 extern const char *const distortion_menus[];
 extern const int n_distortion_menus;

@@ -9,6 +9,10 @@ void menuShowMain(void);     // the main screen, the first time (once the audio 
 void initMenu();
 void menuProcessEvent(int ev, void * ev_data);     // EV_GAME_LEAVE: ends the game
 const char *menuPresetName(void);  // the preset loaded or saved last
+// Ableton Link (menu_link.c): its settings from the card; keeps it as they want; what a Link voice plays
+void menuLinkInit(void);
+void menuLinkKeep(void);
+const char *menuLinkFrom(void);
 int menuPresetUnsaved(void);       // the settings differ from it since
 int menuMainTab(void);            // the main menu's selected tab, 0 Play .. 5 More
 struct cJSON;

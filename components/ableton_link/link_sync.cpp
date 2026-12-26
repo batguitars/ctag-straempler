@@ -193,12 +193,12 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
     from[0] = 0;
     audioLiveIn(-1, nullptr);
     if (i < 0) return true;
-    if (!on || vid < 0 || vid > 1) return false;
+    if (!on || vid < -1 || vid > 1) return false;
     const auto all = session->channels();
     if (i >= (int)all.size()) return false;
     if (buf == nullptr) buf = (int16_t *)heap_caps_malloc(SIZE * 4 + NET_IN_MARKS * sizeof(net_in_mark_t), MALLOC_CAP_SPIRAM);
     if (buf == nullptr) return false;
-    vTaskDelay(pdMS_TO_TICKS(5));                   // (the audio task is through with the old one)
+    vTaskDelay(pdMS_TO_TICKS(20));                  // (the audio task is through with the old one)
     const int beats = target_ms == -1 || target_ms == -2 ? -target_ms : 0;
     if (target_ms < 20 || target_ms > 500) target_ms = 250;
     net_in_init(&in, buf, SIZE, target_ms * 441 / 10);
@@ -226,10 +226,11 @@ extern "C" void link_audio_status(link_audio_status_t *s)
     s->channels = on ? (int)session->channels().size() : 0;
     snprintf(s->from, sizeof(s->from), "%s", from);
     s->voice = voice;
+    s->on = source != nullptr;
     s->packets = packets;
     s->frames = last_frames;
     s->chans = last_chans;
-    if (voice < 0) return;
+    if (!s->on) return;
     s->rate = atomic_load(&in.rate);
     s->lost = atomic_load(&in.lost);
     s->dropped = atomic_load(&in.dropped);

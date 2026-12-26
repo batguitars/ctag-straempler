@@ -1494,33 +1494,35 @@ static void wormPrintExtras(int vid){
     menuTFTPrintValueFit(6, s);
 }
 
-// Voice > Source: the rows of what the voice plays. A sample's in Slice mode: Source and Mode, the
-// others have no effect
+// Voice > Source: the rows of what the voice plays. A sample's in Slice mode: Source, Sound and
+// Mode, the others have no effect
 static const char *const *sourceRows(int vid, int *n){
     switch(data[vid].macro.source){
         case VOICE_SOURCE_WORM: *n = n_worm_menus; return worm_menus;
         case VOICE_SOURCE_MACRO_OSC: *n = n_macro_menus; return macro_menus;
-        default: *n = data[vid].play_state.mode == SLICE ? 2 : n_playmode_menus; return playmode_menus;
+        case VOICE_SOURCE_LINK: *n = n_link_menus; return link_menus;
+        default: *n = data[vid].play_state.mode == SLICE ? 3 : n_playmode_menus; return playmode_menus;
     }
 }
 
 // the setting in a row of that page
 static int sourceSid(int source, int row){
     if(row == 0) return SID_SOURCE;
-    return (source == VOICE_SOURCE_WORM ? SID_WORM_MODE : source == VOICE_SOURCE_MACRO_OSC ? SID_MO_MODEL : SID_MODE) + row - 1;
+    if(source == VOICE_SOURCE_SAMPLE) return row == 1 ? 0 : SID_MODE + row - 2;     // (1: Sound, a page)
+    return (source == VOICE_SOURCE_WORM ? SID_WORM_MODE : SID_MO_MODEL) + row - 1;  // (Link's: menu_link.c)
 }
 
-// back from the sound lists to the voice's page: the chosen file plays at once
+// back from the sound lists to the voice's Source: the chosen file plays at once
 static int slot_back(void){
     assignAudioFiles();
-    return M_VOICE;
+    return M_MACRO_OSC;
 }
 
 static void voiceEnvelope(int vid);     // (with the envelopes' pages)
 static int voiceEnvelopeOpen(int vid);
 
 static int voice_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_SLOT_TYPESELECT, M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION};
+    const int menu_states[] = {M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION};
     const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
@@ -1570,7 +1572,6 @@ static int voice_def_handler(int it_id, int event, void* event_data){
             if(!selected){
                 if(menu_pos >= items){
                     if(menu_states[menu_pos - items] == M_ADSR) return voiceEnvelopeOpen(vid);
-                    if(menu_states[menu_pos - items] == M_SLOT_TYPESELECT) _state_data = (void*) vid;     // Sound
                     return menu_states[menu_pos - items];
                 }else{
                     selected = 1;
@@ -1616,6 +1617,8 @@ static void sourcePage(int vid, int *menu_pos, int selected){
         wormPrintExtras(vid);
     }
     else menuTFTPrintMacroValues(&data[vid].macro, source == VOICE_SOURCE_MACRO_OSC ? PRINT_ALL : SID_SOURCE);
+    if(rows == link_menus) linkRows(PRINT_ALL);
+    if(rows == playmode_menus) menuTFTPrintSourceSound(vid);
     if(rows == playmode_menus) menuTFTPrintPlaymodeValues(&data[vid].play_state, PRINT_ALL);
     menuTFTPrintVoiceTitle(vid);
     if(rows == playmode_menus){
@@ -1638,8 +1641,8 @@ static void turnPlaymode(int vid, int sid, int dir, int *menu_pos, int selected)
     xQueueOverwrite(q, p);
 }
 
-// Voice > Source: what the voice plays (Source: Sample, Macro Osc or WORM) and its settings: a
-// sample's play mode, the Macro Osc's or the WORM's (other rows). Like the Filter page: press selects a row, turning changes
+// Voice > Source: what the voice plays (Source: Sample, Macro Osc, WORM or Link) and its settings: a
+// sample's Sound and play mode, where Link's sound comes from, the Macro Osc's or the WORM's (other rows). Like the Filter page: press selects a row, turning changes
 // it, press again or a long press releases it; a long press goes back to the Voice page.
 static int macro_def_handler(int it_id, int event, void* event_data){
     static int menu_pos = 0;
@@ -1666,6 +1669,7 @@ static int macro_def_handler(int it_id, int event, void* event_data){
         case EV_UPDATE_V1_POS:
         case EV_TIMER_REPEATING_FAST:
             if(rows == playmode_menus && data[vid].play_state.mode == SLICE) menuTFTPrintPlaymodeSlice(vid, false);
+            if(rows == link_menus && event == EV_TIMER_REPEATING_FAST) linkRows(-1);
             break;
         case EV_FWD:
         case EV_BWD:
@@ -1676,6 +1680,10 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
             }else{
                 const int dir = event == EV_FWD ? 1 : -1, was = data[vid].macro.source;
+                if(rows == link_menus && menu_pos > 0){
+                    linkTurn(menu_pos, dir);
+                    break;
+                }
                 if(rows == playmode_menus && menu_pos > 0){
                     turnPlaymode(vid, sid, dir, &menu_pos, selected);
                     break;
@@ -1711,13 +1719,19 @@ static int macro_def_handler(int it_id, int event, void* event_data){
                 if(worm_values(m)) return M_WORM_VALUES;
                 break;
             }
+            if(rows == playmode_menus && menu_pos == 1){        // Sound: the lists
+                _state_data = (void*) vid;
+                return M_SLOT_TYPESELECT;
+            }
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
+            if(!selected && rows == link_menus && menu_pos > 0) linkRelease();
             break;
         case EV_LONG_PRESS:
             if(selected){       // one step back: release the value first
                 selected = 0;
                 menuTFTSelectMenuItem(&menu_pos, selected, rows, &items);
+                if(rows == link_menus && menu_pos > 0) linkRelease();
                 break;
             }
             return M_VOICE;
@@ -3175,6 +3189,7 @@ static int typeselect_def_handler(int it_id, int event, void* event_data){
 static void voice_sound_show(int page){
     const int vid = (int) _state_voice;
     if(page == M_VOICE) menuTFTPrintVoiceSound(vid, data[vid].macro.source);
+    if(page == M_MACRO_OSC && data[vid].macro.source == VOICE_SOURCE_SAMPLE) menuTFTPrintSourceSound(vid);
 }
 
 // the slot's sound plays from now on; a screen that names it is drawn again
@@ -3275,6 +3290,7 @@ void menuProcessEvent(int ev, void * ev_data){
     // whole list; whatever clears the menu area makes the list drawn whole anyway.)
     if(ev == EV_SHORT_PRESS || ev == EV_LONG_PRESS) menuTFTListForget();
     if(ev == EV_TIMER_REPEATING_FAST && _ms->active_item->id != M_GAME) menuTFTClipTick();
+    if(ev == EV_TIMER_REPEATING_FAST) menuLinkKeep();
     menusys_process_ev(_ms, ev, ev_data);
 }
 
@@ -3321,6 +3337,7 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     swap_cv67 = initSwapCV67();
     voice_start = initVoiceStart();
     audioSelfStart(voice_start);
+    menuLinkInit();
     initClock(&clock_pulses);
     audioClockPulses(clock_pulses);
     // the main screen is drawn by menuShowMain once the audio is ready (the boot logo till then)

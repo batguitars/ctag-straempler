@@ -1731,17 +1731,23 @@ static const voice_engine_t worm_engine = {
     .render = worm_voice,
 };
 
-// ---- sound that comes over the network (net_in.h, Link Audio): one voice's, instead of its own source.
+// ---- sound that comes over the network (net_in.h, Link Audio): Source > Link of one voice or of both.
 // Pitch and speed do nothing to it
 static net_in_t *volatile live_in;
-static volatile int live_voice = -1;
+static volatile bool live_ready;
+static volatile int live_voice = -1;            // (the harness's: this voice, whatever its Source)
+static float live_buf[2][BUF_SZ / 2];           // the block, for both voices
+static bool live_got;
+static int live_at[2];
 
-static void live_start(int vid) { (void)vid; net_in_note(live_in); }
+static void live_start(int vid) { (void)vid; if (live_ready) net_in_note(live_in); }
 static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
 
 // each block, the voice silent or not: which beat it is; what nobody listened to goes
 static __attribute__((noinline)) void live_beat(void)
 {
+    live_got = false;
+    live_at[0] = live_at[1] = 0;
     if (clock_cv) {         // (the module goes by a clock at a CV, not by Link)
         const float at = link_beat();
         net_in_now(live_in, (int)at, at - (int)at);
@@ -1751,7 +1757,15 @@ static __attribute__((noinline)) void live_beat(void)
 
 static void live_render(int vid, float *left, float *right, int frames)
 {
-    net_in_get(live_in, left, right, frames);
+    if (!live_got) {
+        if (live_ready) net_in_get(live_in, live_buf[0], live_buf[1], BUF_SZ / 2);
+        else memset(live_buf, 0, sizeof(live_buf));
+        live_got = true;
+    }
+    const int at = live_at[vid], n = at + frames > BUF_SZ / 2 ? BUF_SZ / 2 - at : frames;
+    memcpy(left, live_buf[0] + at, n * sizeof(float));
+    memcpy(right, live_buf[1] + at, n * sizeof(float));
+    live_at[vid] = at + n;
     scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);
 }
 
@@ -1766,7 +1780,8 @@ static const voice_engine_t link_engine = {
 void audioLiveIn(int vid, net_in_t *from)
 {
     if (from) live_in = from;
-    live_voice = live_in ? vid : -1;
+    live_ready = from != NULL;
+    live_voice = from ? vid : -1;
 }
 
 static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
@@ -1796,7 +1811,7 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const wor
         want = &worm_engine;
         worm_wanted = true;
     }
-    if (live_voice == vid) want = &link_engine;
+    if (m->source == VOICE_SOURCE_LINK || live_voice == vid) want = &link_engine;
     if (want == voice_engine[vid])
         return;
     const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart
@@ -2690,7 +2705,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
 
         TH_PART(TH_P_MOD, th_p0);
         uint32_t th_m0 = TH_PART_T();
-        if (live_voice >= 0) live_beat();
+        if (live_ready) live_beat();
+        else live_got = false, live_at[0] = live_at[1] = 0;
         // do the DSP; the recorder may want a voice on its own (silence while it is off)
         float *tap[2] = {NULL, NULL};
         bool tap_raw[2] = {false, false};
