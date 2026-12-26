@@ -24,6 +24,7 @@
 #include "menutft.h"
 #include "menu_playview.h"
 #include "tempo.h"
+#include "link_sync.h"
 #include "menu_utils.h"
 #include "menu_types.h"
 #include "audio_luts.h"
@@ -2304,17 +2305,21 @@ static void tempoDim(void){
 }
 
 static void tempoPrint(int row){        // row, PRINT_ALL, or -1: what changed of the tempo and the clock
-    static char shown[4][32];
-    char s[4][32];
+    static char shown[5][32];
+    char s[5][32];
+    link_status_t l;
+    link_status(&l);
     int clock;
     const int clock_cv = clock_jack();
     const float bpm = audioTempo(&clock);
-    if(clock_cv) snprintf(s[0], sizeof(s[0]), "%.1f", bpm);
+    if(clock_cv || l.on) snprintf(s[0], sizeof(s[0]), "%.1f%s", bpm, clock_cv ? "" : " (Link)");
     else snprintf(s[0], sizeof(s[0]), "%d", effectData.tempo_bpm);
     snprintf(s[1], sizeof(s[1]), "Press in time");
     if(clock_cv) snprintf(s[2], sizeof(s[2]), "CV %d (%s)", clock_cv, clock == 1 ? "running" : "no clock");
     else snprintf(s[2], sizeof(s[2]), "set in CV Matrix");
     snprintf(s[3], sizeof(s[3]), "%d", clock_pulses);
+    if(l.on) snprintf(s[4], sizeof(s[4]), "On, %d device%s", l.peers, l.peers == 1 ? "" : "s");
+    else snprintf(s[4], sizeof(s[4]), "Off");
     for(int i = 0; i < n_tempo_menus; i++){
         if(row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
         strcpy(shown[i], s[i]);
@@ -2325,6 +2330,7 @@ static void tempoPrint(int row){        // row, PRINT_ALL, or -1: what changed o
 static void tempo_set(int bpm){
     effectData.tempo_bpm = bpm < TEMPO_MIN ? TEMPO_MIN : bpm > TEMPO_MAX ? TEMPO_MAX : bpm;
     xQueueOverwrite(eff_queue, &effectData);
+    link_tempo(effectData.tempo_bpm);           // (for all in its session, if it is on)
 }
 
 // a press on Tap: the mean of the last (up to 8) presses' distances, from the second one on
@@ -2369,7 +2375,7 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             if(menu_pos == 0){
-                tempo_set(effectData.tempo_bpm + dir * encoderSteps(SID_TEMPO));
+                { link_status_t l; link_status(&l); tempo_set((l.on ? (int)(l.bpm + 0.5f) : effectData.tempo_bpm) + dir * encoderSteps(SID_TEMPO)); }
                 if(clock_jack() == 0) tempoPrint(0);
                 break;
             }
@@ -2390,6 +2396,7 @@ static int tempo_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             if(menu_pos == 2) break;    // (set in the CV Matrix)
+            if(menu_pos == 4) return M_LINK;
             selected = !selected;
             menuTFTSelectMenuItem(&menu_pos, selected, tempo_menus, &n_tempo_menus);
             break;
@@ -3351,6 +3358,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
             menusys_new_item(_ms, M_TEMPO);
             menusys_item_set_default_cb(_ms, M_TEMPO, tempo_def_handler);
+            menusys_new_item(_ms, M_LINK);
+            menusys_item_set_default_cb(_ms, M_LINK, link_def_handler);
             menusys_new_item(_ms, M_LFOS);
             menusys_item_set_default_cb(_ms, M_LFOS, lfos_def_handler);
             menusys_new_item(_ms, M_LFO);

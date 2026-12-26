@@ -91,7 +91,7 @@ bool link_set(bool to, float bpm)
     return begun || !to;
 }
 
-void link_tempo(float bpm) { if (on) want = bpm; }
+void link_tempo(float bpm) { if (on) bpm_now = want = bpm; }
 
 void link_status(link_status_t *s)
 {

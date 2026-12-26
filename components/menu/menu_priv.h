@@ -75,6 +75,9 @@ void sourcesDefaults(void);
 bool load_sounds(const cJSON *preset, int *missing, char *name, size_t name_sz);
 void initParamsFromPreset(char* presetName, char* bankName);
 
+// ---- menu_link.c ----
+int link_def_handler(int it_id, int event, void* event_data);
+
 // ---- menu_presets.c: the Preset, Banks and Live pages ----
 list_t *read_banks(void);
 void live_draw(const char *say);

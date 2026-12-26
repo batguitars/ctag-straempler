@@ -1839,6 +1839,14 @@ def link_phase(sim):
         return sum(a < 4000 <= b for a, b in zip(w, w[1:]))
     r.do("wait:1500 idle gate:1=on")
     before = state()
+    # the pages: Play > Tempo > Link: on, the tone for voice 2 with 300 ms in hand, then none, off
+    page = state(f"tab:play idle fwd:3 press idle bwd:1 idle press idle shot:{OUT}/62-off.png")
+    lit = state("press fwd:1 press wait:500")
+    chosen = state(f"fwd:2 idle press fwd:1 press wait:300 fwd:1 idle press fwd:1 press wait:300 fwd:1 idle press fwd:1 press wait:900 shot:{OUT}/62-on.png")
+    tempo = state(f"long wait:300 idle fwd:1 idle press fwd:20 press wait:300 shot:{OUT}/62-tempo.png")
+    none = state("bwd:1 idle press idle bwd:2 idle press bwd:1 press wait:200")
+    dark = state("bwd:2 idle press bwd:1 press wait:300")
+    r.do("long wait:300 long wait:300 long wait:300 tab:play idle fwd:3 press idle press bwd:20 press idle long wait:300 long wait:300 tab:main wait:300")
     on = state("link:on wait:300")
     fast = state("link:180 wait:500")
     n = turns(4000)
@@ -1859,6 +1867,10 @@ def link_phase(sim):
     slow = turns(4000)
     r.finish()
     of = lambda s: ((s.get("link") or {}).get("on"), (s.get("tempo") or {}).get("bpm"))
+    au = lambda s: [((s.get("link") or {}).get("audio") or {}).get(k) for k in ("from", "voice", "gaps")]
+    check(page.get("menu_name") == "link" and of(page)[0] is False and of(lit)[0] is True and of(dark)[0] is False, f"Play > Tempo > Link: a page, on and off ({page.get('menu_name')}, {of(page)}, {of(lit)}, {of(dark)})")
+    check(au(chosen) == ["Tone / Sine", 2, 0] and 220 < chosen["link"]["audio"]["ms"] < 780 and au(none)[:2] == ["", 0], f"Sound from, Plays on, Delay; none again ({au(chosen)}, {chosen['link']['audio'].get('ms')}, {au(none)})")
+    check(of(tempo) == (True, 140), f"BPM turned is the session's ({of(tempo)})")
     check(of(before) == (False, 120) and of(on) == (True, 120), f"off at first; on it begins with the menu's tempo ({of(before)}, {of(on)})")
     check(of(fast) == (True, 180) and of(off) == (False, 120), f"the session's tempo is the module's; off, the menu's again ({of(fast)}, {of(off)})")
     a0, a1 = [(x.get("link") or {}).get("audio") or {} for x in (took, later)]

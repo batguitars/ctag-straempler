@@ -58,7 +58,7 @@ const int n_play_modes = sizeof(playmode_modes) / sizeof(playmode_modes[0]);
 const char *const delay_menus[] = {"Delay", "Mode", "Time", "Note", "Pan", "Feedback", "Level", "V1 Send", "V2 Send", "In Send"};
 const int n_delay_menus = sizeof(delay_menus) / sizeof(delay_menus[0]);
 
-const char *const tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat"};
+const char *const tempo_menus[] = {"BPM", "Tap", "Clock", "Pulses a Beat", "Link"};
 const int n_tempo_menus = sizeof(tempo_menus) / sizeof(tempo_menus[0]);
 const char *const lfo_menus[] = {"Shape", "Width", "Range", "Speed by", "Speed", "Phase", "Probability", "Restart", "Level", "Moves"};
 const int n_lfo_menus = sizeof(lfo_menus) / sizeof(lfo_menus[0]);

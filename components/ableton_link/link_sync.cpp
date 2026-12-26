@@ -109,6 +109,7 @@ extern "C" void link_tempo(float bpm)
 {
     if (!on) return;
     want_bpm = bpm;
+    now_bpm = bpm;          // (the next turn goes on from it)
     xTaskNotifyGive(task);
 }
 
