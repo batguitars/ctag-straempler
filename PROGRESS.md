@@ -159,6 +159,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   - Presets: `envelopes`; one without them gets its voices' `adsr_*` as Envelopes 1 and 2 on the volumes (none with `adsr_active` 0). Older firmware does not read them back.
   - Tests (2026-12-26): ctest 21 of 21; full CI 942 ok, 8 failed, all of them checks that still expected an envelope per voice (phases 5a, 22, 46, 59); corrected, those phases and 1 to 6, 13 to 18,
     23, 24, 40, 47, 49, 55, 60 again on the final code: 354 ok, 0 failed. New: phase 60; 55 rewritten. iram0.text 129559.
+  - QEMU boot test passed; flashed 2026-12-26 (7cd9c41), preset 2 converted (Env 1 and 2 on the volumes), TAPE_01 open again. Measured there, two WORMs struck in turn: two envelopes 361 us a block on
+    average (slowest 620), four 367 (634), no late block; internal heap 80.7 KB free, least 69.8. **Not measured yet:** the heaviest case (samples at +2 octaves, tape recording, web page). The user has not tried it yet.
   - All waiting changes of the matrix are taken in one block (one a block before: a preset half there let a voice sound without its envelope).
 - **Asked by the user (2026-12-25), built in `envelopes`: four envelopes as sources of the CV Matrix, with their Attack, Decay ... and the LFOs' Level, Speed ... as
   destinations.** Impacts and risks to be told first. In short: a source has one destination and a destination one source; about 60 destinations more
