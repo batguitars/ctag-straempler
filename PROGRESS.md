@@ -33,6 +33,13 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 3. Release 0.2, with the matrix (the user: "yes"). **All checks are done (2026-12-26)**: loop fade, loop start and end, the input's delay; overdubs on tracks 3 and 4 beside both voices (no gap;
    the user listened: "clean"); the start on their clock at CV 3 (three starts, within 1 ms); a slice in Rec > Edit with a tape open (it was cut short: now `slice-whole`). Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
 
+**Then: Ableton Link, a test version** (the user, 2026-12-26: "yes, build the link test version once 0.3 is on. Also look at ableton audio link"), on a branch of its own, a setting, off by default:
+follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4.1.1 as in the user's radio project (`third_party/link`, with espressif/asio).
+- Needs: about 125 KB of flash (from that project's map; 1.2 MB free here); internal RAM about 20 to 30 KB (estimate: its tasks' stacks are 8 + 4 KB); IRAM next to none (409 bytes left); C++
+  exceptions; WiFi without power saving. Its task runs at prio 2 on core 0, where two WORMs leave 8 to 20 %, at moments nothing: the answers to its pings can be late.
+- **Link Audio** (Live 12.4; in 4.1.1 too: `LinkAudio.hpp`), studied, not decided. 16-bit PCM in packets of 1200 bytes. Sending stereo: 176 KB/s without a break (the best WAV download measured
+  here: 373 KB/s with no voice playing), about 155 packets a second, a timer of 1 ms on Link's thread. Receiving: its queue holds 10 s (stereo 1.8 MB; an open tape leaves 0.3 MB of PSRAM): not as it is.
+
 ## Branches
 
 | Branch | Contents | Pushed |
