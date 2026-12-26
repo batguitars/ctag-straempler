@@ -163,6 +163,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
     whether it was the fault of 22:41 (0xffffffff) or a silent card (0x107) is open; the measuring scripts keep the firmware's log from now on.
     The other session then opened and closed TAPE_01 459 times (6f7680e, reads only): `card.controller` 0, no CARD: line. So opening alone does not bring it; both real faults came after recordings on
     another tape and a change of tape: writing just before is what to look at next.
+    That was tried too (the other session, 2026-12-26, about 16:30, same build): 91 rounds of 2 to 7 s of takes on a test tape, a change to TAPE_01 and back, 43 of them with the web page loading:
+    no fault either, no take cut. No further test planned; the log lines of the next real one decide.
   - The serial line went silent at 14:43 (2026-12-26) in the middle of small commands: the USB adapter (CP2102N) again, as in the earlier cases; the module ran on (web page, uptime). A USB reset of the
     adapter alone brought it back.
 - **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3. CI 965 ok, 0 failed, 61 phases; ctest 22 of 22; QEMU boot test passed; **on the module since 2026-12-26, 15:21** (6f7680e).
