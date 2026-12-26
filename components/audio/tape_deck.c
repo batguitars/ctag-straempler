@@ -10,6 +10,7 @@
 // A cut (a clip's start or end, a punch, a loop's jump) would click. There the last level heard goes on into the
 // new sound and dies away over FADE samples: a loud note's start stays as it is, and what goes on without a
 // change of level is not touched.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -177,7 +178,7 @@ static uint32_t level_from;             // the clip looked at next for some that
 static bool level_whole;                // none are
 static atomic_uint level_n;             // counts the changes
 static volatile bool dirty;     // not on the card yet: a change of the mixer or the loop, takes
-static bool takes_dirty;        // takes, undo or redo among them
+static bool takes_dirty;        // takes, edits, undo or redo among them
 static TickType_t dirty_at, dirty_from, busy_at;        // the last change, the first; a sample voice played
 static int save_fails;
 static void changed(void)
@@ -202,15 +203,24 @@ static atomic_uint pool_left;
 static atomic_int undo_n, redo_n, clips_n;
 static atomic_int mix_percent = -1, mix_stop;
 static char mixed_name[16];
+static atomic_int mixed_track, mixed_cut;
+static atomic_uint held_n;              // samples lifted or copied
+static atomic_int held_all;
+// the level of what Rec records: measured while meter_left counts the blocks down
+#define METER_BLOCKS (TAPE_RATE / FRAMES)
+static atomic_int meter_left, meter_seen;
+static volatile float meter_peak;
 static tape_track_t mix_shown[DECK_TRACKS];
 static char open_name[TAPE_NAME_MAX + 1];
 
 typedef struct
 {
-    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_MIXDOWN, RQ_DELETE } what;
+    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_MIXDOWN, RQ_DELETE, RQ_EDIT } what;
     uint32_t pos;
     loop_t loop;
     int track;
+    deck_edit_t edit;
+    deck_part_t part;
     tape_track_t mix;
     char name[TAPE_NAME_MAX + 1];
 } request_t;
@@ -228,7 +238,8 @@ static inline void count(atomic_uint *n) { atomic_store_explicit(n, MINE(n) + 1,
 HOT int deck_wants(void)
 {
     if (!atomic_load_explicit(&is_open, memory_order_acquire)) return 0;
-    return (MINE(&rec_on) ? 1 << rec.src : 0) | (atomic_load_explicit(&want_rec, memory_order_acquire) ? 1 << atomic_load(&rec_src) : 0);
+    return (MINE(&rec_on) ? 1 << rec.src : 0) |
+           (atomic_load_explicit(&want_rec, memory_order_acquire) || MINE(&meter_left) ? 1 << MINE(&rec_src) : 0);
 }
 bool deck_moving(void) { return atomic_load(&moving); }
 bool deck_runs_low(void) { return atomic_load(&runs_low) && atomic_load(&moving); }
@@ -398,9 +409,31 @@ static COLD int begins(int want, int what)
     return want;
 }
 
+// the highest level of what Rec records (or would) in this block; of Input, the louder of its two jacks: one that is too loud shows
+static HOT __attribute__((noinline)) void meter(const float *sum, const int32_t *in, float *const voice[2])
+{
+    atomic_store_explicit(&meter_left, MINE(&meter_left) - 1, memory_order_relaxed);
+    const int src = MINE(&rec_on) ? (int)rec.src : MINE(&rec_src);
+    const float *v = src == DECK_SRC_MIX ? sum : src == DECK_SRC_INPUT ? NULL : voice[src - DECK_SRC_VOICE1];
+    float most = MINE(&meter_seen) ? 0.0f : meter_peak;
+    for (int i = 0; i < 2 * FRAMES && (v || in); i += 2)
+    {
+        float a, b;
+        if (v) a = b = 0.5f * (v[i] + v[i + 1]);
+        else a = (in[i] >> 16) * (1.0f / 32767.0f), b = (in[i + 1] >> 16) * (1.0f / 32767.0f);
+        a = fabsf(a);
+        b = fabsf(b);
+        if (a > most) most = a;
+        if (b > most) most = b;
+    }
+    meter_peak = most;
+    atomic_store_explicit(&meter_seen, false, memory_order_relaxed);
+}
+
 HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what)
 {
     if (!atomic_load_explicit(&is_open, memory_order_acquire) || n != 2 * FRAMES) return;
+    if (MINE(&meter_left) > 0) meter(sum, in, voice);
     const bool holding = atomic_load_explicit(&hold, memory_order_acquire);
     if (MINE(&held))
     {
@@ -479,6 +512,8 @@ static void show(void)
     atomic_store(&undo_n, tape ? tape->now : 0);
     atomic_store(&redo_n, tape ? tape->last - tape->now : 0);
     atomic_store(&clips_n, tape ? tape->list[tape->now].n : 0);
+    atomic_store(&held_n, tape ? tape->held_len : 0);
+    atomic_store(&held_all, tape && tape->held_all);
     if (take_waits()) return;           // (it goes on behind what the last one got)
     atomic_store(&pool_left, ok ? max : 0);
     atomic_store(&room, false);         // (first: the audio task may start one at any time)
@@ -951,6 +986,7 @@ static tape_err_t open_it(const char *name, bool make)
     atomic_store(&want_play, false);
     atomic_store(&want_rec, false);
     mixed_name[0] = '\0';
+    atomic_store(&mixed_track, 0);
     loop_t l = {t->loop, t->loop_in / FRAMES * FRAMES, t->loop_out / FRAMES * FRAMES, 0};
     if (l.out < l.in + DECK_LOOP_MIN) l.on = false;
     if (l.on) l.fade = atomic_load(&fade_want);
@@ -983,20 +1019,92 @@ static int next_number(void)
     return next;
 }
 
-static tape_err_t mixdown(void)
-{
-    const tape_list_t *list = &tape->list[tape->now];
-    const loops_t was = *loops();
-    const uint32_t back = atomic_load(&now_place);
-    uint32_t from = 0, to = 0;
-    for (int i = 0; i < list->n; i++)
-        if (list->clip[i].track < DECK_TRACKS && list->clip[i].at + list->clip[i].len > to) to = list->clip[i].at + list->clip[i].len;
-    if (was.now.on) from = was.now.in, to = was.now.out;
-    if (to <= from) return TAPE_NOTHING;
-    atomic_store(&want_play, false);
-    atomic_store(&want_rec, false);
+static bool heard(int k) { return !tape->track[k].mute && tape->track[k].level > 0.0f; }
 
-    const uint32_t frames = to - from, blocks = (frames + WAVE_BLOCK_FRAMES - 1) / WAVE_BLOCK_FRAMES;
+// Where the mix goes: a sound (file), or the pool, from its place `from` on, in whole CHUNKs
+typedef struct { FIL *file; uint32_t from; int16_t *peaks; } mix_to_t;
+
+static tape_err_t mix_write(const mix_to_t *o, uint32_t done, uint32_t n, int16_t *b)
+{
+    UINT bw = 0;
+    if (o->file)
+    {
+        if (f_write(o->file, b, n * 4, &bw) != FR_OK) return TAPE_CARD;
+        return bw == n * 4 ? TAPE_OK : TAPE_NO_ROOM;
+    }
+    memset(b + n, 0, (CHUNK - n) * 2);
+    for (int tries = 0;; tries++)
+    {
+        FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(o->from + done) * 2);
+        if (fr == FR_OK) fr = f_write(&tape->pool, b, CHUNK * 2, &bw);
+        if (fr == FR_OK && bw == CHUNK * 2) break;
+        fault("Writing", o->from + done, fr);
+        if (tries > 0 || broken) return TAPE_CARD;
+    }
+    see(o->from + done, CHUNK, b);
+    return TAPE_OK;
+}
+
+// The tracks as they play from `from` on, without the loop; the mix is made in the take's memory. was: the loop as it was: its
+// fade is in a sound's end. (On a track it is made as it plays, as before)
+static tape_err_t mix(const mix_to_t *o, uint32_t from, uint32_t frames, loop_t was)
+{
+    set_loops((loops_t){{0}, {0}, atomic_load(&now_v)});
+    cursor_t at = {UP(atomic_load(&now_v)), from};
+    for (int k = 0; k < DECK_TRACKS; k++) start_at(k, at);
+    int16_t *b = take_ring;
+    const int faded = !atomic_load(&loop_set);
+    const uint32_t fade = o->file ? was.fade : 0;
+    float l[DECK_TRACKS], r[DECK_TRACKS];
+    for (int k = 0; k < DECK_TRACKS; k++) l[k] = unbits(atomic_load(&trk[k].want_l)), r[k] = unbits(atomic_load(&trk[k].want_r));
+    for (uint32_t done = 0; done < frames;)
+    {
+        while (audioReadersShort(false)) vTaskDelay(1);
+        const uint32_t n = frames - done < CHUNK ? frames - done : CHUNK;
+        for (int k = 0; k < DECK_TRACKS; k++)
+            if (!past(atomic_load(&trk[k].head), at.v + n) && !read_on(k)) return TAPE_CARD;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            float x = 0.0f, y = 0.0f, fade_in = 0.0f, fade_out = 1.0f;
+            const uint32_t i_fade = done + i + fade - frames;           // (before it: a very large number)
+            if (i_fade < fade) fade_gains(i_fade, fade, &fade_in, &fade_out);
+            for (int k = 0; k < DECK_TRACKS; k++)
+            {
+                float s = trk[k].ring[(at.v + i) % RING];
+                if (i_fade < fade && fade_end[faded][k].on) s = s * fade_out + fade_of(&loop_sets[faded], k)[i_fade] * fade_in;
+                x += s * l[k];
+                y += s * r[k];
+            }
+            if (!o->file) x = y = (x + y) * 0.5f;
+            if (x > 32767.5f || x < -32768.5f || y > 32767.5f || y < -32768.5f) atomic_store(&mixed_cut, true);
+            const int a = to16(x * (1.0f / 32768.0f)), c = to16(y * (1.0f / 32768.0f));
+            if (!o->file)
+            {
+                b[i] = a;
+                continue;
+            }
+            b[2 * i] = a;
+            b[2 * i + 1] = c;
+            int16_t *p = &o->peaks[(done + i) / WAVE_BLOCK_FRAMES * 2];
+            const int lo = a < c ? a : c, hi = a < c ? c : a;
+            if ((done + i) % WAVE_BLOCK_FRAMES == 0) p[0] = lo, p[1] = hi;
+            if (lo < p[0]) p[0] = lo;
+            if (hi > p[1]) p[1] = hi;
+        }
+        const tape_err_t err = mix_write(o, done, n, b);
+        if (err != TAPE_OK) return err;
+        done += n;
+        at.v += n;
+        atomic_store(&mix_percent, (int)((uint64_t)done * 100 / frames));
+        if (atomic_load(&mix_stop)) return TAPE_NOTHING;
+        vTaskDelay(1);                  // (the tasks below it)
+    }
+    return TAPE_OK;
+}
+
+static tape_err_t mix_sound(uint32_t from, uint32_t frames, loop_t was)
+{
+    const uint32_t blocks = (frames + WAVE_BLOCK_FRAMES - 1) / WAVE_BLOCK_FRAMES;
     FIL *f = heap_caps_calloc(1, sizeof(FIL), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     int16_t *peaks = heap_caps_malloc(blocks * 4, MALLOC_CAP_SPIRAM);
     if (!f || !peaks)
@@ -1006,61 +1114,12 @@ static tape_err_t mixdown(void)
         return TAPE_MEMORY;
     }
     tape_err_t err = TAPE_OK;
-    mixed_name[0] = '\0';
-    atomic_store(&mix_percent, 0);
     f_mkdir("/USR");
     if (f_open(f, "/USR/TAPEMIX.TMP", FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) err = TAPE_CARD;
     else
     {
-        // the tracks as they play, without the loop; the mix is made in the take's memory
-        set_loops((loops_t){{0}, {0}, atomic_load(&now_v)});
-        cursor_t at = {atomic_load(&now_v), from};
-        for (int k = 0; k < DECK_TRACKS; k++) start_at(k, at);
-        int16_t *b = take_ring;
-        const loops_t *faded = &loop_sets[!atomic_load(&loop_set)];         // (the loop as it was: its fade is in the mix's end)
-        float l[DECK_TRACKS], r[DECK_TRACKS];
-        for (int k = 0; k < DECK_TRACKS; k++) l[k] = unbits(atomic_load(&trk[k].want_l)), r[k] = unbits(atomic_load(&trk[k].want_r));
-        for (uint32_t done = 0; done < frames && err == TAPE_OK;)
-        {
-            while (audioReadersShort(false)) vTaskDelay(1);
-            uint32_t n = CHUNK - at.v % CHUNK;
-            if (n > frames - done) n = frames - done;
-            for (int k = 0; k < DECK_TRACKS; k++)
-                if (!past(atomic_load(&trk[k].head), at.v + n) && !read_on(k)) err = TAPE_CARD;
-            if (err != TAPE_OK) break;
-            for (uint32_t i = 0; i < n; i++)
-            {
-                float x = 0.0f, y = 0.0f, fade_in = 0.0f, fade_out = 1.0f;
-                const uint32_t i_fade = done + i + was.now.fade - frames;           // (before it: a very large number)
-                if (i_fade < was.now.fade) fade_gains(i_fade, was.now.fade, &fade_in, &fade_out);
-                for (int k = 0; k < DECK_TRACKS; k++)
-                {
-                    float s = trk[k].ring[(at.v + i) % RING];
-                    if (i_fade < was.now.fade && fade_end[faded - loop_sets][k].on) s = s * fade_out + fade_of(faded, k)[i_fade] * fade_in;
-                    x += s * l[k];
-                    y += s * r[k];
-                }
-                const int a = to16(x * (1.0f / 32768.0f)), c = to16(y * (1.0f / 32768.0f));
-                b[2 * i] = a;
-                b[2 * i + 1] = c;
-                int16_t *p = &peaks[(done + i) / WAVE_BLOCK_FRAMES * 2];
-                const int lo = a < c ? a : c, hi = a < c ? c : a;
-                if ((done + i) % WAVE_BLOCK_FRAMES == 0) p[0] = lo, p[1] = hi;
-                if (lo < p[0]) p[0] = lo;
-                if (hi > p[1]) p[1] = hi;
-            }
-            UINT bw = 0;
-            const FRESULT fr = f_write(f, b, n * 4, &bw);
-            if (fr != FR_OK) err = TAPE_CARD;
-            else if (bw != n * 4) err = TAPE_NO_ROOM;
-            done += n;
-            at.v += n;
-            atomic_store(&mix_percent, (int)((uint64_t)done * 100 / frames));
-            if (atomic_load(&mix_stop)) err = TAPE_NOTHING;
-            vTaskDelay(1);              // (the tasks below it)
-        }
+        err = mix(&(mix_to_t){.file = f, .peaks = peaks}, from, frames, was);
         if (close_file(f) != FR_OK && err == TAPE_OK) err = TAPE_CARD;
-        set_loops((loops_t){was.now, was.now, atomic_load(&now_v)});
     }
     char name[24], path[48];
     if (err == TAPE_OK)
@@ -1097,7 +1156,74 @@ static tape_err_t mixdown(void)
     else f_unlink("/USR/TAPEMIX.TMP");
     heap_caps_free(peaks);
     heap_caps_free(f);
+    return err;
+}
+
+static tape_err_t mix_onto(int track, uint32_t at, uint32_t frames, loop_t was)
+{
+    save_now();                         // (what is free in the pool can be used again only then)
+    const tape_list_t *list = &tape->list[tape->now];
+    unsigned tracks = 0;                // those that are in the mix
+    bool other = false;                 // the track has something outside of it
+    for (int k = 0; k < DECK_TRACKS; k++) if (heard(k)) tracks |= 1u << k;
+    for (int i = 0; i < list->n; i++)
+        if (list->clip[i].track == track && (list->clip[i].at < at || list->clip[i].at + list->clip[i].len > at + frames)) other = true;
+    uint32_t from, max;
+    tape_err_t err = tape_take_room(tape, &from, &max);
+    if (err != TAPE_OK) return err;
+    if (max < frames) return TAPE_POOL_FULL;
+    xSemaphoreTake(list_m, portMAX_DELAY);
+    tape_take_begin(tape, &from, &max);
+    xSemaphoreGive(list_m);
+    err = mix(&(mix_to_t){.from = from}, at, frames, was);
+    // (first what was recorded, then the list that plays it)
+    for (int tries = 0; err == TAPE_OK; tries++)
+    {
+        const FRESULT fr = f_sync(&tape->pool);
+        if (fr == FR_OK) break;
+        fault("Closing a mix in", from, fr);
+        if (tries > 0 || broken) err = TAPE_CARD;
+    }
+    if (err != TAPE_OK) return err;
+    xSemaphoreTake(list_m, portMAX_DELAY);
+    err = tape_bounce(tape, track, tracks, at, from, frames, other ? NULL : &(tape_track_t){.level = 1.0f});
+    xSemaphoreGive(list_m);
+    if (err == TAPE_OK) dirty = takes_dirty = false;
+    else if (err == TAPE_NOT_SAVED) changed(), takes_dirty = true;
+    else return err;
+    gains(track);
+    see_again();
+    atomic_store(&mixed_track, track + 1);
+    return err;
+}
+
+static tape_err_t mixdown(int onto)
+{
+    const tape_list_t *list = &tape->list[tape->now];
+    const loops_t was = *loops();
+    const uint32_t back = atomic_load(&now_place);
+    uint32_t from = onto < 0 ? 0 : TAPE_LEN, to = 0;
+    bool any = onto < 0;
+    for (int i = 0; i < list->n; i++)
+    {
+        const tape_clip_t *c = &list->clip[i];
+        if (c->track >= DECK_TRACKS || (onto >= 0 && !heard(c->track))) continue;
+        if (c->at + c->len > to) to = c->at + c->len;
+        if (c->at < from) from = c->at / FRAMES * FRAMES;
+        if (c->at < was.now.out && c->at + c->len > was.now.in) any = true;
+    }
+    if (was.now.on) from = was.now.in, to = was.now.out;
+    if (to <= from || (was.now.on && !any)) return TAPE_NOTHING;
+    atomic_store(&want_play, false);
+    atomic_store(&want_rec, false);
+    mixed_name[0] = '\0';
+    atomic_store(&mixed_track, 0);
+    atomic_store(&mixed_cut, false);
+    atomic_store(&mix_percent, 0);
+    tape_err_t err = onto < 0 ? mix_sound(from, to - from, was.now) : mix_onto(onto, from, to - from, was.now);
+    set_loops((loops_t){was.now, was.now, atomic_load(&now_v)});
     if (!cue(back) && err == TAPE_OK) err = TAPE_CARD;
+    show();
     atomic_store(&mix_percent, -1);
     return err;
 }
@@ -1160,9 +1286,30 @@ static bool needs_hold(const request_t *r)
     switch (r->what)
     {
         case RQ_MIXER: return false;
-        case RQ_UNDO: case RQ_REDO: case RQ_LOOP: case RQ_ONSET: return !atomic_load(&moving);
+        case RQ_UNDO: case RQ_REDO: case RQ_EDIT: case RQ_LOOP: case RQ_ONSET: return !atomic_load(&moving);
         default: return true;
     }
+}
+
+// place: where the tape stands, and goes on to if it does. (With list_m)
+static tape_err_t edit(const request_t *r, uint32_t *place)
+{
+    if (r->edit == DECK_SPLIT) return tape_split(tape, r->track, r->pos);
+    if (r->edit == DECK_DROP)
+    {
+        const tape_err_t err = tape_drop(tape, r->track, r->pos);
+        const uint32_t to = r->pos + tape->held_len;
+        if (err == TAPE_OK || err == TAPE_NOT_SAVED) *place = to < TAPE_LEN ? (to + FRAMES - 1) / FRAMES * FRAMES : TAPE_LEN;
+        return err;
+    }
+    const bool cut = r->edit == DECK_LIFT;
+    if (r->part == DECK_TAKE)
+    {
+        const tape_clip_t *c = tape_clip_at(tape, r->track, r->pos);
+        return c ? tape_lift(tape, r->track, c->at, c->at + c->len, cut) : TAPE_NOTHING;
+    }
+    const loop_t l = loops()->now;
+    return l.on ? tape_lift(tape, r->part == DECK_LOOP_ALL ? TAPE_ALL : r->track, l.in, l.out, cut) : TAPE_NOTHING;
 }
 
 static void serve(const request_t *r)
@@ -1198,14 +1345,24 @@ static void serve(const request_t *r)
             break;
         case RQ_UNDO:
         case RQ_REDO:
+        case RQ_EDIT:
+        {
             if (take_waits())
             {
                 err = TAPE_NOTHING;
                 break;
             }
+            uint32_t place = atomic_load(&now_place);
             xSemaphoreTake(list_m, portMAX_DELAY);
+            if (r->what == RQ_EDIT && r->edit == DECK_COPY)     // (the tape stays as it is)
+            {
+                err = edit(r, &place);
+                xSemaphoreGive(list_m);
+                show();
+                break;
+            }
             tape->later = atomic_load(&moving) && voices_play();
-            err = r->what == RQ_UNDO ? tape_undo(tape) : tape_redo(tape);
+            err = r->what == RQ_UNDO ? tape_undo(tape) : r->what == RQ_REDO ? tape_redo(tape) : edit(r, &place);
             if ((err == TAPE_OK && tape->later) || err == TAPE_NOT_SAVED) changed(), takes_dirty = true;
             else if (err == TAPE_OK) dirty = takes_dirty = false;
             tape->later = false;
@@ -1213,10 +1370,13 @@ static void serve(const request_t *r)
             show();
             see_again();
             if (err != TAPE_OK && err != TAPE_NOT_SAVED) break;
+            for (int k = 0; k < DECK_TRACKS; k++) gains(k);     // (a mix onto a track is a step of its mixer too)
+            atomic_store(&mixed_track, 0);
             if (loops()->now.fade) set_loops(*loops());
             if (!atomic_load(&held)) read_again(atomic_load(&now_v) + REFILL);
-            else if (!cue(atomic_load(&now_place))) err = TAPE_CARD;
+            else if (!cue(place)) err = TAPE_CARD;
             break;
+        }
         case RQ_MIXER:
             tape->track[r->track] = r->mix;
             gains(r->track);
@@ -1255,7 +1415,7 @@ static void serve(const request_t *r)
             break;
         }
         case RQ_MIXDOWN:
-            err = mixdown();
+            err = mixdown(r->track);
             break;
     }
     set_err(err);
@@ -1272,7 +1432,7 @@ static bool request_ready(const request_t *r)
         return false;
     }
     // (a take that has ended is put away first; the last new loop must have come into force for the take too)
-    if ((r->what == RQ_UNDO || r->what == RQ_REDO) && !atomic_load(&rec_on)) return !take_waits();
+    if ((r->what == RQ_UNDO || r->what == RQ_REDO || r->what == RQ_EDIT) && !atomic_load(&rec_on)) return !take_waits();
     if (r->what == RQ_LOOP || r->what == RQ_ONSET) return past(atomic_load(&now_v), loops()->from + DELAY_MAX) || !memcmp(&loops()->was, &loops()->now, sizeof(loop_t));
     return true;
 }
@@ -1426,20 +1586,35 @@ bool deck_redo(void) { return request(&(request_t){.what = RQ_REDO}); }
 bool deck_loop(bool on, uint32_t in, uint32_t out) { return request(&(request_t){.what = RQ_LOOP, .loop = {on, in, out}}); }
 bool deck_loop_onset(uint32_t in, uint32_t out) { return request(&(request_t){.what = RQ_ONSET, .loop = {true, in, out}}); }
 
+bool deck_edit(deck_edit_t what, deck_part_t part, int track, uint32_t at)
+{
+    if (track < 0 || track >= DECK_TRACKS || at > TAPE_LEN) return false;
+    return request(&(request_t){.what = RQ_EDIT, .edit = what, .part = part, .track = track, .pos = at});
+}
+
 void deck_loop_fade(int ms)
 {
     const int n = ms * (TAPE_RATE / 100) / 10 / FRAMES * FRAMES;
     atomic_store(&fade_want, n < 0 ? 0 : n > FADE_MAX ? FADE_MAX : n);
 }
 
-bool deck_mixdown(void)
+float deck_level(void)
 {
+    const float x = atomic_load(&meter_left) > 0 && !atomic_load(&meter_seen) ? meter_peak : 0.0f;
+    atomic_store(&meter_seen, true);
+    atomic_store(&meter_left, METER_BLOCKS);
+    return x;
+}
+
+bool deck_mixdown(int onto)
+{
+    if (onto >= DECK_TRACKS) return false;
     if (atomic_load(&mix_percent) >= 0)
     {
         atomic_store(&mix_stop, true);
         return true;
     }
-    return request(&(request_t){.what = RQ_MIXDOWN});
+    return request(&(request_t){.what = RQ_MIXDOWN, .track = onto < 0 ? -1 : onto});
 }
 
 bool deck_mixer(int track, float level, float pan, bool mute)
@@ -1499,7 +1674,11 @@ void deck_status(deck_status_t *st)
     st->on_trigger = atomic_load(&on_trigger);
     st->mixdown = atomic_load(&mix_percent);
     strcpy(st->mixed, mixed_name);
+    st->mixed_track = atomic_load(&mixed_track);
+    st->mixed_cut = atomic_load(&mixed_cut);
     if (!st->open) return;
+    st->held = atomic_load(&held_n);
+    st->held_all = atomic_load(&held_all);
     strcpy(st->name, open_name);
     st->playing = atomic_load(&moving) && atomic_load(&want_play) == 1;
     st->waiting = atomic_load(&want_play) >= 2;

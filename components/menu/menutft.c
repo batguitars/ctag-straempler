@@ -2448,6 +2448,14 @@ void menuTFTPrintRowLabel(const char *const *items, int row){
 #define LANE_TOP (3 + (TFT_getfontheight() + 3) * 4 + 4)
 #define LANE_STEP (112 / TAPE_LANES)
 
+void menuTFTTapeMeter(float peak, bool all){
+    static int shown;
+    const int w = _width - 9, len = meterLength(w, peak);
+    TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
+    if(all || len != shown) meterBar(4, 5 + (TFT_getfontheight() + 3) * 13, w, 5, len);
+    shown = len;
+}
+
 void menuTFTTapeTarget(int track){
     TFT_setclipwin(0, TFT_getfontheight() + 9, _width - 1, _height);
     for(int k = 0; k < TAPE_LANES; k++)

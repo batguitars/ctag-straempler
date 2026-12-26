@@ -38,6 +38,10 @@ typedef struct
     uint32_t levels;            // another number: deck_columns has other levels
     int mixdown;                // percent, -1: none under way
     char mixed[16];             // the last mix down's sound in /USR, or ""
+    int mixed_track;            // or the track it went onto, from 1 on; 0: none
+    bool mixed_cut;             // it was over full scale somewhere, and is cut off there
+    uint32_t held;              // samples: what was lifted or copied; 0: nothing
+    bool held_all;              // of all tracks
     // since it was opened: blocks a track had no sound for, takes the card ended early, the least read-ahead
     // while playing (samples)
     uint32_t dry, cut_short, least;
@@ -68,9 +72,19 @@ bool deck_loop_onset(uint32_t in, uint32_t out);
 void deck_loop_fade(int ms);
 bool deck_undo(void);           // refused (TAPE_NOTHING) while recording. In a loop each pass is a take
 bool deck_redo(void);
+// Edits of the tape, a step for undo each (tape.h); not while recording either. Lift takes a part away, Copy leaves it there;
+// Drop puts the last one down at `at`, as often as wanted: when the tape stands it goes on to its end, for the next one.
+// The part: the take at `at` of the track, what the loop has of the track, or of all tracks
+typedef enum { DECK_LIFT, DECK_COPY, DECK_DROP, DECK_SPLIT } deck_edit_t;
+typedef enum { DECK_TAKE, DECK_LOOP, DECK_LOOP_ALL } deck_part_t;
+bool deck_edit(deck_edit_t what, deck_part_t part, int track, uint32_t at);
 bool deck_mixer(int track, float level, float pan, bool mute);
-// the loop, or without one all there is, as a stereo sound /USR/TAPE_nnnn; stops the tape. Again: gives up
-bool deck_mixdown(void);
+// the loop, or without one all there is; stops the tape. Again: gives up. onto -1: as a stereo sound /USR/TAPE_nnnn. A track:
+// what is heard goes onto it, in mono, and is gone from the others: one step for undo. If the track has nothing else, it plays
+// at 100 % in the centre from then on; else its level and pan stay as they are
+bool deck_mixdown(int onto);
+// The highest level of what Rec records, since the last call (1: full scale). It is measured for a second after each call
+float deck_level(void);
 void deck_input_delay(int samples);     // how much later the input comes in than what was heard with it
 void deck_status(deck_status_t *st);
 // What a track has between from and to, in n columns: 0 nothing, 1 a clip, 2 a clip starts; and its highest

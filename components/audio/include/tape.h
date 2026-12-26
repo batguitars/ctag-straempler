@@ -17,7 +17,7 @@
 #define TAPE_RATE 44100
 #define TAPE_LEN (6u * 60 * TAPE_RATE)
 #define TAPE_CLIPS 512          // of all tracks together
-#define TAPE_UNDO 8             // takes
+#define TAPE_UNDO 8             // takes and edits
 #define TAPE_NAME_MAX 32
 #ifndef TAPE_POOL_MAX_S         // seconds of recordings: as many as fit up to the first, no tape below the second
 #define TAPE_POOL_MAX_S (30 * 60)
@@ -39,12 +39,19 @@ typedef enum
     TAPE_POOL_FULL,
     TAPE_TOO_MANY,      // clips
     TAPE_NOT_SAVED,     // done, but only in memory: the card has the list from before
-    TAPE_NOTHING,       // to undo or redo; or an empty take
+    TAPE_NOTHING,       // to undo or redo, to lift or drop; or an empty take
 } tape_err_t;
 
 typedef struct { uint32_t at, from, len; uint8_t track; } tape_clip_t;
-typedef struct { uint16_t n; tape_clip_t clip[TAPE_CLIPS]; } tape_list_t;      // by track, then place; none overlap
 typedef struct { float level, pan; bool mute; } tape_track_t;                  // 0..1, -1..1
+typedef struct
+{
+    uint16_t n;
+    tape_clip_t clip[TAPE_CLIPS];       // by track, then place; none overlap
+    // a mix onto a track: this step changed the track's mixer too, from was to is. mixed: the track + 1, 0: it did not
+    uint8_t mixed;
+    tape_track_t was, is;
+} tape_list_t;
 
 typedef struct
 {
@@ -60,9 +67,14 @@ typedef struct
     // the lists: undo steps, the one that plays (now), redo steps
     tape_list_t *list;              // TAPE_UNDO + 1
     int now, last;
+    // what was lifted or copied, for tape_drop: its places from its start on. One track's: as track 0. It is not on the card,
+    // but its recordings are kept like those of the lists
+    tape_list_t *held;
+    uint32_t held_len;              // 0: nothing
+    bool held_all;                  // of all tracks
     uint32_t saved_end;             // the end of what the card's TAPE.JSN plays
     bool saved;                     // and that is one of the lists
-    bool later;                     // takes, undo and redo do not save: tape_save has to follow some time. Until then nothing
+    bool later;                     // takes, edits, undo and redo do not save: tape_save has to follow some time. Until then nothing
                                     // that the card's TAPE.JSN plays is recorded over: after a power cut it is all there
 } tape_t;
 
@@ -87,6 +99,18 @@ const tape_clip_t *tape_clip_at(const tape_t *t, int track, uint32_t at);
 tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max);
 tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max);     // what begin would say; changes nothing
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len);
+
+// Edits: a step for undo each, and only the list changes, no recording. TAPE_NOTHING: there is nothing there; then what
+// is held stays too
+#define TAPE_ALL (-1)           // as the track: all of them
+tape_err_t tape_lift(tape_t *t, int track, uint32_t at, uint32_t end, bool cut);       // into held; cut false: a copy
+// held from `at` on, in the place of what is there. One track's goes to any track; of all tracks' only those change that
+// held has something of
+tape_err_t tape_drop(tape_t *t, int track, uint32_t at);
+tape_err_t tape_split(tape_t *t, int track, uint32_t at);      // the clip there becomes two
+// A recording as in tape_take_end, that is the mix of `tracks` (a bit each): they are empty there now. mixer: the
+// track's from now on, or NULL: as it is; undo and redo take it back and forth
+tape_err_t tape_bounce(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t len, const tape_track_t *mixer);
 
 tape_err_t tape_undo(tape_t *t);
 tape_err_t tape_redo(tape_t *t);

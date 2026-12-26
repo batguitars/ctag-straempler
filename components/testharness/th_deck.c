@@ -43,6 +43,10 @@ cJSON *th_tape_state(void)
     cJSON_AddNumberToObject(o, "loop_in_ms", ms(st.loop_in));
     cJSON_AddNumberToObject(o, "loop_out_ms", ms(st.loop_out));
     cJSON_AddStringToObject(o, "mixed", st.mixed);
+    cJSON_AddNumberToObject(o, "mixed_track", st.mixed_track);
+    cJSON_AddBoolToObject(o, "mixed_cut", st.mixed_cut);
+    cJSON_AddNumberToObject(o, "held_ms", ms(st.held));
+    cJSON_AddBoolToObject(o, "held_all", st.held_all);
     cJSON *mix = cJSON_AddArrayToObject(o, "mix");
     for (int k = 0; k < DECK_TRACKS; k++)
     {
@@ -69,7 +73,7 @@ cJSON *th_tape_state(void)
 
 void th_tape(const char *val)
 {
-    char what[8] = "", src[12] = "";
+    char what[8] = "", src[16] = "";
     const char *arg = strchr(val, '=');
     const size_t len = arg ? (size_t)(arg - val) : strlen(val);
     int track = 0, level, pan, mute;
@@ -102,7 +106,22 @@ void th_tape(const char *val)
     else if (!strcmp(what, "add")) deck_add(atoi(arg));
     else if (!strcmp(what, "beat")) deck_on_beat(atoi(arg));
     else if (!strcmp(what, "trig")) deck_on_trigger(atoi(arg));
-    else if (!strcmp(what, "mixdown")) ok = deck_mixdown();
+    else if (!strcmp(what, "mixdown")) ok = deck_mixdown(atoi(arg) - 1);        // (=TRACK: onto it)
+    else if (!strcmp(what, "level")) snprintf(src, sizeof(src), " peak=%d", (int)(deck_level() * 1000.0f));
+    else if (!strcmp(what, "lift") || !strcmp(what, "copy") || !strcmp(what, "drop") || !strcmp(what, "split"))
+    {
+        // lift, copy=TRACK/take|loop|all, drop, split=TRACK: where the tape is
+        static const char *const part[] = {"take", "loop", "all"};
+        deck_status_t st;
+        int p = 0;
+        deck_status(&st);
+        const bool from = what[0] == 'l' || what[0] == 'c';
+        ok = sscanf(arg, "%d/%11s", &track, src) >= 1;
+        while (from && p < 3 && strcmp(src, part[p])) p++;
+        ok = ok && p < 3 && deck_edit(what[0] == 'l' ? DECK_LIFT : what[0] == 'c' ? DECK_COPY : what[0] == 'd' ? DECK_DROP : DECK_SPLIT,
+                                      (deck_part_t)p, track - 1, st.pos);
+        src[0] = '\0';
+    }
     else if (!strcmp(what, "late")) deck_input_delay(atoi(arg));
     else if (!strcmp(what, "to") && sscanf(arg, "%d/%11s", &track, src) == 2)
     {
@@ -125,6 +144,7 @@ void th_tape(const char *val)
         vTaskDelay(pdMS_TO_TICKS(10));
         deck_status(&st);
     } while (st.busy && ++n < 3000);        // (a new tape's pool can take a while)
-    th_reply("tape %s %s pos=%u playing=%d recording=%d clips=%d undo=%d redo=%d dry=%u", what, st.busy ? "busy" : deck_err_name(st.err),
-             ms(st.pos), st.playing, st.recording, st.clips, st.undo, st.redo, (unsigned)st.dry);
+    if (what[0] == 't') src[0] = '\0';
+    th_reply("tape %s %s pos=%u playing=%d recording=%d clips=%d undo=%d redo=%d dry=%u%s", what, st.busy ? "busy" : deck_err_name(st.err),
+             ms(st.pos), st.playing, st.recording, st.clips, st.undo, st.redo, (unsigned)st.dry, src);
 }
