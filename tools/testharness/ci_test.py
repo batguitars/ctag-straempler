@@ -1861,6 +1861,11 @@ def link_phase(sim):
     r.do("link:120 gate:1=on")
     heard = level("wait:300")
     later = state("wait:2000")
+    # by the beats: 1 late (500 ms at 120), also after a silence and with another tempo
+    r.do("gate:1=off wait:200")
+    state("link:from=0/1/-1 wait:1500 gate:1=on wait:1200")
+    by = [state("wait:100"), state("gate:1=off wait:2500 gate:1=on wait:900"), state("link:90 wait:4000"), state("link:120 wait:4000")]
+    r.do("gate:1=off wait:100 link:from=0/1/200 wait:600 gate:1=on")
     back = state("link:from=off wait:300")
     r.do("gate:1=on")
     off = state("link:off wait:300")
@@ -1869,7 +1874,9 @@ def link_phase(sim):
     of = lambda s: ((s.get("link") or {}).get("on"), (s.get("tempo") or {}).get("bpm"))
     au = lambda s: [((s.get("link") or {}).get("audio") or {}).get(k) for k in ("from", "voice", "gaps")]
     check(page.get("menu_name") == "link" and of(page)[0] is False and of(lit)[0] is True and of(dark)[0] is False, f"Play > Tempo > Link: a page, on and off ({page.get('menu_name')}, {of(page)}, {of(lit)}, {of(dark)})")
-    check(au(chosen) == ["Tone / Sine", 2, 0] and 220 < chosen["link"]["audio"]["ms"] < 780 and au(none)[:2] == ["", 0], f"Sound from, Plays on, Delay; none again ({au(chosen)}, {chosen['link']['audio'].get('ms')}, {au(none)})")
+    check(au(chosen) == ["Tone / Sine", 2, 0] and 420 < chosen["link"]["audio"]["ms"] < 1080 and chosen["link"]["audio"]["beats"] == 2 and abs(chosen["link"]["audio"]["off_ms"]) < 5 and au(none)[:2] == ["", 0], f"Sound from, Plays on, Delay; none again ({au(chosen)}, {chosen['link']['audio']}, {au(none)})")
+    by = [[round(b["link"]["audio"].get(k), 1) for k in ("beats", "off_ms", "ms", "gaps")] for b in by]
+    check(all(b[0] == 1 and abs(b[1]) < 8 and abs(b[2] - ms) < 130 for b, ms in zip(by, (500, 500, 667, 500))), f"Link Audio by the beats: 1 late, after a silence and another tempo too ({by})")
     check(of(tempo) == (True, 140), f"BPM turned is the session's ({of(tempo)})")
     check(of(before) == (False, 120) and of(on) == (True, 120), f"off at first; on it begins with the menu's tempo ({of(before)}, {of(on)})")
     check(of(fast) == (True, 180) and of(off) == (False, 120), f"the session's tempo is the module's; off, the menu's again ({of(fast)}, {of(off)})")

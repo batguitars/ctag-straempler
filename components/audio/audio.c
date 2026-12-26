@@ -585,13 +585,18 @@ static __attribute__((noinline)) void tempo_use(int menu_bpm)
 }
 
 // Ableton Link's beat (audioFollow), carried on from its last word to now
-static __attribute__((noinline)) void tempo_follow(void)
+static __attribute__((noinline)) float link_beat(void)
 {
     const int f = atomic_load(&follow_i);
-    tempo_now = follow[f].bpm;
     float at = follow[f].beat + (uint32_t)((uint32_t)esp_timer_get_time() - follow[f].at) * follow[f].bpm * (1.0f / 60e6f);
     while (at >= BEATS_ROUND) at -= BEATS_ROUND;
-    beat_follow(&beats, at, tempo_now);
+    return at;
+}
+
+static __attribute__((noinline)) void tempo_follow(void)
+{
+    tempo_now = follow[atomic_load(&follow_i)].bpm;
+    beat_follow(&beats, link_beat(), tempo_now);
 }
 
 static IRAM_ATTR __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
@@ -1734,6 +1739,16 @@ static volatile int live_voice = -1;
 static void live_start(int vid) { (void)vid; net_in_note(live_in); }
 static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
 
+// each block, the voice silent or not: which beat it is; what nobody listened to goes
+static __attribute__((noinline)) void live_beat(void)
+{
+    if (clock_cv) {         // (the module goes by a clock at a CV, not by Link)
+        const float at = link_beat();
+        net_in_now(live_in, (int)at, at - (int)at);
+    } else net_in_now(live_in, beats.beat, beats.part);
+    net_in_skip(live_in);
+}
+
 static void live_render(int vid, float *left, float *right, int frames)
 {
     net_in_get(live_in, left, right, frames);
@@ -2675,6 +2690,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 
         TH_PART(TH_P_MOD, th_p0);
         uint32_t th_m0 = TH_PART_T();
+        if (live_voice >= 0) live_beat();
         // do the DSP; the recorder may want a voice on its own (silence while it is off)
         float *tap[2] = {NULL, NULL};
         bool tap_raw[2] = {false, false};

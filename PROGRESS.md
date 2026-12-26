@@ -50,6 +50,10 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 - **On the module since 19:56: 44f721b** (with optimise-0.3). Live's Main on voice 1: 5600 packets, **none lost**, no gap, no late block, core 0 43 % free, slowest block 599 us; heap 35 KB free (tape open, Link on,
   a source). On the way: short path and queue 32 alone (6b6e2d9): 2.5 to 5 % lost, core 0 47 % free; WiFi's static receive buffers 10 -> 16 did the rest. A lost packet is bridged (net_in.c `bridge`) instead of silent.
   Tests: ctest 26/26, phases 38, 51, 52, 62, QEMU boot ok. No full CI on `link` yet. The user's ear: open.
+- The user's ear on 44f721b: "sounds clean". Next, at their word: **in time with the beat**. Each packet says its beat; net_in.c keeps marks of them (`net_in_by_beats`) and plays what the sender sounded exactly 1 beat
+  ago (or 2; twice as many if the network takes longer, half as many below about 46 BPM), on the module's beats, held by up to 0.2 % of speed, sought anew if more than 30 ms off (another tempo). Page: Delay = "1 beat"
+  (the default), "2 beats", ms. Harness: `link:from=I/V/-1`; state `beats`, `off_ms`. ctest net-in: clicks 0.3 ms off at the most, 30 to 300 BPM; phase 62. The store is 1.5 s (256 KB of PSRAM) while a source is on.
+- Asked by the user: they looked for Link in the voice's menu ("couldnt see an option to assign it to voice 1"): Source > Link there is a candidate. Tempo alone: Link on, Sound from None.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 

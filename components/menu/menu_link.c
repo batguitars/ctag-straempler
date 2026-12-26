@@ -11,11 +11,12 @@
 enum { ROW_ON, ROW_DEVICES, ROW_FROM, ROW_VOICE, ROW_HAND, ROWS };
 static const char *const rows[] = {"Link", "Devices", "Sound from", "Plays on", "Delay"};
 static const int n_rows = ROWS;
-static const uint16_t hands[] = {100, 150, 200, 250, 300, 400, 500};
+static const int16_t hands[] = {-1, -2, 100,      // beats late, on the module's; ms
+                                 150, 200, 250, 300, 400, 500};
 #define HANDS (int)(sizeof(hands) / sizeof(hands[0]))
 
 static int channel = -1;        // in the session's list, -1: none
-static int voice, hand = 3;
+static int voice, hand;
 static char wanted[64];         // the channel's name: the list changes as devices come and go
 static const char *said;
 
@@ -31,8 +32,10 @@ static void link_print(int row)         // row, PRINT_ALL, or -1: what changed
     if (l.on) snprintf(s[ROW_DEVICES], sizeof(s[0]), "%d, %.1f BPM", l.peers, l.bpm);
     if (l.on) snprintf(s[ROW_FROM], sizeof(s[0]), "%s", wanted[0] ? wanted : a.channels ? "None" : "None offered");
     snprintf(s[ROW_VOICE], sizeof(s[0]), "Voice %d", voice + 1);
-    snprintf(s[ROW_HAND], sizeof(s[0]), "%d ms", hands[hand]);
+    if (hands[hand] < 0) snprintf(s[ROW_HAND], sizeof(s[0]), "%d beat%s", -hands[hand], hands[hand] < -1 ? "s" : "");
+    else snprintf(s[ROW_HAND], sizeof(s[0]), "%d ms", hands[hand]);
     if (said) snprintf(s[ROWS], sizeof(s[0]), "%s", said);
+    else if (a.voice >= 0 && a.packets && a.beats > 0) snprintf(s[ROWS], sizeof(s[0]), "Sound comes, %g beat%s late, %u gaps", a.beats, a.beats > 1 ? "s" : "", a.gaps);
     else if (a.voice >= 0) snprintf(s[ROWS], sizeof(s[0]), a.packets ? "Sound comes, %u gaps" : "No sound comes yet", a.gaps);
     for (int i = 0; i <= ROWS; i++) {
         if (row == -1 ? strcmp(shown[i], s[i]) == 0 : row != PRINT_ALL && row != i) continue;
@@ -80,6 +83,12 @@ int link_def_handler(int it_id, int event, void *event_data)
         case EV_ENTERED_MENU:
             said = NULL;
             link_status(&l);
+            if (!selected) {            // (as it is: it may have been connected or ended elsewhere)
+                link_audio_status_t a;
+                link_audio_status(&a);
+                snprintf(wanted, sizeof(wanted), "%s", a.voice >= 0 ? a.from : "");
+                if (a.voice >= 0) voice = a.voice;
+            }
             menuTFTSetDimRows(rows, l.on ? 1u << ROW_DEVICES : ~1u);
             menuTFTPrintMenu(rows, &n_rows);
             menuTFTSelectMenuItem(&menu_pos, selected, rows, &n_rows);

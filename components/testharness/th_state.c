@@ -421,7 +421,7 @@ char *th_state_json(void)
         cJSON_AddStringToObject(in, "from", a.from);
         cJSON_AddNumberToObject(in, "voice", a.voice + 1);
         const struct { const char *key; double v; } nk[] = {{"packets", a.packets}, {"frames", a.frames}, {"chans", a.chans}, {"rate", a.rate},
-            {"lost", a.lost}, {"dropped", a.dropped}, {"gaps", a.gaps}, {"ms", a.ms}};
+            {"lost", a.lost}, {"dropped", a.dropped}, {"gaps", a.gaps}, {"ms", a.ms}, {"beats", a.beats}, {"off_ms", a.off_ms}};
         for (int i = 0; i < sizeof(nk) / sizeof(nk[0]); i++) cJSON_AddNumberToObject(in, nk[i].key, nk[i].v);
     }
 

@@ -22,8 +22,9 @@ static inline bool link_packet_is(const uint8_t *p, size_t n)
     return n >= 20 && memcmp(p, "chnnlsv\1", 8) == 0 && p[8] == 6 && p[10] == 0 && p[11] == 0;
 }
 
-// frames taken in; 0: another channel's, or not whole. tmp: LINK_PACKET_SAMPLES
-static inline int link_packet_put(net_in_t *in, const uint8_t *p, size_t n, const uint8_t channel[8], int16_t *tmp, int *channels)
+// frames taken in; 0: another channel's, or not whole. tmp: LINK_PACKET_SAMPLES. at: this module's beat at the
+// session's beat 0 (millionths), NULL: not known
+static inline int link_packet_put(net_in_t *in, const uint8_t *p, size_t n, const uint8_t channel[8], int16_t *tmp, int *channels, const int64_t *at)
 {
     // 20 header, 8 channel, 8 session, 4 number of chunks, the chunks (8 count, 2 frames, 8 beat, 8 tempo),
     // 1 codec, 4 rate, 1 channels, 2 bytes, the samples (16 bits, the high byte first)
@@ -39,6 +40,8 @@ static inline int link_packet_put(net_in_t *in, const uint8_t *p, size_t n, cons
     for (uint32_t i = 0; i < chunks; i++, c += 26)
     {
         const uint32_t f = link_be(c + 8, 2);
+        const int64_t beat = (int64_t)((uint64_t)link_be(c + 10, 4) << 32 | link_be(c + 14, 4)), per = (int64_t)((uint64_t)link_be(c + 18, 4) << 32 | link_be(c + 22, 4));
+        if (at && per > 100000 && per < 6000000) net_in_beat(in, beat + *at, rate * (per * 1e-6f));       // (10 to 600 BPM)
         net_in_put(in, (uint64_t)link_be(c, 4) << 32 | link_be(c + 4, 4), tmp, f, ch, rate);
         tmp += f * ch;
     }

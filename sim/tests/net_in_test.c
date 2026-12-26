@@ -109,6 +109,65 @@ int main(void)
     begin(11025);
     for (int i = 0; i < 300; i++) { int16_t x[588] = {0}; net_in_put(&in, i, x, 294, 2, 44100); }
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
+    {   // by the beats: a click on each beat of the sender, heard on the module's beats, `late` of them later.
+        // Its sound card 150 ppm off, packets up to 60 ms late; the tempo goes from 120 to 90 at half the time
+        static const struct { float beats, bpm, to; int late; } cases[] = {{1, 120, 120, 1}, {2, 120, 120, 2}, {1, 120, 90, 1}, {1, 30, 30, 0}, {1, 300, 300, 1}, {1, 174, 174, 1}};
+        for (int c = 0; c < 6; c++) {
+            static net_in_mark_t marks[NET_IN_MARKS];
+            const double rate = 44100 * 1.00015;
+            double at = 0, sent = 187.3, heard = 187.3;     // (round at 192: the beats go over it)
+            double worst = 0, worst_start = 0;
+            int clicks = 0, wrong = 0;
+            uint64_t k = 0;
+            static int16_t big[2 * 65536];
+            net_in_init(&in, big, 65536, 11025);
+            net_in_by_beats(&in, marks, cases[c].beats);
+            static struct { double due, beat; int16_t x[250]; uint64_t k; float per; } line[64];
+            for (long f = 0; f < 40 * 44100L; f += N) {
+                const double t = f / 44100.0;
+                const float bpm = t < 20 ? cases[c].bpm : cases[c].to;
+                while (at <= t) {           // the sender: 125 frames, sent when they were played
+                    line[k % 64].due = at + 0.005 + (rand() % 1000) * 55e-6;
+                    if (k && line[k % 64].due < line[(k - 1) % 64].due) line[k % 64].due = line[(k - 1) % 64].due;
+                    line[k % 64].beat = sent;
+                    line[k % 64].k = k;
+                    line[k % 64].per = rate * 60 / bpm;
+                    for (int i = 0; i < 125; i++) {
+                        const double b = sent + i * bpm / 60 / rate;
+                        line[k % 64].x[2 * i] = line[k % 64].x[2 * i + 1] = floor(b) != floor(b - bpm / 60 / rate) ? 20000 : 0;
+                    }
+                    sent += 125 * bpm / 60 / rate;
+                    at += 125 / rate;
+                    k++;
+                }
+                static uint64_t given;
+                if (f == 0) given = 0;
+                for (; given < k && line[given % 64].due <= t; given++) {
+                    net_in_beat(&in, (int64_t)(line[given % 64].beat * 1e6), line[given % 64].per);
+                    net_in_put(&in, line[given % 64].k, line[given % 64].x, 125, 2, 44100);
+                }
+                float l[N], r[N];
+                const double now = fmod(heard, 192);
+                net_in_now(&in, (int)now, (float)(now - (int)now));
+                net_in_get(&in, l, r, N);
+                for (int i = 0; i < N; i++)
+                    if (l[i] > 0.3f) {
+                        double b = heard + i * bpm / 60 / 44100, off = (b - floor(b + 0.5)) * 60000 / bpm;
+                        if (in.late == 0.5f) off = (b - 0.5 - floor(b)) * 60000 / bpm;
+                        clicks++;
+                        if ((t > 3 && t < 20) || t > 24) { if (fabs(off) > worst) worst = fabs(off); }
+                        else if (fabs(off) > worst_start) worst_start = fabs(off);
+                        wrong += (t > 3) && fabs(off) > 40;
+                    }
+                heard += N * bpm / 60 / 44100;
+            }
+            printf("      %g beats at %g to %g BPM: %d clicks, late %.1f, off %.2f ms at the most (%.1f while it begins), gaps %u\n", cases[c].beats, cases[c].bpm, cases[c].to, clicks, in.late, worst, worst_start, (unsigned)in.gaps);
+            check(worst < 1.0 && clicks > 38 * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
+        }
+        const uint32_t w = atomic_load(&in.w);
+        for (int i = 0; i < 2000; i++) { int16_t x[250] = {0}; net_in_put(&in, in.next, x, 125, 2, 44100); net_in_skip(&in); }
+        check(in.dropped == 0 && atomic_load(&in.w) - w == 250000, "nobody listens: the oldest goes, nothing is refused", in.dropped, 0);
+    }
     {   // one packet of 125 lost, then three in a row, in a 220 Hz tone: no step where they were
         int16_t x[250];
         int worst = 0, quiet = 0;
@@ -135,22 +194,22 @@ int main(void)
         memcpy(m + 92, mid, 8);
         for (int i = 0; i < 250; i++) { const int v = i * 131 - 16000; m[100 + 2 * i] = (uint8_t)(v >> 8); m[101 + 2 * i] = (uint8_t)v; }
         begin(1000);
-        const int got = link_packet_put(&in, m, sizeof(m), head + 20, tmp, &ch);
+        const int got = link_packet_put(&in, m, sizeof(m), head + 20, tmp, &ch, NULL);
         for (int i = 0; i < 250; i++) wrong += buf[i] != i * 131 - 16000;
         check(link_packet_is(m, sizeof(m)) && got == 125 && ch == 2 && wrong == 0 && in.next == 0x100000004ull && in.lost == 0 && atomic_load(&in.rate) == 44100, "Link's message: every sample in its place", got, wrong);
-        int bad = link_packet_put(&in, m, sizeof(m), other, tmp, &ch);
+        int bad = link_packet_put(&in, m, sizeof(m), other, tmp, &ch, NULL);
         for (size_t n = 0; n < sizeof(m); n++) {        // (cut short: a copy of that size, the sanitizer sees a read beyond)
             uint8_t *cut = malloc(n + 1);
             memcpy(cut, m, n);
             uint8_t *end = realloc(cut, n ? n : 1);
-            if (link_packet_is(end, n)) bad += link_packet_put(&in, end, n, head + 20, tmp, &ch);
+            if (link_packet_is(end, n)) bad += link_packet_put(&in, end, n, head + 20, tmp, &ch, NULL);
             free(end);
         }
         for (int i = 36; i < 100; i++) {                // (one byte wrong: refused, or taken without harm)
             uint8_t w[sizeof(m)];
             memcpy(w, m, sizeof(m));
             w[i] = 0xff;
-            link_packet_put(&in, w, sizeof(m), head + 20, tmp, &ch);
+            link_packet_put(&in, w, sizeof(m), head + 20, tmp, &ch, NULL);
         }
         check(bad == 0 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "another channel's, cut short, a wrong byte: nothing taken, nothing broken", bad, 0);
     }

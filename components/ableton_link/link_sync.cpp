@@ -37,6 +37,10 @@ static std::atomic<bool> on;
 static std::atomic<float> want_bpm;             // to be given to the session; 0: nothing
 static std::atomic<float> now_bpm, now_beat;
 static std::atomic<unsigned> late;
+// Link Audio's packets count the session's beats; this module's beat at their 0 (millionths)
+static std::atomic<int32_t> beat_zero;
+static std::atomic<bool> beat_known, sender_known;
+static ableton::link_audio::Id sender_session;
 
 static void follow_task(void *)
 {
@@ -62,6 +66,13 @@ static void follow_task(void *)
         double beat = std::fmod(state.beatAtTime(t, QUANTUM), BEATS_ROUND);
         if (beat < 0) beat += BEATS_ROUND;
         audioFollow(true, (uint32_t)t.count(), (float)beat, (float)bpm);
+        if (sender_known) {
+            ableton::LinkAudioSource::BufferHandle::Info info{};
+            info.sessionId = sender_session;
+            const auto zero = info.beginBeats(state, QUANTUM);
+            if (zero) beat_zero = (int32_t)(std::fmod(*zero, BEATS_ROUND) * 1e6);
+            beat_known = zero.has_value();
+        }
         now_bpm = (float)bpm;
         now_beat = (float)std::fmod(beat, QUANTUM);
 
@@ -138,7 +149,13 @@ extern "C" bool link_sound(const uint8_t *p, size_t n)
     static int16_t tmp[LINK_PACKET_SAMPLES];
     if (!link_packet_is(p, n)) return false;
     int chans = 0;
-    const int frames = taking ? link_packet_put(&in, p, n, wanted, tmp, &chans) : 0;
+    const int64_t zero = beat_zero;
+    const int frames = taking ? link_packet_put(&in, p, n, wanted, tmp, &chans, beat_known ? &zero : nullptr) : 0;
+    if (frames > 0 && (!sender_known || !std::equal(sender_session.begin(), sender_session.end(), p + 28))) {
+        sender_known = beat_known = false;
+        std::copy(p + 28, p + 36, sender_session.begin());
+        sender_known = true;
+    }
     if (frames > 0) {
         packets++;
         last_frames = frames;
@@ -164,7 +181,8 @@ extern "C" bool link_audio_channel(int i, char *name, int size)
 extern "C" bool link_audio_take(int i, int vid, int target_ms)
 {
     static int16_t *buf;
-    constexpr uint32_t SIZE = 32768;                // 0.74 s
+    constexpr uint32_t SIZE = 65536;                // 1.5 s
+    static_assert(NET_IN_ROUND == BEATS_ROUND);
     taking = false;
     if (source != nullptr) {                        // (its thread may be in link_sound: told to stop first)
         delete source;
@@ -178,11 +196,13 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
     if (!on || vid < 0 || vid > 1) return false;
     const auto all = session->channels();
     if (i >= (int)all.size()) return false;
-    if (buf == nullptr) buf = (int16_t *)heap_caps_malloc(SIZE * 4, MALLOC_CAP_SPIRAM);
+    if (buf == nullptr) buf = (int16_t *)heap_caps_malloc(SIZE * 4 + NET_IN_MARKS * sizeof(net_in_mark_t), MALLOC_CAP_SPIRAM);
     if (buf == nullptr) return false;
     vTaskDelay(pdMS_TO_TICKS(5));                   // (the audio task is through with the old one)
+    const int beats = target_ms == -1 || target_ms == -2 ? -target_ms : 0;
     if (target_ms < 20 || target_ms > 500) target_ms = 250;
     net_in_init(&in, buf, SIZE, target_ms * 441 / 10);
+    if (beats) net_in_by_beats(&in, (net_in_mark_t *)(buf + 2 * SIZE), beats);
     packets = 0;
     try {
         std::copy(all[i].id.begin(), all[i].id.end(), wanted);
@@ -215,4 +235,6 @@ extern "C" void link_audio_status(link_audio_status_t *s)
     s->dropped = atomic_load(&in.dropped);
     s->gaps = atomic_load(&in.gaps);
     s->ms = (atomic_load(&in.w) - atomic_load(&in.r)) / 44.1f;
+    s->beats = in.late;
+    s->off_ms = in.off / 44.1f;
 }

@@ -16,7 +16,8 @@ static volatile float bpm_now, want;
 static volatile double beat_now;
 
 // Link Audio: one channel, "Tone / Sine", 440 Hz at a quarter of full scale, in packets of 294 frames
-static int16_t store[32768 * 2];
+static int16_t store[65536 * 2];
+static net_in_mark_t marks[NET_IN_MARKS];
 static net_in_t in;
 static volatile int voice = -1;
 static unsigned packets;
@@ -29,6 +30,7 @@ static void tone(int64_t us)
     for (; due <= us; due += 294 * 1000000LL / 44100) {
         int16_t x[588];
         for (int i = 0; i < 294; i++, phase = fmod(phase + 440 / 44100.0, 1)) x[2 * i] = x[2 * i + 1] = 8192 * sin(2 * M_PI * phase);
+        net_in_beat(&in, (int64_t)((beat_now - (us - due) * bpm_now / 60e6) * 1e6), 44100 * 60 / bpm_now);
         net_in_put(&in, packets++, x, 294, 2, 44100);
     }
 }
@@ -47,8 +49,10 @@ bool link_audio_take(int i, int vid, int target_ms)
     if (i < 0) return true;
     if (!on || i > 0 || vid < 0 || vid > 1) return false;
     vTaskDelay(pdMS_TO_TICKS(60));
+    const int beats = target_ms == -1 || target_ms == -2 ? -target_ms : 0;
     if (target_ms < 20 || target_ms > 500) target_ms = 250;
-    net_in_init(&in, store, 32768, target_ms * 441 / 10);
+    net_in_init(&in, store, 65536, target_ms * 441 / 10);
+    if (beats) net_in_by_beats(&in, marks, beats);
     packets = 0;
     voice = vid;
     audioLiveIn(vid, &in);
@@ -61,7 +65,7 @@ void link_audio_status(link_audio_status_t *s)
     if (voice < 0) return;
     snprintf(s->from, sizeof(s->from), "Tone / Sine");
     s->frames = 294, s->chans = 2, s->rate = in.rate, s->lost = in.lost, s->dropped = in.dropped, s->gaps = in.gaps;
-    s->ms = (in.w - in.r) / 44.1f;
+    s->ms = (in.w - in.r) / 44.1f, s->beats = in.late, s->off_ms = in.off / 44.1f;
 }
 
 static void run(void *arg)

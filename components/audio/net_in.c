@@ -16,6 +16,75 @@ static bool room(net_in_t *n, uint32_t w, uint32_t frames)
     return w + frames - atomic_load_explicit(&n->r, memory_order_acquire) <= n->size - 8;
 }
 
+void net_in_by_beats(net_in_t *n, net_in_mark_t *marks, float beats)
+{
+    n->marks = marks;
+    n->beats = n->late = marks ? beats : 0.0f;
+}
+
+#define ROUND (NET_IN_ROUND * 1000000)
+
+void net_in_beat(net_in_t *n, int64_t beat, float per)
+{
+    const int64_t in = beat % ROUND;
+    n->beat = (int32_t)(in < 0 ? in + ROUND : in);
+    n->per = per;
+    n->has_beat = true;
+}
+
+void net_in_now(net_in_t *n, int beat, float part)
+{
+    n->now = beat * 1000000 + (int32_t)(part * 1e6f);
+}
+
+void net_in_skip(net_in_t *n)
+{
+    const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), most = n->size - n->size / 8;
+    if (w - atomic_load_explicit(&n->r, memory_order_relaxed) > most) atomic_store_explicit(&n->r, w - most, memory_order_release);
+}
+
+// the frame that was `late` beats ago; false: not known
+static bool place(const net_in_t *n, float late, uint32_t *at)
+{
+    const uint32_t count = atomic_load_explicit(&n->marked, memory_order_acquire);
+    if (count == 0) return false;
+    const int32_t want = n->now - (int32_t)(late * 1e6f);
+    const uint32_t all = count < NET_IN_MARKS - 8 ? count : NET_IN_MARKS - 8;
+    for (uint32_t k = 1; k <= all; k++)
+    {
+        const net_in_mark_t *m = &n->marks[(count - k) & (NET_IN_MARKS - 1)];
+        int32_t d = (want - m->beat) % ROUND;
+        if (d > ROUND / 2) d -= ROUND;
+        if (d < -ROUND / 2) d += ROUND;
+        if (d < 0) continue;                    // (it begins later than that: one before it)
+        if (d > 4000000) return false;
+        *at = m->at + (uint32_t)(d * 1e-6f * m->per);
+        return true;
+    }
+    return false;                               // (longer ago than anything there is)
+}
+
+#define LEAST 1764              // frames in hand (40 ms): fewer do not last to the next packets
+// the place to begin at: as many beats late as are wanted; twice as many if the network takes longer, half as
+// many if there is no room for them
+static bool seek(net_in_t *n, uint32_t w, uint32_t *at)
+{
+    const int32_t most = n->size - n->size / 8;
+    float late = n->beats;
+    const net_in_mark_t *m = &n->marks[(atomic_load(&n->marked) - 1) & (NET_IN_MARKS - 1)];
+    if (atomic_load(&n->marked) == 0) return false;
+    while (late * m->per > most) late *= 0.5f;
+    for (int k = 0; k < 3 && late * m->per <= most; k++, late *= 2.0f)
+    {
+        if (!place(n, late, at)) return false;  // (not here yet)
+        if ((int32_t)(w - *at) < LEAST) continue;
+        if ((int32_t)(w - *at) > most) return false;
+        n->late = late;
+        return true;
+    }
+    return false;
+}
+
 // total lost frames from w on: what came before them, played backwards and faded out, into what comes after them,
 // the same way: no step at either end. Longer than a packet: silence in the middle
 static void bridge(net_in_t *n, uint32_t w, uint32_t total, const int16_t *x, uint32_t frames, int channels)
@@ -52,12 +121,21 @@ void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, 
     atomic_store(&n->rate, rate);
     if (!room(n, w, frames)) atomic_fetch_add(&n->dropped, 1);
     else
+    {
+        const uint32_t k = atomic_load_explicit(&n->marked, memory_order_relaxed);
+        if (n->marks && n->has_beat && (k == 0 || w - n->marks[(k - 1) & (NET_IN_MARKS - 1)].at >= 512))
+        {
+            n->marks[k & (NET_IN_MARKS - 1)] = (net_in_mark_t){w, n->beat, n->per};
+            atomic_store_explicit(&n->marked, k + 1, memory_order_release);
+        }
         for (uint32_t i = 0; i < frames; i++, w++, x += channels)
         {
             int16_t *to = n->buf + 2 * (w & (n->size - 1));
             to[0] = x[0];
             to[1] = x[channels > 1];
         }
+    }
+    n->has_beat = false;
     atomic_store_explicit(&n->w, w, memory_order_release);
 }
 
@@ -69,8 +147,10 @@ static inline float cubic(float a, float b, float c, float d, float f)
 
 void net_in_note(net_in_t *n)
 {
-    const uint32_t have = atomic_load_explicit(&n->w, memory_order_acquire) - atomic_load_explicit(&n->r, memory_order_relaxed);
-    if (have > 2 * n->target) n->plays = false;     // (net_in_get begins target frames back)
+    const uint32_t r = atomic_load_explicit(&n->r, memory_order_relaxed);
+    uint32_t at;
+    if (n->beats > 0.0f) n->plays = n->plays && place(n, n->late, &at) && (uint32_t)(at - r + 200) < 400;
+    else if (atomic_load_explicit(&n->w, memory_order_acquire) - r > 2 * n->target) n->plays = false;    // (net_in_get begins target frames back)
 }
 
 bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
@@ -81,28 +161,50 @@ bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
     float gain = 1.0f, fade = 0.0f;
     if (!n->plays)
     {
-        if (have < n->target)
+        if (n->beats > 0.0f ? !seek(n, w, &r) : have < n->target)
         {
             for (int i = 0; i < n_frames; i++) left[i] = right[i] = 0.0f;
             return false;
         }
-        r = w - n->target;          // (the newest: what came before is late already)
+        if (n->beats <= 0.0f) r = w - n->target;        // (the newest: what came before them is late already)
         n->avg = n->target;
+        n->off = 0.0f;
+        n->far = n->turn = 0;
         n->frac = 0.0f;
         n->plays = true;
         gain = 0.0f;
         fade = 1.0f / n_frames;
     }
-    n->avg += (w - r - n->avg) * MEAN;
-    float pull = (n->avg - n->target) / (PULL_S * OUT_RATE);
+    float pull;
+    bool away = false;
+    if (n->beats > 0.0f)
+    {
+        uint32_t at;
+        if (++n->turn >= 8 && place(n, n->late, &at))   // (each 6 ms)
+        {
+            const float by = (int32_t)(at - r) - n->frac;
+            const bool jump = by > 1300.0f || by < -1300.0f;        // 30 ms: another tempo, or the sender's place was moved
+            n->turn = 0;
+            n->far = jump ? n->far + 1 : 0;
+            away = n->far > 16;
+            if (!jump) n->off += (by - n->off) * 0.1f;
+        }
+        pull = n->off / (2.0f * OUT_RATE);
+    }
+    else
+    {
+        n->avg += (w - r - n->avg) * MEAN;
+        pull = (n->avg - n->target) / (PULL_S * OUT_RATE);
+    }
     pull = pull > PULL_MAX ? PULL_MAX : pull < -PULL_MAX ? -PULL_MAX : pull;
     const float step = atomic_load_explicit(&n->rate, memory_order_relaxed) / OUT_RATE * (1.0f + pull);
-    if (w - r < 2 * step * n_frames + 8)        // the last block there is: faded out, then it fills up again
+    const bool dry = w - r < 2 * step * n_frames + 8;
+    if (dry || away)            // the last block there is, or the last at this place: faded out, then it begins anew
     {
         gain = 1.0f;
         fade = -1.0f / n_frames;
         n->plays = false;
-        atomic_fetch_add(&n->gaps, 1);
+        if (dry) atomic_fetch_add(&n->gaps, 1);
     }
     float f = n->frac;
     for (int i = 0; i < n_frames; i++)
