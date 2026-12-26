@@ -4,7 +4,33 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
-## Start here (2026-12-26, 16:30)
+## Start here (2026-12-26, 22:15)
+
+**If the sessions are lost, go on from here.** The user suspended the laptop and may have switched the module off (22:15). Everything is committed; nothing below is half written.
+
+- **The module** runs `link` at 1a0b539 (test build): Voice > Source > Link with Delay 1 bar. The stereo pairs are not on it.
+- **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
+  **Not done yet for 2810bdd: firmware and QEMU build, phases 57, 58, 61, 62, all of ctest, QEMU boot test, IRAM check (4733 bytes free at 1a0b539).** No full CI on `link` since 2aaefa5.
+- **Another session** had its CI running on `ci-tidy` (worktree `~/ctag-straempler-menu`, ea3a508; 22:10: 340 ok, 2 failed). Both failures are phase 52's (LFOs) and come from the shortened test; it has a fix on
+  `optimise-0.4` (a preset NEW), to be brought to `ci-tidy`, then phase 52 again. A suspend can cause false failures in what was running. Then it merges `scope-flat` and `ci-tidy` into `synth-engines` and pushes (the user's yes).
+- **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
+  (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
+
+**The list, approved by the user, in this order; each is flashed without asking again once its tests pass, and reported with what to listen for:**
+1. **Stereo pairs**: the tests above, flash, then a stereo take on a TEST tape (CLAUDE_*, never TAPE_01) with both voices playing.
+2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. The dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush without Snap, none with Snap.
+3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. Not flashed if they bring dropouts with Link and the tape playing: savings first.
+4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
+5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
+6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
+7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
+
+Rules of the day: `link` goes into `synth-engines` only at the user's word (for 0.4). When `ci-tidy` comes into `link`: put phase 62 into a list of GROUPS in ci_par.py. No push, no PR without the user.
+No trigger held open by the harness (gate:1=on) without telling the user. Voice 1 on Link is not saved in the preset; the 1 bar is saved in the settings. Open question to the user: how 1 bar feels with Live.
+Tools for the module, copied out of /tmp: `~/ctag-straempler/ci-out/session-tools` (mod/flash.sh closes the tape, checks the MAC, flashes this worktree's build-test; mod/st.py CMD..., mod/simshot.py; pair_ci.sh runs the
+stereo pairs' phases). The disk was cleared today (test card images, old builds; the user's yes): 15 GB free.
+
+**Older notes, from 16:30 and before:**
 
 **The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all, and `slice-whole`; released as 0.2 on 2026-12-26 (tag v0.2, `master`, "Forestcaver 0.2" with binaries.zip; GitHub's tests passed), the user: "yes, publish release 0.2 once the tests pass".** Two Claude
 sessions work here; one full CI at a time. What each branch is for: Branches, below.
@@ -106,9 +132,11 @@ GitHub's tests have passed.
 
 | Branch | What it is for | On GitHub |
 |---|---|---|
-| `master` | what is released: 0.2 (94990d5). A push to it makes GitHub build a draft release | yes |
-| `synth-engines` | the main line of work, for 0.3: since 0.2 the three fixes, `menu-split` and `optimise-0.3` | yes |
-| `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); not planned for 0.3 | no |
+| `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
+| `synth-engines` | the main line of work; 0.3 came from it: since 0.2 the three fixes, `menu-split` and `optimise-0.3` | yes |
+| `link` | for 0.4: Ableton Link (the tempo from Live, Live's sound as a voice's source), stereo pairs on the tape, then the list under Start here (worktree `~/ctag-straempler-tape4`) | no |
+| `ci-tidy`, `scope-flat` | the other session's: a shorter CI; the live waveform is flat after a note. Being tested, then into `synth-engines` (worktree `~/ctag-straempler-menu`) | no |
+| `optimise-0.4` | the other session's: gzipped web page, a faster start, functions in IRAM (worktree `~/ctag-straempler-opt4`) | no |
 
 **Kept, not merged**
 
