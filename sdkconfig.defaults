@@ -47,7 +47,7 @@ CONFIG_ULP_COPROC_RESERVE_MEM=4096
 # they can be called while the flash cache is off (interrupts marked IRAM, flash writes);
 # nothing in this firmware does that (its interrupt handlers call no libc), so they go to
 # flash: time, printf/scanf family, number parsing, environment, files, rand, ctype, misc.
-# Kept in IRAM: memory and string functions, setjmp/longjmp, math (speed).
+# Kept in IRAM: memory functions, setjmp/longjmp, math (speed).
 # CONFIG_SPIRAM_CACHE_LIBTIME_IN_IRAM is not set
 # CONFIG_SPIRAM_CACHE_LIBIO_IN_IRAM is not set
 # CONFIG_SPIRAM_CACHE_LIBNUMPARSER_IN_IRAM is not set
@@ -68,3 +68,10 @@ CONFIG_I2S_ISR_IRAM_SAFE=y
 
 # the audio task polls the trigger inputs each block: gpio_get_level in IRAM
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+
+# More IRAM for the sound engine (8 KB). None of these runs while the flash cache is off: the only
+# interrupt that does is I2S's, and it calls no heap and no string function. (ESP-IDF's SPI master
+# interrupt goes to flash with the heap; neither SPI driver of ESP-IDF is in use)
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_SPIRAM_CACHE_LIBSTR_IN_IRAM=n
+CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
