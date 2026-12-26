@@ -4,9 +4,9 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
-## Start here (2026-12-26, 12:15)
+## Start here (2026-12-26, 16:30)
 
-**The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all since today, the same code. Nothing is pushed since d7a13ba.** Two Claude
+**The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all, and `slice-whole`; released as 0.2 (tag v0.2, `master`), the user: "yes, publish release 0.2 once the tests pass".** Two Claude
 sessions work here; one full CI at a time. The branches `mod-matrix`, `card-restart`, `input-delay` and `tape-edit` are merged and can go.
 
 New since the matrix (all on the module):
@@ -20,7 +20,7 @@ New since the matrix (all on the module):
     Not measured: two samples at +2 octaves beside it with the meter on.
 - **Rec > Edit plays the whole slice** (branch `slice-whole`, for 0.2; the user: "yes, play the whole slice and include it in 0.2"). It read the part into memory at once: at most 5.9 s, and with a
   tape open 1 to 1.7 s (measured on the module: 1.0 s of a slice of 2 s). preview.c now plays through a ring of 128 KB; a task of its own (core 0, prio 9, only while something is read) reads on.
-  `preview_stop` returns when the file is closed. Also behind Settings > Preview (3 s of a sound in a Slot list). State: `preview.gaps`. ctest `preview` (sample by sample; slow and failing card).
+  `preview_stop` returns when the file is closed. Also behind Settings > Preview (3 s of a sound in a Slot list). State: `preview.gaps`. ctest `preview` (sample by sample; slow and failing card). Full CI 932 ok, 0 failed, 59 phases; ctest 22 of 22; QEMU boot test passed.
   iram0.text unchanged. The simulator now frees the record of a task that has ended.
 - **The input's delay**: 299 samples built in. Measured 299, after a restart 300 (0.02 ms); with it built in 0 at three places.
 - **The card reset** and **TAPE.JSN saved later**: under Now.
@@ -30,8 +30,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 **Next, in this order:**
 1. The user tries the tape's new parts.
 2. The four free envelopes, in a branch of their own (settled with the user, below under "Asked by the user").
-3. Release 0.2, with the matrix (the user: "yes"), after the checks: tracks 3 and 4, a slice in Rec > Edit with a tape open, the external clock. Done: loop fade,
-   loop start and end, the input's delay. Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
+3. Release 0.2, with the matrix (the user: "yes"). **All checks are done (2026-12-26)**: loop fade, loop start and end, the input's delay; overdubs on tracks 3 and 4 beside both voices (no gap;
+   the user listened: "clean"); the start on their clock at CV 3 (three starts, within 1 ms); a slice in Rec > Edit with a tape open (it was cut short: now `slice-whole`). Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
 
 ## Branches
 
