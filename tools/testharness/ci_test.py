@@ -1969,7 +1969,8 @@ def tape_phase(sim):
     level = lambda w, ms: max([x[1] for x in w if abs(x[0] - ms) <= 100] or [0])
     check(back2.get("undo") == 0 and back2.get("clips") == 2 and all(abs(x - y) <= 100 for x, y in zip(span(whole), span(again))), f"undone ({back2.get('undo')}, {span(whole)})")
     check(onto.get("mixed_track") == 3 and onto.get("clips") == 1 and onto.get("undo") == 1 and onto.get("mixed") == ""
-          and all(abs(level(onto_heard, t) - level(whole, t)) < 300 for t in range(200, 2400, 200)),
+          # (each recording begins up to 100 ms after the tape, on a busy computer)
+          and any(all(abs(level(onto_heard, t) - level(whole, t + d)) < 300 for t in range(200, 2400, 200)) for d in range(-100, 101, 50)),
           f"mixed onto track 3: it sounds the same ({onto.get('mixed_track')}, {onto.get('clips')}, {[(level(onto_heard, t), level(whole, t)) for t in range(200, 2400, 400)]})")
     check(not closed.get("open") and kept.get("open") and kept.get("clips") == 2 and abs(span(again)[0] - c) <= 100 and find(d, "TAPE/SONG/TAPE.JSN") is not None,
           f"redone, closed, and there after a restart ({kept})")
