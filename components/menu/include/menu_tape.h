@@ -5,6 +5,7 @@
 int menuTape(int it_id, int event, void *event_data);
 int menuTapeSetup(int it_id, int event, void *event_data);
 int menuTapeList(int it_id, int event, void *event_data);
+int menuTapeName(int it_id, int event, void *event_data);
 void menuTapeTick(void);            // once a second, on any page: Setup > Mix to
 bool menuTapeHasTriggers(void);     // Setup > Buttons: Tape, with a tape open: the triggers do not play the voices
 void menuTapeSettings(void);        // at start-up: the settings; no tape is opened yet

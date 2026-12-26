@@ -83,6 +83,7 @@ typedef struct
 tape_err_t tape_make(tape_t **t, const char *name);
 tape_err_t tape_open(tape_t **t, const char *name);
 tape_err_t tape_delete(const char *name);    // not an open one
+tape_err_t tape_rename(tape_t *t, const char *name);     // an open one: its folder; the undo steps stay
 void tape_close(tape_t *t);         // (does not save)
 tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; the ones below save themselves (but: later)
 

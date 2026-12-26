@@ -260,6 +260,38 @@ static float compare(void)
     settle();
     return worst;
 }
+// n blocks as it plays, jumps too: whether they are what the model has where the tape is. The last jump: jumped_from, jumped_to
+static uint32_t jumped_from, jumped_to;
+static int jumps;
+static bool follows(int n)
+{
+    static uint32_t next;
+    uint32_t since = 0;                 // samples since a jump
+    bool good = true;
+    for (int b = 0; b < n; b++)
+    {
+        block();
+        if (!st.playing) { since = 0; continue; }
+        if (heard_at != next && b) jumped_from = next, jumped_to = heard_at, jumps++, since = 0;
+        next = heard_at + N;
+        for (int i = 0; i < N; i++, since++)
+        {
+            const uint32_t p = heard_at + i;
+            bool skip = since < 256 || p >= ROOM;
+            float want = 0.0f;
+            for (int k = 0; k < DECK_TRACKS && !skip; k++) skip |= m.edge[k][p], want += m.s[k][p] / 32768.0f;
+            if (!skip && fabsf(out[2 * i] - want) > 0.0002f) good = false;
+        }
+    }
+    return good;
+}
+// as long as the tape is before `place` (or behind it: until it comes round)
+static bool run_to(uint32_t place)
+{
+    bool good = true;
+    for (int i = 0; i < 40000 && st.pos != place; i++) good = follows(1) && good;
+    return good && st.pos == place;
+}
 static bool same(const char *what)
 {
     const float d = compare();
@@ -269,7 +301,239 @@ static bool same(const char *what)
     return d < 0.0002f;
 }
 
-int main(void)
+// (a test of its own: deck-test parts)
+static void parts(void)
+{
+    deck_open("TWO", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    for (int k = 0; k < DECK_TRACKS; k++) take(k, k % 2 ? DECK_SRC_MIX : DECK_SRC_VOICE1, 3200 + 20000 * k / N * N, 5000 + 500 * k, 10 + 7 * k, false);
+    srand(5);
+    for (int i = 0; i < 14; i++) take(rand() % DECK_TRACKS, i % 2 ? DECK_SRC_MIX : DECK_SRC_VOICE1, rand() % (7 * TAPE_RATE), 300 + rand() % 1500, rand() % 100, false);
+    same("18 takes");
+
+    // ---- the loop to the next part, and the one before
+    {
+        enum { L = 64000, A = 64000 };
+        for (int fade = 0; fade < 2; fade++)
+        {
+            char t[120];
+            deck_loop_fade(0);
+            deck_loop(true, A, A + L);
+            deck_seek(A);
+            settle();
+            const uint32_t dry = st.dry;
+            deck_play(true);
+            bool ok = run_to(A + 20000 / N * N);
+            jumps = 0;
+            ok = ok && deck_part(1) && settle() && st.err == TAPE_OK && st.part_waits && st.loop_in == A + L && st.loop_out == A + 2 * L;
+            ok = ok && run_to(A + L) && !jumps && run_to(A + 2 * L - N) && !jumps && !st.part_waits && follows(100) && jumps == 1 && jumped_to == A + L;
+            check(ok && st.dry == dry, "the next part: the tape plays on into it, and it is the loop then");
+            // two back at once: at the end of this pass
+            ok = deck_part(-1) && settle() && deck_part(-1) && settle() && st.part_waits && st.loop_in == 0 && st.loop_out == L;
+            jumps = 0;
+            ok = ok && run_to(A + 2 * L - N) && !jumps && follows(100) && jumps == 1 && jumped_from == A + 2 * L && jumped_to == 0 && run_to(L - N) && follows(100) && jumps == 2 && jumped_to == 0;
+            check(ok && st.dry == dry, "two parts back, asked for in one pass");
+            ok = deck_part(-1) && settle() && st.err == TAPE_NOTHING && !st.part_waits && st.loop_in == 0;
+            check(ok, "none before the tape's first");
+            // there and back again: it stays
+            jumps = 0;
+            ok = deck_part(1) && settle() && deck_part(-1) && settle() && !st.part_waits && run_to(L - N) && follows(100) && jumps == 1 && jumped_to == 0;
+            check(ok && st.dry == dry, "on and back again in one pass: the same loop");
+            // too late for this pass
+            ok = run_to(L - 1600) && deck_part(1) && settle() && st.err == TAPE_OK && st.part_waits && st.pos < 9600;
+            jumps = 0;
+            ok = ok && run_to(L) && !jumps && follows(100) && !jumps && !st.part_waits;
+            check(ok && st.dry == dry, "asked for just before the end: one pass later");
+            // another loop while a part waits
+            ok = run_to(L + 9600) && deck_part(1) && settle() && st.part_waits;
+            deck_loop(true, 32000, 96000);
+            jumps = 0;
+            ok = settle() && !st.part_waits && run_to(96000 - N) && !jumps && follows(100) && jumps == 1 && jumped_to == 32000;
+            check(ok && st.dry == dry, "a loop set while a part waits is there at once");
+            // stopped while it waits, and on
+            deck_part(1);
+            settle();
+            deck_play(false);
+            settle();
+            blocks(200);
+            const uint32_t at0 = st.pos;
+            deck_play(true);
+            block();
+            jumps = 0;
+            ok = st.part_waits && at0 < 96000 && run_to(96000) && !jumps && run_to(160000 - N) && !jumps && follows(100) && jumps == 1 && jumped_to == 96000;
+            check(ok && st.dry == dry, "stopped while it waits and started again: it still waits");
+            deck_part(-1);
+            settle();
+            deck_play(false);
+            settle();
+            blocks(200);
+            deck_seek(40000);
+            settle();
+            ok = !st.part_waits && st.pos == 40000 && st.loop_in == 32000;
+            deck_play(true);
+            jumps = 0;
+            ok = ok && run_to(96000 - N) && !jumps && follows(100) && jumps == 1 && jumped_to == 32000;
+            check(ok && st.dry == dry, "a seek meanwhile: it is there");
+            deck_play(false);
+            settle();
+            blocks(200);
+            ok = deck_part(1) && settle() && st.pos == 96000 && st.loop_in == 96000 && !st.part_waits;
+            check(ok, "the tape stands: it goes to the part's start");
+            deck_loop(false, 0, L);
+            settle();
+            ok = deck_part(1) && settle() && st.err == TAPE_NOTHING;
+            check(ok, "without a loop: nothing");
+            if (fade) break;
+            // with a fade, quick changes for a while: no click, no gap
+            deck_loop_fade(50);
+            deck_loop(true, A, A + L);
+            deck_seek(A);
+            settle();
+            deck_play(true);
+            blocks(100);
+            jump = 0.0f;
+            bool inside = true;
+            uint32_t gaps = 0;
+            float step = 0.0f;
+            for (int i = 0; i < 100; i++)
+            {
+                // (from 60 on a slow card now and then, for this fast test too slow: gaps, but the moment is not missed)
+                if (i == 60) gaps = st.dry - dry, step = jump;
+                atomic_store(&slow_us, i > 60 && i % 10 == 5 ? 9000 : 0);
+                deck_part(i % 6 < 3 ? 1 : -1);
+                blocks(rand() % 900);
+                if (st.pos >= 4 * L + A) inside = false;
+            }
+            atomic_store(&slow_us, 0);
+            settle();
+            snprintf(t, sizeof(t), "100 changes at any time, with a fade: the largest step %.3f, dry %u", step, (unsigned)gaps);
+            blocks(2 * L / N);
+            check(inside && step < 0.25f && gaps == 0 && st.playing && (st.pos >= st.loop_in && st.pos < st.loop_out) && st.loop_out - st.loop_in == L, t);
+            deck_play(false);
+            settle();
+        }
+        deck_loop_fade(0);
+        deck_open("TWO", false);          // (the slow card's gaps are counted from here on)
+        settle();
+        // a take that goes on into the next part
+        deck_loop(true, A, A + L);
+        deck_seek(A);
+        settle();
+        id_now = 33;
+        deck_target(1, DECK_SRC_MIX);
+        deck_record(true);
+        deck_play(true);
+        int got = 0;
+        bool asked = false;
+        for (int i = 0; i < 40000 && !(asked && st.pos >= A + 2 * L - 3200); i++)
+        {
+            const uint32_t p0 = now * N;
+            block();
+            if (!st.recording) continue;
+            if (!got++) edge(1, heard_at);
+            for (int j = 0; j < N; j++) m.s[1][heard_at + j] = lrintf(sig(p0 + j, 33) * 32768.0f), m.edge[1][heard_at + j] = (got - 1) * N + j < 128, m.on[1][heard_at + j] = 1;
+            if (!asked && st.pos > A + 20000) asked = deck_part(1);
+        }
+        deck_record(false);
+        block();
+        edge(1, heard_at);
+        until_put_away();
+        deck_play(false);
+        settle();
+        const int clips = st.clips;
+        check(asked && got == (2 * L - 3200) / N && clips > 0 && st.cut_short == 0, "a take across the loop's end, into the next part");
+        deck_loop(false, A, A + L);
+        settle();
+        same("it is on the tape in one piece");
+
+        // ---- another name, while it plays
+        deck_seek(0);
+        settle();
+        deck_play(true);
+        bool ok = follows(400) && deck_rename("Verse-1") && settle() && st.err == TAPE_OK && !strcmp(st.name, "Verse-1") && follows(400);
+        check(ok, "renamed while it plays");
+        const int undos = st.undo;
+        ok = deck_rename("VERSE-1") && settle() && st.err == TAPE_OK && !strcmp(st.name, "VERSE-1");
+        ok = deck_rename("not/this") && settle() && st.err == TAPE_NAME && ok;
+        ok = deck_rename("") && settle() && st.err == TAPE_NAME && ok;
+        f_mkdir("/TAPE/THERE");
+        ok = deck_rename("there") && settle() && st.err == TAPE_EXISTS && !strcmp(st.name, "VERSE-1") && ok;
+        f_unlink("/TAPE/THERE");
+        check(ok && undos > 0 && st.undo == undos, "other capitals; no name, one there is: refused; the undo steps stay");
+        deck_play(false);
+        deck_undo();
+        settle();
+        deck_redo();
+        settle();
+        same("undo and redo after it");
+        deck_open("TWO", false);
+        settle();
+        check(st.err == TAPE_NONE && st.open && !strcmp(st.name, "VERSE-1"), "the old name is gone");
+        deck_rename("TWO");
+        settle();
+        deck_close();
+        settle();
+        deck_open("TWO", false);
+        settle();
+        check(st.open && !strcmp(st.name, "TWO"), "opened again by its new name");
+        same("with all that was on it");
+
+        // ---- the count-in: a click a beat, then it records
+        deck_count_in(4);
+        deck_seek(32000);
+        deck_target(2, DECK_SRC_MIX);
+        settle();
+        blocks(200);
+        deck_record(true);
+        deck_play(true);
+        int clicks = 0, seen = 0, first = -1;
+        bool sounding = false;
+        ok = true;
+        for (int i = 1; i <= 6 * 200; i++)
+        {
+            beat = i % 200 == 0;
+            block();
+            float most = 0.0f;
+            for (int j = 0; j < 2 * N; j++) most = fmaxf(most, fabsf(out[j]));
+            if (st.recording && first < 0) first = i, ok = ok && heard_at == 32000;
+            if (first < 0)
+            {
+                if (most > 0.05f && !sounding) clicks++;
+                sounding = most > 0.0f;
+                if (st.counting && st.count > seen) seen = st.count;
+            }
+        }
+        beat = false;
+        check(ok && clicks == 4 && seen == 4 && first == 5 * 200, "the count-in: four clicks, and Rec with the fifth beat, from where the tape stood");
+        deck_play(false);
+        settle();
+        deck_undo();
+        settle();
+        blocks(200);
+        deck_record(true);
+        deck_play(true);
+        for (int i = 1; i <= 500; i++) beat = i % 200 == 0, block();
+        beat = false;
+        ok = st.counting && st.waiting && !st.playing;
+        deck_record(false);
+        blocks(300);
+        ok = ok && !st.waiting && !st.armed;
+        deck_play(true);
+        blocks(50);
+        check(ok && st.playing, "Rec again: no more counting; Play alone starts at once");
+        deck_record(true);
+        blocks(50);
+        check(st.recording, "and Rec on the running tape too");
+        deck_play(false);
+        settle();
+        deck_undo();
+        settle();
+        deck_count_in(0);
+    }
+}
+
+int main(int argc, char **argv)
 {
     static FATFS fs;
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -282,6 +546,15 @@ int main(void)
     if (sim_sd_open(img, 512) != 0) return 1;
     unlink(img);
     if (f_mount(&fs, "", 1) != FR_OK) { printf("FAIL  mounting\n"); return 1; }
+
+    if (argc > 1 && !strcmp(argv[1], "parts"))
+    {
+        parts();
+        deck_close();
+        settle();
+        printf("%d failed\n", failed);
+        return failed != 0;
+    }
 
     block();
     check(!st.open && memcmp(out, (float[2 * N]){0}, sizeof(out)) == 0, "no tape: nothing added");

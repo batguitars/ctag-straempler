@@ -352,6 +352,7 @@ target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_writ
     -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
 target_link_libraries(deck-test PRIVATE Threads::Threads m)
 add_test(NAME deck COMMAND deck-test)
+add_test(NAME deck-parts COMMAND deck-test parts)
 
 # characters, cut lines and the name entry's text (what is not used of the sources left out)
 add_executable(text-test tests/text_test.c ${TFTLIB}/DefaultFont.c)

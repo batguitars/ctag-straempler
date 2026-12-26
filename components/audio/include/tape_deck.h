@@ -24,6 +24,8 @@ typedef struct
     bool playing, recording;
     bool armed;                 // Rec is on: it records when it plays
     bool waiting;               // for the beat or the trigger it starts on
+    bool counting;              // it waits for the count-in; count: the beats of it there were
+    int count;
     bool for_trigger;           // Rec is on, and records from the next trigger on
     uint32_t pos;               // samples from the tape's start
     int track;
@@ -31,6 +33,7 @@ typedef struct
     bool add, on_beat, on_trigger;
     bool loop;
     uint32_t loop_in, loop_out;
+    bool part_waits;            // that loop begins when the one that plays comes round (deck_part)
     tape_track_t mix[DECK_TRACKS];
     uint32_t pool_left;         // samples that can still be recorded
     int undo, redo;             // steps there are
@@ -56,15 +59,21 @@ typedef struct
 bool deck_open(const char *name, bool make);
 void deck_close(void);
 bool deck_delete(void);         // the open tape
+bool deck_rename(const char *name);     // the open tape, also while it plays
 void deck_play(bool on);
 void deck_on_beat(bool on);     // it starts with the next beat (Play > Tempo, or the clock at a CV jack)
 // Rec begins with the next trigger of the voice it records (Input, Mix: of either), and the tape with it if it stands
 void deck_on_trigger(bool on);
+// Rec on a standing tape: this many beats with a click each, then it starts with the next one; 0: none. Not with deck_on_trigger
+void deck_count_in(int beats);
 void deck_record(bool on);      // while it plays: punch in and out; stopped: when it plays
 void deck_target(int track, deck_src_t src);        // for the next take
 void deck_add(bool on);         // a take is added to what the track has; off: replaces it
 bool deck_seek(uint32_t pos);
 bool deck_loop(bool on, uint32_t in, uint32_t out);
+// The loop as long as it is, to the next part of the tape (dir 1) or the one before (-1). While it plays it waits until the
+// loop comes round; asked again meanwhile, it is one more on. TAPE_NOTHING: no loop, or the tape has no such part
+bool deck_part(int dir);
 // the loop from in to out, moved to where its first sound (of the tracks heard) starts. TAPE_NOTHING: none, or it records
 bool deck_loop_onset(uint32_t in, uint32_t out);
 // a loop's last ms fade over into what lies before its start; at the most 100, 0: off (the jump only does not click). A track

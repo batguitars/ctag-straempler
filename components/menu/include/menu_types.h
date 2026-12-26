@@ -61,7 +61,8 @@ typedef enum{
     M_ENVS,                 // Play > Envelopes: the list
     M_TAPE,                 // the tape (menu_tape.c)
     M_TAPE_SETUP,
-    M_TAPE_LIST
+    M_TAPE_LIST,
+    M_TAPE_NAME
 } menu_ids_t;
 
 typedef enum{

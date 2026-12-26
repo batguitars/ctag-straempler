@@ -1906,14 +1906,14 @@ def tape_page_phase(sim):
     r.do("long wait:300")
     tape("tape:loop=500/1500 tape:seek=500 wait:300")
     r.do(item("Trk", "press wait:200 fwd:1 press wait:300"))
-    r.do(item("Set") + " fwd:9 press fwd:2 press bwd:1 press wait:3000")
+    r.do(item("Set") + " fwd:11 press fwd:2 press bwd:1 press wait:3000")
     mixed = state("wait:1500")
     r.do(f"shot:{OUT}/58-setup.png")
     # Mix down to: Track 3, and undone
     onto = tape(f"fwd:1 press fwd:3 press bwd:1 press wait:2500 shot:{OUT}/58-onto.png")
     r.do("tape:undo fwd:1 press bwd:3 press bwd:1 wait:300")
     # Track 1 Level half; the buttons: trigger 1 plays and stops, the voices are silent
-    lev = tape("bwd:6 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
+    lev = tape("bwd:8 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
     r.do("fwd:2 press fwd:1 press long wait:300")
     v0 = state()
     r.do(f"long wait:1500 shot:{OUT}/58-main.png tab:tape wait:500")       # (the Play screen: Triggers: tape)
@@ -1935,6 +1935,20 @@ def tape_page_phase(sim):
     r.do("tape:loop=off tape:seek=0")
     jump = [tape("fwd:1 wait:60 fwd:1 wait:60 fwd:1").get("pos_ms", 9999), tape("wait:700").get("pos_ms", 0)]     # 3 beats: 1.5 s
     halted = state("long wait:500")
+    # Loop: the next part and back, the tape standing; it stays there for the next press
+    r.do("tape:loop=1000/2000 tape:seek=1000 wait:300")
+    on = [tape(item("Loop", f"press wait:200 bwd:1 press wait:400 shot:{OUT}/58-part.png")), tape("press wait:400"), tape("bwd:1 press wait:400"), tape("press wait:400")]
+    r.do("long wait:300 tape:play")
+    r.do("wait:300 " + item("Loop", "press wait:200 press wait:100"))                # (it begins where it was used last)
+    soon = tape(f"shot:{OUT}/58-part-waits.png")
+    later = tape("wait:1500")
+    r.do("long wait:300 " + item("Play"))
+    # Set: Count-in 1 bar, Grid 1/2 beat. Go then moves by 0.25 s; Rec counts four beats first
+    r.do("tape:loop=off tape:seek=0 " + item("Set") + f" press fwd:1 press fwd:1 press fwd:1 press fwd:2 press fwd:1 press wait:200 shot:{OUT}/58-grid.png long wait:300")
+    half = tape(item("Go") + f" fwd:3 wait:600 shot:{OUT}/58-half.png press wait:200")
+    counts = tape(item("Rec") + f" wait:900 shot:{OUT}/58-count.png")
+    counted = tape("wait:1500")
+    r.do(item("Play") + " wait:500 " + item("Undo") + " " + item("Set") + " press bwd:1 press bwd:2 press bwd:1 press wait:200 long wait:300")
     r.do(item("Set") + " fwd:4 idle")
     left = tape("long wait:300 long wait:300 tab:main")
     r.finish()
@@ -1944,6 +1958,10 @@ def tape_page_phase(sim):
     again = tape("tab:tape wait:1500")
     at[0] = 0
     r.do(item("Set") + " bwd:1 press wait:300")
+    r.do(f"bwd:3 shot:{OUT}/58-rename.png press wait:300 type:b shot:{OUT}/58-name.png key:save wait:1500")
+    named = state()
+    at[0] = items.index("Set")
+    r.do("tab:tape wait:300 " + item("Set") + " press wait:300")
     gone = tape(f"bwd:1 shot:{OUT}/58-delete.png press wait:200 press wait:1500")
     r.do(f"shot:{OUT}/58-deleted.png")
     r.finish()
@@ -1981,6 +1999,15 @@ def tape_page_phase(sim):
           "Buttons: Tape: 1 plays, 2 records while down, 1 stops")
     check(left.get("open") is True and not shut.get("open") and again.get("name") == "TAPE_01" and again.get("clips", 0) >= 1
           and (again.get("mix") or [{}])[0].get("level") == 95, f"left, it stays open; after a restart the page opens it again ({again})")
+    check(all(near(t, a, a + 1000) and abs(t.get("pos_ms", 0) - a) < 3 for t, a in zip(on, (2000, 3000, 2000, 1000))),
+          f"Loop: the next part and the ones before ({[(ms(t), t.get('pos_ms')) for t in on]})")
+    check(soon.get("part_waits") is True and near(soon, 0, 1000) and ms(later) == ms(soon) and later.get("part_waits") is False and later.get("playing") is True
+          and ms(later)[0] <= later.get("pos_ms", 0) < ms(later)[1], f"while it plays the part waits for the loop ({ms(soon)}, {soon.get('part_waits')}; {ms(later)}, {later.get('pos_ms')} ms)")
+    check(abs(half.get("pos_ms", 0) - 750) < 3, f"Grid 1/2 beat: Go by 0.25 s ({half.get('pos_ms')} ms)")
+    check(counts.get("counting") is True and counts.get("count") in (1, 2, 3) and not counts.get("playing") and counted.get("recording") is True and counted.get("counting") is False,
+          f"Count-in: Rec counts a bar first ({counts.get('count')}, {counted.get('recording')})")
+    check((named.get("tape") or {}).get("name") == "TAPE_01b" and named.get("menu_name") == "tape" and find(d, "TAPE/TAPE_01b/POOL.RAW") is None
+          and json.load(open(find(d, "CONFIG.JSN")))["settings"].get("tape", {}).get("grid") == "beat", f"renamed ({(named.get('tape') or {}).get('name')}, {named.get('menu_name')})")
     check(not gone.get("open") and gone.get("error") == "ok" and find(d, "TAPE/TAPE_01/POOL.RAW") is None and find(d, "TAPE/TAPE_01/TAPE.JSN") is None,
           f"deleted ({gone})")
 

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -104,6 +105,20 @@ tape_err_t tape_delete(const char *name)
     snprintf(folder, sizeof(folder), DIR_ALL "/%s", name);
     if (err == TAPE_OK && f_unlink(folder) != FR_OK) err = TAPE_CARD;
     return err;
+}
+
+tape_err_t tape_rename(tape_t *t, const char *name)
+{
+    char from[80], to[80];
+    if (!name_ok(name)) return TAPE_NAME;
+    if (!strcmp(name, t->name)) return TAPE_OK;
+    snprintf(from, sizeof(from), DIR_ALL "/%s", t->name);
+    snprintf(to, sizeof(to), DIR_ALL "/%s", name);
+    if (strcasecmp(name, t->name) && exists(to)) return TAPE_EXISTS;    // (the card does not tell A from a)
+    // (the pool stays open: only its folder's entry in /TAPE changes)
+    if (f_rename(from, to) != FR_OK) return TAPE_CARD;
+    strcpy(t->name, name);
+    return TAPE_OK;
 }
 
 // ---- the lists
