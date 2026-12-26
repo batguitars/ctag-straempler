@@ -81,6 +81,21 @@ GitHub's tests have passed.
 
 ## Now (2026-12-24)
 
+- **Where this session's work stands (2026-12-26, 22:15; written before the laptop was suspended).** Nothing of it is pushed. In this order:
+  1. `scope-flat` (f98b222, the waveform fix, phase 63) and `ci-tidy` (on it, the shorter CI) go into `synth-engines`, which is then **pushed** (both the user's word), once the CI passes.
+     Passed: firmware build (5405 bytes of IRAM free), QEMU boot test, ctest 27 of 27. The full CI ran from 21:54 in `~/ctag-straempler-menu` (`ci-out/cr.txt`, `ci-out/cr/`): groups
+     1,44,59,... and 1,25,... passed; 2 failures in phase 52, the trimmed test's fault. Fix: f8638c1 on `optimise-0.4` (preset NEW), **to cherry-pick to `ci-tidy`**, then run
+     `ci_par.py --phases 52`. After a suspend: repeat the groups that were running. Before the push: the commits' addresses, and tell the other session.
+  2. Then the laptop is the other session's (stereo pairs on `link`), until it writes.
+  3. `optimise-0.4` (worktree `~/ctag-straempler-opt4`, on `ci-tidy`; the user's yes): **written, not built, not run**: the web page compressed (bc8e15f, 11 KB for 42), no PSRAM test at start
+     (6a814ce, 0.55 s), beat, clock, voice start and codec calls in IRAM (55dd442, 2.5 KB; only if a measurement on the module shows a gain, and `link` can spare the IRAM). A flash needs the user's yes.
+  4. A compiler test with GCC 15.3 (the user's yes): only our sound code built with it, compared in QEMU (`qemu_bench.py`) for instructions, IRAM and flash. The archive (72 MB, checksum right) is
+     `~/ctag-straempler-opt4/ci-out/gcc15.tar.xz`. ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own; 5.5.7 exists, after 0.4.
+- **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
+  the PSRAM workaround must stay (chip revision 1.0). Reserve if internal RAM gets short: fewer WiFi receive buffers, 1.6 KB each.
+- **GitHub's run of `master` (b49f3c1) failed one check of 968:** phase 53's Probability 30 (2 of 40 cycles), chance: about once in 10000 runs; the same commit passed twice. Limits widened (ea3a508).
+- **Disk:** 13 GB of old test cards and three old builds deleted (the user's yes), 15 GB free. Kept: `ci-out/module`, notes, logs, `build-ble`.
+
 - **Branch `scope-flat` (2026-12-26, from `synth-engines` f8a768c): the play screen kept the last wave of a Macro Osc or WORM voice that had ended** (the user, on 0.3). 0.2 has it too. Cause: a silent
   voice is not rendered, and only the rendering told the screen, so the flat line was never asked for. Now `scope_tell` runs each block for a silent voice too, and coming back to the main screen asks for
   the flat line again (one that fell due on another page was lost). State `scope_shown`; phase 63 (62 is on `link`): 3 checks fail without it, all pass with it. The first version named a silent voice's old mode after a preset was loaded (found by phase 44): the name is only taken from the sound while the voice sounds. To do: full CI, QEMU, firmware build, the module.
