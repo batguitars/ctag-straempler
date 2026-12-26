@@ -322,6 +322,39 @@ static bool clip_is(const tape_t *t, int i, int track, uint32_t at, uint32_t fro
     return i < t->list[t->now].n && c->track == track && c->at == at && c->from == from && c->len == len;
 }
 
+static bool goes(int percent) { (void)percent; return true; }
+static void test_pairs(void)
+{
+    static int16_t buf[TAPE_ALIGN];
+    tape_t *t;
+    uint32_t a, b, from, max;
+    if (tape_make(&t, "PAIR") != TAPE_OK) { check(0, "making a tape"); return; }
+    check(t->stereo == 0, "a new tape: four mono tracks");
+    t->stereo = 2;
+    check(record(t, 0, 10000, 50000, 1, &a) == TAPE_OK && tape_take_begin(t, &from, &max) == TAPE_OK, "a take on track 1");
+    b = from + 40 * TAPE_ALIGN;
+    check(tape_put_pair(t, 2, 0, 20000, from, b, 60000, NULL) == TAPE_OK && t->now == 2 && clip_is(t, 1, 2, 20000, from, 60000) && clip_is(t, 2, 3, 20000, b, 60000),
+          "a stereo take: left and right, one step");
+    check(tape_put_pair(t, 1, 0, 0, from, b, 1000, NULL) == TAPE_NOTHING && tape_put_pair(t, 2, 0, 0, from, t->pool_len, 1000, NULL) == TAPE_NOTHING, "not on tracks 2+3, not outside the pool");
+    check(tape_lift(t, 2 | TAPE_PAIR, 30000, 40000, true) == TAPE_OK && t->list[t->now].n == 5 && t->held_pair && !t->held_all && t->held->n == 2 &&
+          !tape_clip_at(t, 2, 35000) && !tape_clip_at(t, 3, 35000), "lifted from both");
+    check(tape_drop(t, 0, 200000) == TAPE_NOTHING && tape_drop(t, 0 | TAPE_PAIR, 200000) == TAPE_OK && tape_clip_at(t, 0, 200000)->from == from + 10000 &&
+          tape_clip_at(t, 1, 200000)->from == b + 10000 && tape_undo(t) == TAPE_OK && !tape_clip_at(t, 1, 200000), "dropped on the other pair, not on one track; undone in one");
+    check(tape_split(t, 2 | TAPE_PAIR, 50000) == TAPE_OK && tape_clip_at(t, 2, 50000)->at == 50000 && tape_clip_at(t, 3, 50000)->at == 50000 && tape_clip_at(t, 3, 49999)->len == 10000 &&
+          tape_split(t, 2 | TAPE_PAIR, 50000) == TAPE_NOTHING && tape_split(t, 1 | TAPE_PAIR, 1) == TAPE_NOTHING && tape_split(t, 4 | TAPE_PAIR, 1) == TAPE_NOTHING, "split in both");
+    check(tape_lift(t, 0, 20000, 30000, false) == TAPE_OK && !t->held_pair && tape_drop(t, 2 | TAPE_PAIR, 300000) == TAPE_OK && tape_clip_at(t, 2, 300000)->from == a + 10000 &&
+          tape_clip_at(t, 3, 300000)->from == a + 10000, "a mono sound dropped on a pair: on both sides");
+    const int n = t->list[t->now].n;
+    check(tape_save(t) == TAPE_OK && tape_copy(t, "PAIR2", buf, goes) == TAPE_OK, "saved and copied");
+    tape_close(t);
+    for (int i = 0; i < 2; i++)
+    {
+        check(tape_open(&t, i ? "PAIR2" : "PAIR") == TAPE_OK && t->stereo == 2 && t->list[0].n == n && t->dropped == 0, "opened again: still a pair");
+        tape_close(t);
+        tape_delete(i ? "PAIR2" : "PAIR");
+    }
+}
+
 static void test_edits(void)
 {
     tape_t *t;
@@ -624,6 +657,7 @@ int main(void)
     test_random(1);
     test_random(2);
     test_edits();
+    test_pairs();
     tape_t *t;
     check(tape_make(&t, "CUT") == TAPE_OK && t->pool_len >= TAPE_POOL_MAX_S * TAPE_RATE, "a tape for the power cuts, 30 minutes");
     check(record(t, 1, 0, 100000, 1, NULL) == TAPE_OK && record(t, 2, 5000, 60000, 2, NULL) == TAPE_OK, "two takes on it");

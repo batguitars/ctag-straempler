@@ -60,6 +60,8 @@ typedef struct
     DWORD map[32];                  // its fast seek
     uint32_t pool_len;
     tape_track_t track[TAPE_TRACKS];
+    uint8_t stereo;                 // a bit for tracks 1+2 and one for 3+4: the two are left and right of one stereo track (to
+                                    // the deck and the pages; here each has its own clips and mixer all the same)
     float bpm;
     uint32_t loop_in, loop_out;
     bool loop;
@@ -72,6 +74,7 @@ typedef struct
     tape_list_t *held;
     uint32_t held_len;              // 0: nothing
     bool held_all;                  // of all tracks
+    bool held_pair;                 // of a stereo pair: left as track 0, right as 1
     uint32_t saved_end;             // the end of what the card's TAPE.JSN plays
     bool saved;                     // and that is one of the lists
     bool later;                     // takes, edits, undo and redo do not save: tape_save has to follow some time. Until then nothing
@@ -103,10 +106,14 @@ const tape_clip_t *tape_clip_at(const tape_t *t, int track, uint32_t at);
 tape_err_t tape_take_begin(tape_t *t, uint32_t *from, uint32_t *max);
 tape_err_t tape_take_room(const tape_t *t, uint32_t *from, uint32_t *max);     // what begin would say; changes nothing
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len);
+// Of a pair, one step for both: `track` (0, 2) from `from`, the one after it from `right`. tracks, mixer: as tape_bounce's
+tape_err_t tape_put_pair(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t right, uint32_t len, const tape_track_t *mixer);
 
 // Edits: a step for undo each, and only the list changes, no recording. TAPE_NOTHING: there is nothing there; then what
 // is held stays too
 #define TAPE_ALL (-1)           // as the track: all of them
+#define TAPE_PAIR 16            // added to track 0 or 2: this one and the next. One track's sound dropped there goes to both; a
+                                // pair's goes to a pair only
 tape_err_t tape_lift(tape_t *t, int track, uint32_t at, uint32_t end, bool cut);       // into held; cut false: a copy
 // held from `at` on, in the place of what is there. One track's goes to any track; of all tracks' only those change that
 // held has something of

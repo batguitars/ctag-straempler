@@ -204,8 +204,8 @@ tape_err_t tape_save(tape_t *t)
     const size_t size = 256 + TAPE_TRACKS * 80 + l->n * 40;
     char *s = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
     if (!s) return TAPE_NOT_SAVED;
-    size_t n = snprintf(s, size, "{\"version\":1,\"rate\":%d,\"bpm\":%.2f,\"loop\":%s,\"loop_in\":%u,\"loop_out\":%u,\n\"tracks\":[",
-                        TAPE_RATE, t->bpm, t->loop ? "true" : "false", (unsigned)t->loop_in, (unsigned)t->loop_out);
+    size_t n = snprintf(s, size, "{\"version\":1,\"rate\":%d,\"stereo\":%d,\"bpm\":%.2f,\"loop\":%s,\"loop_in\":%u,\"loop_out\":%u,\n\"tracks\":[",
+                        TAPE_RATE, t->stereo, t->bpm, t->loop ? "true" : "false", (unsigned)t->loop_in, (unsigned)t->loop_out);
     for (int k = 0; k < TAPE_TRACKS; k++)
     {
         n += snprintf(s + n, size - n, "%s\n{\"level\":%.4f,\"pan\":%.4f,\"mute\":%s,\"clips\":[", k ? "," : "",
@@ -255,6 +255,7 @@ static bool load(tape_t *t)
         return false;
     }
     t->bpm = number(j, "bpm", t->bpm, 1.0f, 999.0f);
+    t->stereo = (uint8_t)number(j, "stereo", 0.0f, 0.0f, 3.0f);
     uint32_t in, out;
     if (sample(cJSON_GetObjectItemCaseSensitive(j, "loop_in"), TAPE_LEN, &in) &&
         sample(cJSON_GetObjectItemCaseSensitive(j, "loop_out"), TAPE_LEN, &out) && in < out)
@@ -408,6 +409,7 @@ tape_err_t tape_copy(tape_t *t, const char *name, int16_t *buf, bool (*goes)(int
         c->list[0].mixed = 0;
         for (int i = 0; i < l->n; i++) c->list[0].clip[i].from = (to[l->clip[i].from / TAPE_ALIGN] - 1) * TAPE_ALIGN + l->clip[i].from % TAPE_ALIGN;
         memcpy(c->track, t->track, sizeof(c->track));
+        c->stereo = t->stereo;
         c->bpm = t->bpm;
         c->loop = t->loop;
         c->loop_in = t->loop_in;
@@ -504,17 +506,21 @@ static tape_err_t step(tape_t *t)
     return changed(t);
 }
 
-tape_err_t tape_bounce(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t len, const tape_track_t *mixer)
+// right: where the next track's is, or TAPE_SILENCE: this track alone
+static tape_err_t put(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t right, uint32_t len, const tape_track_t *mixer)
 {
-    if (track < 0 || track >= TAPE_TRACKS || at >= TAPE_LEN || from >= t->pool_len) return TAPE_NOTHING;
+    const bool pair = right != TAPE_SILENCE;
+    if (track < 0 || track + pair >= TAPE_TRACKS || at >= TAPE_LEN || from >= t->pool_len || (pair && right >= t->pool_len)) return TAPE_NOTHING;
     if (len > TAPE_LEN - at) len = TAPE_LEN - at;
     if (len > t->pool_len - from) len = t->pool_len - from;
+    if (pair && len > t->pool_len - right) len = t->pool_len - right;
     if (len == 0) return TAPE_NOTHING;
-    tracks |= 1u << track;
-    if (t->list[t->now].n + 1 + __builtin_popcount(tracks) > TAPE_CLIPS) return TAPE_TOO_MANY;
+    tracks |= (pair ? 3u : 1u) << track;
+    if (t->list[t->now].n + 1 + pair + __builtin_popcount(tracks) > TAPE_CLIPS) return TAPE_TOO_MANY;
     tape_list_t *l = next_list(t);
     cut_out(l, &t->list[t->now], tracks, at, at + len);
     insert(l, (tape_clip_t){.at = at, .from = from, .len = len, .track = track});
+    if (pair) insert(l, (tape_clip_t){.at = at, .from = right, .len = len, .track = track + 1});
     if (mixer)
     {
         l->mixed = track + 1;
@@ -524,12 +530,31 @@ tape_err_t tape_bounce(tape_t *t, int track, unsigned tracks, uint32_t at, uint3
     return step(t);
 }
 
+tape_err_t tape_bounce(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t len, const tape_track_t *mixer)
+{
+    return put(t, track, tracks, at, from, TAPE_SILENCE, len, mixer);
+}
+
 tape_err_t tape_take_end(tape_t *t, int track, uint32_t at, uint32_t from, uint32_t len)
 {
-    return tape_bounce(t, track, 0, at, from, len, NULL);
+    return put(t, track, 0, at, from, TAPE_SILENCE, len, NULL);
+}
+
+tape_err_t tape_put_pair(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t right, uint32_t len, const tape_track_t *mixer)
+{
+    return track & 1 ? TAPE_NOTHING : put(t, track, tracks, at, from, right, len, mixer);
 }
 
 // ---- edits
+
+// the tracks that `track` means, a bit each; 0: none there are
+static unsigned mask(int track)
+{
+    if (track == TAPE_ALL) return (1u << TAPE_TRACKS) - 1;
+    if (track >= 0 && track < TAPE_TRACKS) return 1u << track;
+    const int k = track - TAPE_PAIR;
+    return k >= 0 && k + 1 < TAPE_TRACKS && !(k & 1) ? 3u << k : 0;
+}
 
 static bool has(const tape_list_t *l, unsigned tracks, uint32_t at, uint32_t end)
 {
@@ -540,8 +565,7 @@ static bool has(const tape_list_t *l, unsigned tracks, uint32_t at, uint32_t end
 
 tape_err_t tape_lift(tape_t *t, int track, uint32_t at, uint32_t end, bool cut)
 {
-    if (track < TAPE_ALL || track >= TAPE_TRACKS) return TAPE_NOTHING;
-    const unsigned tracks = track == TAPE_ALL ? (1u << TAPE_TRACKS) - 1 : 1u << track;
+    const unsigned tracks = mask(track);
     const tape_list_t *l = &t->list[t->now];
     if (end > TAPE_LEN) end = TAPE_LEN;
     if (at >= end || !has(l, tracks, at, end)) return TAPE_NOTHING;
@@ -556,11 +580,12 @@ tape_err_t tape_lift(tape_t *t, int track, uint32_t at, uint32_t end, bool cut)
         if (c.at < at) c.from += at - c.at, c.at = at;
         c.len = c_end - c.at;
         c.at -= at;
-        if (track != TAPE_ALL) c.track = 0;
+        if (track != TAPE_ALL) c.track -= track % TAPE_PAIR;
         t->held->clip[t->held->n++] = c;
     }
     t->held_len = end - at;
     t->held_all = track == TAPE_ALL;
+    t->held_pair = track >= TAPE_PAIR;
     if (!cut) return TAPE_OK;
     tape_list_t *to = next_list(t);
     cut_out(to, &t->list[t->now], tracks, at, end);
@@ -569,11 +594,12 @@ tape_err_t tape_lift(tape_t *t, int track, uint32_t at, uint32_t end, bool cut)
 
 tape_err_t tape_drop(tape_t *t, int track, uint32_t at)
 {
-    if (t->held_len == 0 || at >= TAPE_LEN || (!t->held_all && (track < 0 || track >= TAPE_TRACKS))) return TAPE_NOTHING;
+    const bool pair = !t->held_all && track >= TAPE_PAIR, twice = pair && !t->held_pair;
+    if (t->held_len == 0 || at >= TAPE_LEN || (!t->held_all && (track < 0 || mask(track) == 0 || (t->held_pair && !pair)))) return TAPE_NOTHING;
     const uint32_t end = t->held_len < TAPE_LEN - at ? at + t->held_len : TAPE_LEN;
-    unsigned tracks = 0;
-    for (int i = 0; i < t->held->n; i++) tracks |= 1u << (t->held_all ? t->held->clip[i].track : track);
-    if (t->list[t->now].n + __builtin_popcount(tracks) + t->held->n > TAPE_CLIPS) return TAPE_TOO_MANY;
+    unsigned tracks = t->held_all ? 0 : mask(track);
+    for (int i = 0; t->held_all && i < t->held->n; i++) tracks |= 1u << t->held->clip[i].track;
+    if (t->list[t->now].n + __builtin_popcount(tracks) + (t->held->n << twice) > TAPE_CLIPS) return TAPE_TOO_MANY;
     tape_list_t *l = next_list(t);
     cut_out(l, &t->list[t->now], tracks, at, end);
     for (int i = 0; i < t->held->n; i++)
@@ -582,7 +608,10 @@ tape_err_t tape_drop(tape_t *t, int track, uint32_t at)
         c.at += at;
         if (c.at >= end) continue;
         if (c.len > end - c.at) c.len = end - c.at;
-        if (!t->held_all) c.track = track;
+        if (!t->held_all) c.track += track % TAPE_PAIR;
+        insert(l, c);
+        if (!twice) continue;
+        c.track++;
         insert(l, c);
     }
     return step(t);
@@ -590,16 +619,28 @@ tape_err_t tape_drop(tape_t *t, int track, uint32_t at)
 
 tape_err_t tape_split(tape_t *t, int track, uint32_t at)
 {
-    const tape_clip_t *there = tape_clip_at(t, track, at);
-    if (!there || there->at == at) return TAPE_NOTHING;
-    if (t->list[t->now].n + 1 > TAPE_CLIPS) return TAPE_TOO_MANY;
-    tape_clip_t c = *there;
+    const unsigned tracks = track == TAPE_ALL ? 0 : mask(track);
+    tape_clip_t part[2];
+    int n = 0;
+    for (int k = 0; k < TAPE_TRACKS; k++)
+    {
+        const tape_clip_t *there = tracks >> k & 1 ? tape_clip_at(t, k, at) : NULL;
+        if (there && there->at != at) part[n++] = *there;
+    }
+    if (n == 0) return TAPE_NOTHING;
+    if (t->list[t->now].n + n > TAPE_CLIPS) return TAPE_TOO_MANY;
     tape_list_t *l = next_list(t);
-    cut_out(l, &t->list[t->now], 1u << track, at, c.at + c.len);
-    c.from += at - c.at;
-    c.len -= at - c.at;
-    c.at = at;
-    insert(l, c);
+    *l = t->list[t->now];
+    l->mixed = 0;
+    for (int i = 0; i < n; i++)
+    {
+        tape_clip_t c = part[i];
+        for (int j = 0; j < l->n; j++) if (l->clip[j].track == c.track && l->clip[j].at == c.at) l->clip[j].len = at - c.at;
+        c.from += at - c.at;
+        c.len -= at - c.at;
+        c.at = at;
+        insert(l, c);
+    }
     return step(t);
 }
 
