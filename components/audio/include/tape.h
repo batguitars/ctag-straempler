@@ -83,6 +83,9 @@ typedef struct
 tape_err_t tape_make(tape_t **t, const char *name);
 tape_err_t tape_open(tape_t **t, const char *name);
 tape_err_t tape_delete(const char *name);    // not an open one
+// Another tape with what t has now: only what is played is copied, one part after the other. buf: TAPE_ALIGN samples; goes: called
+// again and again, false: it is given up (TAPE_NOTHING). Without all of it there is no new tape
+tape_err_t tape_copy(tape_t *t, const char *name, int16_t *buf, bool (*goes)(int percent));
 tape_err_t tape_rename(tape_t *t, const char *name);     // an open one: its folder; the undo steps stay
 void tape_close(tape_t *t);         // (does not save)
 tape_err_t tape_save(tape_t *t);    // after a change of loop, bpm or tracks; the ones below save themselves (but: later)

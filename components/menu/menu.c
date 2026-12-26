@@ -2507,6 +2507,7 @@ static const struct { const char *name; uint8_t first, last; const uint8_t *orde
     {"Envelopes", 0, 0, env_order, sizeof(env_order)},
     {"LFOs 1 to 4", MTX_L0_LEVEL, MTX_L0_LEVEL + 15, NULL, 0},
     {"LFOs 5 to 8", MTX_L0_LEVEL + 16, MTX_L0_LEVEL + 31, NULL, 0},
+    {"Tape", MTX_TAPE_PLAY, MTX_TAPE_L3, NULL, 0},
     {"Tempo", MTX_CLOCK, MTX_CLOCK, NULL, 0},
 };
 #define N_DST_GROUPS (int)(sizeof(dst_groups) / sizeof(dst_groups[0]))

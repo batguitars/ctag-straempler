@@ -590,13 +590,15 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
 // 0 up (or cuts down) adds an LFO to its setting (matrix_block)
 static lfo_t lfos[LFOS];
 static uint8_t lfo_restart;             // since the last block: bit 0, 1 the voices' triggers, 2, 3 their inputs'
-static uint8_t matrix_trig;             // bit 0, 1: the matrix holds the voice's trigger; 2 on: envelope's
+static uint16_t matrix_trig;            // bit 0, 1: the matrix holds the voice's trigger; 2 on: envelope's; TRIG_TAPE on: the tape's
+#define TRIG_TAPE (2 + ENVS)
+static bool tape_moved;                 // the matrix has something of the tape's
 
 static float lfo_level[LFOS];           // each one's Level, with the matrix on it
 static uint32_t lfo_moved;              // bit k: the matrix moves a setting of LFO k
 #define LFO_SPEED_OCT 4.0f              // LFO n Speed at 100 %: up to 16 times as fast, or as slow
 
-static inline bool is_trigger(int dst) { return dst >= MTX_V0_TRIGGER && dst <= MTX_E0_TRIGGER + ENVS - 1; }
+static inline bool is_trigger(int dst) { return (dst >= MTX_V0_TRIGGER && dst < MTX_E0_TRIGGER + ENVS) || (dst >= MTX_TAPE_PLAY && dst <= MTX_TAPE_PREV); }
 static void envs_source(uint16_t *cv);
 
 // V1 and V2 Trigger, Env n Trigger: high while a source times its amount is above about 1 V (a fifth of an LFO's
@@ -604,12 +606,12 @@ static void envs_source(uint16_t *cv);
 // holds the trigger lets go of it for a block, so that it strikes too
 static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
 {
-    uint8_t held = 0, struck = 0;
+    uint16_t held = 0, struck = 0;
     for (int k = 0; k < n_matrix_used; k++)
     {
-        const int row = matrix_used[k], src = matrix[row].src;
-        if (!is_trigger(matrix[row].dst)) continue;
-        const uint8_t bit = 1 << (matrix[row].dst - MTX_V0_TRIGGER);
+        const int row = matrix_used[k], src = matrix[row].src, dst = matrix[row].dst;
+        if (!is_trigger(dst)) continue;
+        const uint16_t bit = 1 << (dst >= MTX_TAPE_PLAY ? TRIG_TAPE + dst - MTX_TAPE_PLAY : dst - MTX_V0_TRIGGER);
         const float x = matrix[row].amt * (matrix[row].inverted ? -1.0f : 1.0f) *
                         (src >= CV_JACKS && src < MTX_ENVS ? lfos[src - CV_JACKS].raw * lfo_level[src - CV_JACKS] : (cv[src] - 2048.0f) * (1.0f / 2047.0f));
         const bool was = matrix[row].high;
@@ -618,6 +620,19 @@ static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
         if (matrix[row].high && !was) struck |= bit;
     }
     matrix_trig = held & ~(struck & matrix_trig);
+}
+
+// The tape by the matrix: Play as its button (each trigger starts or stops it), Rec while held, the parts, the tracks' levels
+static __attribute__((noinline)) void tape_block(void)
+{
+    static uint8_t was;
+    const uint8_t trig = matrix_trig >> TRIG_TAPE & 15, begin = trig & ~was;
+    if (begin & 1) deck_button(0, true);
+    if ((trig ^ was) & 2) deck_button(1, trig >> 1 & 1);
+    if (begin & 4) deck_part_trigger(1);
+    if (begin & 8) deck_part_trigger(-1);
+    was = trig;
+    for (int k = 0; k < DECK_TRACKS; k++) deck_track_moved(k, mod_n[MTX_TAPE_L0 + k] > 0, mod_add[MTX_TAPE_L0 + k], mod_mul[MTX_TAPE_L0 + k]);
 }
 
 static bool src_unipolar[LFOS + ENVS];   // an inner source goes one way from 0 (an envelope always)
@@ -1013,6 +1028,7 @@ static int kind_of(int dst)
     }
     for (int k = 0; k < ENVS; k++) if (dst >= env_dst[k] && dst < env_dst[k] + 4) return MK_SETTING;
     if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) return (dst - MTX_L0_LEVEL) % 4 ? MK_BOTH : MK_LEVEL;
+    if (dst >= MTX_TAPE_L0 && dst <= MTX_TAPE_L3) return MK_LEVEL;
     return dst == MTX_CLOCK || is_trigger(dst) ? MK_NONE : MK_BOTH;
 }
 
@@ -1026,6 +1042,7 @@ static void route_rows(void)
     clock_src = -1;
     lfo_triggers = 0;
     lfo_moved = 0;
+    tape_moved = false;
     for (int d = 0; d < MTX_COUNT; d++) mod_add[d] = 0.0f, mod_mul[d] = 1.0f;
     speed_cv[0] = speed_cv[1] = 0;
     for (int row = 2; row < MTX_ROWS; row++)        // (0 and 1: Pitch CV's, not the matrix's)
@@ -1037,6 +1054,7 @@ static void route_rows(void)
         if (src >= MTX_ENVS && matrix[row].kind == MK_LEVEL) matrix[row].kind = dst == MTX_V0_VOLUME || dst == MTX_V1_VOLUME ? MK_NONE : MK_OPENS;     // (Volume's: voice_gain)
         if (src >= CV_JACKS && src < MTX_ENVS && (dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER)) lfo_triggers |= 1 << (src - CV_JACKS);
         if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) lfo_moved |= 1u << (dst - MTX_L0_LEVEL) / 4;
+        if (dst >= MTX_TAPE_PLAY && dst <= MTX_TAPE_L3) tape_moved = true;
         mod_n[dst]++;
         matrix_used[n_matrix_used++] = row;
     }
@@ -2670,7 +2688,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
         th_p0 = TH_PART_T();
 
         {
-            static int beat_was;
+            static int beat_was, tape_left;
+            if (tape_moved) tape_left = 3;      // (and when it is taken away: Rec let go of, the levels as set)
+            if (tape_left > 0) tape_left--, tape_block();
             deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, (beats.beat != beat_was) | (lfo_restart & 3) << 1);     // (DECK_AT_*)
             beat_was = beats.beat;
         }

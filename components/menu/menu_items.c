@@ -95,6 +95,7 @@ const char *const matrix_parameter_items[] = {
     "LFO 6 Level", "LFO 6 Speed", "LFO 6 Width", "LFO 6 Probab.",
     "LFO 7 Level", "LFO 7 Speed", "LFO 7 Width", "LFO 7 Probab.",
     "LFO 8 Level", "LFO 8 Speed", "LFO 8 Width", "LFO 8 Probab.",
+    "Tape Play", "Tape Rec", "Tape Next", "Tape Previous", "Track 1 Level", "Track 2 Level", "Track 3 Level", "Track 4 Level",
 };
 _Static_assert(sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]) == MTX_COUNT, "a name for every matrix destination");
 const int n_matrix_parameters = sizeof(matrix_parameter_items) / sizeof(matrix_parameter_items[0]);

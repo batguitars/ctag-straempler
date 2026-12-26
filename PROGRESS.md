@@ -146,12 +146,19 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
   speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. Pushed as
   d7a13ba (the user: "yes, push the test fix to github"); **GitHub's tests on it: 901 ok, 0 failed, 58 phases, ctest 20 of 20, QEMU ok.**
-- **Branch `tape-parts` (2026-12-26, from `envelopes`): the tape's ideas 3 and 7** (asked for by the user; cloning tapes left out). For release 0.3.
+- **Branch `tape-parts` (2026-12-26, from `envelopes`; on the module): the tape's ideas 3 and 7** (asked for by the user; cloning tapes left out). For release 0.3.
   - Loop > next part, previous part (`deck_part`): the loop moved by its own length; while the tape plays `loops_t` holds the new one from the end of the pass on (`jump`). Everything
     slow (the fade's reading) comes before the moment is chosen; too late for this pass: asked again after it (`new_loop`, `pass_ends`). Before, any new loop could be missed by a slow card.
   - Set > Count-in (`deck_count_in`): a click a beat into the outputs, after the take's source, so it is not recorded. Set > Grid (`grid`, `count_in` in CONFIG.JSN).
   - Tapes > Rename (`tape_rename`): the folder's name; the pool stays open, Undo stays.
-  - Tests: `deck-test parts` (ctest `deck-parts`), more of phase 58. iram0.text 129595.
+  - Tests: `deck-test parts` (ctest `deck-parts`), more of phase 58. iram0.text 129595. Full CI 954 ok, 1 failed: phase 60's LFO speed, a gap of the measurement (8 Hz in windows of 50 ms; now 1 and
+    4 Hz, three times ok). QEMU boot test passed; flashed 2026-12-26 (b999ad0). **Measured there, the heaviest case** (samples at +2 octaves, four tracks, an overdub, the tape's page): the slowest
+    block 660 us of 725, none late, no gap; least read-ahead 99 ms; internal heap least 69.3 KB. The card's controller was reset once meanwhile (`card.controller` 1, 153 ms), unheard.
+- **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3; not on the module yet.
+  - Destinations 110 to 117 (`MTX_TAPE_*`): Play (each trigger), Rec (while high), Next, Previous, the tracks' levels. audio.c `tape_block`, only while the matrix has one of them; the parts' triggers
+    are counted, the deck's task asks for them. Taken away while held: Rec is let go of.
+  - `tape_copy`: only the pieces of the pool that are played, one after the other; no Undo steps; the open tape stops and stays open. Given up or failed: nothing is left of it.
+  - Tests: phase 61, more of `deck-test parts`. iram0.text 129635.
 - **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3.
   - `components/audio/envelope.c` (settings), audio.c "the envelopes": worked out once a block, sample by sample; a voice's volume is multiplied with them (`voice_gain`), the rest of the
     matrix takes their value at the block's end (0.7 ms later). `voice[].adsr` says now whether a voice sounds, and is its level where no envelope shuts it. An envelope struck by a voice

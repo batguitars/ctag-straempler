@@ -40,6 +40,7 @@ typedef struct
     int clips;
     uint32_t levels;            // another number: deck_columns has other levels
     int mixdown;                // percent, -1: none under way
+    int copying;                // the same
     char mixed[16];             // the last mix down's sound in /USR, or ""
     int mixed_track;            // or the track it went onto, from 1 on; 0: none
     bool mixed_cut;             // it was over full scale somewhere, and is cut off there
@@ -59,6 +60,9 @@ typedef struct
 bool deck_open(const char *name, bool make);
 void deck_close(void);
 bool deck_delete(void);         // the open tape
+// Another tape with what is on the open one, as compact as it goes, without its undo steps; the open one stops and stays open.
+// Again: gives up
+bool deck_copy(const char *name);
 bool deck_rename(const char *name);     // the open tape, also while it plays
 void deck_play(bool on);
 void deck_on_beat(bool on);     // it starts with the next beat (Play > Tempo, or the clock at a CV jack)
@@ -110,5 +114,8 @@ enum { DECK_AT_BEAT = 1, DECK_AT_TRIG1 = 2, DECK_AT_TRIG2 = 4 };
 void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what);
 // a trigger button as the tape's (0: play and stop, 1: records while down), at its edges
 void deck_button(int which, bool down);
+// the CV Matrix's: a part on (1) or back; a track's level is moved: by add (0 to 200 %), then times mul
+void deck_part_trigger(int dir);
+void deck_track_moved(int track, bool moved, float add, float mul);
 bool deck_moving(void);         // plays or records: it needs the card
 bool deck_runs_low(void);       // and has little in hand (for the web server)

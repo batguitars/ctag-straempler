@@ -1757,6 +1757,55 @@ def envelopes_phase(sim):
     check(about(two[0], 0) and about(two[1], 8000) and about(two[2], 0), f"two on a Volume: only with both open ({two})")
 
 
+def tape_matrix_phase(sim):
+    """the tape by the CV Matrix: Play, Rec, the parts, a track's level (its own card); a tape copied"""
+    print("== 61: the tape by the CV Matrix: Play, Rec, Next, Previous, a track's level; a tape copied")
+    img = lfo_card(sim, 61, [("OLD", lfo_rows(), None)])
+    r = Run(sim, img, "61-tape", no_wifi=True)
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    tape = lambda cmd="": state(cmd).get("tape") or {}
+
+    def heard(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return max([x[1] for x in (res.audio[-1][2] if res and res.audio else [])] or [0])
+    near = lambda t, a, b: abs(t.get("loop_in_ms", 0) - a) < 3 and abs(t.get("loop_out_ms", 0) - b) < 3
+    r.do("wait:1500 idle " + " ".join(f"cv:{k}=2048" for k in range(3, 9)))
+    tape("tape:new=SONG tape:to=1/voice1 tape:rec tape:play gate:1=2000 tape:stop tape:recoff wait:300")
+    sets = [matrix_set(r, 3, "Tape", "Tape Play", 100), matrix_set(r, 4, "Tape", "Tape Rec", 100), matrix_set(r, 5, "Tape", "Tape Next", 100),
+            matrix_set(r, 6, "Tape", "Tape Previous", 100), matrix_set(r, 7, "Tape", "Track 1 Level", -100)]
+    r.do(f"tab:play idle bwd:1 press idle fwd:3 idle shot:{OUT}/61-matrix.png long idle long idle tab:main idle tape:seek=0")
+    high = lambda k, ms=200: f"cv:{k}=4095 wait:{ms} cv:{k}=2048 wait:200 "
+    on, still = tape("cv:3=4095 wait:300"), tape("cv:3=2048 wait:300")
+    # (CV 7 at its lowest: as set; high: silent, by its -100 %)
+    loud = heard("cv:7=1 tape:seek=0 wait:100", 500)
+    quiet = heard("cv:7=4095 tape:seek=200 wait:100", 300)
+    r.do("cv:7=2048")
+    off = tape(high(3))
+    r.do("tape:loop=1000/2000 tape:seek=1000")
+    parts = [tape(high(5)), tape(high(5)), tape(high(6))]
+    r.do("tape:loop=off tape:seek=4000 tape:to=2/mix")
+    r.do(high(3))
+    recs, done = tape("cv:4=4095 wait:300"), tape("cv:4=2048 wait:500")
+    # taken away while it is held: Rec is let go of
+    r.do("cv:4=4095 wait:300")
+    matrix_set(r, 4, "None")
+    gone = tape("wait:300")
+    r.do("tape:stop cv:4=2048")
+    # Tapes > Copy
+    copied = state(f"tab:tape wait:300 bwd:1 press wait:300 bwd:1 press wait:300 bwd:4 wait:100 shot:{OUT}/61-copy.png press wait:3000 shot:{OUT}/61-copied.png")
+    opened = tape("press wait:1500")
+    r.finish()
+    d = export(sim, img, "card-61")
+    check(all(sets), f"the group Tape, five destinations ({sets})")
+    check(on.get("playing") is True and still.get("playing") is True and off.get("playing") is False, "Tape Play: one trigger starts, the next one stops")
+    check(loud > 7800 and quiet < 100, f"Track 1 Level at -100 %: a high CV silences it ({loud}, {quiet})")
+    check(near(parts[0], 2000, 3000) and near(parts[1], 3000, 4000) and near(parts[2], 2000, 3000), f"Next, Next, Previous ({[t.get('loop_in_ms') for t in parts]})")
+    check(recs.get("recording") is True and done.get("recording") is False and done.get("playing") is True and done.get("clips") == 2, f"Tape Rec: records while it is high ({recs.get('recording')}, {done.get('clips')})")
+    check(gone.get("armed") is False and gone.get("recording") is False, "taken away while high: Rec is let go of")
+    check((copied.get("tape") or {}).get("name") == "SONG" and opened.get("name") == "SONG_2" and opened.get("clips") == 3 and find(d, "TAPE/SONG/POOL.RAW") is not None
+          and find(d, "TAPE/SONG_2/POOL.RAW") is not None, f"Tapes > Copy makes SONG_2; a press opens it ({(copied.get('tape') or {}).get('name')}, {opened.get('name')}, {opened.get('clips')})")
+
+
 def tape_phase(sim):
     """the tape in the whole firmware, by the harness (it has no page yet); its own card"""
     print("== 57: the tape: a voice recorded and played back in its place, a second track, undo, kept on the card")
@@ -4956,6 +5005,7 @@ def main():
     lfo_worm_phase(sim)
     envelope_off_phase(sim)
     envelopes_phase(sim)
+    tape_matrix_phase(sim)
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)

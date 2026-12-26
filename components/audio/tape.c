@@ -371,6 +371,55 @@ tape_err_t tape_make(tape_t **out, const char *name)
     return TAPE_OK;
 }
 
+// ---- a copy
+
+tape_err_t tape_copy(tape_t *t, const char *name, int16_t *buf, bool (*goes)(int percent))
+{
+    tape_t *c;
+    if (!goes(0)) return TAPE_NOTHING;
+    tape_err_t err = tape_make(&c, name);
+    if (err != TAPE_OK) return err;
+    // the parts of the pool that are played, in pieces of TAPE_ALIGN: where each goes, + 1
+    const tape_list_t *l = &t->list[t->now];
+    const uint32_t n = t->pool_len / TAPE_ALIGN;
+    uint32_t *to = heap_caps_calloc(n + 1, sizeof(*to), MALLOC_CAP_SPIRAM), all = 0;
+    if (!to) err = TAPE_MEMORY;
+    for (int i = 0; to && i < l->n; i++)
+        for (uint32_t x = l->clip[i].from / TAPE_ALIGN; x < n && x * TAPE_ALIGN < l->clip[i].from + l->clip[i].len; x++) to[x] = 1;
+    for (uint32_t x = 0; to && x < n; x++) if (to[x]) to[x] = ++all;
+    if (err == TAPE_OK && all > c->pool_len / TAPE_ALIGN) err = TAPE_NO_ROOM;
+    for (uint32_t x = 0, done = 0; err == TAPE_OK && x < n; x++)
+    {
+        if (!to[x]) continue;
+        const UINT size = TAPE_ALIGN * 2;
+        err = TAPE_CARD;
+        for (int tries = 0; tries < 3 && err != TAPE_OK; tries++)
+        {
+            UINT br = 0, bw = 0;
+            if (tries && (!tape_reopen(t) || !tape_reopen(c))) continue;
+            if (f_lseek(&t->pool, (FSIZE_t)x * size) == FR_OK && f_read(&t->pool, buf, size, &br) == FR_OK && br == size &&
+                f_lseek(&c->pool, (FSIZE_t)(to[x] - 1) * size) == FR_OK && f_write(&c->pool, buf, size, &bw) == FR_OK && bw == size) err = TAPE_OK;
+        }
+        if (err == TAPE_OK && !goes((int)((uint64_t)++done * 100 / all))) err = TAPE_NOTHING;
+    }
+    if (err == TAPE_OK)
+    {
+        c->list[0] = *l;
+        c->list[0].mixed = 0;
+        for (int i = 0; i < l->n; i++) c->list[0].clip[i].from = (to[l->clip[i].from / TAPE_ALIGN] - 1) * TAPE_ALIGN + l->clip[i].from % TAPE_ALIGN;
+        memcpy(c->track, t->track, sizeof(c->track));
+        c->bpm = t->bpm;
+        c->loop = t->loop;
+        c->loop_in = t->loop_in;
+        c->loop_out = t->loop_out;
+        if (f_sync(&c->pool) != FR_OK || tape_save(c) != TAPE_OK) err = TAPE_CARD;
+    }
+    heap_caps_free(to);
+    tape_close(c);
+    if (err != TAPE_OK) tape_delete(name);
+    return err;
+}
+
 // ---- takes
 
 // the lists that play something of the pool: those up to now, and what is held

@@ -328,6 +328,7 @@ static void draw_text(const deck_status_t *st, bool all)
         else snprintf(t[1], sizeof(t[1]), "Track %d: %s%s   Loop %s%s%s", st->track + 1, src_labels[st->src], st->add ? ", add" : "",
                       st->loop ? in : "off", st->loop ? " to " : "", st->loop ? out : "");
         if (st->mixdown >= 0) snprintf(t[2], sizeof(t[2]), "Mixing down: %d %%", st->mixdown);
+        else if (st->copying >= 0) snprintf(t[2], sizeof(t[2]), "Copying the tape: %d %%", st->copying);
         else if (st->recording && loud_at && esp_timer_get_time() - loud_at < LOUD_US) snprintf(t[2], sizeof(t[2]), "Recording: too loud"), alert = true;
         else if (st->recording) snprintf(t[2], sizeof(t[2]), "Recording, %u min left", (unsigned)(st->pool_left / TAPE_RATE / 60));
         else if (st->counting && st->count) snprintf(t[2], sizeof(t[2]), "Count-in: %d", (st->count - 1) % 4 + 1);
@@ -887,14 +888,16 @@ int menuTapeSetup(int it_id, int event, void *event_data)
     return 0;
 }
 
-// ---- the tapes: New, Rename, Close, Delete, then those on the card
+// ---- the tapes: New, Copy, Rename, Close, Delete, then those on the card
 
 #define TAPES_MAX 64
+#define NAME_TYPED 16                   // characters, so that it fits on the tape's page
 static char (*names)[TAPE_NAME_MAX + 1];        // while the page is open
-static const char *rows[4 + TAPES_MAX];
+static const char *rows[5 + TAPES_MAX];
 static int n_names, n_rows, sel;
+static char copy_to[TAPE_NAME_MAX + 1];         // Copy: the new tape's name while it is made
 static bool sure, waits, deletes;               // Delete pressed once; a request under way
-enum { TL_NEW, TL_RENAME, TL_CLOSE, TL_DELETE, TL_FIRST };
+enum { TL_NEW, TL_COPY, TL_RENAME, TL_CLOSE, TL_DELETE, TL_FIRST };
 
 static int by_name(const void *a, const void *b) { return strcasecmp(a, b); }
 
@@ -919,13 +922,16 @@ static void read_names(void)
 
 static void draw_list(void)
 {
-    EXT_RAM_BSS_ATTR static char title[80], del[48], ren[48];
+    EXT_RAM_BSS_ATTR static char title[80], del[48], ren[48], cop[48];
     deck_status_t st;
     deck_status(&st);
-    if (waits) snprintf(title, sizeof(title), "Working...");
+    if (st.copying >= 0) snprintf(title, sizeof(title), "Copying to %s: %d %%", copy_to[0] ? copy_to : "a new tape", st.copying);
+    else if (waits) snprintf(title, sizeof(title), "Working...");
     else if (st.err != TAPE_OK && st.err != TAPE_NOTHING) snprintf(title, sizeof(title), "Tapes: %s", deck_err_name(st.err));
     else snprintf(title, sizeof(title), st.open ? "Tapes (%s is open)" : "Tapes", st.name);
     rows[TL_NEW] = "New tape";
+    snprintf(cop, sizeof(cop), !st.open ? "(none to copy)" : st.copying >= 0 ? "Press: stop copying" : "Copy %s", st.name);
+    rows[TL_COPY] = cop;
     snprintf(ren, sizeof(ren), st.open ? "Rename %s" : "(none to rename)", st.name);
     rows[TL_RENAME] = ren;
     rows[TL_CLOSE] = st.open ? "Close the tape" : "(none open)";
@@ -934,15 +940,34 @@ static void draw_list(void)
     menuTFTPrintNameList(title, rows, n_rows, sel);
 }
 
+static bool is_name(const char *name)
+{
+    int i = 0;
+    while (i < n_names && strcasecmp(names[i], name)) i++;
+    return i < n_names;
+}
+
+// a copy's name: the next number that is free (TAPE_01: TAPE_02; VERSE: VERSE_2)
+static bool copy_name(char *name, size_t size, const char *of)
+{
+    const char *const at = strrchr(of, '_');
+    const bool numbered = at && at > of && at[1] && strspn(at + 1, "0123456789") == strlen(at + 1) && strlen(at + 1) <= 3;
+    const int digits = numbered ? (int)strlen(at + 1) : 1, len = numbered ? (int)(at - of) : (int)strlen(of);
+    for (int n = numbered ? atoi(at + 1) + 1 : 2; n < 1000; n++)
+    {
+        snprintf(name, size, "%.*s_%0*d", len < NAME_TYPED - 4 ? len : NAME_TYPED - 4, of, digits, n);
+        if (!is_name(name)) return true;
+    }
+    return false;
+}
+
 // TAPE_01 and on: the first number that is free
 static bool new_name(char *name, size_t size)
 {
     for (int n = 1; n < 100; n++)
     {
         snprintf(name, size, "TAPE_%02d", n);
-        int i = 0;
-        while (i < n_names && strcasecmp(names[i], name)) i++;
-        if (i == n_names) return true;
+        if (!is_name(name)) return true;
     }
     return false;
 }
@@ -956,7 +981,10 @@ int menuTapeList(int it_id, int event, void *event_data)
     {
         case EV_ENTERED_MENU:
             sel = 0;
-            sure = waits = deletes = false;
+            sure = deletes = false;
+            deck_status(&st);
+            waits = st.copying >= 0;    // (left meanwhile)
+            if (!waits) copy_to[0] = '\0';
             read_names();
             if (n_names > 0) sel = TL_FIRST;
             menuTFTListForget();
@@ -970,6 +998,7 @@ int menuTapeList(int it_id, int event, void *event_data)
             break;
         case EV_SHORT_PRESS:
             deck_status(&st);
+            if (st.copying >= 0 && sel == TL_COPY) deck_copy("");      // (stops it)
             if (waits || st.busy) break;
             if (sel == TL_NEW) waits = new_name(name, sizeof(name)) && deck_open(name, true);
             else if (sel >= TL_FIRST)
@@ -979,6 +1008,7 @@ int menuTapeList(int it_id, int event, void *event_data)
             }
             else if (!st.open) break;
             else if (sel == TL_RENAME) to = M_TAPE_NAME;
+            else if (sel == TL_COPY) waits = copy_name(copy_to, sizeof(copy_to), st.name) && deck_copy(copy_to);
             else if (sel == TL_CLOSE) deck_close(), waits = true;
             else if (!sure) sure = true;
             else
@@ -992,8 +1022,21 @@ int menuTapeList(int it_id, int event, void *event_data)
         case EV_TIMER_REPEATING_FAST:
             if (!waits) break;
             deck_status(&st);
-            if (st.busy) break;
+            if (st.busy)
+            {
+                if (st.copying >= 0) draw_list();
+                break;
+            }
             waits = false;
+            if (copy_to[0])             // the copy, framed: a press opens it
+            {
+                read_names();
+                for (int i = 0; i < n_names; i++) if (!strcmp(names[i], copy_to)) sel = TL_FIRST + i;
+                copy_to[0] = '\0';
+                menuTFTListForget();
+                draw_list();
+                break;
+            }
             if (st.err == TAPE_OK && st.open)
             {
                 strcpy(set.name, st.name);
@@ -1028,7 +1071,6 @@ int menuTapeList(int it_id, int event, void *event_data)
 }
 
 // Rename: the tape that is open (it can play on)
-#define NAME_TYPED 16                   // (so that it fits on the tape's page)
 int menuTapeName(int it_id, int event, void *event_data)
 {
     static char input[TAPE_NAME_MAX + 1];

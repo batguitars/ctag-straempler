@@ -107,7 +107,10 @@ typedef struct
     int16_t *ring;
     atomic_uint from, head;
     float gl, gr;                       // the audio task's: the gains now
-    atomic_uint want_l, want_r;         // floats
+    atomic_uint want_l, want_r;         // floats: the pan (muted: 0), and the level
+    atomic_uint level;
+    float moved_level;                  // the audio task's: the level as the CV Matrix moves it
+    bool moved;
     // the reader's: head's place; the sample before it, what would go on from it, and the cut dying away
     uint32_t place, next;
     int last, step, left;
@@ -204,7 +207,9 @@ static int16_t *io_buf;                 // a chunk and a sector more
 static atomic_int last_err;
 static atomic_uint pool_left;
 static atomic_int undo_n, redo_n, clips_n;
-static atomic_int mix_percent = -1, mix_stop;
+static atomic_int mix_percent = -1, mix_stop, copy_percent = -1, copy_stop;
+static atomic_uint part_next, part_prev;        // the audio task's counts: triggers of the CV Matrix
+static uint32_t part_seen;                      // next - prev that has been asked for
 static char mixed_name[16];
 static atomic_int mixed_track, mixed_cut;
 static atomic_uint held_n;              // samples lifted or copied
@@ -218,7 +223,7 @@ static char open_name[TAPE_NAME_MAX + 1];
 
 typedef struct
 {
-    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_EDIT } what;
+    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_COPY, RQ_EDIT } what;
     uint32_t pos;
     loop_t loop;
     int track;
@@ -503,7 +508,7 @@ HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n,
         }
         if (rolling && head - at.v < MINE(&least)) atomic_store_explicit(&least, head - at.v, memory_order_relaxed);
         // (what is replaced is not heard)
-        const float on = !rolling || (MINE(&rec_on) && !rec.ending && !rec.add && rec.track == k) ? 0.0f : 1.0f;
+        const float on = !rolling || (MINE(&rec_on) && !rec.ending && !rec.add && rec.track == k) ? 0.0f : t->moved ? t->moved_level : unbits(MINE(&t->level));
         const float l0 = t->gl, r0 = t->gr;
         t->gl = toward(l0, on * unbits(MINE(&t->want_l)), RAMP);
         t->gr = toward(r0, on * unbits(MINE(&t->want_r)), RAMP);
@@ -556,7 +561,8 @@ static void show(void)
 static void gains(int k)
 {
     const tape_track_t *m = &tape->track[k];
-    const float g = m->mute ? 0.0f : m->level;
+    const float g = m->mute ? 0.0f : 1.0f;
+    atomic_store(&trk[k].level, bits(m->level));
     atomic_store(&trk[k].want_l, bits(m->pan > 0.0f ? g * (1.0f - m->pan) : g));
     atomic_store(&trk[k].want_r, bits(m->pan < 0.0f ? g * (1.0f + m->pan) : g));
     mix_shown[k] = *m;
@@ -1016,6 +1022,7 @@ static tape_err_t open_it(const char *name, bool make)
     atomic_store(&want_rec, false);
     mixed_name[0] = '\0';
     atomic_store(&mixed_track, 0);
+    part_seen = atomic_load(&part_next) - atomic_load(&part_prev);
     loop_t l = {t->loop, t->loop_in / FRAMES * FRAMES, t->loop_out / FRAMES * FRAMES, 0};
     if (l.out < l.in + DECK_LOOP_MIN) l.on = false;
     if (l.on) l.fade = atomic_load(&fade_want);
@@ -1085,7 +1092,12 @@ static tape_err_t mix(const mix_to_t *o, uint32_t from, uint32_t frames, loop_t 
     const int faded = !atomic_load(&loop_set);
     const uint32_t fade = o->file ? was.fade : 0;
     float l[DECK_TRACKS], r[DECK_TRACKS];
-    for (int k = 0; k < DECK_TRACKS; k++) l[k] = unbits(atomic_load(&trk[k].want_l)), r[k] = unbits(atomic_load(&trk[k].want_r));
+    for (int k = 0; k < DECK_TRACKS; k++)
+    {
+        const float level = unbits(atomic_load(&trk[k].level));
+        l[k] = level * unbits(atomic_load(&trk[k].want_l));
+        r[k] = level * unbits(atomic_load(&trk[k].want_r));
+    }
     for (uint32_t done = 0; done < frames;)
     {
         while (audioReadersShort(false)) vTaskDelay(1);
@@ -1380,16 +1392,20 @@ static bool new_loop(loop_t now, bool on_pass)
     return true;
 }
 
-// The loop one length on (dir 1) or back: at once if the tape stands, and it stands at its start then; else when the loop comes round.
+// The loop so many lengths on, or back (as far as there are parts): at once if the tape stands, and it stands at its start then; else when the loop comes round.
 // *late: as new_loop's false
-static tape_err_t part(int dir, bool *late)
+static tape_err_t part(int by, bool *late)
 {
     loop_t l = loops()->now;
     const uint32_t len = l.out - l.in;
+    int n = 0;
     // (the loop's points are rounded to blocks: the tape's first part can begin a little late)
-    if (!l.on || (dir > 0 ? TAPE_LEN - l.out < len : l.in + TAPE_RATE / 100 < len)) return TAPE_NOTHING;
-    l.in = dir > 0 ? l.in + len : l.in < len ? 0 : l.in - len;
-    l.out = l.in + len;
+    for (; l.on && n < abs(by) && (by > 0 ? TAPE_LEN - l.out >= len : l.in + TAPE_RATE / 100 >= len); n++)
+    {
+        l.in = by > 0 ? l.in + len : l.in < len ? 0 : l.in - len;
+        l.out = l.in + len;
+    }
+    if (n == 0) return TAPE_NOTHING;
     if (!atomic_load(&held))
     {
         *late = !new_loop(l, true);
@@ -1400,6 +1416,13 @@ static tape_err_t part(int dir, bool *late)
     changed();
     set_loops((loops_t){l, l, atomic_load(&now_v)});
     return cue(l.in) ? TAPE_OK : TAPE_CARD;
+}
+
+static bool copy_goes(int percent)
+{
+    atomic_store(&copy_percent, percent);
+    do vTaskDelay(1); while (audioReadersShort(false));     // (the tasks below it; the sample voices' reading)
+    return !atomic_load(&copy_stop);
 }
 
 // false: not now, it is to be asked again
@@ -1513,6 +1536,13 @@ static bool serve(const request_t *r)
         case RQ_PART:
             err = part(r->track, &late);
             break;
+        case RQ_COPY:
+            atomic_store(&want_play, false);
+            atomic_store(&want_rec, false);
+            err = tape_copy(tape, r->name, io_buf, copy_goes);
+            atomic_store(&copy_percent, -1);
+            show();
+            break;
         case RQ_RENAME:
             err = tape_rename(tape, r->name);
             if (err == TAPE_OK) strcpy(open_name, tape->name);
@@ -1559,6 +1589,7 @@ static void deck_task(void *arg)
             if (!tape && r.what != RQ_OPEN && r.what != RQ_MAKE) set_err(r.what == RQ_CLOSE ? TAPE_OK : TAPE_NONE);
             else if (!serve(&r)) continue;
             if (r.what == RQ_MIXDOWN) atomic_store(&mix_stop, false);
+            if (r.what == RQ_COPY) atomic_store(&copy_stop, false);
             atomic_store(&hold, false);
             while (atomic_load(&is_open) && atomic_load(&held)) vTaskDelay(1);
             xQueueReceive(requests, &r, 0);     // (it counts as busy until now)
@@ -1570,6 +1601,13 @@ static void deck_task(void *arg)
             continue;
         }
 
+        const uint32_t parts = atomic_load(&part_next) - atomic_load(&part_prev);
+        if (!asked && parts != part_seen)
+        {
+            r = (request_t){.what = RQ_PART, .track = (int)(parts - part_seen)};
+            if (xQueueSend(requests, &r, 0) == pdTRUE) part_seen = parts;
+            continue;
+        }
         const cursor_t at = here();
         const loops_t *l = loops();
         if (memcmp(&l->was, &l->now, sizeof(loop_t)) && past(at.v, l->from + DELAY_MAX)) set_loops((loops_t){l->now, l->now, l->from});
@@ -1693,6 +1731,33 @@ bool deck_delete(void) { return request(&(request_t){.what = RQ_DELETE}); }
 bool deck_seek(uint32_t p) { return request(&(request_t){.what = RQ_SEEK, .pos = p}); }
 bool deck_part(int dir) { return request(&(request_t){.what = RQ_PART, .track = dir < 0 ? -1 : 1}); }
 
+void deck_part_trigger(int dir)
+{
+    if (atomic_load(&is_open)) count(dir > 0 ? &part_next : &part_prev);
+}
+
+void deck_track_moved(int track, bool moved, float add, float mul)
+{
+    track_t *t = &trk[track];
+    float level = unbits(MINE(&t->level)) + add;
+    level = level < 0.0f ? 0.0f : level > 2.0f ? 2.0f : level;
+    t->moved_level = level * mul;
+    t->moved = moved;
+}
+
+bool deck_copy(const char *name)
+{
+    if (atomic_load(&copy_percent) >= 0)
+    {
+        atomic_store(&copy_stop, true);
+        return true;
+    }
+    request_t r = {.what = RQ_COPY};
+    if (strlen(name) > TAPE_NAME_MAX) return false;
+    strcpy(r.name, name);
+    return request(&r);
+}
+
 bool deck_rename(const char *name)
 {
     request_t r = {.what = RQ_RENAME};
@@ -1799,6 +1864,7 @@ void deck_status(deck_status_t *st)
     st->on_beat = atomic_load(&on_beat);
     st->on_trigger = atomic_load(&on_trigger);
     st->mixdown = atomic_load(&mix_percent);
+    st->copying = atomic_load(&copy_percent);
     strcpy(st->mixed, mixed_name);
     st->mixed_track = atomic_load(&mixed_track);
     st->mixed_cut = atomic_load(&mixed_cut);

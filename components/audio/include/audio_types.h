@@ -119,6 +119,12 @@ typedef enum{
     MTX_L0_WIDTH,
     MTX_L0_CHANCE,
     MTX_LFOS_END = MTX_L0_LEVEL + 4 * LFOS - 1,
+    MTX_TAPE_PLAY,          // the tape's: triggers, one after the other (trigs_block); then its tracks' levels
+    MTX_TAPE_REC,
+    MTX_TAPE_NEXT,
+    MTX_TAPE_PREV,
+    MTX_TAPE_L0,
+    MTX_TAPE_L3 = MTX_TAPE_L0 + 3,
     MTX_COUNT
 } matrix_param_t;
 

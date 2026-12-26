@@ -262,6 +262,7 @@ static float compare(void)
 }
 // n blocks as it plays, jumps too: whether they are what the model has where the tape is. The last jump: jumped_from, jumped_to
 static uint32_t jumped_from, jumped_to;
+static float follow_level = 1.0f;       // as loud as this
 static int jumps;
 static bool follows(int n)
 {
@@ -280,7 +281,7 @@ static bool follows(int n)
             bool skip = since < 256 || p >= ROOM;
             float want = 0.0f;
             for (int k = 0; k < DECK_TRACKS && !skip; k++) skip |= m.edge[k][p], want += m.s[k][p] / 32768.0f;
-            if (!skip && fabsf(out[2 * i] - want) > 0.0002f) good = false;
+            if (!skip && fabsf(out[2 * i] - want * follow_level) > 0.0002f) good = false;
         }
     }
     return good;
@@ -478,6 +479,70 @@ static void parts(void)
         settle();
         check(st.open && !strcmp(st.name, "TWO"), "opened again by its new name");
         same("with all that was on it");
+
+        // ---- a copy: the same sound in another tape, the open one as it was
+        {
+            const int clips = st.clips, undos = st.undo;
+            deck_play(true);
+            blocks(100);
+            ok = deck_copy("COPY") && settle() && st.err == TAPE_OK && !strcmp(st.name, "TWO") && st.clips == clips && st.undo == undos && !st.playing && st.copying == -1;
+            check(ok, "copied; the open tape stops and stays open");
+            same("which sounds as before");
+            ok = deck_copy("copy") && settle() && st.err == TAPE_EXISTS && deck_copy("a b") && settle() && st.err == TAPE_NAME;
+            check(ok, "a name there is, and none: refused");
+            deck_copy("STOPPED");
+            for (int i = 0; i < 200000 && st.copying < 1; i++) block();
+            deck_copy("");
+            settle();
+            FILINFO info;
+            check(st.err == TAPE_NOTHING && st.open && f_stat("/TAPE/STOPPED", &info) == FR_NO_FILE, "given up on the way: nothing is left of it");
+            atomic_store(&no_write, 1);
+            deck_copy("FAILED");
+            settle();
+            atomic_store(&no_write, 0);
+            check(st.err == TAPE_CARD && st.open && !strcmp(st.name, "TWO"), "the card fails: said, the open tape stays");
+            deck_delete();                  // (only the copy is left)
+            settle();
+            deck_open("COPY", false);
+            settle();
+            check(st.open && st.err == TAPE_OK && st.clips == clips && st.undo == 0 && st.loop_in == A, "the copy opened, the other one deleted");
+            same("it has the same sound");
+        }
+
+        // ---- the CV Matrix's: levels and parts
+        {
+            deck_seek(0);
+            settle();
+            deck_play(true);
+            for (int k = 0; k < DECK_TRACKS; k++) deck_track_moved(k, true, -0.5f, 0.5f);
+            blocks(20);
+            follow_level = 0.25f;
+            ok = follows(1000);
+            for (int k = 0; k < DECK_TRACKS; k++) deck_track_moved(k, true, 5.0f, 1.0f);
+            blocks(20);
+            follow_level = 2.0f;
+            ok = follows(1000) && ok;
+            for (int k = 0; k < DECK_TRACKS; k++) deck_track_moved(k, false, 0.0f, 1.0f);
+            blocks(20);
+            follow_level = 1.0f;
+            ok = follows(1000) && ok;
+            check(ok, "levels moved: added to the setting, up to 200 %, and multiplied; then as set again");
+            deck_play(false);
+            settle();
+            blocks(200);
+            deck_loop(true, A, A + L);
+            settle();
+            deck_part_trigger(1);
+            deck_part_trigger(1);
+            for (int i = 0; i < 20000 && st.loop_in != A + 2 * L; i++) block();
+            ok = st.loop_in == A + 2 * L;
+            deck_part_trigger(-1);
+            for (int i = 0; i < 20000 && st.loop_in != A + L; i++) block();
+            settle();
+            check(ok && st.loop_in == A + L && st.pos == A + L, "parts by triggers: two at once, one back");
+            deck_loop(false, A, A + L);
+            settle();
+        }
 
         // ---- the count-in: a click a beat, then it records
         deck_count_in(4);
