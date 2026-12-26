@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdint.h>
 #include <math.h>
 #include <string.h>
@@ -8,10 +9,32 @@
 #include "esp_attr.h"
 
 
-// The delay line: one buffer of interleaved L/R frames (PSRAM). The read tap is tapOffset frames
+// The delay line: one buffer of L/R frames (PSRAM), 16 bits a side (until 2026-12-26 floats, 529 KB). The read tap is tapOffset frames
 // ahead of the write position (so the delay is bufLen - tapOffset frames). Per frame one read and
 // one write of the buffer, no division (2026-12: it was three '%' per frame, two buffers each
 // written twice, and double-precision compares: the noise threshold was a double).
+
+// A small float: sign, 4 bits of exponent, 11 of mantissa: 2^-13 (0.00012, about the noise threshold;
+// what is less is 0) to 8. Its error follows the sound's level, 75 dB or so below it, where 16 bit
+// integers would grow coarse in an echo's quiet tail. Rounded: at 100 % feedback nothing changes.
+#define PACK_BASE ((127u - 13) << 23)
+
+static inline uint32_t pack(float f)
+{
+    union { float f; uint32_t u; } v = {f};
+    uint32_t a = v.u & 0x7fffffff;
+    if (a < PACK_BASE + 0x800) return 0;
+    a = (a - PACK_BASE + 0x800) >> 12;
+    if (a > 0x7fff) a = 0x7fff;
+    return a | (v.u >> 16 & 0x8000);
+}
+
+static inline float unpack(uint32_t c)
+{
+    if ((c & 0x7fff) == 0) return 0.0f;
+    const union { uint32_t u; float f; } v = {(((c & 0x7fff) << 12) + PACK_BASE) | (c & 0x8000) << 16};
+    return v.f;
+}
 
 static uint32_t tap_offset(const delay_t *delay, float f)
 {
@@ -34,7 +57,7 @@ void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg
     delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f);
     delay->fTapOffset = sampleRate * (msMaxLength - cfg.msLength) / 1000.0f;
     delay->tapOffset = tap_offset(delay, delay->fTapOffset);
-    delay->buf = heap_caps_calloc(delay->bufLen, 2 * sizeof(float), MALLOC_CAP_SPIRAM);
+    delay->buf = heap_caps_calloc(delay->bufLen, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     if(delay->buf == NULL){
         ESP_LOGE("DELAY", "Could not allocate memory --> delay buffer!");
     }
@@ -66,20 +89,19 @@ void delay_set_params(delay_t *delay, delay_cfg_t cfg){
 }
 
 // The line empty again, for the delay switched on: what is in it counts as old. Clearing its
-// 529 KB takes far longer than a block has, so delay_process clears what it is about to read
+// 265 KB takes far longer than a block has, so delay_process clears what it is about to read
 // until everything old has been written over.
 void delay_restart(delay_t *delay){
     delay->filled = 0;
 }
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
-    float *const buf = delay->buf;
+    uint32_t *const buf = delay->buf;
     if (buf == NULL) return;
     const uint32_t len = delay->bufLen;
     const float fb = delay->feedback, vol = delay->volume;
     const float pan = 2.0f * delay->pan, negPan = 2.0f * (1.0f - delay->pan);
     const bool pingpong = delay->mode == DELAY_PINGPONG;
-    const float th = DELAY_NOISE_THRESHOLD;
     uint32_t wr = delay->pos;
     uint32_t rd = wr + delay->tapOffset;        // (tapOffset <= len, wr < len)
     if (rd >= len) rd -= len;
@@ -88,21 +110,17 @@ IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, 
         const uint32_t dist = delay->tapOffset < len ? len - delay->tapOffset : len;
         for (uint32_t i = 0; i < bufLen / 2 && delay->filled + i < dist; i++) {
             const uint32_t k = rd + i < len ? rd + i : rd + i - len;
-            buf[2 * k] = buf[2 * k + 1] = 0.0f;
+            buf[k] = 0;
         }
         delay->filled += bufLen / 2;
     }
     for(uint32_t i = 0; i < bufLen / 2; i++){
-        const float tempL = buf[2 * rd], tempR = buf[2 * rd + 1];
+        const uint32_t frame = buf[rd];
+        const float tempL = unpack(frame & 0xffff), tempR = unpack(frame >> 16);
         const float in = bufIn[2 * i] + bufIn[2 * i + 1];
         float l = (pingpong ? tempR : tempL) * fb + in * negPan;
         float r = (pingpong ? tempL : tempR) * fb + in * pan;
-#ifdef DELAY_REDUCE_NOISE
-        if (l > -th && l < th) l = 0.0f;       // remove noise
-        if (r > -th && r < th) r = 0.0f;
-#endif
-        buf[2 * wr] = l;
-        buf[2 * wr + 1] = r;
+        buf[wr] = pack(l) | pack(r) << 16;     // (noise below its least is gone)
         if (++wr == len) wr = 0;
         if (++rd == len) rd = 0;
         bufOut[2 * i] += tempL * vol;

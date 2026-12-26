@@ -1,16 +1,13 @@
 #pragma once
 #include <stdint.h>
 
-#define DELAY_REDUCE_NOISE 1
-#define DELAY_NOISE_THRESHOLD 0.0001f
-
 enum delay_mode{
     DELAY_STEREO = 0x00,
     DELAY_PINGPONG = 0x01
 };
 
 typedef struct{
-    float *buf;             // interleaved L/R frames, bufLen of them
+    uint32_t *buf;          // bufLen frames, left in the low half, each side 16 bits (delay.c: pack)
     uint32_t bufLen;
     uint32_t pos;
     uint32_t filled;        // frames written since delay_restart, up to bufLen or a little more

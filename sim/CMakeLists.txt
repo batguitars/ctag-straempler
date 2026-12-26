@@ -266,7 +266,7 @@ add_test(NAME macro-osc-fuzz COMMAND macro-osc-fuzz 5 60000)
 
 # the LFOs, and the beats they follow
 add_executable(lfo-test tests/lfo_test.c ${FW}/components/audio/lfo.c ${FW}/components/audio/tempo.c)
-target_include_directories(lfo-test PRIVATE ${FW}/components/audio/include)
+target_include_directories(lfo-test PRIVATE tests/stubs ${FW}/components/audio/include)
 target_compile_options(lfo-test PRIVATE -Wall -Wextra -O1)
 if(SIM_SANITIZE)
     target_compile_options(lfo-test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -302,6 +302,17 @@ set_property(TARGET worm-core-test PROPERTY C_EXTENSIONS ON)
 target_compile_options(worm-core-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
 target_link_libraries(worm-core-test PRIVATE Threads::Threads m)
 add_test(NAME worm-core COMMAND worm-core-test)
+
+# the delay's line of 16 bits a side against floats
+add_executable(delay-test tests/delay_test.c ${AU}/delay.c)
+target_include_directories(delay-test PRIVATE tests/stubs ${AU}/include)
+target_compile_options(delay-test PRIVATE -Wall -Wextra -O1)
+if(SIM_SANITIZE)
+    target_compile_options(delay-test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(delay-test PRIVATE -fsanitize=address,undefined)
+endif()
+target_link_libraries(delay-test PRIVATE m)
+add_test(NAME delay COMMAND delay-test)
 
 # presets: the settings saved and loaded again, old and damaged ones. The real menu.c, of which only
 # what the presets need is linked: --gc-sections drops the pages (so no address sanitizer, which keeps all)

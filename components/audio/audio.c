@@ -584,7 +584,17 @@ static __attribute__((noinline)) void tempo_use(int menu_bpm)
     tempo_now = clock_cv && clock_in.bpm > 0.0f ? clock_in.bpm : menu_bpm;
 }
 
-static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
+// Ableton Link's beat (audioFollow), carried on from its last word to now
+static __attribute__((noinline)) void tempo_follow(void)
+{
+    const int f = atomic_load(&follow_i);
+    tempo_now = follow[f].bpm;
+    float at = follow[f].beat + (uint32_t)((uint32_t)esp_timer_get_time() - follow[f].at) * follow[f].bpm * (1.0f / 60e6f);
+    while (at >= BEATS_ROUND) at -= BEATS_ROUND;
+    beat_follow(&beats, at, tempo_now);
+}
+
+static IRAM_ATTR __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
 {
     static uint8_t had_cv, had_pulses;
     const uint8_t pulses = clock_pulses;
@@ -596,15 +606,11 @@ static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_b
     if (in) clock_in_block(&clock_in, cv[in - 1], pulses);
     clock_runs = in && clock_in.running;
     static bool followed;
-    const int f = atomic_load(&follow_i);
-    const bool follows = follow[f].on && !in;
+    const bool follows = follow[atomic_load(&follow_i)].on && !in;
     if (follows != followed) beats.clocked = false;     // (from the other's beats at once)
     followed = follows;
     if (follows) {
-        tempo_now = follow[f].bpm;
-        float at = follow[f].beat + (uint32_t)((uint32_t)esp_timer_get_time() - follow[f].at) * follow[f].bpm * (1.0f / 60e6f);
-        while (at >= BEATS_ROUND) at -= BEATS_ROUND;
-        beat_follow(&beats, at, tempo_now);
+        tempo_follow();
         return;
     }
     tempo_use(menu_bpm);
@@ -622,6 +628,7 @@ static bool tape_moved;                 // the matrix has something of the tape'
 
 static float lfo_level[LFOS];           // each one's Level, with the matrix on it
 static uint32_t lfo_moved;              // bit k: the matrix moves a setting of LFO k
+static uint32_t lfo_used;               // bit k: LFO k moves something
 #define LFO_SPEED_OCT 4.0f              // LFO n Speed at 100 %: up to 16 times as fast, or as slow
 
 static inline bool is_trigger(int dst) { return (dst >= MTX_V0_TRIGGER && dst < MTX_E0_TRIGGER + ENVS) || (dst >= MTX_TAPE_PLAY && dst <= MTX_TAPE_PREV); }
@@ -630,7 +637,7 @@ static void envs_source(uint16_t *cv);
 // V1 and V2 Trigger, Env n Trigger: high while a source times its amount is above about 1 V (a fifth of an LFO's
 // height). An LFO counts without its glide, in which a short pulse got lost. One that rises while another
 // holds the trigger lets go of it for a block, so that it strikes too
-static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
+static IRAM_ATTR __attribute__((noinline)) void trigs_block(const uint16_t *cv)
 {
     uint16_t held = 0, struck = 0;
     for (int k = 0; k < n_matrix_used; k++)
@@ -690,7 +697,7 @@ static __attribute__((noinline)) const lfo_data_t *lfos_moved(const lfo_data_t *
     return to;
 }
 
-static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
+static IRAM_ATTR __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
 {
     const uint8_t trig = lfo_restart;
     lfo_restart = 0;
@@ -705,7 +712,7 @@ static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t
         if (lfos[k].seed == 0) lfos[k].seed = ((uint32_t)esp_timer_get_time() + k) * 2654435761u | 1;   // not all the same chances
         restart[k] = set[k].restart ? 1 << (set[k].restart - 1 + (triggers ? 2 : 0)) : 0;
     }
-    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, lfo_moved, out);
+    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, lfo_moved, ~lfo_used, out);
     for (int k = 0; k < LFOS; k++)
     {
         src_unipolar[k] = set[k].unipolar;
@@ -1073,7 +1080,7 @@ static void route_rows(void)
     n_matrix_used = 0;
     clock_src = -1;
     lfo_triggers = 0;
-    lfo_moved = 0;
+    lfo_moved = lfo_used = 0;
     tape_moved = false;
     for (int d = 0; d < MTX_COUNT; d++) mod_add[d] = 0.0f, mod_mul[d] = 1.0f;
     speed_cv[0] = speed_cv[1] = 0;
@@ -1083,6 +1090,7 @@ static void route_rows(void)
         if (dst == MTX_CLOCK && src < CV_JACKS && clock_src < 0) clock_src = src;     // (without its amount)
         if (dst == MTX_NONE || matrix[row].amt == 0.0f) continue;
         matrix[row].kind = kind_of(dst);
+        if (src >= CV_JACKS && src < MTX_ENVS) lfo_used |= 1u << (src - CV_JACKS);
         if (src >= MTX_ENVS && matrix[row].kind == MK_LEVEL) matrix[row].kind = dst == MTX_V0_VOLUME || dst == MTX_V1_VOLUME ? MK_NONE : MK_OPENS;     // (Volume's: voice_gain)
         if (src >= CV_JACKS && src < MTX_ENVS && (dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER)) lfo_triggers |= 1 << (src - CV_JACKS);
         if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) lfo_moved |= 1u << (dst - MTX_L0_LEVEL) / 4;
@@ -1999,7 +2007,7 @@ static IRAM_ATTR __attribute__((noinline)) void envs_begin(int vid, int at)
 }
 
 // all of them, once a block, after the triggers
-static __attribute__((noinline)) void envs_block(const env_data_t *set)
+static IRAM_ATTR __attribute__((noinline)) void envs_block(const env_data_t *set)
 {
     static uint8_t trig_was;
     const uint8_t trig = matrix_trig >> 2;
@@ -2485,19 +2493,9 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
     }
 }
 
-// In IRAM: from flash, its per-block code (with the setup, modulation and parsing inlined
-// into it) waited on the flash cache whenever the Macro Osc on core 0 kept it busy, 100 us
-// and more in the slowest blocks
-static IRAM_ATTR void audio_task(void *pvParams)
+// what audio_task does once, in flash
+static __attribute__((noinline)) void audio_start(void)
 {
-    // audio buffers
-    int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
-    size_t nb;
-    // control data
-    uint16_t cvData[8] = {0};   // as read
-    // matrix data
-    matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
     // create file interaction tasks
     xTaskCreatePinnedToCore(stage_task, "stage_task", 2560, NULL, 22, &stage_task_h, 1);
@@ -2506,10 +2504,6 @@ static IRAM_ATTR void audio_task(void *pvParams)
     for (int vid = 0; vid < 2; vid++)
         xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 21, &file_reader_task_handle[vid]);
     xTaskCreate(file_manipulation_task, "file_manipulation_task", 4096, NULL, 22, &file_manipulation_task_handle);
-    // mode control data
-    play_state_data_t play_state_data;
-    param_data_t param_data[2];
-    memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
     for (int v = 0; v < 2; v++)
         macro_osc_ok[v] = macro_osc_init(v);
 #ifndef STRAEMPLER_SIM
@@ -2525,6 +2519,26 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // 6.8 ms (measured on the module, outputs patched into the inputs; the simulator has no such way)
     deck_input_delay(299);
 #endif
+}
+
+// In IRAM: from flash, its per-block code (with the setup, modulation and parsing inlined
+// into it) waited on the flash cache whenever the Macro Osc on core 0 kept it busy, 100 us
+// and more in the slowest blocks
+static IRAM_ATTR void audio_task(void *pvParams)
+{
+    // audio buffers
+    int32_t out[BUF_SZ], in[BUF_SZ];
+    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
+    size_t nb;
+    // control data
+    uint16_t cvData[8] = {0};   // as read
+    // matrix data
+    matrix_event_t m_ev;
+    audio_start();
+    // mode control data
+    play_state_data_t play_state_data;
+    param_data_t param_data[2];
+    memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
     // effects data
     effect_data_t effectData;
     memset(&effectData, 0, sizeof(effectData));     // all off until the menus send theirs
