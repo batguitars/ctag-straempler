@@ -1305,6 +1305,7 @@ def lfo_phase(sim):
             ("UP", rows((-50, VOL)), [lfo(shape=4, unipolar=1, hz100=200)]),
             ("CLOCK", rows((-50, VOL)), [lfo(shape=4, unipolar=1, clocked=1, div=3)]),
             ("PITCH", rows((0, 0), (100, PITCH2)), [lfo(), lfo(shape=4, hz100=100)]),
+            ("NEW", rows((0, 0), (1, PITCH2)), None),                # (the LFOs as new, 2 moves something)
             ("PHASE", rows((1, PITCH2), (1, PITCH2)), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)]),       # (one on nothing stands still)
             ("LAST", rows(*[(0, 0)] * 7, (-50, VOL)), [lfo()] * 7 + [lfo(shape=4, unipolar=1, hz100=200)])]
     img = lfo_card(sim, 52, bank)
@@ -1341,13 +1342,15 @@ def lfo_phase(sim):
     slow_bpm = (slow[0].get("tempo") or {}).get("bpm", 0)
     load(3)
     notes = [((state("wait:90").get("voices") or [{}, {}])[1]).get("note") for _ in range(24)] if r.do("gate:2=on wait:200") else []
-    # a trigger restarts it: a saw of 1 Hz is near its bottom right after each
+    load(4)
+    # a trigger restarts it: a saw of 1 Hz (from the menus) is near its bottom right after each
     r.do(f"{PAGE.format('fwd:1 ')} press fwd:2 press idle fwd:7 press fwd:1 press idle {BACK}")
     reading = lambda st: (st.get("lfos") or [{}, {}])[1].get("reading", -1)
     begun = [reading(state(f"wait:{w} gate:1=off wait:20 gate:1=on wait:20")) for w in (130, 310, 470)]
-    apart = load(4)
+    apart = load(5)
     apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])[:2]] for st in [apart] + [state("wait:300") for _ in range(3)]]
-    last, last_st = load(5), levels()
+    last, last_st = load(6), levels()
+    load(4)
     # the matrix's rows and a long list scroll, a short list does not: the bar at the right edge
     def bar(cmd):
         """top and bottom of the bar's light part, None without a bar"""
