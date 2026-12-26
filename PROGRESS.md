@@ -171,12 +171,14 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   - `tape_copy`: only the pieces of the pool that are played, one after the other; no Undo steps; the open tape stops and stays open. Given up or failed: nothing is left of it.
   - Tests: phase 61, more of `deck-test parts`. iram0.text 129635.
   - Tried on the module (own test tapes, deleted): Play, Next, Rec and a track's level by CV with two WORMs struck: 418 us on average, 601 at most, no gap; a copied tape opens with the same pieces.
+    With the user's clock at CV 3 (8 pulses a second), nothing recorded: Tape Next goes on one part a pulse (45 parts of 1 s in 5.9 s), Previous back to the tape's start, Play starts and stops at
+    each pulse; LFO 1 on Track 1 Level for 12 s. No gap, no late block. (A loop is 1 s at least: `tape:loop=0/500` makes 1 s.)
 - **The three checks before 0.2, done by Claude on the module (6f7680e, 2026-12-26; test tapes, two WORMs of preset 2):**
   1. Takes on tracks 1 to 4 and overdubs (Add) on 3 and 4 over a loop beside both voices: no underrun, no late block, no gap, the tape never dry; no silent spot in the mixdown.
   2. A slice in Rec > Edit with a tape open, the tape standing and recording: it plays, no gap. **But only its first part: 1.0 s of 2.0** (preview.c takes half the length until it fits the memory
      an open tape leaves, about 300 KB). Known in the code, not in the readme; it stops at once, without a fade. To decide with the user: play the slice from the card piece by piece.
   3. Start on the beat with the user's own clock at CV 3 (120 BPM, shown as 119.99 to 120.02): three starts, each strike of the clock at the same place after the beat to within 1 ms, the first too.
-     The clock has 2 pulses a beat (Pulses a Beat as the user set it); which of them is the beat depends on the first one counted after a stop.
+     The clock has 4 pulses a beat; which of them is the beat depends on the first one counted after a stop.
   - Played for the user to listen to (takes on 1, 3 and 4 of a test tape, then the tape alone): no gap, no late block, no CARD: line. **The user: "clean".** So all checks before 0.2 are done.
 - **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3. **The user, on the module, 2026-12-26: "envelopes are good".**
   - `components/audio/envelope.c` (settings), audio.c "the envelopes": worked out once a block, sample by sample; a voice's volume is multiplied with them (`voice_gain`), the rest of the
