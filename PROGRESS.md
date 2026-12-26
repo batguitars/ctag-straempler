@@ -150,7 +150,7 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   module that is 20 ms of 370. A pause of 20 ms at each start makes the old test fail here too (a track dry). Now the test plays at the module's
   speed after a start and while little is in hand: passes with the pause; ctest 20 of 20. Pushed as
   d7a13ba (the user: "yes, push the test fix to github"); **GitHub's tests on it: 901 ok, 0 failed, 58 phases, ctest 20 of 20, QEMU ok.**
-- **Branch `tape-parts` (2026-12-26, from `envelopes`; on the module): the tape's ideas 3 and 7** (asked for by the user; cloning tapes left out). For release 0.3.
+- **Branch `tape-parts` (2026-12-26, from `envelopes`; on the module): the tape's ideas 3 and 7** (asked for by the user; cloning tapes left out). For release 0.3. **The user, on the module: "count-in is good".**
   - Loop > next part, previous part (`deck_part`): the loop moved by its own length; while the tape plays `loops_t` holds the new one from the end of the pass on (`jump`). Everything
     slow (the fade's reading) comes before the moment is chosen; too late for this pass: asked again after it (`new_loop`, `pass_ends`). Before, any new loop could be missed by a slow card.
   - Set > Count-in (`deck_count_in`): a click a beat into the outputs, after the take's source, so it is not recorded. Set > Grid (`grid`, `count_in` in CONFIG.JSN).
