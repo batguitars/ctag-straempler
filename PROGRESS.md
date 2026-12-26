@@ -38,7 +38,10 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 - Needs: about 125 KB of flash (from that project's map; 1.2 MB free here); internal RAM about 20 to 30 KB (estimate: its tasks' stacks are 8 + 4 KB); IRAM next to none (409 bytes left); C++
   exceptions; WiFi without power saving. Its task runs at prio 2 on core 0, where two WORMs leave 8 to 20 %, at moments nothing: the answers to its pings can be late.
 - **Link Audio** (Live 12.4; in 4.1.1 too: `LinkAudio.hpp`), studied, not decided. 16-bit PCM in packets of 1200 bytes. Sending stereo: 176 KB/s without a break (the best WAV download measured
-  here: 373 KB/s with no voice playing), about 155 packets a second, a timer of 1 ms on Link's thread. Receiving: its queue holds 10 s (stereo 1.8 MB; an open tape leaves 0.3 MB of PSRAM): not as it is.
+  here: 373 KB/s with no voice playing), about 155 packets a second, a timer of 1 ms on Link's thread. Receiving: possible after all. The library hands each packet
+  over by a callback as it comes, with its beat time (`LinkAudioSource`); the 10 s in Source.hpp are used nowhere. Its own buffers are about 25 KB; the queue would be ours, 0.25 to 0.5 s in PSRAM
+  (45 to 90 KB). **The user: "live to module is important", "even having it as a voice option is ok"**: a voice's Source "Link", instead of its sample, Macro Osc or WORM, through its filter, sends
+  and onto the tape; the rate follows Live's clock as the sampler's Speed does. Late by the queue; by the beat time it can come exactly a beat or a bar later.
 
 ## Branches
 
