@@ -6,7 +6,7 @@ section.
 
 ## Start here (2026-12-26, 16:30)
 
-**The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all, and `slice-whole`; released as 0.2 (tag v0.2, `master`), the user: "yes, publish release 0.2 once the tests pass".** Two Claude
+**The module** has `tape-edit` 202f0bf (test build, v0.1.1-78): everything below. **`synth-engines` has it all, and `slice-whole`; released as 0.2 on 2026-12-26 (tag v0.2, `master`, "Forestcaver 0.2" with binaries.zip; GitHub's tests passed), the user: "yes, publish release 0.2 once the tests pass".** Two Claude
 sessions work here; one full CI at a time. The branches `mod-matrix`, `card-restart`, `input-delay` and `tape-edit` are merged and can go.
 
 New since the matrix (all on the module):
