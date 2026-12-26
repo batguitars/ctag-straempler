@@ -570,7 +570,7 @@ static __attribute__((noinline)) void tempo_use(int menu_bpm)
     tempo_now = clock_cv && clock_in.bpm > 0.0f ? clock_in.bpm : menu_bpm;
 }
 
-static __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
+static IRAM_ATTR __attribute__((noinline)) void tempo_block(const uint16_t *cv, int menu_bpm)
 {
     static uint8_t had_cv, had_pulses;
     const uint8_t pulses = clock_pulses;
@@ -604,7 +604,7 @@ static void envs_source(uint16_t *cv);
 // V1 and V2 Trigger, Env n Trigger: high while a source times its amount is above about 1 V (a fifth of an LFO's
 // height). An LFO counts without its glide, in which a short pulse got lost. One that rises while another
 // holds the trigger lets go of it for a block, so that it strikes too
-static __attribute__((noinline)) void trigs_block(const uint16_t *cv)
+static IRAM_ATTR __attribute__((noinline)) void trigs_block(const uint16_t *cv)
 {
     uint16_t held = 0, struck = 0;
     for (int k = 0; k < n_matrix_used; k++)
@@ -664,7 +664,7 @@ static __attribute__((noinline)) const lfo_data_t *lfos_moved(const lfo_data_t *
     return to;
 }
 
-static __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
+static IRAM_ATTR __attribute__((noinline)) void lfos_block(const lfo_data_t *set, uint16_t *cv)
 {
     const uint8_t trig = lfo_restart;
     lfo_restart = 0;
@@ -1941,7 +1941,7 @@ static IRAM_ATTR __attribute__((noinline)) void envs_begin(int vid, int at)
 }
 
 // all of them, once a block, after the triggers
-static __attribute__((noinline)) void envs_block(const env_data_t *set)
+static IRAM_ATTR __attribute__((noinline)) void envs_block(const env_data_t *set)
 {
     static uint8_t trig_was;
     const uint8_t trig = matrix_trig >> 2;
@@ -2427,19 +2427,9 @@ static IRAM_ATTR void handle_trigs(uint8_t *trigVal, uint8_t *trigPreVal, const 
     }
 }
 
-// In IRAM: from flash, its per-block code (with the setup, modulation and parsing inlined
-// into it) waited on the flash cache whenever the Macro Osc on core 0 kept it busy, 100 us
-// and more in the slowest blocks
-static IRAM_ATTR void audio_task(void *pvParams)
+// what audio_task does once, in flash
+static __attribute__((noinline)) void audio_start(void)
 {
-    // audio buffers
-    int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
-    size_t nb;
-    // control data
-    uint16_t cvData[8] = {0};   // as read
-    // matrix data
-    matrix_event_t m_ev;
     init_i2s();     // here: its interrupt on this core (1)
     // create file interaction tasks
     xTaskCreatePinnedToCore(stage_task, "stage_task", 2560, NULL, 22, &stage_task_h, 1);
@@ -2448,10 +2438,6 @@ static IRAM_ATTR void audio_task(void *pvParams)
     for (int vid = 0; vid < 2; vid++)
         xTaskCreate(file_reader_task, "file_reader_task", 4096, (void *)(intptr_t)vid, 21, &file_reader_task_handle[vid]);
     xTaskCreate(file_manipulation_task, "file_manipulation_task", 4096, NULL, 22, &file_manipulation_task_handle);
-    // mode control data
-    play_state_data_t play_state_data;
-    param_data_t param_data[2];
-    memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
     for (int v = 0; v < 2; v++)
         macro_osc_ok[v] = macro_osc_init(v);
 #ifndef STRAEMPLER_SIM
@@ -2467,6 +2453,26 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // 6.8 ms (measured on the module, outputs patched into the inputs; the simulator has no such way)
     deck_input_delay(299);
 #endif
+}
+
+// In IRAM: from flash, its per-block code (with the setup, modulation and parsing inlined
+// into it) waited on the flash cache whenever the Macro Osc on core 0 kept it busy, 100 us
+// and more in the slowest blocks
+static IRAM_ATTR void audio_task(void *pvParams)
+{
+    // audio buffers
+    int32_t out[BUF_SZ], in[BUF_SZ];
+    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
+    size_t nb;
+    // control data
+    uint16_t cvData[8] = {0};   // as read
+    // matrix data
+    matrix_event_t m_ev;
+    audio_start();
+    // mode control data
+    play_state_data_t play_state_data;
+    param_data_t param_data[2];
+    memset(param_data, 0, sizeof(param_data));     // Source: Sample until the menu's first parameters
     // effects data
     effect_data_t effectData;
     memset(&effectData, 0, sizeof(effectData));     // all off until the menus send theirs

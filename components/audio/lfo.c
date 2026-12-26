@@ -1,4 +1,5 @@
 #include "lfo.h"
+#include "esp_attr.h"
 #include <string.h>
 
 // cycles in so many beats. The beats' count goes round at BEATS_ROUND, a multiple of each
@@ -47,7 +48,7 @@ static float triangle(float p)          // from 0 up, as a sine
     return p < 0.25f ? 4.0f * p : p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f;
 }
 
-float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
+IRAM_ATTR float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
 {
     float p;
     if (d->clocked) {
@@ -105,7 +106,7 @@ float lfo_block(lfo_t *l, const lfo_data_t *d, const beat_t *beat, bool restart)
     return l->out;
 }
 
-void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, unsigned moved, float *out)
+IRAM_ATTR void lfo_block_all(lfo_t *l, const lfo_data_t *d, int n, const beat_t *beat, const uint8_t *restart, unsigned trigs, unsigned moved, float *out)
 {
     for (int k = 0; k < n; k++) {
         out[k] = lfo_block(&l[k], &d[k], beat, trigs & restart[k]);
