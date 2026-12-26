@@ -152,6 +152,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
             print_play_preset();
             playViewRefresh();                      // a slot may have changed
+            for(int v = 0; v < 2; v++) audioScopeFlat(v, true);     // fell silent while another page showed: its flat line
             break;
         case EV_WAVE_READY:
             if(!main_shown) break;

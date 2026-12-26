@@ -446,6 +446,11 @@ void playViewScope(int vid, int on_screen)
     scope_share_drawn(&share, vid, from, esp_timer_get_time());
 }
 
+bool playViewScopeShown(int vid)
+{
+    return vid >= 0 && vid < 2 && pv[vid].macro[0] && pv[vid].scope;
+}
+
 unsigned playViewScopeFrames(int vid)
 {
     return vid >= 0 && vid < 2 ? pv[vid].scope_frames : 0;

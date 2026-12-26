@@ -1476,6 +1476,30 @@ def lfo_worm_phase(sim):
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
 
 
+def scope_flat_phase(sim):
+    """the play screen's live waveform after a note (its own card)"""
+    print("== 62: the play screen: a Macro Osc's and a WORM's waveform is a flat line after the note")
+    env = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "20"}
+    macro = dict(env, macro_osc={"source": "1", "model": "0"})
+    worm = dict(env, macro_osc={"source": "2"}, worm={"mode": "0", "x": "50", "y": "50", "z": "50", "speed": "60", "once": "0"})
+    img = lfo_card(sim, 62, [("OLD", lfo_rows(), None)], [(macro, worm)])
+    r = Run(sim, img, "62-scope", no_wifi=True)
+    r.do("wait:1000")
+    load_now(r, "tab:preset idle press idle press idle press wait:600", "wait:300")
+    shown = lambda cmd: [v.get("scope_shown") for v in ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1].get("voices", [])]
+    start = shown("tab:main wait:800")
+    held = shown("gate:1=on gate:2=on wait:1000")
+    one = shown("gate:1=off wait:1000")
+    after = shown("gate:2=off wait:1000")
+    away = shown("gate:1=on gate:2=on wait:1000 tab:play wait:300 gate:1=off gate:2=off wait:1000 tab:main wait:1000")
+    short = shown(" ".join("gate:1=60 gate:2=60 wait:110" for _ in range(8)) + " wait:1000")
+    r.finish()
+    check(start == [False, False] and held == [True, True], f"flat before a note, a wave while it sounds ({start}, {held})")
+    check(one == [False, True] and after == [False, False], f"flat again after each voice's note ({one}, {after})")
+    check(away == [False, False], f"also when the notes end while another page shows ({away})")
+    check(short == [False, False], f"and after a row of short notes ({short})")
+
+
 def matrix_more_phase(sim):
     """the CV Matrix: a source on several destinations, several sources on one (its own card)"""
     print("== 59: the CV Matrix: one source moves several things, one thing has several sources; presets")
@@ -5029,6 +5053,7 @@ def main():
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)
+    scope_flat_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

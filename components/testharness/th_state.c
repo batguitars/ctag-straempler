@@ -262,6 +262,7 @@ char *th_state_json(void)
         cJSON_AddStringToObject(o, "sound", sound);           /* its name on the play screen */
         cJSON_AddStringToObject(o, "panel_macro", playViewMacro(v));  /* its panel: the Macro Osc's model */
         cJSON_AddNumberToObject(o, "scope_frames", playViewScopeFrames(v));  /* its live waveforms drawn */
+        cJSON_AddBoolToObject(o, "scope_shown", playViewScopeShown(v));  /* a wave, not the flat line */
         cJSON_AddStringToObject(o, "engine", audioEngineName(v));
         if (v == 0) cJSON_AddNumberToObject(root, "over_blocks", audioOverBlocks());
         if (v == 0) cJSON_AddNumberToObject(root, "out_clips", audioOutClips());   /* blocks over full scale */

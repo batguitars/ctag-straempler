@@ -81,6 +81,9 @@ GitHub's tests have passed.
 
 ## Now (2026-12-24)
 
+- **Branch `scope-flat` (2026-12-26, from `synth-engines` f8a768c): the play screen kept the last wave of a Macro Osc or WORM voice that had ended** (the user, on 0.3). 0.2 has it too. Cause: a silent
+  voice is not rendered, and only the rendering told the screen, so the flat line was never asked for. Now `scope_tell` runs each block for a silent voice too, and coming back to the main screen asks for
+  the flat line again (one that fell due on another page was lost). State `scope_shown`; phase 62: 3 checks fail without it, all pass with it. To do: full CI, QEMU, firmware build, the module.
 - **Release 0.3 (2026-12-26, 20:53; the user: "release 0.3 and move master up to it now"):** b49f3c1, tag `v0.3`, `master` moved up to it, "Forestcaver 0.3" with GitHub's binaries.zip (version v0.3,
   partition table as in 0.2). In it: the four envelopes, the tape's parts, count-in, grid, rename and copy, the tape by CV, the three fixes, `menu-split`, `optimise-0.3`. GitHub's tests passed on
   b49f3c1 before. This build itself was not on the module before the release; the same code (b2516da) was, for the measurements and the delay. **On the module since 2026-12-26, evening** (the user: "flash it"; GitHub's files; its web page reports v0.3). **The user, on the module: "0.3 works".**
