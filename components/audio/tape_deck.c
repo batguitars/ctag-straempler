@@ -1238,6 +1238,14 @@ static tape_err_t mix_onto(int track, uint32_t at, uint32_t frames, loop_t was)
     return err;
 }
 
+// what was pressed or triggered while a copy or a mixdown ran is not done afterwards
+static void forget_triggers(void)
+{
+    atomic_store(&want_play, false);
+    atomic_store(&want_rec, false);
+    part_seen = atomic_load(&part_next) - atomic_load(&part_prev);
+}
+
 static tape_err_t mixdown(int onto)
 {
     const tape_list_t *list = &tape->list[tape->now];
@@ -1265,6 +1273,7 @@ static tape_err_t mixdown(int onto)
     set_loops((loops_t){was.now, was.now, atomic_load(&now_v)});
     if (!cue(back) && err == TAPE_OK) err = TAPE_CARD;
     show();
+    forget_triggers();
     atomic_store(&mix_percent, -1);
     return err;
 }
@@ -1540,6 +1549,7 @@ static bool serve(const request_t *r)
             atomic_store(&want_play, false);
             atomic_store(&want_rec, false);
             err = tape_copy(tape, r->name, io_buf, copy_goes);
+            forget_triggers();
             atomic_store(&copy_percent, -1);
             show();
             break;

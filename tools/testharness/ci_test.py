@@ -1655,6 +1655,8 @@ def envelope_off_phase(sim):
     mine = state()
     r.finish()
     of = lambda st: (st.get("voice_settings") or [{}])[0].get("envelope")
+    own = saved_adsr(sim, img, "card-55", "mine")
+    check(own and own[0][0] == "0" and own[1][0] == "1", f"a voice without an envelope is saved as one that has it off, for firmware 0.2 ({own})")
     check(of(was) is True and of(now) is False and of(mine) is False, f"an older preset has Envelope 1 on Volume, the others as saved ({of(was)}, {of(now)}, {of(mine)})")
     e1 = (was.get("envelopes") or [{}])[0]
     check([1, 1, 100] in [[m[0] - 16, m[1], m[2]] for m in was.get("matrix") or []] and e1.get("release") == 5 and e1.get("trigger") == "Voice 1",
@@ -1670,6 +1672,14 @@ def envelope_off_phase(sim):
     ups = sum(a < 4000 <= b for a, b in zip(shaped, shaped[1:]))
     check(ups in (3, 4, 5) and min(shaped or [1]) < 80 and max(shaped or [0]) > 7800, f"an LFO on Volume shapes it on and on (up {ups} times in 2 s)")
     check(silent(back), f"a preset with the envelope ends it ({back})")
+
+
+def saved_adsr(sim, img, name, preset):
+    """each voice's own envelope in a saved preset, as firmware 0.2 and older reads it: active, attack, sustain, release"""
+    path = find(export(sim, img, name), "BANKS/DEFAULT.JSN")
+    for p in json.load(open(path))["bank"] if path else []:
+        if p.get("presetName", "").lower() == preset:
+            return [[v.get(f"adsr_{k}") for k in ("active", "attack", "sustain", "release")] for v in p["paramData"]["voiceParameters"]]
 
 
 def envelopes_phase(sim):
@@ -1741,6 +1751,8 @@ def envelopes_phase(sim):
     e3 = lambda s: {k: v for k, v in ((s.get("envelopes") or [{}] * 3)[2]).items() if k != "level"}
     check(e3(st).get("attack") == 11 and e3(st).get("sustain") == 60 and e3(st).get("trigger") == "Either voice", f"its settings by the encoder ({e3(st)})")
     check(e3(mine) == e3(st) and [19, 7, 60] in (mine.get("matrix") or []), f"saved and loaded with the preset ({e3(mine)}, {mine.get('matrix')})")
+    own = saved_adsr(sim, img, "card-60", "mine")
+    check(own and own[0] == ["1", "1", "100", "5"] and own[1][0] == "1" and own[1][2] == "100", f"it is there for firmware 0.2 too, as each voice's own ({own})")
     check(about(half[0], 4000) and about(half[1], 8000) and about(half[2], 4000), f"at 50 % on Volume: from half up to the setting, and the voice sounds on ({half})")
     check(about(duck[0], 8000) and about(duck[1], 0) and about(duck[2], 8000), f"at -100 % voice 2's trigger turns voice 1 down ({duck})")
     check(about(other[0], 0) and about(other[1], 4000) and about(other[2], 0) and about(other[3], 0),
@@ -1783,7 +1795,12 @@ def tape_matrix_phase(sim):
     off = tape(high(3))
     r.do("tape:loop=1000/2000 tape:seek=1000")
     parts = [tape(high(5)), tape(high(5)), tape(high(6))]
-    r.do("tape:loop=off tape:seek=4000 tape:to=2/mix")
+    # the game: Rec, held as it begins, is let go of; triggers in it do nothing, and one held on to its end neither
+    armed = tape("cv:4=4095 wait:300")
+    playing = state(f"tab:more idle fwd:2 idle press idle {GAME_ENTER} wait:300")
+    played = tape(f"cv:4=2048 wait:200 {high(3)}{high(5)}cv:4=4095 wait:300")
+    left = state("press:1700 wait:500")
+    r.do("cv:4=2048 wait:200 tape:loop=off tape:seek=4000 tape:to=2/mix")
     r.do(high(3))
     recs, done = tape("cv:4=4095 wait:300"), tape("cv:4=2048 wait:500")
     # taken away while it is held: Rec is let go of
@@ -1800,6 +1817,9 @@ def tape_matrix_phase(sim):
     check(on.get("playing") is True and still.get("playing") is True and off.get("playing") is False, "Tape Play: one trigger starts, the next one stops")
     check(loud > 7800 and quiet < 100, f"Track 1 Level at -100 %: a high CV silences it ({loud}, {quiet})")
     check(near(parts[0], 2000, 3000) and near(parts[1], 3000, 4000) and near(parts[2], 2000, 3000), f"Next, Next, Previous ({[t.get('loop_in_ms') for t in parts]})")
+    t0, t1 = playing.get("tape") or {}, left.get("tape") or {}
+    check(armed.get("armed") is True and playing.get("menu_name") == "game" and left.get("menu_name") == "main" and not any(t.get("armed") or t.get("playing") or not near(t, 2000, 3000) for t in (t0, played, t1)),
+          f"the game: no trigger reaches the tape, Rec is let go of ({[(t.get('armed'), t.get('playing'), t.get('loop_in_ms')) for t in (armed, t0, played, t1)]})")
     check(recs.get("recording") is True and done.get("recording") is False and done.get("playing") is True and done.get("clips") == 2, f"Tape Rec: records while it is high ({recs.get('recording')}, {done.get('clips')})")
     check(gone.get("armed") is False and gone.get("recording") is False, "taken away while high: Rec is let go of")
     check((copied.get("tape") or {}).get("name") == "SONG" and opened.get("name") == "SONG_2" and opened.get("clips") == 3 and find(d, "TAPE/SONG/POOL.RAW") is not None
