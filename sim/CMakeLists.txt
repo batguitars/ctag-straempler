@@ -218,6 +218,13 @@ target_link_libraries(game-sound-test PRIVATE m)
 add_test(NAME game-sound COMMAND game-sound-test)
 
 # the clock at a CV jack, the note values
+add_executable(net-in-test tests/net_in_test.c ${FW}/components/audio/net_in.c)
+target_include_directories(net-in-test PRIVATE ${FW}/components/audio/include)
+target_compile_options(net-in-test PRIVATE -Wall -Wextra -O1 -fsanitize=address)
+target_link_options(net-in-test PRIVATE -fsanitize=address)
+target_link_libraries(net-in-test PRIVATE m)
+add_test(NAME net-in COMMAND net-in-test)
+
 add_executable(tempo-test tests/tempo_test.c ${FW}/components/audio/tempo.c)
 target_include_directories(tempo-test PRIVATE ${FW}/components/audio/include)
 target_compile_options(tempo-test PRIVATE -Wall -Wextra -O1)
