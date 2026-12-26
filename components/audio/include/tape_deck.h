@@ -35,6 +35,7 @@ typedef struct
     uint32_t loop_in, loop_out;
     bool part_waits;            // that loop begins when the one that plays comes round (deck_part)
     tape_track_t mix[DECK_TRACKS];
+    int stereo;                 // 1: tracks 1+2 are a stereo pair, 2: 3+4, 3: both. `track` is then the pair's first
     uint32_t pool_left;         // samples that can still be recorded
     int undo, redo;             // steps there are
     int clips;
@@ -62,6 +63,9 @@ bool deck_open(const char *name, bool make);
 // (true: it did). NULL: there is nothing
 extern bool (*deck_make_room)(void);
 void deck_close(void);
+// Tracks 1+2 (1), 3+4 (2) or both (3) as a stereo pair, 0: four mono tracks; the tape's own, it stops for it. A pair records left
+// and right, has one mixer (the first track's, its pan as balance) and is edited as one. What is on the tracks stays as it is
+bool deck_stereo(int which);
 bool deck_delete(void);         // the open tape
 // Another tape with what is on the open one, as compact as it goes, without its undo steps; the open one stops and stays open.
 // Again: gives up
@@ -96,7 +100,7 @@ typedef enum { DECK_TAKE, DECK_LOOP, DECK_LOOP_ALL } deck_part_t;
 bool deck_edit(deck_edit_t what, deck_part_t part, int track, uint32_t at);
 bool deck_mixer(int track, float level, float pan, bool mute);
 // the loop, or without one all there is; stops the tape. Again: gives up. onto -1: as a stereo sound /USR/TAPE_nnnn. A track:
-// what is heard goes onto it, in mono, and is gone from the others: one step for undo. If the track has nothing else, it plays
+// what is heard goes onto it, in mono (a pair: in stereo), and is gone from the others: one step for undo. If the track has nothing else, it plays
 // at 100 % in the centre from then on; else its level and pan stay as they are
 bool deck_mixdown(int onto);
 // The highest level of what Rec records, since the last call (1: full scale). It is measured for a second after each call

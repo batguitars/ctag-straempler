@@ -385,6 +385,7 @@ target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_writ
 target_link_libraries(deck-test PRIVATE Threads::Threads m)
 add_test(NAME deck COMMAND deck-test)
 add_test(NAME deck-parts COMMAND deck-test parts)
+add_test(NAME deck-pairs COMMAND deck-test pairs)
 
 # the editor's slice player: the test is the audio task
 add_executable(preview-test tests/preview_test.c ${AU}/preview.c src/sdcard_sim.c ${FW}/components/util/fileio.c ${FW}/components/util/list.c

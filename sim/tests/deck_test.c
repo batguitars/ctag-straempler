@@ -74,6 +74,7 @@ static deck_status_t st;
 static float sig(uint32_t i, int id) { return 0.4f * sinf(i * (0.02f + 0.003f * (id % 17))) + 0.2f * sinf(i * 0.0011f * (1 + id % 5)); }
 static int id_now;
 static bool quiet;                      // voice 2 plays nothing
+static int wide;                        // the right side is another signal: its id is so much higher
 static uint32_t heard_at;               // the tape's place the last block was played from
 static float jump, last_l;              // the largest step between two samples heard
 
@@ -85,9 +86,12 @@ static void block(void)
     for (int i = 0; i < N; i++)
     {
         const uint32_t p = now * N + i;
-        mix_in[2 * i] = mix_in[2 * i + 1] = sig(p, id_now);
-        codec[2 * i] = codec[2 * i + 1] = (int32_t)(sig(p - in_late, id_now) * 32768.0f) << 16;
-        v0[2 * i] = v0[2 * i + 1] = sig(p, id_now + 1);
+        mix_in[2 * i] = sig(p, id_now);
+        mix_in[2 * i + 1] = sig(p, id_now + wide);
+        codec[2 * i] = (int32_t)(sig(p - in_late, id_now) * 32768.0f) << 16;
+        codec[2 * i + 1] = (int32_t)(sig(p - in_late, id_now + wide) * 32768.0f) << 16;
+        v0[2 * i] = sig(p, id_now + 1);
+        v0[2 * i + 1] = sig(p, id_now + 1 + wide);
         v1[2 * i] = v1[2 * i + 1] = quiet ? 0.0f : sig(p, id_now + 2);
     }
     const int wants = deck_wants();
@@ -155,18 +159,24 @@ static void take(int k, deck_src_t src, uint32_t at, int n, int id, bool punch)
         block();
         if (!st.recording) { if (now % 100000 == 0) break; continue; }
         if (got == 0) edge(k, heard_at);
+        if (got == 0 && wide) edge(k + 1, heard_at);
         for (int i = 0; i < N; i++)
             if (heard_at + i < ROOM)
             {
                 m.s[k][heard_at + i] = lrintf(sig(p0 + i, src == DECK_SRC_VOICE1 ? id + 1 : src == DECK_SRC_VOICE2 ? id + 2 : id) * 32768.0f);
                 m.on[k][heard_at + i] = 1;
                 if (got) m.edge[k][heard_at + i] = got * N + i < 128;
+                if (!wide) continue;
+                m.s[k + 1][heard_at + i] = lrintf(sig(p0 + i, (src == DECK_SRC_VOICE1 ? id + 1 : id) + wide) * 32768.0f);
+                m.on[k + 1][heard_at + i] = 1;
+                if (got) m.edge[k + 1][heard_at + i] = got * N + i < 128;
             }
         got++;
     }
     deck_record(false);
     block();
     edge(k, heard_at);
+    if (wide) edge(k + 1, heard_at);
     if (punch) blocks(300);
     deck_play(false);
     settle();
@@ -229,7 +239,10 @@ static void model_drop(int track, uint32_t at)
     }
 }
 
-static int wrong;
+// whether track k is heard on this side
+static bool on_side(int k, int side) { return !(st.stereo >> (k >> 1) & 1) || (k & 1) == side; }
+static int wrong, wrong_side;           // samples; the last one's sides
+static uint32_t wrong_from, wrong_to;
 static bool by_mixer;                   // compare: the tracks at their levels (else all are at 100 %)
 static float compare(void)
 {
@@ -247,13 +260,18 @@ static float compare(void)
             const uint32_t p = heard_at + i;
             if (p >= ROOM) break;
             bool skip = false;
-            float want = 0.0f;
+            float want[2] = {0.0f, 0.0f};
             for (int k = 0; k < DECK_TRACKS; k++)
-                skip |= m.edge[k][p], want += m.s[k][p] / 32768.0f * (!by_mixer ? 1.0f : st.mix[k].mute ? 0.0f : st.mix[k].level);
+            {
+                const float x = m.s[k][p] / 32768.0f * (!by_mixer ? 1.0f : st.mix[k].mute ? 0.0f : st.mix[k].level);
+                skip |= m.edge[k][p];
+                for (int side = 0; side < 2; side++) if (on_side(k, side)) want[side] += x;
+            }
             if (skip) continue;
-            const float d = fabsf(out[2 * i] - want);
+            const float d = fmaxf(fabsf(out[2 * i] - want[0]), fabsf(out[2 * i + 1] - want[1]));
             if (d > worst) worst = d;
-            if (d > 0.0002f) wrong++;
+            if (d > 0.0002f && !wrong++) wrong_from = p;
+            if (d > 0.0002f) wrong_to = p, wrong_side = fabsf(out[2 * i] - want[0]) > 0.0002f | (fabsf(out[2 * i + 1] - want[1]) > 0.0002f) << 1;
         }
     }
     deck_play(false);
@@ -299,7 +317,155 @@ static bool same(const char *what)
     char t[200];
     snprintf(t, sizeof(t), "%s (off by %.6f at most, %d samples; dry %u)", what, d, wrong, (unsigned)st.dry);
     check(d < 0.0002f && st.dry == 0, t);
+    if (wrong) printf("      from %u to %u, sides %d\n", (unsigned)wrong_from, (unsigned)wrong_to, wrong_side);
     return d < 0.0002f;
+}
+
+// Stereo pairs (a test of its own: deck-test pairs)
+static void pairs(void)
+{
+    char t[160];
+    deck_open("PAIR", true);
+    settle();
+    check(st.open && st.stereo == 0, "a new tape has four mono tracks");
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    const uint32_t all = st.pool_left;
+    deck_stereo(1);
+    settle();
+    check(st.stereo == 1 && st.err == TAPE_OK && st.pool_left <= all / 2 && st.pool_left > 0, "tracks 1+2 a pair");
+    wide = 40;
+    take(0, DECK_SRC_VOICE1, 3200, 5000, 3, false);
+    check(st.clips == 2 && st.undo == 1 && st.err == TAPE_OK, "a stereo take: two clips, one step");
+    same("each side as it was recorded");
+    take(0, DECK_SRC_MIX, 60000, 2000, 9, true);
+    same("punched in while it plays, from the mix");
+    in_late = 437;
+    deck_input_delay(437);
+    deck_target(1, DECK_SRC_INPUT);
+    settle();
+    check(st.track == 0, "track 2 chosen is the pair");
+    take(0, DECK_SRC_INPUT, 200000, 3000, 6, true);
+    in_late = 0;
+    deck_input_delay(0);
+    same("from the input");
+    before = m;
+    trouble = 700;
+    take(0, DECK_SRC_MIX, 330000, 3000, 12, true);
+    trouble = 0;
+    atomic_store(&bad_reads, 0);
+    atomic_store(&bad_writes, 0);
+    settle();
+    snprintf(t, sizeof(t), "with a card that fails now and then (%u faults, %u cut)", (unsigned)st.faults, (unsigned)st.cut_short);
+    check(st.faults > 0 && st.cut_short == 0, t);
+    same("whole all the same");
+    wide = 0;
+    take(2, DECK_SRC_VOICE2, 10000, 4000, 5, true);
+    same("a mono track beside it");
+    // on the tape again: added to, both sides
+    {
+        deck_add(true);
+        wide = 40;
+        static model_t old;
+        old = m;
+        for (int k = 0; k < 2; k++) memset(m.on[k], 0, ROOM);       // (now: what this take has)
+        take(0, DECK_SRC_VOICE1, 20000, 1500, 20, true);
+        deck_add(false);
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < ROOM; i++)
+                if (m.on[k][i])
+                {
+                    const int x = m.s[k][i] + old.s[k][i];
+                    m.s[k][i] = x > 32767 ? 32767 : x < -32768 ? -32768 : x;
+                    m.edge[k][i] |= old.edge[k][i];
+                }
+        same("a stereo take added to what is there");
+        before = old;
+    }
+    // the edits
+    deck_stereo(3);
+    settle();
+    check(st.stereo == 3 && st.err == TAPE_OK, "both pairs");
+    deck_undo();
+    settle();
+    check(st.err == TAPE_OK, "undone");
+    m = before;
+    same("the added one is gone from both sides, track 3 now on the left only");
+    enum { A = 48000, L = 48000, TO = 264000 };
+    deck_loop_fade(0);
+    deck_loop(true, A, A + L);
+    settle();
+    deck_edit(DECK_LIFT, DECK_LOOP, 1, 0);
+    settle();
+    check(st.err == TAPE_OK && st.held == L, "the loop lifted from the pair, by its second track");
+    deck_loop(false, A, A + L);
+    settle();
+    deck_edit(DECK_DROP, DECK_LOOP, 2, TO);
+    settle();
+    check(st.err == TAPE_OK, "and dropped on the other");
+    for (int k = 0; k < 2; k++)
+    {
+        memcpy(&m.s[k + 2][TO], &m.s[k][A], L * 2);
+        memcpy(&m.on[k + 2][TO], &m.on[k][A], L);
+        memcpy(&m.edge[k + 2][TO], &m.edge[k][A], L);
+        memset(&m.s[k][A], 0, L * 2);
+        memset(&m.on[k][A], 0, L);
+        edge(k, A), edge(k, A + L), edge(k + 2, TO), edge(k + 2, TO + L);
+    }
+    same("each side in its place");
+    // the mixer: the first one's is both's
+    deck_mixer(1, 0.5f, 0.0f, false);
+    settle();
+    by_mixer = true;
+    check(st.mix[0].level == 0.5f && st.mix[1].level == 0.5f && st.mix[2].level == 1.0f, "one level for the two");
+    same("both sides at half");
+    by_mixer = false;
+    deck_mixer(0, 1.0f, 1.0f, false);
+    deck_mixer(2, 1.0f, 0.0f, true);
+    settle();
+    deck_seek(4800);
+    settle();
+    deck_play(true);
+    blocks(400);
+    float l = 0.0f, r = 0.0f;
+    for (int b = 0; b < 200; b++)
+    {
+        block();
+        if (heard_at < 40000) for (int i = 0; i < N; i++) l = fmaxf(l, fabsf(out[2 * i])), r = fmaxf(r, fabsf(out[2 * i + 1]));
+    }
+    deck_play(false);
+    settle();
+    snprintf(t, sizeof(t), "the pan is the pair's balance: only the right side (%.2f, %.2f)", l, r);
+    check(l == 0.0f && r > 0.2f, t);
+    deck_mixer(0, 0.4f, 0.0f, false);
+    deck_mixer(2, 0.4f, 0.0f, false);
+    settle();
+    // mixed onto a pair: in stereo, and the same to hear
+    deck_mixdown(2);
+    settle();
+    check(st.err == TAPE_OK && st.mixed_track == 3 && st.clips == 2, "both pairs mixed onto 3+4: a clip for each side");
+    for (int i = 0; i < ROOM; i++)
+        for (int k = 0; k < 2; k++)
+        {
+            m.s[k + 2][i] = lrintf(0.4f * (m.s[k][i] + m.s[k + 2][i]));
+            m.edge[k + 2][i] |= m.edge[k][i];
+            m.on[k + 2][i] |= m.on[k][i];
+            m.s[k][i] = m.edge[k][i] = m.on[k][i] = 0;
+        }
+    check(!st.mixed_cut, "nothing over full scale");
+    same("it sounds the same, left and right");
+    deck_close();
+    settle();
+    deck_open("PAIR", false);
+    settle();
+    check(st.open && st.stereo == 3 && st.clips == 2, "opened again: still two pairs");
+    same("and the same sound");
+    deck_stereo(0);
+    settle();
+    check(st.stereo == 0 && st.pool_left > 0, "four mono tracks again: nothing is lost");
+    same("each side is a track of its own");
+    wide = 0;
+    take(1, DECK_SRC_MIX, 5000, 1000, 2, false);
+    same("a mono take after that");
 }
 
 // (a test of its own: deck-test parts)
@@ -644,9 +810,9 @@ int main(int argc, char **argv)
     unlink(img);
     if (f_mount(&fs, "", 1) != FR_OK) { printf("FAIL  mounting\n"); return 1; }
 
-    if (argc > 1 && !strcmp(argv[1], "parts"))
+    if (argc > 1 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "pairs")))
     {
-        parts();
+        argv[1][1] == 'a' && argv[1][2] == 'r' ? parts() : pairs();
         deck_close();
         settle();
         printf("%d failed\n", failed);

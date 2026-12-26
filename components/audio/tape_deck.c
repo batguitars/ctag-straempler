@@ -116,6 +116,10 @@ typedef struct
     int last, step, left;
 } track_t;
 static track_t trk[DECK_TRACKS];
+// a bit for tracks 1+2, one for 3+4: a stereo pair, left and right (the tape's `stereo`). The first one's mixer is both's
+static atomic_int pairs;
+static inline bool paired(int k) { return atomic_load_explicit(&pairs, memory_order_relaxed) >> (k >> 1) & 1; }
+static inline int first_of(int k) { return paired(k) ? k & ~1 : k; }
 #define NEXT_ANY (UINT32_MAX - 1)       // nothing before it
 #define NEXT_CUT (UINT32_MAX - 2)       // a cut whatever comes
 
@@ -144,18 +148,21 @@ static inline void fade_gains(uint32_t i, uint32_t len, float *in, float *out)
 // jump starts a new one). Both counted in samples; a segment starts at a multiple of CHUNK, in the pool too
 
 #define SEGS 16
-typedef struct { uint32_t at, start, len; int track; } seg_t;       // on the tape; in the stream. len once closed
+typedef struct { uint32_t at, start, len; int track; bool pair; } seg_t;       // on the tape; in the stream. len once closed
 static seg_t seg[SEGS];
 static atomic_uint seg_opened, seg_closed;      // the audio task's counts
 static atomic_uint seg_done;                    // the deck's: on the tape's list
 static int16_t *take_ring;
+static int16_t *right_ring;                     // a pair's right side, at the same places; there while the tape has a pair
 static atomic_uint take_head, take_tail;        // the audio task's, the deck's
 static uint32_t take_base, take_end;            // the pool's place is base + the stream's; its end. Set while !room
+static uint32_t take_right;                     // a right side's place is so much further on
+static bool left_done;                          // the deck's: the chunk at take_tail is on the card, its right side not yet
 static atomic_int room;                         // a take can start
 static atomic_int rec_on;                       // the audio task's: a take is under way
 static struct                                   // the audio task's
 {
-    bool ending, add;
+    bool ending, add, pair;
     int track;
     deck_src_t src;
     uint32_t skip;                      // samples of the input to leave out
@@ -204,6 +211,7 @@ static SemaphoreHandle_t list_m;
 static TaskHandle_t task;
 static QueueHandle_t requests;
 static int16_t *io_buf;                 // a chunk and a sector more
+#define RIGHT_MOST (10 * 60 * TAPE_RATE / CHUNK * CHUNK)    // take_right at the most
 static atomic_int last_err;
 static atomic_uint pool_left;
 static atomic_int undo_n, redo_n, clips_n;
@@ -223,7 +231,7 @@ static char open_name[TAPE_NAME_MAX + 1];
 
 typedef struct
 {
-    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_COPY, RQ_EDIT } what;
+    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_COPY, RQ_EDIT, RQ_STEREO } what;
     uint32_t pos;
     loop_t loop;
     int track;
@@ -280,13 +288,14 @@ static COLD void rec_over(void)
 static COLD void open_seg(uint32_t place, uint32_t h)
 {
     const uint32_t k = MINE(&seg_opened);
-    seg[k % SEGS] = (seg_t){.at = place, .start = h, .track = rec.track};
+    seg[k % SEGS] = (seg_t){.at = place, .start = h, .track = rec.track, .pair = rec.pair};
     atomic_store_explicit(&seg_opened, k + 1, memory_order_release);
 }
 
 static COLD void rec_start(cursor_t at)
 {
-    rec.track = atomic_load(&rec_track);
+    rec.track = first_of(atomic_load(&rec_track));
+    rec.pair = paired(rec.track) && right_ring;
     rec.src = (deck_src_t)atomic_load(&rec_src);
     rec.add = atomic_load(&rec_add);
     rec.skip = rec.src == DECK_SRC_INPUT ? atomic_load(&input_delay) : 0;
@@ -301,6 +310,24 @@ static COLD void rec_cut(bool counts, uint32_t v)
     atomic_store(&want_rec, false);
     rec.ending = true;
     rec.stop = v;
+}
+
+// n frames of the source from frame i on into both sides of the take, at h
+static HOT __attribute__((noinline)) void push_pair(const float *v, const int32_t *in, uint32_t i, uint32_t n, uint32_t h, uint32_t at)
+{
+    for (int side = 0; side < 2; side++)
+    {
+        int16_t *const out = side ? right_ring : take_ring;
+        const int16_t *const had = trk[rec.track + side].ring;
+        const float *f = v ? v + 2 * i + side : NULL;
+        const int32_t *x = !v && in && rec.src == DECK_SRC_INPUT ? in + 2 * i + side : NULL;
+        for (uint32_t j = 0; j < n; j++)
+        {
+            int s = f ? to16(f[2 * j]) : x ? x[2 * j] >> 16 : 0;
+            if (rec.add) s = clip16(s + had[(at + j) % RING]);
+            out[(h + j) % RING] = s;
+        }
+    }
 }
 
 // a block of the source behind the take
@@ -328,7 +355,9 @@ static HOT void rec_push(const float *sum, const int32_t *in, float *const voice
         const bool full = h + n > take_end || h + n + CHUNK - atomic_load_explicit(&take_tail, memory_order_acquire) > RING ||
                           (!open && MINE(&seg_opened) - atomic_load_explicit(&seg_done, memory_order_acquire) >= SEGS);
         // (added to a sound that is not there it would take that from the tape)
-        const bool lost = rec.add && (!past(c.v, MINE(&t->from)) || !past(atomic_load_explicit(&t->head, memory_order_acquire), c.v + n));
+        bool lost = false;
+        for (int k = 0; rec.add && k <= rec.pair; k++)
+            lost = lost || !past(c.v, MINE(&t[k].from)) || !past(atomic_load_explicit(&t[k].head, memory_order_acquire), c.v + n);
         if (full || lost)               // what there is of it is kept
         {
             rec_cut(h + n <= take_end, c.v);
@@ -336,7 +365,8 @@ static HOT void rec_push(const float *sum, const int32_t *in, float *const voice
         }
         if (!open) open_seg(c.place, h);
         int16_t *out = take_ring;
-        for (uint32_t j = 0; j < n; j++, i++)
+        if (rec.pair) push_pair(v, in, i, n, h, c.v), i += n;
+        else for (uint32_t j = 0; j < n; j++, i++)
         {
             int s = 0;
             if (v) s = to16((v[2 * i] + v[2 * i + 1]) * 0.5f);
@@ -448,11 +478,13 @@ static HOT __attribute__((noinline)) void meter(const float *sum, const int32_t 
     atomic_store_explicit(&meter_left, MINE(&meter_left) - 1, memory_order_relaxed);
     const int src = MINE(&rec_on) ? (int)rec.src : MINE(&rec_src);
     const float *v = src == DECK_SRC_MIX ? sum : src == DECK_SRC_INPUT ? NULL : voice[src - DECK_SRC_VOICE1];
+    const bool pair = paired(MINE(&rec_track));
     float most = MINE(&meter_seen) ? 0.0f : meter_peak;
     for (int i = 0; i < 2 * FRAMES && (v || in); i += 2)
     {
         float a, b;
-        if (v) a = b = 0.5f * (v[i] + v[i + 1]);
+        if (v && pair) a = v[i], b = v[i + 1];
+        else if (v) a = b = 0.5f * (v[i] + v[i + 1]);
         else a = (in[i] >> 16) * (1.0f / 32767.0f), b = (in[i + 1] >> 16) * (1.0f / 32767.0f);
         a = fabsf(a);
         b = fabsf(b);
@@ -508,7 +540,7 @@ HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n,
         }
         if (rolling && head - at.v < MINE(&least)) atomic_store_explicit(&least, head - at.v, memory_order_relaxed);
         // (what is replaced is not heard)
-        const float on = !rolling || (MINE(&rec_on) && !rec.ending && !rec.add && rec.track == k) ? 0.0f : t->moved ? t->moved_level : unbits(MINE(&t->level));
+        const float on = !rolling || (MINE(&rec_on) && !rec.ending && !rec.add && (rec.track == k || (rec.pair && rec.track + 1 == k))) ? 0.0f : t->moved ? t->moved_level : unbits(MINE(&t->level));
         const float l0 = t->gl, r0 = t->gr;
         t->gl = toward(l0, on * unbits(MINE(&t->want_l)), RAMP);
         t->gr = toward(r0, on * unbits(MINE(&t->want_r)), RAMP);
@@ -554,17 +586,23 @@ static void show(void)
     if (atomic_load(&rec_on)) return;
     const uint32_t h = atomic_load(&take_head);         // (a multiple of CHUNK between takes)
     take_base = from - h;
+    // (a tape with a pair: a take's right side goes into the second half of what is free)
+    take_right = atomic_load(&pairs) ? max / 2 / CHUNK * CHUNK : 0;
+    if (take_right > RIGHT_MOST) take_right = RIGHT_MOST;
+    if (atomic_load(&pairs)) max = take_right;
+    if (ok) atomic_store(&pool_left, max);
     take_end = h + (ok ? max : 0);
     atomic_store_explicit(&room, ok, memory_order_release);
 }
 
 static void gains(int k)
 {
-    const tape_track_t *m = &tape->track[k];
+    const tape_track_t *m = &tape->track[first_of(k)];
     const float g = m->mute ? 0.0f : 1.0f;
+    const bool left = !paired(k) || !(k & 1), right = !paired(k) || (k & 1);      // (of a pair: this side only; the pan is its balance)
     atomic_store(&trk[k].level, bits(m->level));
-    atomic_store(&trk[k].want_l, bits(m->pan > 0.0f ? g * (1.0f - m->pan) : g));
-    atomic_store(&trk[k].want_r, bits(m->pan < 0.0f ? g * (1.0f + m->pan) : g));
+    atomic_store(&trk[k].want_l, bits(!left ? 0.0f : m->pan > 0.0f ? g * (1.0f - m->pan) : g));
+    atomic_store(&trk[k].want_r, bits(!right ? 0.0f : m->pan < 0.0f ? g * (1.0f + m->pan) : g));
     mix_shown[k] = *m;
 }
 
@@ -660,7 +698,7 @@ static bool see_more(void)
 static void see_again(void) { level_from = 0; level_whole = false; }     // the list is another
 
 // what plays at a place, as tape_find; a take that is not on the list yet counts, as far as it is recorded.
-// in_ring: it is still at that place of take_ring
+// in_ring: it is still at that place of take_ring (RING more: of right_ring)
 static uint32_t find(int k, uint32_t place, uint32_t max, uint32_t *from, int32_t *in_ring)
 {
     *in_ring = -1;
@@ -670,7 +708,8 @@ static uint32_t find(int k, uint32_t place, uint32_t max, uint32_t *from, int32_
     for (uint32_t i = opened; i != atomic_load(&seg_done); i--)     // the newest first
     {
         const seg_t s = seg[(i - 1) % SEGS];
-        if (s.track != k) continue;
+        const bool right = s.pair && s.track + 1 == k;
+        if (s.track != k && !right) continue;
         const uint32_t len = past(closed, i) ? s.len : head - s.start;
         if (place < s.at)
         {
@@ -681,8 +720,8 @@ static uint32_t find(int k, uint32_t place, uint32_t max, uint32_t *from, int32_
         if (off >= len) continue;
         if (max > len - off) max = len - off;
         const uint32_t x = s.start + off, tail = atomic_load(&take_tail);
-        *from = take_base + x;
-        if (past(x, tail)) *in_ring = x % RING;
+        *from = take_base + x + (right ? take_right : 0);
+        if (past(x, tail)) *in_ring = x % RING + (right ? RING : 0);
         else if (max > tail - x) max = tail - x;
         return max;
     }
@@ -694,7 +733,10 @@ static bool fetch(track_t *t, uint32_t from, int32_t in_ring, uint32_t n, int16_
 {
     if (from == TAPE_SILENCE) memset(out, 0, n * 2);
     else if (in_ring >= 0)
-        for (uint32_t i = 0; i < n; i++) out[i] = take_ring[(in_ring + i) % RING];
+    {
+        const int16_t *ring = in_ring >= (int32_t)RING ? right_ring : take_ring;
+        for (uint32_t i = 0; i < n; i++) out[i] = ring[(in_ring + i) % RING];
+    }
     else if (!pool_read(from, n, out)) return false;
     if (t->next != from && t->next != NEXT_ANY)
     {
@@ -829,7 +871,7 @@ static uint32_t read_limit(void)
     return lim;
 }
 
-// a chunk of the take
+// a chunk of the take; of a pair: its left side, and with the next call its right one (the tracks can read in between)
 static bool write_on(void)
 {
     const uint32_t t = atomic_load(&take_tail);
@@ -842,22 +884,30 @@ static bool write_on(void)
         xSemaphoreGive(list_m);
         atomic_store(&redo_n, 0);
     }
+    bool pair = false;                  // the segment it is of
+    for (uint32_t i = atomic_load(&seg_done), n = atomic_load_explicit(&seg_opened, memory_order_acquire); i != n; i++)
+        if (past(t, seg[i % SEGS].start)) pair = seg[i % SEGS].pair;
+    const bool right = pair && left_done;
     // what follows a segment in its last chunk is an older take: silence, for the waveform
     for (uint32_t i = atomic_load(&seg_done), n = atomic_load_explicit(&seg_closed, memory_order_acquire); i != n; i++)
     {
         const uint32_t end = seg[i % SEGS].start + seg[i % SEGS].len - t;
-        if (end > 0 && end < CHUNK) memset(&take_ring[(t + end) % RING], 0, (CHUNK - end) * 2);
+        if (end > 0 && end < CHUNK) memset(&(right ? right_ring : take_ring)[(t + end) % RING], 0, (CHUNK - end) * 2);
     }
     const int64_t t0 = esp_timer_get_time();
-    FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(uint32_t)(take_base + t) * 2);
-    if (fr == FR_OK) fr = f_write(&tape->pool, &take_ring[t % RING], CHUNK * 2, &bw);
+    const int16_t *x = &(right ? right_ring : take_ring)[t % RING];
+    const uint32_t to = take_base + t + (right ? take_right : 0);
+    FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)to * 2);
+    if (fr == FR_OK) fr = f_write(&tape->pool, x, CHUNK * 2, &bw);
     took(true, t0);
     if (fr != FR_OK || bw != CHUNK * 2)
     {
-        fault("Writing", take_base + t, fr);
+        fault("Writing", to, fr);
         return false;
     }
-    see(take_base + t, CHUNK, &take_ring[t % RING]);
+    see(to, CHUNK, x);
+    left_done = pair && !right;
+    if (left_done) return true;
     atomic_store_explicit(&take_tail, t + CHUNK, memory_order_release);
     return true;
 }
@@ -883,7 +933,8 @@ static bool seg_finish(bool give_up)
     {
         xSemaphoreTake(list_m, portMAX_DELAY);
         tape->later = later;
-        err = tape_take_end(tape, s->track, s->at, take_base + s->start, len);
+        const uint32_t from = take_base + s->start;
+        err = s->pair ? tape_put_pair(tape, s->track, 0, s->at, from, from + take_right, len, NULL) : tape_take_end(tape, s->track, s->at, from, len);
         tape->later = false;
         xSemaphoreGive(list_m);
         if (err == TAPE_OK && later)
@@ -937,6 +988,9 @@ static void free_memory(void)
 {
     for (int k = 0; k < DECK_TRACKS; k++) heap_caps_free(trk[k].ring), trk[k].ring = NULL;
     heap_caps_free(take_ring);
+    heap_caps_free(right_ring);
+    right_ring = NULL;
+    atomic_store(&pairs, 0);
     heap_caps_free(io_buf);
     heap_caps_free(fade_buf);
     take_ring = io_buf = fade_buf = NULL;
@@ -957,6 +1011,22 @@ static bool get_memory(void)
     ok = (fade_buf = heap_caps_malloc(2 * DECK_TRACKS * FADE_MAX * 2, MALLOC_CAP_SPIRAM)) && ok;
     if (!ok) free_memory();
     return ok;
+}
+
+// the memory for a tape with these pairs, and they are in force. false: there is none, and all stays
+static bool set_pairs(int which)
+{
+    if (which && !right_ring)
+    {
+        if (deck_make_room && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < RING * 2 + 32 * 1024) deck_make_room();
+        right_ring = heap_caps_malloc(RING * 2, MALLOC_CAP_SPIRAM);
+        if (!right_ring) return false;
+    }
+    atomic_store(&pairs, which);
+    if (which) return true;
+    heap_caps_free(right_ring);
+    right_ring = NULL;
+    return true;
 }
 
 static void shut(void)
@@ -987,7 +1057,12 @@ static tape_err_t open_it(const char *name, bool make)
 {
     if (!get_memory()) return TAPE_MEMORY;
     tape_t *t;
-    const tape_err_t err = make ? tape_make(&t, name) : tape_open(&t, name);
+    tape_err_t err = make ? tape_make(&t, name) : tape_open(&t, name);
+    if (err == TAPE_OK && !set_pairs(t->stereo))
+    {
+        tape_close(t);
+        err = TAPE_MEMORY;
+    }
     if (err != TAPE_OK)
     {
         free_memory();
@@ -1005,7 +1080,7 @@ static tape_err_t open_it(const char *name, bool make)
         trk[k].gl = trk[k].gr = 0.0f;
     }
     deck_gain = 0.0f;
-    broken = dirty = takes_dirty = false;
+    broken = dirty = takes_dirty = left_done = false;
     save_fails = 0;
     busy_at = xTaskGetTickCount() - QUIET;
     set_err(TAPE_OK);
@@ -1059,30 +1134,38 @@ static int next_number(void)
     return next;
 }
 
-static bool heard(int k) { return !tape->track[k].mute && tape->track[k].level > 0.0f; }
+static bool heard(int k) { return !tape->track[first_of(k)].mute && tape->track[first_of(k)].level > 0.0f; }
 
 // Where the mix goes: a sound (file), or the pool, from its place `from` on, in whole CHUNKs
-typedef struct { FIL *file; uint32_t from; int16_t *peaks; } mix_to_t;
+// (right: a pair's right side there; 0: a mono track)
+typedef struct { FIL *file; uint32_t from, right; int16_t *peaks; } mix_to_t;
+
+static tape_err_t mix_chunk(uint32_t from, uint32_t done, uint32_t n, int16_t *b)
+{
+    UINT bw = 0;
+    memset(b + n, 0, (CHUNK - n) * 2);
+    for (int tries = 0;; tries++)
+    {
+        FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(from + done) * 2);
+        if (fr == FR_OK) fr = f_write(&tape->pool, b, CHUNK * 2, &bw);
+        if (fr == FR_OK && bw == CHUNK * 2) break;
+        fault("Writing", from + done, fr);
+        if (tries > 0 || broken) return TAPE_CARD;
+    }
+    see(from + done, CHUNK, b);
+    return TAPE_OK;
+}
 
 static tape_err_t mix_write(const mix_to_t *o, uint32_t done, uint32_t n, int16_t *b)
 {
     UINT bw = 0;
-    if (o->file)
+    if (!o->file)
     {
-        if (f_write(o->file, b, n * 4, &bw) != FR_OK) return TAPE_CARD;
-        return bw == n * 4 ? TAPE_OK : TAPE_NO_ROOM;
+        const tape_err_t err = mix_chunk(o->from, done, n, b);
+        return err == TAPE_OK && o->right ? mix_chunk(o->right, done, n, b + CHUNK) : err;
     }
-    memset(b + n, 0, (CHUNK - n) * 2);
-    for (int tries = 0;; tries++)
-    {
-        FRESULT fr = f_lseek(&tape->pool, (FSIZE_t)(o->from + done) * 2);
-        if (fr == FR_OK) fr = f_write(&tape->pool, b, CHUNK * 2, &bw);
-        if (fr == FR_OK && bw == CHUNK * 2) break;
-        fault("Writing", o->from + done, fr);
-        if (tries > 0 || broken) return TAPE_CARD;
-    }
-    see(o->from + done, CHUNK, b);
-    return TAPE_OK;
+    if (f_write(o->file, b, n * 4, &bw) != FR_OK) return TAPE_CARD;
+    return bw == n * 4 ? TAPE_OK : TAPE_NO_ROOM;
 }
 
 // The tracks as they play from `from` on, without the loop; the mix is made in the take's memory. was: the loop as it was: its
@@ -1120,12 +1203,13 @@ static tape_err_t mix(const mix_to_t *o, uint32_t from, uint32_t frames, loop_t 
                 x += s * l[k];
                 y += s * r[k];
             }
-            if (!o->file) x = y = (x + y) * 0.5f;
+            if (!o->file && !o->right) x = y = (x + y) * 0.5f;
             if (x > 32767.5f || x < -32768.5f || y > 32767.5f || y < -32768.5f) atomic_store(&mixed_cut, true);
             const int a = to16(x * (1.0f / 32768.0f)), c = to16(y * (1.0f / 32768.0f));
             if (!o->file)
             {
                 b[i] = a;
+                if (o->right) b[CHUNK + i] = c;
                 continue;
             }
             b[2 * i] = a;
@@ -1207,20 +1291,23 @@ static tape_err_t mix_sound(uint32_t from, uint32_t frames, loop_t was)
 static tape_err_t mix_onto(int track, uint32_t at, uint32_t frames, loop_t was)
 {
     save_now();                         // (what is free in the pool can be used again only then)
+    track = first_of(track);
+    const bool pair = paired(track);
     const tape_list_t *list = &tape->list[tape->now];
     unsigned tracks = 0;                // those that are in the mix
     bool other = false;                 // the track has something outside of it
     for (int k = 0; k < DECK_TRACKS; k++) if (heard(k)) tracks |= 1u << k;
     for (int i = 0; i < list->n; i++)
-        if (list->clip[i].track == track && (list->clip[i].at < at || list->clip[i].at + list->clip[i].len > at + frames)) other = true;
+        if (first_of(list->clip[i].track) == track && (list->clip[i].at < at || list->clip[i].at + list->clip[i].len > at + frames)) other = true;
     uint32_t from, max;
     tape_err_t err = tape_take_room(tape, &from, &max);
     if (err != TAPE_OK) return err;
-    if (max < frames) return TAPE_POOL_FULL;
+    if (max < (pair ? 2 * UP(frames) : frames)) return TAPE_POOL_FULL;
     xSemaphoreTake(list_m, portMAX_DELAY);
     tape_take_begin(tape, &from, &max);
     xSemaphoreGive(list_m);
-    err = mix(&(mix_to_t){.from = from}, at, frames, was);
+    const uint32_t right = pair ? from + UP(frames) : 0;
+    err = mix(&(mix_to_t){.from = from, .right = right}, at, frames, was);
     // (first what was recorded, then the list that plays it)
     for (int tries = 0; err == TAPE_OK; tries++)
     {
@@ -1231,12 +1318,13 @@ static tape_err_t mix_onto(int track, uint32_t at, uint32_t frames, loop_t was)
     }
     if (err != TAPE_OK) return err;
     xSemaphoreTake(list_m, portMAX_DELAY);
-    err = tape_bounce(tape, track, tracks, at, from, frames, other ? NULL : &(tape_track_t){.level = 1.0f});
+    const tape_track_t *mixer = other ? NULL : &(tape_track_t){.level = 1.0f};
+    err = pair ? tape_put_pair(tape, track, tracks, at, from, right, frames, mixer) : tape_bounce(tape, track, tracks, at, from, frames, mixer);
     xSemaphoreGive(list_m);
     if (err == TAPE_OK) dirty = takes_dirty = false;
     else if (err == TAPE_NOT_SAVED) changed(), takes_dirty = true;
     else return err;
-    gains(track);
+    for (int k = 0; k < DECK_TRACKS; k++) gains(k);
     see_again();
     atomic_store(&mixed_track, track + 1);
     return err;
@@ -1294,7 +1382,7 @@ static bool onset(uint32_t from, uint32_t max, uint32_t *at)
     EXT_RAM_BSS_ATTR static int16_t x[CHUNK];
     for (int k = 0; k < DECK_TRACKS; k++)
     {
-        if (tape->track[k].mute || tape->track[k].level <= 0.0f) continue;
+        if (!heard(k)) continue;
         for (uint32_t p = 0, n; p < max; p += n)
         {
             uint32_t src;
@@ -1351,10 +1439,11 @@ static bool needs_hold(const request_t *r)
 // place: where the tape stands, and goes on to if it does. (With list_m)
 static tape_err_t edit(const request_t *r, uint32_t *place)
 {
-    if (r->edit == DECK_SPLIT) return tape_split(tape, r->track, r->pos);
+    const int track = paired(r->track) ? first_of(r->track) | TAPE_PAIR : r->track;
+    if (r->edit == DECK_SPLIT) return tape_split(tape, track, r->pos);
     if (r->edit == DECK_DROP)
     {
-        const tape_err_t err = tape_drop(tape, r->track, r->pos);
+        const tape_err_t err = tape_drop(tape, track, r->pos);
         const uint32_t to = r->pos + tape->held_len;
         if (err == TAPE_OK || err == TAPE_NOT_SAVED) *place = to < TAPE_LEN ? (to + FRAMES - 1) / FRAMES * FRAMES : TAPE_LEN;
         return err;
@@ -1362,11 +1451,12 @@ static tape_err_t edit(const request_t *r, uint32_t *place)
     const bool cut = r->edit == DECK_LIFT;
     if (r->part == DECK_TAKE)
     {
-        const tape_clip_t *c = tape_clip_at(tape, r->track, r->pos);
-        return c ? tape_lift(tape, r->track, c->at, c->at + c->len, cut) : TAPE_NOTHING;
+        const tape_clip_t *c = tape_clip_at(tape, first_of(r->track), r->pos);
+        if (!c) c = tape_clip_at(tape, r->track | paired(r->track), r->pos);
+        return c ? tape_lift(tape, track, c->at, c->at + c->len, cut) : TAPE_NOTHING;
     }
     const loop_t l = loops()->now;
-    return l.on ? tape_lift(tape, r->part == DECK_LOOP_ALL ? TAPE_ALL : r->track, l.in, l.out, cut) : TAPE_NOTHING;
+    return l.on ? tape_lift(tape, r->part == DECK_LOOP_ALL ? TAPE_ALL : track, l.in, l.out, cut) : TAPE_NOTHING;
 }
 
 // The pass of the loop that plays is over in a moment (n samples): what is read of its end has its fade already, and there is
@@ -1512,9 +1602,21 @@ static bool serve(const request_t *r)
             break;
         }
         case RQ_MIXER:
-            tape->track[r->track] = r->mix;
-            gains(r->track);
+            tape->track[first_of(r->track)] = r->mix;
+            for (int k = 0; k < DECK_TRACKS; k++) gains(k);
             changed();
+            break;
+        case RQ_STEREO:
+            if (r->track == tape->stereo) break;
+            if (!set_pairs(r->track))
+            {
+                err = TAPE_MEMORY;
+                break;
+            }
+            tape->stereo = r->track;
+            for (int k = 0; k < DECK_TRACKS; k++) gains(k);
+            changed();
+            show();
             break;
         case RQ_LOOP:
         case RQ_ONSET:
@@ -1702,6 +1804,7 @@ static void deck_task(void *arg)
             while (atomic_load(&rec_on)) vTaskDelay(1);
             while (atomic_load(&seg_done) != atomic_load(&seg_closed)) seg_finish(true);
             atomic_store(&take_tail, atomic_load(&take_head));
+            left_done = false;
             show();
             fails = 0;
         }
@@ -1753,6 +1856,12 @@ void deck_part_trigger(int dir)
 void deck_track_moved(int track, bool moved, float add, float mul)
 {
     track_t *t = &trk[track];
+    if (paired(track) && (track & 1))       // (moved with the first: it was asked before)
+    {
+        t->moved_level = trk[track - 1].moved_level;
+        t->moved = trk[track - 1].moved;
+        return;
+    }
     float level = unbits(MINE(&t->level)) + add;
     level = level < 0.0f ? 0.0f : level > 2.0f ? 2.0f : level;
     t->moved_level = level * mul;
@@ -1779,6 +1888,7 @@ bool deck_rename(const char *name)
     strcpy(r.name, name);
     return request(&r);
 }
+bool deck_stereo(int which) { return which >= 0 && which < 4 && request(&(request_t){.what = RQ_STEREO, .track = which}); }
 bool deck_undo(void) { return request(&(request_t){.what = RQ_UNDO}); }
 bool deck_redo(void) { return request(&(request_t){.what = RQ_REDO}); }
 bool deck_loop(bool on, uint32_t in, uint32_t out) { return request(&(request_t){.what = RQ_LOOP, .loop = {on, in, out}}); }
@@ -1872,7 +1982,8 @@ void deck_status(deck_status_t *st)
     st->err = (tape_err_t)atomic_load(&last_err);
     st->recording = st->open && atomic_load(&rec_on) && !rec.ending;
     st->busy = (requests && uxQueueMessagesWaiting(requests) > 0) || (st->open && !st->recording && take_waits());
-    st->track = atomic_load(&rec_track);
+    st->track = first_of(atomic_load(&rec_track));
+    st->stereo = atomic_load(&pairs);
     st->src = (deck_src_t)atomic_load(&rec_src);
     st->add = atomic_load(&rec_add);
     st->on_beat = atomic_load(&on_beat);
