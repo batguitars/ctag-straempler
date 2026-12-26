@@ -140,12 +140,37 @@ int main(void)
         double off = 0;
         for (int i = 0; i < BLOCKS(20); i++) {
             beat_block(&b, NULL, 1, 120);
-            lfo_block_all(two, set, 2, &b, restart, i == 700, 0, out);
+            lfo_block_all(two, set, 2, &b, restart, i == 700, 0, 0, out);
             double by = two[1].phase - two[0].phase;
             if (by < 0) by += 1;
             if (i > 710 && fabs(by - 0.25) > off) off = fabs(by - 0.25);
         }
         check(off < 1e-4, how == 0 ? "90 degrees apart, by Hz" : how == 1 ? "90 degrees apart, by the clock" : "90 degrees apart, from a trigger", off);
+    }
+    // one that moves nothing for a while, then does: where it would have been
+    for (int how = 0; how < 3; how++) {
+        lfo_t two[2];
+        lfo_data_t set[2];
+        float out[2];
+        double off = 0;
+        for (int k = 0; k < 2; k++) {
+            memset(&two[k], 0, sizeof(two[k]));
+            lfo_defaults(&set[k]);
+            set[k].clocked = how == 1;
+            set[k].div = 7;
+            set[k].hz100 = 130;
+            set[k].restart = how == 2;
+        }
+        memset(&b, 0, sizeof(b));
+        for (int i = 0; i < BLOCKS(20); i++) {
+            static const uint8_t restart[2] = {1, 1};
+            beat_block(&b, NULL, 1, 120);
+            const unsigned trigs = how == 2 && i == 3000;
+            lfo_block_all(&two[0], &set[0], 1, &b, restart, trigs, 1, 0, &out[0]);
+            lfo_block_all(&two[1], &set[1], 1, &b, restart, trigs, 1, i > 500 && i < BLOCKS(15), &out[1]);
+            if (i > BLOCKS(15) + 100 && fabs(out[0] - out[1]) > off) off = fabs(out[0] - out[1]);
+        }
+        check(off < 1e-4, how == 0 ? "idle for a while, by Hz" : how == 1 ? "idle for a while, by the clock" : "idle while a trigger restarts it", off);
     }
     // Square's Width and Probability, as triggers see them: each cycle a pulse, at every width and speed
     static const struct { int width, hz100, chance; } sq[] = {{50, 200, 100}, {1, 3000, 100}, {99, 3000, 100}, {10, 100, 100}, {25, 1000, 30}, {99, 3000, 30}, {50, 1000, 0}};

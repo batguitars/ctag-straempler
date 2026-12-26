@@ -596,6 +596,7 @@ static bool tape_moved;                 // the matrix has something of the tape'
 
 static float lfo_level[LFOS];           // each one's Level, with the matrix on it
 static uint32_t lfo_moved;              // bit k: the matrix moves a setting of LFO k
+static uint32_t lfo_used;               // bit k: LFO k moves something
 #define LFO_SPEED_OCT 4.0f              // LFO n Speed at 100 %: up to 16 times as fast, or as slow
 
 static inline bool is_trigger(int dst) { return (dst >= MTX_V0_TRIGGER && dst < MTX_E0_TRIGGER + ENVS) || (dst >= MTX_TAPE_PLAY && dst <= MTX_TAPE_PREV); }
@@ -679,7 +680,7 @@ static IRAM_ATTR __attribute__((noinline)) void lfos_block(const lfo_data_t *set
         if (lfos[k].seed == 0) lfos[k].seed = ((uint32_t)esp_timer_get_time() + k) * 2654435761u | 1;   // not all the same chances
         restart[k] = set[k].restart ? 1 << (set[k].restart - 1 + (triggers ? 2 : 0)) : 0;
     }
-    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, lfo_moved, out);
+    lfo_block_all(lfos, set, LFOS, &beats, restart, trig, lfo_moved, ~lfo_used, out);
     for (int k = 0; k < LFOS; k++)
     {
         src_unipolar[k] = set[k].unipolar;
@@ -1046,7 +1047,7 @@ static void route_rows(void)
     n_matrix_used = 0;
     clock_src = -1;
     lfo_triggers = 0;
-    lfo_moved = 0;
+    lfo_moved = lfo_used = 0;
     tape_moved = false;
     for (int d = 0; d < MTX_COUNT; d++) mod_add[d] = 0.0f, mod_mul[d] = 1.0f;
     speed_cv[0] = speed_cv[1] = 0;
@@ -1056,6 +1057,7 @@ static void route_rows(void)
         if (dst == MTX_CLOCK && src < CV_JACKS && clock_src < 0) clock_src = src;     // (without its amount)
         if (dst == MTX_NONE || matrix[row].amt == 0.0f) continue;
         matrix[row].kind = kind_of(dst);
+        if (src >= CV_JACKS && src < MTX_ENVS) lfo_used |= 1u << (src - CV_JACKS);
         if (src >= MTX_ENVS && matrix[row].kind == MK_LEVEL) matrix[row].kind = dst == MTX_V0_VOLUME || dst == MTX_V1_VOLUME ? MK_NONE : MK_OPENS;     // (Volume's: voice_gain)
         if (src >= CV_JACKS && src < MTX_ENVS && (dst == MTX_V0_TRIGGER || dst == MTX_V1_TRIGGER)) lfo_triggers |= 1 << (src - CV_JACKS);
         if (dst >= MTX_L0_LEVEL && dst <= MTX_LFOS_END) lfo_moved |= 1u << (dst - MTX_L0_LEVEL) / 4;

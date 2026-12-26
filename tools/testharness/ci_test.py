@@ -1317,8 +1317,8 @@ def lfo_phase(sim):
             ("UP", rows((-50, VOL)), [lfo(shape=4, unipolar=1, hz100=200)]),
             ("CLOCK", rows((-50, VOL)), [lfo(shape=4, unipolar=1, clocked=1, div=3)]),
             ("PITCH", rows((0, 0), (100, PITCH2)), [lfo(), lfo(shape=4, hz100=100)]),
-            ("BAD", rows((100, CLOCK)), [lfo(shape=99, hz100=99999, div=77, restart=9, phase=999)]),
-            ("PHASE", rows(), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)]),
+            ("BAD", rows((100, CLOCK), (1, PITCH2)), [lfo(shape=99, hz100=99999, div=77, restart=9, phase=999)]),
+            ("PHASE", rows((1, PITCH2), (1, PITCH2)), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)]),       # (one on nothing stands still)
             ("LAST", rows(*[(0, 0)] * 7, (-50, VOL)), [lfo()] * 7 + [lfo(shape=4, unipolar=1, hz100=200)])]
     img = lfo_card(sim, 52, bank)
     r = Run(sim, img, "52-lfo", no_wifi=True)
