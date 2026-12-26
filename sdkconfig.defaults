@@ -75,3 +75,5 @@ CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
 CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
 CONFIG_SPIRAM_CACHE_LIBSTR_IN_IRAM=n
 CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
+# No test of the whole PSRAM at each start: 0.55 s sooner ready. (That it is there and answers is still checked)
+CONFIG_SPIRAM_MEMTEST=n
