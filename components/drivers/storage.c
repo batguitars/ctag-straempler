@@ -43,9 +43,13 @@ static _Atomic int cut;
 void cardCut(int reads) { atomic_store(&cut, reads); }
 #endif
 
+#define READ_TIMEOUT_MS 300     // the driver waits this long for a sign of the controller (else 1 s; the card has 100 ms)
+#define ASK_TIMEOUT_MS 100
+
 static int card_access(void *arg)
 {
     const sectors_t *s = arg;
+    sd_card->host.command_timeout_ms = s->in ? READ_TIMEOUT_MS : 0;     // (a write: the driver's own, up to 5 s)
 #if CONFIG_STRAEMPLER_TEST_HARNESS
     // a true fault: the controller's data line taken off its pin during a read (never a write)
     if (s->in && atomic_load(&cut) > 0)
@@ -66,31 +70,37 @@ static bool card_fault(int err)
     return err != ESP_ERR_NO_MEM && err != ESP_ERR_INVALID_ARG && err != ESP_ERR_INVALID_SIZE && err != ESP_ERR_NOT_SUPPORTED;
 }
 
+static bool card_state(int *state)
+{
+    sdmmc_command_t ask = { .opcode = MMC_SEND_STATUS, .arg = MMC_ARG_RCA(sd_card->rca), .flags = SCF_CMD_AC | SCF_RSP_R1, .timeout_ms = ASK_TIMEOUT_MS };
+    if (host.do_transaction(host.slot, &ask) != ESP_OK || ask.error != ESP_OK) return false;
+    *state = MMC_R1_CURRENT_STATE(ask.response);
+    return true;
+}
+
 static bool card_answers(void)
 {
-    for (int i = 0; i < 3; i++) if (sdmmc_get_status(sd_card) == ESP_OK) return true;
-    return false;
+    int state;
+    return card_state(&state) || card_state(&state);
 }
 
 esp_err_t sdmmc_host_reset(void);       // (the driver's own: resets controller, DMA and FIFO and waits for them)
 
-// The driver stops a transfer that failed, but resets the controller only when it is started. The registers are kept
+// The driver stops a transfer that failed, but resets the controller only when it is started. The registers are kept, but
+// not what the clock commands gave to the controller's inside: without the clock set again no command has an answer
 static card_start_t controller_start(void)
 {
     ESP_LOGW("SD", "rintsts %08x status %08x ctrl %08x idsts %08x bytes %u/%u", (unsigned)SDMMC.rintsts.val, (unsigned)SDMMC.status.val,
              (unsigned)SDMMC.ctrl.val, (unsigned)SDMMC.idsts.val, (unsigned)SDMMC.tcbcnt, (unsigned)SDMMC.tbbcnt);
     if (sdmmc_host_reset() != ESP_OK) return CARD_START_FAILED;
     SDMMC.bmod.sw_reset = 1;
-    // a card still in the middle of a transfer has to be told that it is over
-    sdmmc_command_t ask = { .opcode = MMC_SEND_STATUS, .arg = MMC_ARG_RCA(sd_card->rca), .flags = SCF_CMD_AC | SCF_RSP_R1, .timeout_ms = 1000 };
-    if (host.do_transaction(host.slot, &ask) == ESP_OK && ask.error == ESP_OK)
+    if (sdmmc_host_set_card_clk(host.slot, sd_card->max_freq_khz) != ESP_OK) return CARD_START_FAILED;
+    int state;
+    if (!card_state(&state)) return CARD_START_FAILED;
+    if (state == 5 || state == 6)       // a card still in the middle of a transfer has to be told that it is over
     {
-        const int state = MMC_R1_CURRENT_STATE(ask.response);
-        if (state == 5 || state == 6)       // sends or receives data
-        {
-            sdmmc_command_t end = { .opcode = MMC_STOP_TRANSMISSION, .flags = SCF_CMD_AC | SCF_RSP_R1B, .timeout_ms = 1000 };
-            host.do_transaction(host.slot, &end);
-        }
+        sdmmc_command_t end = { .opcode = MMC_STOP_TRANSMISSION, .flags = SCF_CMD_AC | SCF_RSP_R1B, .timeout_ms = ASK_TIMEOUT_MS };
+        host.do_transaction(host.slot, &end);
     }
     return CARD_STARTED;
 }
