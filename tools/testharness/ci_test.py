@@ -1691,7 +1691,7 @@ def envelopes_phase(sim):
             ("PANNED", [], data([env(trigger=1, attack=100)], [(E1, 100, V1_PAN)])),
             ("LONGER", [], data([env(release=20), env(release=3000)], [(E1, 100, V1_VOL), (E2, 5, E1_RELEASE)])),
             ("SHALLOW", lfo_rows((100, V1_VOL)), data([env(trigger=1)], [(E1, 100, L1_LEVEL)], lfos=[dict(lfo[0], unipolar="0")])),
-            ("FASTER", lfo_rows((-100, V1_VOL)), data([env(trigger=1)], [(E1, 50, L1_SPEED)], lfos=lfo)),
+            ("FASTER", lfo_rows((-100, V1_VOL)), data([env(trigger=1)], [(E1, 50, L1_SPEED)], lfos=[dict(lfo[0], hz100="100")])),
             ("TWO", [], data([env(), env(trigger=1)], [(E1, 100, V1_VOL), (E2, 100, V1_VOL)]))]
     img = lfo_card(sim, 60, bank, [None] + [(voice, mute)] * 9)
     r = Run(sim, img, "60-envelopes", no_wifi=True)
@@ -1752,7 +1752,8 @@ def envelopes_phase(sim):
     check(4 <= n <= 9, f"Envelope 2 on Env 1 Release makes it longer ({n} x 50 ms over an eighth; without it none)")
     check(about(shallow[0], 8000) and max(shallow[1] or [0]) > 15000 and min(shallow[1] or [1]) < 80, f"an envelope on LFO 1 Level lets it in ({shallow})")
     ups = [sum(a < 4000 <= b for a, b in zip(w, w[1:])) for w in faster]
-    check(3 <= ups[0] <= 5 and 7 <= ups[1] <= 9, f"and on LFO 1 Speed at 50 % makes it 4 times as fast (up {ups[0]} times in 2 s, {ups[1]} in 1 s)")
+    # (1 Hz and 4 Hz: windows of 50 ms do not always see the pauses of 8 Hz)
+    check(1 <= ups[0] <= 3 and 3 <= ups[1] <= 5, f"and on LFO 1 Speed at 50 % makes it 4 times as fast (up {ups[0]} times in 2 s, {ups[1]} in 1 s)")
     check(about(two[0], 0) and about(two[1], 8000) and about(two[2], 0), f"two on a Volume: only with both open ({two})")
 
 
