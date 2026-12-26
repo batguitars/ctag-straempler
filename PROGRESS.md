@@ -54,6 +54,7 @@ GitHub's tests have passed.
 |---|---|---|
 | `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
 | `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
+| `optimise-0.4` | the compressed web page, no PSRAM test at start, a little more in IRAM; for 0.4 (worktree `~/ctag-straempler-opt4`) | no |
 | `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); for 0.4 (the user) | no |
 
 **Kept, not merged**
@@ -81,11 +82,10 @@ GitHub's tests have passed.
 
 ## Now (2026-12-24)
 
-- **Where this session's work stands (2026-12-26, 22:15; written before the laptop was suspended).** Nothing of it is pushed. In this order:
-  1. `scope-flat` (f98b222, the waveform fix, phase 63) and `ci-tidy` (on it, the shorter CI) go into `synth-engines`, which is then **pushed** (both the user's word), once the CI passes.
-     Passed: firmware build (5405 bytes of IRAM free), QEMU boot test, ctest 27 of 27. The full CI ran from 21:54 in `~/ctag-straempler-menu` (`ci-out/cr.txt`, `ci-out/cr/`): groups
-     1,44,59,... and 1,25,... passed; 2 failures in phase 52, the trimmed test's fault. Fix: f8638c1 on `optimise-0.4` (preset NEW), **to cherry-pick to `ci-tidy`**, then run
-     `ci_par.py --phases 52`. After a suspend: repeat the groups that were running. Before the push: the commits' addresses, and tell the other session.
+- **Where this session's work stands (2026-12-26, 22:40).** In this order:
+  1. **Done:** `scope-flat` (the waveform fix, phase 63) and `ci-tidy` (the shorter CI) merged into `synth-engines` and pushed (the user's word). Firmware build (5405 bytes of IRAM free), QEMU boot
+     test, ctest 27 of 27. Full CI on ea3a508: 889 ok, 5 failed, all in phases 52 and 34, where the trimming had taken out a line that later checks needed; both corrected and run again alone: all pass.
+     It took 39 minutes on the laptop, which was suspended for a part of it (42 before). GitHub's time: to be seen. The fix is not on the module yet.
   2. Then the laptop is the other session's (stereo pairs on `link`), until it writes.
   3. `optimise-0.4` (worktree `~/ctag-straempler-opt4`, on `ci-tidy`; the user's yes): **written, not built, not run**: the web page compressed (bc8e15f, 11 KB for 42), no PSRAM test at start
      (6a814ce, 0.55 s), beat, clock, voice start and codec calls in IRAM (55dd442, 2.5 KB; only if a measurement on the module shows a gain, and `link` can spare the IRAM). A flash needs the user's yes.
