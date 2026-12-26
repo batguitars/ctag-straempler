@@ -68,3 +68,7 @@ CONFIG_I2S_ISR_IRAM_SAFE=y
 
 # the audio task polls the trigger inputs each block: gpio_get_level in IRAM
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+
+# Ableton Link (components/ableton_link): its code throws; its sockets beside the web server's
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+CONFIG_LWIP_MAX_SOCKETS=16

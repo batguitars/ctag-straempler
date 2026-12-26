@@ -35,6 +35,7 @@ void audioI2sPrefill(void);
 #include "esp_log.h"
 #include "macro_osc.h"
 #include "worm.h"
+#include "link_sync.h"
 #include "textentry.h"
 #include "menu_playview.h"
 #ifndef STRAEMPLER_SIM
@@ -411,6 +412,14 @@ int th_exec(const char *cmd, const char *val)
         th_slowblock(val);
     } else if (strcmp(cmd, "blocktime") == 0 && val) {
         th_blocktime(val);
+    } else if (strcmp(cmd, "link") == 0 && val) {
+        // Ableton Link: link:on, link:off, link:126.5 (the session's tempo); the state has "link"
+        if (atof(val) > 0) link_tempo(atof(val));
+        else if (!link_set(strcmp(val, "on") == 0, audioTempo(NULL))) {
+            th_reply("err link: not started");
+            return;
+        }
+        th_reply("link %s", val);
     } else if (strcmp(cmd, "i2sprefill") == 0) {
         // the spare output buffers filled with silence (the audio task logs how many)
         audioI2sPrefill();

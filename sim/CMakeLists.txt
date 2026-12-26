@@ -139,6 +139,7 @@ target_include_directories(straempler-sim PRIVATE
     ${FW}/components/testharness/include
     ${FW}/components/macro_osc/include
     ${FW}/components/worm/include
+    ${FW}/components/ableton_link/include    # (implementation: src/link_sim.c)
     ${FW}/components/macro_osc/third_party
     ${FW}/components/display/include
     ${FW}/components/freesound/include

@@ -29,6 +29,7 @@ cJSON *th_tape_state(void);     // th_deck.c
 #include "preview.h"
 #include "game.h"
 #include "tempo.h"
+#include "link_sync.h"
 
 extern menusys_t *_ms;   /* menu.c */
 
@@ -402,6 +403,17 @@ char *th_state_json(void)
         cJSON_AddStringToObject(rec, "start", (unsigned)rc->start < REC_START_COUNT ? starts[rc->start] : "?");
         cJSON_AddNumberToObject(rec, "max_s", rc->max_s);
         cJSON_AddNumberToObject(rec, "then_slot", rc->then_slot);
+    }
+
+    {   /* Ableton Link */
+        link_status_t l;
+        link_status(&l);
+        cJSON *o = cJSON_AddObjectToObject(root, "link");
+        cJSON_AddBoolToObject(o, "on", l.on);
+        cJSON_AddNumberToObject(o, "peers", l.peers);
+        cJSON_AddNumberToObject(o, "bpm", l.bpm);
+        cJSON_AddNumberToObject(o, "beat", l.beat);
+        cJSON_AddNumberToObject(o, "late_ms", l.late_ms);
     }
 
     {   /* Play > Tempo, and the Delay's Time by it */
