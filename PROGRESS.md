@@ -74,7 +74,7 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
      `periph_ctrl` (1.9 KB) stays: ESP-IDF selects it through a hidden setting (ESP_HW_SUPPORT_FUNC_IN_IRAM).
   2. Envelopes: Attack, Decay, Release in one run a block. Same output to the bit (19.5 million samples; ctest `sampler`).
   3. The delay line in 16 bits a side, 265 KB of PSRAM, not 529: a small float (4 bits of exponent, 11 of mantissa, 2^-13 to 8). Error 55 dB and more below a loud echo, -88 dB of full scale
-     beside a quiet one; plain 16 bit integers were 15 to 40 dB worse. ctest `delay`. **The user has to listen**: quiet tails, high feedback.
+     beside a quiet one; plain 16 bit integers were 15 to 40 dB worse. ctest `delay`. The user listened to it on the module (Macro Osc notes, 80 % and 99 % feedback, ping-pong): "sounds ok".
   4. An LFO that moves nothing only keeps its place in the cycle. Its reading in the harness's state stands still (phase 52's presets now connect theirs).
 - **menu.c in five files, one table for the preset values** (branch `menu-split`, for 0.3; the user: "review the 0.3 code, then split menu.c"). menu.c 5732 -> 3441 lines; `menu_settings.c`,
   `menu_matrix.c`, `menu_presets.c` (Preset, Banks, Live), `menu_preset_data.c` (settings to and from JSON, defaults, the slots' sounds); what they share is in `menu_priv.h`. First commit: moved only.
