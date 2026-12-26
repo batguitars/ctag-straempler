@@ -178,7 +178,7 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   3. Start on the beat with the user's own clock at CV 3 (120 BPM, shown as 119.99 to 120.02): three starts, each strike of the clock at the same place after the beat to within 1 ms, the first too.
      The clock has 2 pulses a beat (Pulses a Beat as the user set it); which of them is the beat depends on the first one counted after a stop.
   - Played for the user to listen to (takes on 1, 3 and 4 of a test tape, then the tape alone): no gap, no late block, no CARD: line. **The user: "clean".** So all checks before 0.2 are done.
-- **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3.
+- **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3. **The user, on the module, 2026-12-26: "envelopes are good".**
   - `components/audio/envelope.c` (settings), audio.c "the envelopes": worked out once a block, sample by sample; a voice's volume is multiplied with them (`voice_gain`), the rest of the
     matrix takes their value at the block's end (0.7 ms later). `voice[].adsr` says now whether a voice sounds, and is its level where no envelope shuts it. An envelope struck by a voice
     begins with its note (after a retrigger's fade, a sample's card read). Struck anew while another voice hears it, or connected anew: a fade of 3 ms.
