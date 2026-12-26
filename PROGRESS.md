@@ -157,6 +157,8 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   - **The first real card fault that the controller's reset has cleared** (b999ad0, no `cardcut` or `cardstop` sent): `card.controller` 1, restarts 0, failed 0, longest 153 ms. Not in the measurement: after it,
     between 14:41:20 and 14:42:02, with TAPE_01 just opened again and standing (its longest read 154 ms) and preset 2 loaded; nothing played. The log lines before "CARD: it goes on after" were not kept, so
     whether it was the fault of 22:41 (0xffffffff) or a silent card (0x107) is open; the measuring scripts keep the firmware's log from now on.
+  - The serial line went silent at 14:43 (2026-12-26) in the middle of small commands: the USB adapter (CP2102N) again, as in the earlier cases; the module ran on (web page, uptime). A USB reset of the
+    adapter alone brought it back.
 - **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3; not on the module yet.
   - Destinations 110 to 117 (`MTX_TAPE_*`): Play (each trigger), Rec (while high), Next, Previous, the tracks' levels. audio.c `tape_block`, only while the matrix has one of them; the parts' triggers
     are counted, the deck's task asks for them. Taken away while held: Rec is let go of.
