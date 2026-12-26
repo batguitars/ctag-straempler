@@ -52,10 +52,9 @@ static bool wait_for_quiet(int *left_ms){
 static esp_err_t send_error_json(httpd_req_t *req, const char *status, const char *msg);
 
 // The page and long lists, status, type and headers set: in pieces of two packets, for the same reason. In one go
-// the page's 41 KB kept WiFi busy for longer than two WORMs are rendered ahead (8.7 ms)
+// the page (41 KB, not compressed then) kept WiFi busy for longer than two WORMs are rendered ahead (8.7 ms)
 #define PIECE 2800
-static esp_err_t send_gently(httpd_req_t *req, const char *text){
-    size_t left = strlen(text);
+static esp_err_t send_gently(httpd_req_t *req, const char *text, size_t left){
     if(left <= PIECE){
         worm_net_busy();
         return httpd_resp_send(req, text, left);
@@ -350,15 +349,16 @@ httpd_uri_t drop_sample = {
     .user_ctx  = NULL
 };
 
-// the web page, embedded by components/rest-api/CMakeLists.txt (EMBED_TXTFILES, NUL-terminated)
-extern const char index_html_start[] asm("_binary_index_html_start");
+// the web page, compressed and embedded by components/rest-api/CMakeLists.txt. Sent so to everyone: all browsers
+// take it, and WiFi's work for it is a quarter
+extern const char page_start[] asm("_binary_index_html_gz_start"), page_end[] asm("_binary_index_html_gz_end");
 
 static esp_err_t send_json(httpd_req_t *req, const char *status, cJSON *obj){
     char *s = cJSON_PrintUnformatted(obj);
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = send_gently(req, s ? s : "{}");
+    esp_err_t err = send_gently(req, s ? s : "{}", s ? strlen(s) : 2);
     cJSON_free(s);
     return err;
 }
@@ -408,7 +408,8 @@ static bool get_query_param(httpd_req_t *req, const char *key, char *out, size_t
 static esp_err_t page_handler(httpd_req_t *req){
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return send_gently(req, index_html_start);
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    return send_gently(req, page_start, page_end - page_start);
 }
 
 // GET /api/state -> {"receive_mode": bool}
