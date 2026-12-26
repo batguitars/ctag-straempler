@@ -84,7 +84,7 @@ int main(void)
         check(in.gaps == 0 && silent == 0 && least > 2000 && most < 20000 && out_step < 1.3 * bend, "another clock, up to 120 ms late: no gap, the store in its middle", least, most);
     }
     run(30, 44100, 0, 294, 2, 60, 200);
-    check(in.lost > 3 && in.gaps == 0, "packets lost: silence in their place, the rest on time", in.lost, in.gaps);
+    check(in.lost > 3 && in.gaps == 0, "packets lost: something in their place, the rest on time", in.lost, in.gaps);
     const unsigned gaps = in.gaps;
     for (int i = 0; i < 700; i++) { float l[N], r[N]; net_in_get(&in, l, r, N); }       // 0.5 s without any
     check(in.gaps == gaps + 1 && !in.plays, "none for 0.5 s: one gap", in.gaps, in.plays);
@@ -109,6 +109,21 @@ int main(void)
     begin(11025);
     for (int i = 0; i < 300; i++) { int16_t x[588] = {0}; net_in_put(&in, i, x, 294, 2, 44100); }
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
+    {   // one packet of 125 lost, then three in a row, in a 220 Hz tone: no step where they were
+        int16_t x[250];
+        int worst = 0, quiet = 0;
+        begin(1000);
+        for (int k = 0; k < 60; k++) {
+            for (int i = 0; i < 125; i++) x[2 * i] = x[2 * i + 1] = (int16_t)(16000 * sin(2 * M_PI * 220 * (k * 125 + i) / 44100));
+            if (k != 20 && (k < 40 || k > 42)) net_in_put(&in, k, x, 125, 2, 44100);
+        }
+        for (int i = 1; i < 60 * 125; i++) {
+            const int d = abs(buf[2 * i] - buf[2 * i - 2]);
+            if (d > worst) worst = d;
+            if (i > 20 * 125 && i < 21 * 125 && buf[2 * i] == 0) quiet++;
+        }
+        check(in.lost == 4 && atomic_load(&in.w) == 60 * 125 && worst < 900 && quiet < 5, "a lost packet is bridged without a step (a tone's own: 501)", worst, quiet);
+    }
     {   // a message as Link's own encoder writes it (4.1.1): 2 chunks, 100 and 25 frames, 2 channels
         static const uint8_t head[] = {'c', 'h', 'n', 'n', 'l', 's', 'v', 1, 6, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9, 9, 9, 9, 9, 0, 0, 0, 2};
         static const uint8_t mid[] = {1, 0, 0, 0xac, 0x44, 2, 1, 0xf4};

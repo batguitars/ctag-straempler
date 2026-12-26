@@ -81,3 +81,5 @@ CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_LWIP_MAX_SOCKETS=16
 # Link Audio: 350 packets a second, fetched every 10 ms
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
+# (10 lost 3 to 5 % of them beside a strong signal; 1.6 KB each)
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16

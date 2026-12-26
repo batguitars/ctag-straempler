@@ -16,6 +16,23 @@ static bool room(net_in_t *n, uint32_t w, uint32_t frames)
     return w + frames - atomic_load_explicit(&n->r, memory_order_acquire) <= n->size - 8;
 }
 
+// total lost frames from w on: what came before them, played backwards and faded out, into what comes after them,
+// the same way: no step at either end. Longer than a packet: silence in the middle
+static void bridge(net_in_t *n, uint32_t w, uint32_t total, const int16_t *x, uint32_t frames, int channels)
+{
+    const uint32_t mask = n->size - 1, len = total < frames ? total : frames, had = w < len ? w : len;
+    const float per = 1.0f / (len + 1);
+    for (uint32_t i = 0; i < total; i++)
+    {
+        const uint32_t left = total - i;            // (to the first new one)
+        const float a = i < had ? 1.0f - (i + 1) * per : 0.0f, b = left <= len ? 1.0f - left * per : 0.0f;
+        const int16_t *from = n->buf + 2 * ((w - 1 - (i < had ? i : 0)) & mask), *to = x + (left <= len ? left - 1 : 0) * channels;
+        int16_t *out = n->buf + 2 * ((w + i) & mask);
+        out[0] = (int16_t)(a * from[0] + b * to[0]);
+        out[1] = (int16_t)(a * from[1] + b * to[channels > 1]);
+    }
+}
+
 void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, int channels, uint32_t rate)
 {
     uint32_t w = atomic_load_explicit(&n->w, memory_order_relaxed);
@@ -25,12 +42,10 @@ void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, 
     {
         const uint32_t miss = (uint32_t)(count - n->next);
         atomic_fetch_add(&n->lost, miss);
-        for (uint32_t k = 0; k < miss && room(n, w, frames); k++)
-            for (uint32_t i = 0; i < frames; i++, w++)
-            {
-                int16_t *to = n->buf + 2 * (w & (n->size - 1));
-                to[0] = to[1] = 0;
-            }
+        uint32_t total = 0;
+        while (total < miss * frames && room(n, w, total + frames)) total += frames;
+        bridge(n, w, total, x, frames, channels);
+        w += total;
     }
     n->next = count + 1;
     n->begun = true;
