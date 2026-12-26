@@ -76,7 +76,10 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
      Each is flashed when its tests pass (the user: "flash each one once the tests pass").
   5. **Chorus send** (the user: "yes, add the chorus send after the main compressor"): one stereo chorus for all, wet only; Chorus Send for each voice, the input and each tape track or pair; its page in Play > Effects: Rate, Depth, Width.
      Estimated 10 to 20 us a block and a few KB; measured as the compressors, before the voice compressors are built. Preset, preset_test.c.
-- **Delay 1 bar** (written, not built yet): "Should it be at the next bar start? I think that should be an option"; "It needs to work slower than 88 with the tape open". net_in.c's store is in pieces of 32 KB, as many as the tempo needs
+- **1 bar on the module 21:50** (1a0b539; phases 6 to 13, 51, 57, 58, 61, 62, ctest 26/26 and QEMU ok; no full CI yet): TAPE_01 open, 90 BPM: 4 beats late, off_ms within 0.5, 0 lost, 0 gaps, PSRAM 813 KB free. A take of 15 s (voice 1 raw) with Link and
+  the tape playing: whole, tape dry 0. **Load, Link + tape playing (voice 1 Warm, delay, reverb): blocks avg 413, max 826 us, about 13 of 13,800 over 725** (output underruns stayed at 3 in 30 s); tape standing: max 667. The
+  reverb takes 82 us there (49 without a tape and with the short store: PSRAM contention, presumably). Savings are needed before the compressor and the chorus.
+- **Delay 1 bar**: "Should it be at the next bar start? I think that should be an option"; "It needs to work slower than 88 with the tape open". net_in.c's store is in pieces of 32 KB, as many as the tempo needs
   (`net_in_pieces`; ctest: a bar at 41 to 125 BPM within 0.7 ms), given back for a tape that is opened (`deck_make_room`); the recorder's ring 1 MB -> 256 KB (1.5 s; slowest write measured 13 ms).
 - The user's decision: Link and Sound's move are for 0.4; 0.3 is released from b49f3c1 without them.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
