@@ -83,7 +83,7 @@ GitHub's tests have passed.
 
 - **Release 0.3 (2026-12-26, 20:53; the user: "release 0.3 and move master up to it now"):** b49f3c1, tag `v0.3`, `master` moved up to it, "Forestcaver 0.3" with GitHub's binaries.zip (version v0.3,
   partition table as in 0.2). In it: the four envelopes, the tape's parts, count-in, grid, rename and copy, the tape by CV, the three fixes, `menu-split`, `optimise-0.3`. GitHub's tests passed on
-  b49f3c1 before. This build itself was not on the module before the release; the same code (b2516da) was, for the measurements and the delay. To do: flash it when the user is done with Link.
+  b49f3c1 before. This build itself was not on the module before the release; the same code (b2516da) was, for the measurements and the delay. **On the module since 2026-12-26, evening** (the user: "flash it"; GitHub's files; its web page reports v0.3). Not yet tried by the user.
 - **For 0.4 (the user: "leave 0.3 as it is; let link etc go in 0.4"):** Ableton Link, the sample's Sound row in Voice > Source (both on `link`); copying a tape faster.
 - **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written, tested in the simulator, measured on
   the module 2026-12-26 (a bank of its own, removed again; 6 s each, 2 or 3 times, within 0.3 us; four envelopes in their attack, LFO 1 to 3 connected, Delay and Reverb on). All four gain, all stay:
