@@ -77,8 +77,8 @@ struct SourceProcessor
       , mpSource(pSource)
       , mGetSender(std::move(getSender))
       , mGetNodeId(std::move(getNodeId))
-      , mBuffer(4096 * 2)
-      , mDecoder(util::injectVal(Callback{this}), 4096)
+      , mBuffer(1) // Straempler: 4096 * 2; not used
+      , mDecoder(util::injectVal(Callback{this}), 600) // Straempler: 4096; a message has 563
     {
     }
 

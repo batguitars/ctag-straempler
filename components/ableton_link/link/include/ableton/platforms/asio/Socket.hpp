@@ -24,6 +24,12 @@
 #include <array>
 #include <cassert>
 
+// Straempler: packets with sound go to link_sync.cpp from here, in batches of 10 ms
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <lwip/sockets.h>
+extern "C" bool link_sound(const uint8_t* p, size_t n);
+
 namespace ableton
 {
 namespace platforms
@@ -67,7 +73,7 @@ struct Socket
 
   discovery::UdpEndpoint endpoint() const { return mpImpl->mSocket.local_endpoint(); }
 
-  struct Impl
+  struct Impl : std::enable_shared_from_this<Impl>
   {
     Impl(::asio::io_context& io, ::asio::ip::udp protocol)
       : mSocket(io, protocol)
@@ -83,8 +89,31 @@ struct Socket
       mSocket.close(ec);
     }
 
-    void operator()(const ::asio::error_code& error, const std::size_t numBytes)
+    void operator()(const ::asio::error_code& error, std::size_t numBytes)
     {
+      if (!error && link_sound(mReceiveBuffer.data(), numBytes))
+      {
+        vTaskDelay(1); // (one turn of the io_context costs more than ten packets)
+        for (;;)
+        {
+          socklen_t size = static_cast<socklen_t>(mSenderEndpoint.capacity());
+          const int got = ::recvfrom(mSocket.native_handle(), mReceiveBuffer.data(),
+            MaxPacketSize, MSG_DONTWAIT,
+            reinterpret_cast<sockaddr*>(mSenderEndpoint.data()), &size);
+          if (got < 0)
+          {
+            mSocket.async_receive_from(::asio::buffer(mReceiveBuffer, MaxPacketSize),
+              mSenderEndpoint, util::makeAsyncSafe(this->shared_from_this()));
+            return;
+          }
+          mSenderEndpoint.resize(size);
+          numBytes = static_cast<std::size_t>(got);
+          if (numBytes > 0 && !link_sound(mReceiveBuffer.data(), numBytes))
+          {
+            break; // (another message: Link's own way, which listens again)
+          }
+        }
+      }
       if (!error && numBytes > 0 && numBytes <= MaxPacketSize)
       {
         const auto bufBegin = begin(mReceiveBuffer);

@@ -21,6 +21,7 @@
 extern "C" {
 #include "tempo.h"
 #include "net_in.h"
+#include "link_packet.h"
 }
 
 // (Link asks this of its atomics; the compiler leaves it to a libatomic that is not there. A core's words are)
@@ -128,6 +129,23 @@ static ableton::LinkAudioSource *source;
 static char from[64];
 static int voice = -1;
 static std::atomic<unsigned> packets, last_frames, last_chans;
+static std::atomic<bool> taking;
+static uint8_t wanted[8];
+
+// each packet of Link Audio's socket, in Link's task (platforms/asio/Socket.hpp); true: it was sound
+extern "C" bool link_sound(const uint8_t *p, size_t n)
+{
+    static int16_t tmp[LINK_PACKET_SAMPLES];
+    if (!link_packet_is(p, n)) return false;
+    int chans = 0;
+    const int frames = taking ? link_packet_put(&in, p, n, wanted, tmp, &chans) : 0;
+    if (frames > 0) {
+        packets++;
+        last_frames = frames;
+        last_chans = chans;
+    }
+    return true;
+}
 
 static void name_of(const ableton::LinkAudio::Channel &c, char *to, size_t n)
 {
@@ -147,7 +165,8 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
 {
     static int16_t *buf;
     constexpr uint32_t SIZE = 32768;                // 0.74 s
-    if (source != nullptr) {                        // (its thread may be in the callback: it is told to stop first)
+    taking = false;
+    if (source != nullptr) {                        // (its thread may be in link_sound: told to stop first)
         delete source;
         source = nullptr;
         vTaskDelay(pdMS_TO_TICKS(30));
@@ -166,14 +185,13 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
     net_in_init(&in, buf, SIZE, target_ms * 441 / 10);
     packets = 0;
     try {
-        source = new ableton::LinkAudioSource(*session, all[i].id, [](ableton::LinkAudioSource::BufferHandle b) {
-            net_in_put(&in, b.info.count, b.samples, b.info.numFrames, b.info.numChannels, b.info.sampleRate);
-            packets++;
-            last_frames = b.info.numFrames;
-            last_chans = b.info.numChannels;
-        });
+        std::copy(all[i].id.begin(), all[i].id.end(), wanted);
+        taking = true;
+        // (it asks for the channel; the sound itself comes through link_sound)
+        source = new ableton::LinkAudioSource(*session, all[i].id, [](ableton::LinkAudioSource::BufferHandle) {});
     } catch (const std::exception &e) {
         ESP_LOGE(TAG, "no source: %s", e.what());
+        taking = false;
         return false;
     }
     name_of(all[i], from, sizeof(from));

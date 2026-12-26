@@ -74,3 +74,5 @@ CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_LWIP_MAX_SOCKETS=16
 # heap functions run from flash: 7 KB of IRAM free (with Link it was 28 bytes over)
 CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+# Link Audio: 350 packets a second, fetched every 10 ms
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=32

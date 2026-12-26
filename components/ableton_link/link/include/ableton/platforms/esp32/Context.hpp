@@ -68,7 +68,7 @@ class Context
                               "link",
                               8192,
                               this,
-                              2 | portPRIVILEGE_BIT,
+                              LINK_ESP_TASK_PRIO | portPRIVILEGE_BIT,
                               &mTaskHandle,
                               LINK_ESP_TASK_CORE_ID);
     }

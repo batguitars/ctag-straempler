@@ -44,7 +44,7 @@ struct MainProcessor
 {
   using IoType = typename util::Injected<IoContext>::type;
 
-  static constexpr auto kProcessTimerPeriod = std::chrono::milliseconds(1);
+  static constexpr auto kProcessTimerPeriod = std::chrono::milliseconds(20); // Straempler: 1; no sinks
 
   MainProcessor(util::Injected<IoContext> io,
                 util::Injected<ChannelsChangedCallback> callback)

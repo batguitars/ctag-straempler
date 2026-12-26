@@ -43,6 +43,10 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 - **Step 2, on the module since 18:31** (4f45957): a channel of another device as a voice's source. `net_in.c`: packets into a ring in PSRAM (0.74 s), 250 ms in hand, the sender's clock followed within
   0.2 % (ctest net-in: 120 ms late, 150 ppm off, lost packets, a stop); `link_engine` in audio.c; `LinkAudioSource` in link_sync.cpp. Harness: `link:channels`, `link:from=I/V[/MS]`, `link:from=off`.
   CI phase 62 has it with a tone; QEMU boot test passed. 29 KB of internal heap with Link on (Link Audio's part 3). Not heard with a real sender yet. No menu page yet; in time by the beats: not built.
+- **First sound from Live 12.4** (19:02, 4f45957, its Main on voice 1, 250 ms): 125 frames a packet, 350 packets/s; 15 % of them lost, no gap, no late block, core 0 4 % free (83 % without a source; 9 %
+  with the voice silent): 2 ms a packet in Link's own way (an io_context turn, lists, copies), and lwip's queue holds 6. Internal heap 24 KB free (49 before the source).
+- **Its own short way for sound packets** (not on the module yet): `link_packet.h` (a message straight into net_in; the same bytes as Link's encoder, ctest net-in), Link's Socket.hpp hands them over in
+  batches of 10 ms; its timer 20 ms instead of 1; 23 KB less for its buffers; UDP queue 32; Link's task at priority 12 (link/VERSION.txt lists the changes). Play > Tempo > Link is the page (e2082b7, CI phases 51, 52, 62 ok).
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "net_in.h"
+#include "link_packet.h"
 
 #define SIZE 32768
 #define N 32
@@ -108,5 +109,35 @@ int main(void)
     begin(11025);
     for (int i = 0; i < 300; i++) { int16_t x[588] = {0}; net_in_put(&in, i, x, 294, 2, 44100); }
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
+    {   // a message as Link's own encoder writes it (4.1.1): 2 chunks, 100 and 25 frames, 2 channels
+        static const uint8_t head[] = {'c', 'h', 'n', 'n', 'l', 's', 'v', 1, 6, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9, 9, 9, 9, 9, 0, 0, 0, 2};
+        static const uint8_t mid[] = {1, 0, 0, 0xac, 0x44, 2, 1, 0xf4};
+        uint8_t m[40 + 52 + 8 + 500] = {0}, other[8] = {1, 2, 3, 4, 5, 6, 7, 9};
+        int16_t tmp[LINK_PACKET_SAMPLES];
+        int ch = 0, wrong = 0;
+        memcpy(m, head, 40);
+        m[43] = 1; m[47] = 2; m[49] = 100; m[40 + 29] = 1; m[40 + 33] = 3; m[40 + 35] = 25;
+        memcpy(m + 92, mid, 8);
+        for (int i = 0; i < 250; i++) { const int v = i * 131 - 16000; m[100 + 2 * i] = (uint8_t)(v >> 8); m[101 + 2 * i] = (uint8_t)v; }
+        begin(1000);
+        const int got = link_packet_put(&in, m, sizeof(m), head + 20, tmp, &ch);
+        for (int i = 0; i < 250; i++) wrong += buf[i] != i * 131 - 16000;
+        check(link_packet_is(m, sizeof(m)) && got == 125 && ch == 2 && wrong == 0 && in.next == 0x100000004ull && in.lost == 0 && atomic_load(&in.rate) == 44100, "Link's message: every sample in its place", got, wrong);
+        int bad = link_packet_put(&in, m, sizeof(m), other, tmp, &ch);
+        for (size_t n = 0; n < sizeof(m); n++) {        // (cut short: a copy of that size, the sanitizer sees a read beyond)
+            uint8_t *cut = malloc(n + 1);
+            memcpy(cut, m, n);
+            uint8_t *end = realloc(cut, n ? n : 1);
+            if (link_packet_is(end, n)) bad += link_packet_put(&in, end, n, head + 20, tmp, &ch);
+            free(end);
+        }
+        for (int i = 36; i < 100; i++) {                // (one byte wrong: refused, or taken without harm)
+            uint8_t w[sizeof(m)];
+            memcpy(w, m, sizeof(m));
+            w[i] = 0xff;
+            link_packet_put(&in, w, sizeof(m), head + 20, tmp, &ch);
+        }
+        check(bad == 0 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "another channel's, cut short, a wrong byte: nothing taken, nothing broken", bad, 0);
+    }
     return failed != 0;
 }
