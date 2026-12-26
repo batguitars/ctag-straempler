@@ -47,6 +47,9 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   with the voice silent): 2 ms a packet in Link's own way (an io_context turn, lists, copies), and lwip's queue holds 6. Internal heap 24 KB free (49 before the source).
 - **Its own short way for sound packets** (not on the module yet): `link_packet.h` (a message straight into net_in; the same bytes as Link's encoder, ctest net-in), Link's Socket.hpp hands them over in
   batches of 10 ms; its timer 20 ms instead of 1; 23 KB less for its buffers; UDP queue 32; Link's task at priority 12 (link/VERSION.txt lists the changes). Play > Tempo > Link is the page (e2082b7, CI phases 51, 52, 62 ok).
+- **On the module since 19:56: 44f721b** (with optimise-0.3). Live's Main on voice 1: 5600 packets, **none lost**, no gap, no late block, core 0 43 % free, slowest block 599 us; heap 35 KB free (tape open, Link on,
+  a source). On the way: short path and queue 32 alone (6b6e2d9): 2.5 to 5 % lost, core 0 47 % free; WiFi's static receive buffers 10 -> 16 did the rest. A lost packet is bridged (net_in.c `bridge`) instead of silent.
+  Tests: ctest 26/26, phases 38, 51, 52, 62, QEMU boot ok. No full CI on `link` yet. The user's ear: open.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 
