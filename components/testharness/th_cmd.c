@@ -415,8 +415,17 @@ int th_exec(const char *cmd, const char *val)
         th_blocktime(val);
     } else if (strcmp(cmd, "link") == 0 && val) {
         // Ableton Link: link:on, link:off, link:126.5 (the session's tempo); the state has "link"
+        // Link Audio: link:channels lists what is offered, link:from=I/V[/MS] takes channel I for voice V
+        // (1, 2) with MS in hand, link:from=off gives the voice its own source back
         bool ok = true;
-        if (atof(val) > 0) link_tempo(atof(val));
+        int i, v, ms = 0;
+        char name[64];
+        if (strcmp(val, "channels") == 0) {
+            for (i = 0; link_audio_channel(i, name, sizeof(name)); i++) th_reply("channel %d %s", i, name);
+        }
+        else if (strcmp(val, "from=off") == 0) ok = link_audio_take(-1, -1, 0);
+        else if (sscanf(val, "from=%d/%d/%d", &i, &v, &ms) >= 2) ok = i >= 0 && link_audio_take(i, v - 1, ms);
+        else if (atof(val) > 0) link_tempo(atof(val));
         else ok = link_set(strcmp(val, "on") == 0, audioTempo(NULL));
         if (ok) th_reply("link %s", val);
         else th_reply("err link: not started");

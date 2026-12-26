@@ -20,6 +20,21 @@ bool link_set(bool on, float bpm);
 void link_tempo(float bpm);         // the tempo was turned here: for all in the session
 void link_status(link_status_t *s);
 
+// ---- Link Audio: a channel of another device (Live 12.4, Move, ...) as a voice's source
+typedef struct {
+    int channels;               // offered in the session
+    char from[64];              // the one taken: "device / channel"; "": none
+    int voice;                  // 0, 1; -1: none
+    unsigned packets, frames, rate, chans;      // that came; the last one's
+    unsigned lost, dropped, gaps;               // net_in.h
+    float ms;                                   // in hand
+} link_audio_status_t;
+void link_audio_status(link_audio_status_t *s);
+// the name of channel i ("device / channel"); false: there is none
+bool link_audio_channel(int i, char *name, int size);
+// takes channel i for voice vid (0, 1), target_ms in hand; i -1: none any more. false: no such channel, Link is off, no memory
+bool link_audio_take(int i, int vid, int target_ms);
+
 #ifdef __cplusplus
 }
 #endif

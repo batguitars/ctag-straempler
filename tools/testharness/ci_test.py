@@ -1842,12 +1842,30 @@ def link_phase(sim):
     on = state("link:on wait:300")
     fast = state("link:180 wait:500")
     n = turns(4000)
+    # Link Audio: another device's channel (a sine, a quarter of full scale) as voice 1's source, by its envelope; then its own again
+    r.do("gate:1=off wait:500")
+    took = state("link:from=0/1/200 wait:600")
+    def level(cmd):
+        res = r.do(f"{cmd} rec:400 audio")
+        w = [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]
+        return (min(w), max(w)) if w else (0, 0)
+    quiet = level("wait:100")
+    r.do("link:120 gate:1=on")
+    heard = level("wait:300")
+    later = state("wait:2000")
+    back = state("link:from=off wait:300")
+    r.do("gate:1=on")
     off = state("link:off wait:300")
     slow = turns(4000)
     r.finish()
     of = lambda s: ((s.get("link") or {}).get("on"), (s.get("tempo") or {}).get("bpm"))
     check(of(before) == (False, 120) and of(on) == (True, 120), f"off at first; on it begins with the menu's tempo ({of(before)}, {of(on)})")
     check(of(fast) == (True, 180) and of(off) == (False, 120), f"the session's tempo is the module's; off, the menu's again ({of(fast)}, {of(off)})")
+    a0, a1 = [(x.get("link") or {}).get("audio") or {} for x in (took, later)]
+    eng = [((x.get("voices") or [{}])[0]).get("engine") for x in (on, took, back)]
+    check(a0.get("from") == "Tone / Sine" and a0.get("voice") == 1 and eng[1] == "Link" and eng[0] == eng[2] != "Link", f"Link Audio: a channel as voice 1's source, and its own again ({a0.get('from')}, {eng})")
+    check(quiet[1] < 80 and heard[1] > 4000, f"it is heard by the voice's envelope ({quiet}, {heard})")
+    check(a1.get("gaps") == 0 and a1.get("lost") == 0 and a1.get("packets", 0) > 200 and 120 < a1.get("ms", 0) < 280, f"without a gap, about 200 ms in hand ({a1})")
     check(n > slow >= 1 and abs(n / slow - 1.5) < 0.35, f"an LFO by the clock goes by it ({n} times in 4 s at 180, {slow} at 120)")
 
 

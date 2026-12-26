@@ -93,6 +93,19 @@ int main(void)
     run(20, 48000, 40, 588, 1, 50, 0);
     check(in.gaps == 0 && fabs(out_peak - 0.4883) < 0.002, "48 kHz, mono", out_peak, least);
     begin(11025);
+    run(3, 44100, 0, 294, 2, 0, 0);
+    {
+        int16_t x[588] = {0};
+        for (int i = 0; i < 80; i++) net_in_put(&in, number++, x, 294, 2, 44100);       // 0.5 s that nobody took
+        const unsigned g = in.gaps;
+        float l[N], r[N];
+        net_in_note(&in);
+        net_in_get(&in, l, r, N);
+        const unsigned have = atomic_load(&in.w) - atomic_load(&in.r);
+        net_in_note(&in);
+        check(have + N <= 11025 + 8 && have + N + 8 >= 11025 && in.gaps == g && in.plays, "a note after a pause: the newest sound", have, in.gaps);
+    }
+    begin(11025);
     for (int i = 0; i < 300; i++) { int16_t x[588] = {0}; net_in_put(&in, i, x, 294, 2, 44100); }
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
     return failed != 0;

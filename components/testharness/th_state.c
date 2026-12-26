@@ -414,6 +414,15 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "bpm", l.bpm);
         cJSON_AddNumberToObject(o, "beat", l.beat);
         cJSON_AddNumberToObject(o, "late_ms", l.late_ms);
+        link_audio_status_t a;
+        link_audio_status(&a);
+        cJSON *in = cJSON_AddObjectToObject(o, "audio");
+        cJSON_AddNumberToObject(in, "channels", a.channels);
+        cJSON_AddStringToObject(in, "from", a.from);
+        cJSON_AddNumberToObject(in, "voice", a.voice + 1);
+        const struct { const char *key; double v; } nk[] = {{"packets", a.packets}, {"frames", a.frames}, {"chans", a.chans}, {"rate", a.rate},
+            {"lost", a.lost}, {"dropped", a.dropped}, {"gaps", a.gaps}, {"ms", a.ms}};
+        for (int i = 0; i < sizeof(nk) / sizeof(nk[0]); i++) cJSON_AddNumberToObject(in, nk[i].key, nk[i].v);
     }
 
     {   /* Play > Tempo, and the Delay's Time by it */

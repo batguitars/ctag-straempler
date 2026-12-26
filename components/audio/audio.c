@@ -18,6 +18,7 @@
 #include "ui_events.h"
 #include "delay.h"
 #include "tempo.h"
+#include "net_in.h"
 #include "reverb.h"
 #include "fast_math.h"
 #include "vfilter.h"
@@ -776,6 +777,7 @@ static IRAM_ATTR float speed_mod_factor(int vid)
 
 static bool voice_engine_is_macro(int vid);
 static bool voice_engine_is_worm(int vid);
+static bool voice_engine_is_link(int vid);
 
 // The way a sampler voice plays: as a CV on Speed says (below its middle backwards), else as
 // the menu says. Once a block, before the triggers and also while the voice is silent, so
@@ -806,7 +808,7 @@ bool audioReadersShort(bool write)
 {
     for (int vid = 0; vid < 2; vid++)
     {
-        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
+        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid) || voice_engine_is_link(vid)) continue;
         const int want = read_ahead_want(vid), ahead = (int)(bufs_read[vid] - bufs_begun[vid]);
         // (a buffer has just begun, more often than not: one less than all will do)
         if (restart_pending[vid] || (write ? ahead < want - (want > 2) : 2 * ahead < want)) return true;
@@ -822,7 +824,7 @@ bool audioVoicesRead(void)
 {
     for (int vid = 0; vid < 2; vid++)
     {
-        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
+        if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid) || voice_engine_is_link(vid)) continue;
         // a one-shot read to its end can be held for as long as one likes: it needs nothing more from the card
         const voice_play_mode_t *pe = &voice[vid].playback_engine;
         const uint32_t at = audio_files[vid].fpos;
@@ -1372,6 +1374,7 @@ static uint32_t load_logged_over, load_logged_late;
 static int64_t load_logged_at;
 static bool voice_engine_is_macro(int vid);
 static bool voice_engine_is_worm(int vid);
+static bool voice_engine_is_link(int vid);
 
 uint32_t audioOverBlocks(void) { return load_over_blocks; }
 uint32_t audioLateBlocks(void) { return load_late_blocks; }
@@ -1426,7 +1429,7 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
         dst[i] = scope_buf[vid][(end - n + i) % AUDIO_SCOPE_LEN];
     if (period) {
         // (the WORM's speech has no note: 0)
-        const float hz = voice_engine_is_worm(vid) ? 0.0f : 440.0f * powf(2.0f, (macro_note[vid] - 69.0f) / 12.0f);
+        const float hz = voice_engine_is_worm(vid) || voice_engine_is_link(vid) ? 0.0f : 440.0f * powf(2.0f, (macro_note[vid] - 69.0f) / 12.0f);
         *period = hz > 1.0f ? 44100.0f / hz : 0.0f;
     }
     return scope_on[vid];
@@ -1715,10 +1718,39 @@ static const voice_engine_t worm_engine = {
     .render = worm_voice,
 };
 
+// ---- sound that comes over the network (net_in.h, Link Audio): one voice's, instead of its own source.
+// Pitch and speed do nothing to it
+static net_in_t *volatile live_in;
+static volatile int live_voice = -1;
+
+static void live_start(int vid) { (void)vid; net_in_note(live_in); }
+static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
+
+static void live_render(int vid, float *left, float *right, int frames)
+{
+    net_in_get(live_in, left, right, frames);
+    scope_push(vid, left, frames, voice[vid].adsr.adsr_state != OFF);
+}
+
+static const voice_engine_t link_engine = {
+    .name = "Link",
+    .mono = false,
+    .start = live_start,
+    .block = live_block,
+    .render = live_render,
+};
+
+void audioLiveIn(int vid, net_in_t *from)
+{
+    if (from) live_in = from;
+    live_voice = live_in ? vid : -1;
+}
+
 static const voice_engine_t *voice_engine[2] = {&sampler_engine, &sampler_engine};
 static inline bool note_waits(int vid) { return voice_engine[vid] == &sampler_engine && note_wait[vid] >= 0; }
 static bool voice_engine_is_macro(int vid) { return voice_engine[vid]->start == macro_start; }
 static bool voice_engine_is_worm(int vid) { return voice_engine[vid] == &worm_engine; }
+static bool voice_engine_is_link(int vid) { return voice_engine[vid] == &link_engine; }
 
 // Voice > Macro Osc: the voice's source and the Macro Osc's settings, from the menu's
 // parameters (once a block: a comparison unless they changed). A voice that is playing
@@ -1741,6 +1773,7 @@ IRAM_ATTR static void apply_source(int vid, const macro_osc_data_t *m, const wor
         want = &worm_engine;
         worm_wanted = true;
     }
+    if (live_voice == vid) want = &link_engine;
     if (want == voice_engine[vid])
         return;
     const bool same_source = want->start == voice_engine[vid]->start;   // Aux on or off: no restart

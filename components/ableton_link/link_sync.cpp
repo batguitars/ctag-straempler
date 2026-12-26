@@ -3,7 +3,7 @@
 // Link's timeline is read by a task of its own on core 0 and handed on as "beat b at time t, so many
 // BPM" (audioFollow); the audio task goes on from there with its own clock, so it never waits for Link,
 // and a core 0 without time for this changes nothing while the tempo stays.
-#include <ableton/Link.hpp>
+#include <ableton/LinkAudio.hpp>
 
 #include "link_sync.h"
 
@@ -20,6 +20,7 @@
 
 extern "C" {
 #include "tempo.h"
+#include "net_in.h"
 }
 
 // (Link asks this of its atomics; the compiler leaves it to a libatomic that is not there. A core's words are)
@@ -30,7 +31,7 @@ static const char *TAG = "LINK";
 static constexpr int PERIOD_MS = 50;
 static constexpr double QUANTUM = 4;            // beats: peers agree on the place in the bar
 
-static ableton::Link *session;
+static ableton::LinkAudio *session;
 static std::atomic<bool> on;
 static std::atomic<float> want_bpm;             // to be given to the session; 0: nothing
 static std::atomic<float> now_bpm, now_beat;
@@ -79,7 +80,7 @@ extern "C" bool link_set(bool want, float bpm)
     if (want && session == nullptr) {
         const size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         try {
-            session = new ableton::Link(bpm);
+            session = new ableton::LinkAudio(bpm, "Straempler");
         } catch (const std::exception &e) {
             ESP_LOGE(TAG, "not started: %s", e.what());
             return false;
@@ -96,6 +97,8 @@ extern "C" bool link_set(bool want, float bpm)
     esp_wifi_set_ps(want ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
     if (want) want_bpm = bpm;
     late = 0;
+    if (!want) link_audio_take(-1, -1, 0);
+    session->enableLinkAudio(want);
     session->enable(want);
     on = want;
     xTaskNotifyGive(task);
@@ -116,4 +119,81 @@ extern "C" void link_status(link_status_t *s)
     s->bpm = now_bpm;
     s->beat = now_beat;
     s->late_ms = late;
+}
+
+// ---- Link Audio. Its thread hands over each packet as it comes; it goes into a buffer in PSRAM (net_in.c)
+static net_in_t in;
+static ableton::LinkAudioSource *source;
+static char from[64];
+static int voice = -1;
+static std::atomic<unsigned> packets, last_frames, last_chans;
+
+static void name_of(const ableton::LinkAudio::Channel &c, char *to, size_t n)
+{
+    snprintf(to, n, "%s / %s", c.peerName.c_str(), c.name.c_str());
+}
+
+extern "C" bool link_audio_channel(int i, char *name, int size)
+{
+    if (!on) return false;
+    const auto all = session->channels();
+    if (i < 0 || i >= (int)all.size()) return false;
+    name_of(all[i], name, size);
+    return true;
+}
+
+extern "C" bool link_audio_take(int i, int vid, int target_ms)
+{
+    static int16_t *buf;
+    constexpr uint32_t SIZE = 32768;                // 0.74 s
+    if (source != nullptr) {                        // (its thread may be in the callback: it is told to stop first)
+        delete source;
+        source = nullptr;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    voice = -1;
+    from[0] = 0;
+    audioLiveIn(-1, nullptr);
+    if (i < 0) return true;
+    if (!on || vid < 0 || vid > 1) return false;
+    const auto all = session->channels();
+    if (i >= (int)all.size()) return false;
+    if (buf == nullptr) buf = (int16_t *)heap_caps_malloc(SIZE * 4, MALLOC_CAP_SPIRAM);
+    if (buf == nullptr) return false;
+    vTaskDelay(pdMS_TO_TICKS(5));                   // (the audio task is through with the old one)
+    if (target_ms < 20 || target_ms > 500) target_ms = 250;
+    net_in_init(&in, buf, SIZE, target_ms * 441 / 10);
+    packets = 0;
+    try {
+        source = new ableton::LinkAudioSource(*session, all[i].id, [](ableton::LinkAudioSource::BufferHandle b) {
+            net_in_put(&in, b.info.count, b.samples, b.info.numFrames, b.info.numChannels, b.info.sampleRate);
+            packets++;
+            last_frames = b.info.numFrames;
+            last_chans = b.info.numChannels;
+        });
+    } catch (const std::exception &e) {
+        ESP_LOGE(TAG, "no source: %s", e.what());
+        return false;
+    }
+    name_of(all[i], from, sizeof(from));
+    voice = vid;
+    audioLiveIn(vid, &in);
+    return true;
+}
+
+extern "C" void link_audio_status(link_audio_status_t *s)
+{
+    *s = {};
+    s->channels = on ? (int)session->channels().size() : 0;
+    snprintf(s->from, sizeof(s->from), "%s", from);
+    s->voice = voice;
+    s->packets = packets;
+    s->frames = last_frames;
+    s->chans = last_chans;
+    if (voice < 0) return;
+    s->rate = atomic_load(&in.rate);
+    s->lost = atomic_load(&in.lost);
+    s->dropped = atomic_load(&in.dropped);
+    s->gaps = atomic_load(&in.gaps);
+    s->ms = (atomic_load(&in.w) - atomic_load(&in.r)) / 44.1f;
 }

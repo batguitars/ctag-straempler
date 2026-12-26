@@ -52,6 +52,12 @@ static inline float cubic(float a, float b, float c, float d, float f)
     return ((c3 * f + c2) * f + c1) * f + b;
 }
 
+void net_in_note(net_in_t *n)
+{
+    const uint32_t have = atomic_load_explicit(&n->w, memory_order_acquire) - atomic_load_explicit(&n->r, memory_order_relaxed);
+    if (have > 2 * n->target) n->plays = false;     // (net_in_get begins target frames back)
+}
+
 bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
 {
     const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), mask = n->size - 1;
