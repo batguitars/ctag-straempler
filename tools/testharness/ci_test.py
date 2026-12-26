@@ -1685,6 +1685,17 @@ def tape_phase(sim):
     r.do("wait:1500 idle")
     kept = tape("open=SONG")
     again = heard("tape:play", 2600)
+    # edits: track 1's second moved to 4 s, dropped once more; both tracks mixed onto track 3
+    r.do("tape:stop")
+    lifted = tape("loop=500/2500 lift=1/loop loop=off")
+    gone = heard("tape:seek=1000 tape:play", 700)
+    dropped = tape("stop seek=4000 drop=1 drop=1")
+    moved = heard("tape:seek=4000 tape:play", 4200)
+    back2 = tape("stop undo undo undo")
+    whole = heard("tape:seek=0 tape:play", 2600)
+    onto = tape("stop mixdown=3")
+    onto_heard = heard("tape:seek=0 tape:play", 2600)
+    r.do("tape:stop")
     r.finish()
     d = export(sim, img, "card-57")
     on = lambda w: [x[0] for x in w if x[1] > 1000]
@@ -1701,18 +1712,28 @@ def tape_phase(sim):
     check(250 <= c <= 400 and abs(span(both)[1] - b) <= 100, f"a second track beside it, from {c} ms")
     check(undone.get("undo") == 0 or undone.get("redo") == 1, f"undo ({undone})")
     check(max([x[1] for x in without if x[0] < 800] or [0]) < 80, "the second track is gone")
+    top = lambda w: max([x[1] for x in w] or [0])
+    check(abs(lifted.get("held_ms", 0) - 2000) < 3 and lifted.get("undo") == 1 and top(gone) < 80, f"a part lifted: silent there ({lifted.get('held_ms')}, {top(gone)})")
+    m0, m1 = span(moved)
+    check(abs(dropped.get("pos_ms", 0) - 8000) < 5 and dropped.get("undo") == 3 and abs(m0 - (a - 500)) <= 100 and abs(m1 - (b - 500 + 2000)) <= 100,
+          f"dropped twice, one after the other ({dropped.get('pos_ms')} ms, sound from {m0} to {m1})")
+    level = lambda w, ms: max([x[1] for x in w if abs(x[0] - ms) <= 100] or [0])
+    check(back2.get("undo") == 0 and back2.get("clips") == 2 and all(abs(x - y) <= 100 for x, y in zip(span(whole), span(again))), f"undone ({back2.get('undo')}, {span(whole)})")
+    check(onto.get("mixed_track") == 3 and onto.get("clips") == 1 and onto.get("undo") == 1 and onto.get("mixed") == ""
+          and all(abs(level(onto_heard, t) - level(whole, t)) < 300 for t in range(200, 2400, 200)),
+          f"mixed onto track 3: it sounds the same ({onto.get('mixed_track')}, {onto.get('clips')}, {[(level(onto_heard, t), level(whole, t)) for t in range(200, 2400, 400)]})")
     check(not closed.get("open") and kept.get("open") and kept.get("clips") == 2 and abs(span(again)[0] - c) <= 100 and find(d, "TAPE/SONG/TAPE.JSN") is not None,
           f"redone, closed, and there after a restart ({kept})")
 
 
 def tape_page_phase(sim):
     """the Tape pages driven as a person would, loops, Add and the buttons; its own card"""
-    print("== 58: the Tape pages: New, Play, Rec, Track, Loop, Undo, Setup, Mix down into a voice, the buttons, Delete")
+    print("== 58: the Tape pages: New, Play, Rec, Track, Loop, Edit, Undo, Setup, Mix down into a voice and onto a track, the buttons, Delete")
     img = lfo_card(sim, 58, [("OLD", lfo_rows(), None)])
     r = Run(sim, img, "58-tape", no_wifi=True)
     state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
     tape = lambda cmd="": state(cmd).get("tape") or {}
-    items = ["Play", "Rec", "<<", "Go", "Trk", "Loop", "Undo", "Redo", "Set"]
+    items = ["Play", "Rec", "<<", "Go", "Trk", "Loop", "Edit", "Undo", "Set"]
     at = [0]
 
     def item(name, then="press wait:300"):
@@ -1759,12 +1780,32 @@ def tape_page_phase(sim):
     found = tape(f"press wait:200 fwd:4 wait:300 shot:{OUT}/58-onset.png press wait:500")
     tape("tape:loop=500/1500 wait:300")
     # track 2 is silent; Undo and Redo; mix down into voice 2
-    two = tape(item("Trk"))
+    two = tape(item("Trk", f"press wait:200 fwd:1 wait:300 shot:{OUT}/58-track.png press wait:300"))
     un = tape(item("Undo"))
-    re_ = tape(item("Redo"))
+    re_ = tape(item("Edit", f"press wait:300 shot:{OUT}/58-redo.png press wait:300"))      # (after Undo it starts at Redo)
+    # Trk: track 1 muted, its level turned meanwhile, and on again; a long press leaves
+    quiet = tape(item("Trk", f"press wait:200 fwd:3 press wait:400 shot:{OUT}/58-mute.png"))
+    lower = tape("fwd:4 press " + "bwd:1 wait:300 " * 2 + f"shot:{OUT}/58-level.png")
+    loud = tape("fwd:1 wait:300 fwd:1 wait:300 press bwd:4 press wait:300")
+    r.do("long wait:300")
+    # Edit, with track 1: the loop lifted, dropped at 4 s and once more, all undone. Without a loop it is refused
+    r.do(item("Trk", "press wait:200 bwd:1 press wait:300"))
+    lifted = tape(item("Edit", f"press wait:200 fwd:1 wait:300 shot:{OUT}/58-lift.png press wait:500 shot:{OUT}/58-lifted.png"))
+    r.do("tape:seek=4000")
+    dropped = tape(f"press wait:300 shot:{OUT}/58-drop.png press wait:500")
+    dropped2 = tape(f"press wait:200 press wait:500 shot:{OUT}/58-dropped.png")
+    edited = tape(item("Undo", "press wait:300 press wait:300 press wait:300"))
+    r.do("tape:loop=off")
+    refused = tape(item("Edit", f"press wait:200 bwd:4 wait:300 shot:{OUT}/58-no-loop.png press wait:300"))      # (from Redo)
+    r.do("long wait:300")
+    tape("tape:loop=500/1500 tape:seek=500 wait:300")
+    r.do(item("Trk", "press wait:200 fwd:1 press wait:300"))
     r.do(item("Set") + " fwd:9 press fwd:2 press bwd:1 press wait:3000")
     mixed = state("wait:1500")
     r.do(f"shot:{OUT}/58-setup.png")
+    # Mix down to: Track 3, and undone
+    onto = tape(f"fwd:1 press fwd:3 press bwd:1 press wait:2500 shot:{OUT}/58-onto.png")
+    r.do("tape:undo fwd:1 press bwd:3 press bwd:1 wait:300")
     # Track 1 Level half; the buttons: trigger 1 plays and stops, the voices are silent
     lev = tape("bwd:6 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
     r.do("fwd:2 press fwd:1 press long wait:300")
@@ -1819,6 +1860,13 @@ def tape_page_phase(sim):
     check(waits.get("for_trigger") is True and waits.get("waiting") is True and not waits.get("recording") and not waits.get("playing")
           and begun.get("recording") is True and begun.get("playing") is True and not ended.get("playing"), f"Start: Rec waits for a trigger, and the tape with it ({waits}, {begun})")
     check(two.get("track") == 2 and un.get("clips") == 0 and un.get("redo") == 1 and re_.get("clips") == 1, f"Track, Undo, Redo ({two.get('track')}, {un.get('clips')}, {re_.get('clips')})")
+    first = lambda t: (t.get("mix") or [{}])[0]
+    check(first(quiet).get("mute") is True and first(quiet).get("level") == 100 and first(lower).get("mute") is True and first(lower).get("level") == 98
+          and first(loud).get("mute") is False and first(loud).get("level") == 100 and loud.get("track") == 2, f"Trk: a track muted, its level kept and turned ({first(quiet)}, {first(lower)}, {first(loud)})")
+    check(lifted.get("track") == 1 and abs(lifted.get("held_ms", 0) - 1000) < 3 and lifted.get("clips") == 2 and abs(dropped.get("pos_ms", 0) - 5000) < 3 and dropped.get("clips") == 3
+          and abs(dropped2.get("pos_ms", 0) - 6000) < 3 and dropped2.get("clips") == 4, f"Edit: lifted and dropped twice ({lifted.get('held_ms')}, {[t.get('clips') for t in (lifted, dropped, dropped2)]}, {dropped2.get('pos_ms')} ms)")
+    check(edited.get("clips") == 1 and refused.get("clips") == 1 and refused.get("redo") == edited.get("redo") == 3, f"undone; no loop, nothing lifted ({edited.get('clips')}, {refused.get('redo')})")
+    check(onto.get("mixed_track") == 3 and onto.get("mixed") == "" and onto.get("undo", 0) > 0, f"the loop mixed onto track 3 ({onto.get('mixed_track')})")
     raw = find(d, "USR/TAPE_0001.RAW")
     check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200
           and "TAPE_0001" in json.dumps(mixed.get("slots")), f"the loop mixed down, in voice 2's slot ({(mixed.get('tape') or {}).get('mixed')}, {mixed.get('slots')})")

@@ -1,4 +1,4 @@
-// The tape's storage (components/audio/tape.c) on a card image with the firmware's FatFS: random takes, undo
+// The tape's storage (components/audio/tape.c) on a card image with the firmware's FatFS: random takes, edits, undo
 // and redo against a plain model; the power cut at every write; a full card and one in pieces; damaged files.
 #include <math.h>
 #include <stdio.h>
@@ -128,22 +128,111 @@ static int differs(const tape_t *t, model_t m)
     return 0;
 }
 
+static model_t m[TAPE_UNDO + 1], card, held;           // card: what its TAPE.JSN plays; held: lifted or copied
+static int now, last;
+static void model_step(void)
+{
+    if (now == TAPE_UNDO) memmove(m[0], m[1], sizeof(m[0]) * TAPE_UNDO), now--;
+    memcpy(m[now + 1], m[now], sizeof(m[0]));
+    last = ++now;
+}
+
+// a lift, a copy, a drop or a split, in the tape and the model. false: they do not agree. what: counts of each, then those refused
+static bool random_edit(tape_t *t, int *what)
+{
+    static uint32_t held_n;             // UNITs
+    static bool all;
+    if (t->held_len == 0) held_n = 0;   // (another tape)
+    const int op = rand() % 8, k = rand() % TAPE_TRACKS;
+    const uint32_t at = rand() % UNITS;
+    if (op < 4)                         // 0, 1 a lift, 2, 3 a copy; 0 and 2 of all tracks
+    {
+        const bool every = op % 2 == 0;
+        uint32_t len = 1 + rand() % (rand() % 10 ? 200 : UNITS);
+        if (len > UNITS - at) len = UNITS - at;
+        bool any = false;
+        for (int tr = 0; tr < TAPE_TRACKS; tr++)
+            for (uint32_t u = 0; u < len; u++) any |= (every || tr == k) && m[now][tr][at + u] != TAPE_SILENCE;
+        const tape_err_t e = tape_lift(t, every ? TAPE_ALL : k, at * UNIT, (at + len) * UNIT, op < 2);
+        if (e == TAPE_TOO_MANY) return what[4]++, op < 2;
+        if (!any) return what[3]++, e == TAPE_NOTHING;
+        if (e != TAPE_OK) return false;
+        memset(held, 0xff, sizeof(held));
+        for (int tr = 0; tr < TAPE_TRACKS; tr++)
+            if (every || tr == k) memcpy(held[every ? tr : 0], &m[now][tr][at], len * sizeof(uint32_t));
+        held_n = len;
+        all = every;
+        if (op < 2)
+        {
+            model_step();
+            for (int tr = 0; tr < TAPE_TRACKS; tr++) if (every || tr == k) memset(&m[now][tr][at], 0xff, len * sizeof(uint32_t));
+        }
+        what[0]++;
+    }
+    else if (op < 7)
+    {
+        const tape_err_t e = tape_drop(t, k, at * UNIT);
+        if (e == TAPE_TOO_MANY) return what[4]++, true;
+        if (held_n == 0) return what[3]++, e == TAPE_NOTHING;
+        if (e != TAPE_OK) return false;
+        model_step();
+        const uint32_t len = held_n < UNITS - at ? held_n : UNITS - at;
+        for (int tr = 0; tr < TAPE_TRACKS; tr++)
+        {
+            bool any = false;
+            for (uint32_t u = 0; u < held_n; u++) any |= held[tr][u] != TAPE_SILENCE;
+            if (any) memcpy(&m[now][all ? tr : k][at], held[tr], len * sizeof(uint32_t));
+        }
+        what[1]++;
+    }
+    else
+    {
+        const tape_clip_t *c = tape_clip_at(t, k, at * UNIT);
+        const bool can = c && c->at != at * UNIT;
+        const int n = t->list[t->now].n;
+        const tape_err_t e = tape_split(t, k, at * UNIT);
+        if (e == TAPE_TOO_MANY) return what[4]++, true;
+        if (!can) return what[3]++, e == TAPE_NOTHING;
+        c = tape_clip_at(t, k, at * UNIT);
+        if (e != TAPE_OK || t->list[t->now].n != n + 1 || !c || c->at != at * UNIT) return false;
+        model_step();
+        what[2]++;
+    }
+    return true;
+}
+
 static void test_random(int seed)
 {
-    static model_t m[TAPE_UNDO + 1];
-    int now = 0, last = 0, wrong = 0, takes = 0, undos = 0, redos = 0, reopened = 0, over = 0, refused = 0, again = 0, full = 0, many = 0;
-    char msg[240];
+    int late = 0, cut = 0;
+    int edits[5] = {0}, mixes = 0;
+    int wrong = 0, takes = 0, undos = 0, redos = 0, reopened = 0, over = 0, refused = 0, again = 0, full = 0, many = 0;
+    char msg[320];
     tape_t *t;
+    now = last = 0;
     srand(seed);
     if (tape_make(&t, "RANDOM") != TAPE_OK) { check(0, "making a tape"); return; }
     memset(m[0], 0xff, sizeof(m[0]));
-    for (int step = 0; step < 4000 && !wrong; step++)
+    memset(card, 0xff, sizeof(card));
+    for (int step = 0; step < 5000 && !wrong; step++)
     {
         const int what = rand() % 100;
         uint32_t from = 0, max = 0;
-        if (what < 60)
+        if (step % 100 == 0) t->later = step / 100 % 2;         // (100 with each saved at once, 100 with it left to do)
+        const bool later = t->later;
+        if (later && rand() % 40 == 0 && tape_save(t) == TAPE_OK) memcpy(card, m[now], sizeof(card));
+        if (what < 10)
         {
-            const tape_err_t e = tape_take_begin(t, &from, &max);
+            if (!random_edit(t, edits)) wrong++;
+        }
+        else if (what < 60)
+        {
+            tape_err_t e = tape_take_begin(t, &from, &max);
+            if (e == TAPE_POOL_FULL && !t->saved && tape_save(t) == TAPE_OK)        // (saved, what is free can be used again)
+            {
+                memcpy(card, m[now], sizeof(card));
+                e = tape_take_begin(t, &from, &max);
+                last = now;
+            }
             if (e == TAPE_POOL_FULL || e == TAPE_TOO_MANY)
             {
                 e == TAPE_TOO_MANY ? many++ : full++;
@@ -151,6 +240,7 @@ static void test_random(int seed)
                 remove_tape("RANDOM");
                 if (tape_make(&t, "RANDOM") != TAPE_OK) { wrong = 1; break; }
                 memset(m[0], 0xff, sizeof(m[0]));
+                memset(card, 0xff, sizeof(card));
                 now = last = 0;
                 continue;
             }
@@ -163,7 +253,10 @@ static void test_random(int seed)
             last = now;
             if (len == 0) continue;
             bool behind = true;
-            for (int s = 0; s <= now; s++)          // never into what can still be heard
+            for (int tr = 0; tr < TAPE_TRACKS; tr++)      // never into what the card's list plays
+                for (uint32_t u = 0; u < UNITS; u++)
+                    if (card[tr][u] != TAPE_SILENCE && card[tr][u] + UNIT > from && card[tr][u] < from + len * UNIT) over++;
+            for (int s = 0; s <= now; s++)          // nor what can still be heard
                 for (int tr = 0; tr < TAPE_TRACKS; tr++)
                     for (uint32_t u = 0; u < UNITS; u++)
                     {
@@ -172,13 +265,18 @@ static void test_random(int seed)
                         behind = false;
                         if (p < from + len * UNIT) over++;
                     }
+            for (int tr = 0; t->held_len && tr < TAPE_TRACKS; tr++)      // nor what is held
+                for (uint32_t u = 0; u < UNITS; u++)
+                    if (held[tr][u] != TAPE_SILENCE && held[tr][u] + UNIT > from && held[tr][u] < from + len * UNIT) over++;
             again += !behind;                       // (room that no step plays any more, before others' recordings)
-            if (from % TAPE_ALIGN || tape_take_end(t, k, at * UNIT, from, len * UNIT) != TAPE_OK) wrong++;
-            if (now == TAPE_UNDO) memmove(m[0], m[1], sizeof(m[0]) * TAPE_UNDO), now--;
-            memcpy(m[now + 1], m[now], sizeof(m[0]));
-            now++;
+            const unsigned from_tracks = rand() % 10 ? 0 : rand() % 16;     // (now and then it is a mix of others)
+            e = from_tracks ? tape_bounce(t, k, from_tracks, at * UNIT, from, len * UNIT, NULL) : tape_take_end(t, k, at * UNIT, from, len * UNIT);
+            if (e == TAPE_TOO_MANY && from_tracks) { many++; continue; }
+            if (from % TAPE_ALIGN || e != TAPE_OK) wrong++;
+            model_step();
+            for (int tr = 0; tr < TAPE_TRACKS; tr++) if (from_tracks >> tr & 1) memset(&m[now][tr][at], 0xff, len * sizeof(uint32_t));
             for (uint32_t u = 0; u < len; u++) m[now][k][at + u] = from + u * UNIT;
-            last = now;
+            mixes += from_tracks != 0;
             takes++;
         }
         else if (what < 78)
@@ -195,26 +293,98 @@ static void test_random(int seed)
         {
             tape_close(t);
             if (tape_open(&t, "RANDOM") != TAPE_OK || t->dropped) { wrong = 1; break; }
-            memmove(m[0], m[now], sizeof(m[0]));
+            t->later = later;
+            cut += memcmp(card, m[now], sizeof(card)) != 0;
+            memcpy(m[0], card, sizeof(m[0]));       // (as after a power cut: what was saved)
             now = last = 0;
             reopened++;
         }
+        if (t->saved) memcpy(card, m[now], sizeof(card));
+        else late++;
         wrong += differs(t, m[now]);
     }
+    printf("      %d times not saved, %d of the times it was opened something was missing\n", late, cut);
+    check(late > 500 && cut > 5, "the card's list was older often enough");
+    snprintf(msg, sizeof(msg), "edits among them: %d lifted or copied, %d dropped, %d split, %d with nothing there, %d too many clips; %d mixes of tracks",
+             edits[0], edits[1], edits[2], edits[3], edits[4], mixes);
+    check(edits[0] > 50 && edits[1] > 50 && edits[2] > 5 && edits[3] > 10 && mixes > 50, msg);
     snprintf(msg, sizeof(msg), "%d takes, %d undone, %d redone, %d times nothing to, opened again %d times, used again %d, pool full %d, clips %d: as the model (%d wrong, %d written over)",
              takes, undos, redos, refused, reopened, again, full, many, wrong, over);
-    check(!wrong && !over && takes > 2000 && undos > 300 && redos > 100 && reopened > 50 && again > 100, msg);
+    check(!wrong && !over && takes > 2000 && undos > 300 && redos > 100 && reopened > 50 && again > 50, msg);
     tape_close(t);
     remove_tape("RANDOM");
 }
 
+// ---- edits one by one, and the mixer of a mix onto a track
+static bool clip_is(const tape_t *t, int i, int track, uint32_t at, uint32_t from, uint32_t len)
+{
+    const tape_clip_t *c = &t->list[t->now].clip[i];
+    return i < t->list[t->now].n && c->track == track && c->at == at && c->from == from && c->len == len;
+}
+
+static void test_edits(void)
+{
+    tape_t *t;
+    uint32_t a, b, from, max;
+    if (tape_make(&t, "EDIT") != TAPE_OK) { check(0, "making a tape"); return; }
+    check(tape_drop(t, 0, 0) == TAPE_NOTHING && tape_lift(t, 0, 0, 1000, true) == TAPE_NOTHING && tape_lift(t, TAPE_ALL, 0, TAPE_LEN, false) == TAPE_NOTHING &&
+          tape_split(t, 0, 0) == TAPE_NOTHING && t->now == 0, "an empty tape: nothing to lift, to drop or to split");
+    check(record(t, 0, 10000, 50000, 1, &a) == TAPE_OK && record(t, 2, 30000, 50000, 2, &b) == TAPE_OK, "two takes");
+    check(tape_lift(t, 0, 20000, 40000, true) == TAPE_OK && t->list[t->now].n == 3 && clip_is(t, 0, 0, 10000, a, 10000) && clip_is(t, 1, 0, 40000, a + 30000, 20000) &&
+          t->held_len == 20000 && !t->held_all, "the middle of a take lifted: its ends stay");
+    check(tape_drop(t, 3, 100000) == TAPE_OK && clip_is(t, 3, 3, 100000, a + 10000, 20000) && tape_drop(t, 3, 120000) == TAPE_OK && clip_is(t, 4, 3, 120000, a + 10000, 20000),
+          "dropped twice on another track");
+    check(tape_undo(t) == TAPE_OK && tape_undo(t) == TAPE_OK && tape_undo(t) == TAPE_OK && t->list[t->now].n == 2 && clip_is(t, 0, 0, 10000, a, 50000) &&
+          tape_drop(t, 0, 70000) == TAPE_OK && t->last == t->now, "undone, all of it; what was lifted can still be dropped");
+    check(tape_lift(t, TAPE_ALL, 25000, 35000, false) == TAPE_OK && t->held->n == 2 && t->held_all && tape_drop(t, 1, 200000) == TAPE_OK &&
+          tape_clip_at(t, 0, 200000)->from == a + 15000 && tape_clip_at(t, 2, 205000)->from == b && !tape_clip_at(t, 1, 200000) && !tape_clip_at(t, 2, 204999),
+          "all tracks copied and dropped: each in its place");
+    check(tape_drop(t, 0, TAPE_LEN - 3000) == TAPE_OK && tape_clip_at(t, 0, TAPE_LEN - 1)->len == 3000 && !tape_clip_at(t, 2, TAPE_LEN - 1) &&
+          tape_drop(t, 0, TAPE_LEN) == TAPE_NOTHING, "at the tape's end: cut off there");
+    int n = t->list[t->now].n;
+    check(tape_split(t, 0, 30000) == TAPE_OK && t->list[t->now].n == n + 1 && clip_is(t, 0, 0, 10000, a, 20000) && clip_is(t, 1, 0, 30000, a + 20000, 30000) &&
+          tape_split(t, 0, 30000) == TAPE_NOTHING && tape_split(t, 0, 5000) == TAPE_NOTHING, "a take split in two");
+    // a mix onto track 2, that was muted
+    t->track[1] = (tape_track_t){.level = 0.3f, .pan = 0.5f, .mute = true};
+    const tape_track_t whole = {.level = 1.0f};
+    n = tape_take_begin(t, &from, &max) == TAPE_OK ? tape_bounce(t, 1, 1 | 4, 0, from, 100000, &whole) : -1;
+    check(n == TAPE_OK && !tape_clip_at(t, 0, 50000) && !tape_clip_at(t, 2, 50000) && tape_clip_at(t, 1, 50000) && tape_clip_at(t, 0, 200000) &&
+          t->track[1].level == 1.0f && !t->track[1].mute, "tracks mixed onto one: empty there, and its mixer is set");
+    check(tape_undo(t) == TAPE_OK && t->track[1].level == 0.3f && t->track[1].mute && t->track[1].pan == 0.5f && tape_clip_at(t, 0, 50000), "undo: the mixer too");
+    check(tape_redo(t) == TAPE_OK && t->track[1].level == 1.0f && !t->track[1].mute, "and redo");
+    t->track[1].level = 0.8f;
+    check(tape_undo(t) == TAPE_OK && t->track[1].level == 0.8f && !t->track[1].mute, "a level turned since then stays");
+    // what is held lives longer than the steps it came from
+    check(tape_lift(t, 0, 10000, 15000, false) == TAPE_OK, "a copy");
+    for (int i = 0; i < 40; i++) if (record(t, i % 4, 0, 120 * TAPE_RATE, 10 + i % 3, NULL) != TAPE_OK) { check(0, "takes one over the other"); break; }
+    static int16_t x[5000];
+    UINT br = 0;
+    f_lseek(&t->pool, (FSIZE_t)a * 2);
+    f_read(&t->pool, x, sizeof(x), &br);
+    bool same = br == sizeof(x) && t->held->clip[0].from == a;
+    for (int i = 0; i < 5000; i++) same = same && x[i] == sound(a + i, 1);
+    check(same, "40 takes later, more than the pool has room for, its recording is still there");
+    tape_close(t);
+    remove_tape("EDIT");
+    f_unlink("/TAPE");
+}
+
 // ---- power cuts. op: 0 a take, 1 undo, 2 the mixer saved, 3 a tape made
-static const char *const op_name[] = {"a take", "an undo", "the mixer saved", "a tape made"};
+static const char *const op_name[] = {"a take", "an undo", "the mixer saved", "a tape made", "two takes and the list saved after them", "a part dropped"};
 static tape_err_t run(int op, tape_t *t, tape_t **made)
 {
     if (op == 0) return record(t, 1, 30000, 50000, 99, NULL);
     if (op == 1) return tape_undo(t);
     if (op == 2) return t->track[2].pan = 0.5f, tape_save(t);
+    if (op == 5) return tape_lift(t, 2, 6000, 40000, false) == TAPE_OK ? tape_drop(t, 1, 30000) : TAPE_NOTHING;
+    if (op == 4)
+    {
+        t->later = true;
+        tape_err_t e = record(t, 1, 30000, 50000, 99, NULL);
+        if (e == TAPE_OK) e = record(t, 1, 60000, 30000, 98, NULL);
+        t->later = false;
+        return e == TAPE_OK ? tape_save(t) : e;
+    }
     return tape_make(made, "NEW");
 }
 
@@ -453,11 +623,12 @@ int main(void)
     restart();
     test_random(1);
     test_random(2);
+    test_edits();
     tape_t *t;
     check(tape_make(&t, "CUT") == TAPE_OK && t->pool_len >= TAPE_POOL_MAX_S * TAPE_RATE, "a tape for the power cuts, 30 minutes");
     check(record(t, 1, 0, 100000, 1, NULL) == TAPE_OK && record(t, 2, 5000, 60000, 2, NULL) == TAPE_OK, "two takes on it");
     tape_close(t);
-    for (int op = 0; op < 4; op++) test_cuts(op);
+    for (int op = 0; op < 6; op++) test_cuts(op);
     remove_tape("CUT");
     f_unlink("/TAPE");
     test_room();

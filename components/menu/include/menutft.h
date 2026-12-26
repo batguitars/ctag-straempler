@@ -101,6 +101,7 @@ void menuTFTPrintRecordStatus(int first_row, const char *text, int error);
 enum { TAPE_K_NONE, TAPE_K_CLIP, TAPE_K_CLIP_START, TAPE_K_REC, TAPE_K_PLAY, TAPE_K_MUTE, TAPE_K_BEAT, TAPE_K_BAR, TAPE_K_LOOP };
 // lane 0: the ruler, 1 to TAPE_LANES: the tracks
 #define TAPE_LANES 4
+void menuTFTTapeMeter(float peak, bool all);     // a bar along the screen's lower edge (1: full scale)
 void menuTFTTapeTarget(int track);      // the bar beside the track that Rec goes to
 void menuTFTTapeLane(int lane, const uint8_t *col, const uint8_t *level, bool all);
 void menuTFTPrintNameList(const char *title, const char *const *names, int count, int sel);

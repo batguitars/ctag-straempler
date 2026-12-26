@@ -54,6 +54,7 @@ file(GLOB FW_SRCS
     ${FW}/components/util/*.c
     ${FW}/components/helix/*.c
     ${FW}/components/audio/*.c               # the audio engine; its I2S/ADC/GPIO are in src/audio_sim.c
+    ${FW}/components/drivers/card_retry.c
     ${FW}/components/testharness/th_cmd.c    # test harness commands, as on the module's console
     ${FW}/components/testharness/th_state.c
     ${FW}/components/testharness/th_fb.c
@@ -318,9 +319,15 @@ target_compile_options(save-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(save-test PRIVATE Threads::Threads m)
 add_test(NAME save COMMAND save-test)
 
+# a card that stops giving data is started again
+add_executable(card-test tests/card_test.c ${FW}/components/drivers/card_retry.c)
+target_include_directories(card-test PRIVATE ${FW}/components/drivers/include tests/stubs)
+set_property(TARGET card-test PROPERTY C_STANDARD 11)
+add_test(NAME card COMMAND card-test)
+
 # the tape's storage on a card image, the power cut at every write
 add_executable(tape-test tests/tape_test.c ${AU}/tape.c ${FW}/components/util/fileio.c ${FW}/components/util/list.c
-    src/sdcard_sim.c ${IDF_SRCS})
+    src/sdcard_sim.c ${FW}/components/drivers/card_retry.c ${IDF_SRCS})
 add_dependencies(tape-test sdkconfig_gen)
 target_include_directories(tape-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
 set_property(TARGET tape-test PROPERTY C_STANDARD 11)
@@ -334,12 +341,12 @@ add_test(NAME tape COMMAND tape-test)
 
 # the tape's playing and recording: the test is the audio task
 add_executable(deck-test tests/deck_test.c ${AU}/tape_deck.c ${AU}/tape.c ${AU}/wave.c ${FW}/components/util/fileio.c
-    ${FW}/components/util/list.c src/sdcard_sim.c src/freertos_sim.c ${IDF_SRCS})
+    ${FW}/components/util/list.c src/sdcard_sim.c ${FW}/components/drivers/card_retry.c src/freertos_sim.c ${IDF_SRCS})
 add_dependencies(deck-test sdkconfig_gen)
 target_include_directories(deck-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
 set_property(TARGET deck-test PROPERTY C_STANDARD 11)
 set_property(TARGET deck-test PROPERTY C_EXTENSIONS ON)
-target_compile_options(deck-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_compile_options(deck-test PRIVATE -D_GNU_SOURCE "-DSAVE_LATEST=pdMS_TO_TICKS(4000)" -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
 target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_write,--wrap=ff_disk_read
     -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
     -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)

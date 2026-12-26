@@ -739,9 +739,10 @@ bool audioReadersShort(bool write)
 
 uint32_t audioUnstaged(int vid) { return vid >= 0 && vid < 2 ? unstaged[vid] : 0; }
 
-bool audioSamplePlaying(void)
+bool audioSamplePlaying(void) { return deck_moving() || audioVoicesRead(); }
+
+bool audioVoicesRead(void)
 {
-    if (deck_moving()) return true;
     for (int vid = 0; vid < 2; vid++)
     {
         if (voice[vid].adsr.adsr_state == OFF || voice_engine_is_macro(vid) || voice_engine_is_worm(vid)) continue;
@@ -2160,6 +2161,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
     // this task: its timing stays deterministic.
     macro_osc_start_task(0, 24);
     worm_shares_core(macro_osc_total_us());
+    // A take from Input lies where it was played: from the audio task out through the codec and back in takes
+    // 6.8 ms (measured on the module, outputs patched into the inputs; the simulator has no such way)
+    deck_input_delay(299);
 #endif
     // effects data
     effect_data_t effectData;

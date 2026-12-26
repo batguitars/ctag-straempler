@@ -45,6 +45,43 @@ never resets it). The user has no backup of the card and wants none: fault tests
 
 ## Now (2026-12-24)
 
+- **`card-restart` (2026-12-25, from `mod-matrix` 054db46): a card that stops giving data is started again below the file system** (`components/drivers/card_retry.c`, `storage.c`;
+  `--wrap` of sdmmc_read_sectors and sdmmc_write_sectors), and the access is made again. In this order: the controller's reset (< 1 ms; the driver never does it after an error), the
+  card, both from nothing. At the first error the controller's registers are logged. A card that lost its power (no answer under its old address) or is another one is not started again:
+  the FAT in memory may not fit it. State: `card` {controller, restarts, failed, longest_ms, gone}. Commands: `cardstop=N` (no data until started N times), `cardcut=N` (module: the data line
+  cut for N reads, never writes).
+  - Simulator, two samples and a take: controller 3 ms, no sample missed; card 1.06 s, voices dry, the take goes on; both 2.1 s, the take ends; never back: the tape can be opened after it.
+  - Tests (779d07c): full CI 924 ok, 0 failed, 59 phases; ctest 21 of 21 (`card` is new); QEMU boot test passed; the release build builds. After the fix below (`storage.c` only,
+    not in the simulator): QEMU and the release build again, passed. iram0.text 129371.
+  - **On the module since 2026-12-26 11:20.** Found there: after the controller's reset no command had an answer (its inside forgets the clock setting), 6.2 s until the full start.
+    Now the clock is set again after the reset; reads wait 300 ms for the controller, not 1 s; the card is asked for 100 ms.
+  - Measured with `cardcut` (true controller errors, reads only): controller 132 to 144 ms (100 of it the controller's own data timeout), card 0.29 s, both 0.46 s. Two samples at +2 octaves,
+    a tape and a take, 9 faults: no take cut, no read error, tape and take go on, the tape opens after it. Voices dry 0 to 16 ms a fault (controller), 0.15 s (card), 0.3 s (both).
+    Least stack left 1216 bytes.
+  - **Not proven: that it helps with the fault of 2026-12-25 22:41** (that one stayed; a cut line does not make it). The next time the log says which step helped (`CARD: it goes on after`).
+- **The module's card stopped giving data (2026-12-25 22:41, 838b2b1), about 5 minutes after start, on opening a tape:** `sdmmc_read_sectors_dma ... 0xffffffff`, then
+  each read `0x107` (timeout), status 0x900 (the card answers commands and is ready). No file could be read until the restart; then all was there, TAPE_01 unchanged. "The card failed" was
+  seen with ec7a598 at 16:11 too, so not from this build alone. Card: SC16G, 16 GB SDHC, 40 MHz, 1 bit. Card, contact, or the driver: not known. The pauses of 0.16 s and the takes
+  cut short may come from the same. To do: the same runs with another card. The firmware starts the card again by itself now (`card-restart`).
+  The user needs no backup of the card (2026-12-25). The test tapes CLAUDE_T, _U and _V are deleted.
+- **`tape-save-later` (from `mod-matrix` fe84dbd; the user: "yes, build it in tape-save-later"): TAPE.JSN is written less often while voices play.** Not
+  flashed, not merged. No matrix code in it.
+  - While the tape runs and a sample voice plays, takes, undo, redo, the mixer and the loop only mark the list as not saved. It is saved when the voices
+    have been quiet for 0.5 s, at once when the tape stops, is closed or another is opened, else 60 s after the first change. A power cut costs what came
+    since. Without a voice as before. A save that fails is tried again, five times.
+  - The tape on the card stays whole: until the list is saved nothing it plays is recorded over (`tape_t.later`, `saved`), also when more takes come than
+    there are undo steps. With under 2 minutes left in the pool it is saved each time, as only then free room can be used again.
+  - Fixed on the way, older: a take in room used again was given the room up to the pool's end, not only the free part: an overdub longer than that would
+    have recorded over sound still in use (needs a pool nearly full).
+  - Tests: `tape`: 2400 random takes twice, half of them saved later, opened again as after a power cut: nothing the card's list plays written over; a power cut
+    at each of the 32 writes of two takes and their save: always the old tape or the new. `deck`: saved when quiet, after the time, on stop, on close.
+    State: `unsaved`.
+    838b2b1: ctest 20 of 20, QEMU boot test passed; full CI 921 ok, 4 failed, all from one lost press in phase 29 (the simulator's sound stood still for 812 ms, cause
+    unknown; no tape in that phase); phase 29 again and its whole group again (93 ok) without a failure.
+  - **On the module since 2026-12-25 22:12 (merged into `mod-matrix`, 838b2b1). Measured**, 8 runs of 60 s as before: 7 clean, one dry (1737 samples in voice 1; it waited 166 ms for
+    the card, 92 at most in the others). Writes over 50 ms 0 to 2 a minute (5 to 7 before), longest 132 ms in that run, 39 to 68 in the others. Slowest block 777 us, 10 blocks over 725 in all.
+  - **Open: takes cut short.** In the first basic session (new tape, 20 s a case) three takes ended early, each time the card was behind by the 1.95 s in hand (`cut_short` 3, least 0, 508
+    blocks dry). Not seen again in three repeats, one of them the same script after a restart with a new tape.
 - **`voice-reserve` (from `tape-fixes`; the user: "yes, build all three in voice-reserve"): the rare gaps in samples at +2 octaves beside a tape.** Cause: now
   and then the card holds everything up for 0.13 s or more beside a tape's writes. A voice had 93 ms in hand at most, 70 just after a
   trigger, and a write began with 46.
