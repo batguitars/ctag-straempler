@@ -52,9 +52,9 @@ GitHub's tests have passed.
 
 | Branch | What it is for | On GitHub |
 |---|---|---|
-| `master` | what is released: 0.2 (94990d5). A push to it makes GitHub build a draft release | yes |
-| `synth-engines` | the main line of work, for 0.3: since 0.2 the three fixes, `menu-split` and `optimise-0.3` | yes |
-| `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); not planned for 0.3 | no |
+| `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
+| `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
+| `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); for 0.4 (the user) | no |
 
 **Kept, not merged**
 
@@ -81,6 +81,10 @@ GitHub's tests have passed.
 
 ## Now (2026-12-24)
 
+- **Release 0.3 (2026-12-26, 20:53; the user: "release 0.3 and move master up to it now"):** b49f3c1, tag `v0.3`, `master` moved up to it, "Forestcaver 0.3" with GitHub's binaries.zip (version v0.3,
+  partition table as in 0.2). In it: the four envelopes, the tape's parts, count-in, grid, rename and copy, the tape by CV, the three fixes, `menu-split`, `optimise-0.3`. GitHub's tests passed on
+  b49f3c1 before. This build itself was not on the module before the release; the same code (b2516da) was, for the measurements and the delay. To do: flash it when the user is done with Link.
+- **For 0.4 (the user: "leave 0.3 as it is; let link etc go in 0.4"):** Ableton Link, the sample's Sound row in Voice > Source (both on `link`); copying a tape faster.
 - **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written, tested in the simulator, measured on
   the module 2026-12-26 (a bank of its own, removed again; 6 s each, 2 or 3 times, within 0.3 us; four envelopes in their attack, LFO 1 to 3 connected, Delay and Reverb on). All four gain, all stay:
 
