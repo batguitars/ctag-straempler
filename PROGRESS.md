@@ -159,11 +159,19 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
     whether it was the fault of 22:41 (0xffffffff) or a silent card (0x107) is open; the measuring scripts keep the firmware's log from now on.
   - The serial line went silent at 14:43 (2026-12-26) in the middle of small commands: the USB adapter (CP2102N) again, as in the earlier cases; the module ran on (web page, uptime). A USB reset of the
     adapter alone brought it back.
-- **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3; not on the module yet.
+- **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3. CI 965 ok, 0 failed, 61 phases; ctest 22 of 22; QEMU boot test passed; **on the module since 2026-12-26, 15:21** (6f7680e).
   - Destinations 110 to 117 (`MTX_TAPE_*`): Play (each trigger), Rec (while high), Next, Previous, the tracks' levels. audio.c `tape_block`, only while the matrix has one of them; the parts' triggers
     are counted, the deck's task asks for them. Taken away while held: Rec is let go of.
   - `tape_copy`: only the pieces of the pool that are played, one after the other; no Undo steps; the open tape stops and stays open. Given up or failed: nothing is left of it.
   - Tests: phase 61, more of `deck-test parts`. iram0.text 129635.
+  - Tried on the module (own test tapes, deleted): Play, Next, Rec and a track's level by CV with two WORMs struck: 418 us on average, 601 at most, no gap; a copied tape opens with the same pieces.
+- **The three checks before 0.2, done by Claude on the module (6f7680e, 2026-12-26; test tapes, two WORMs of preset 2):**
+  1. Takes on tracks 1 to 4 and overdubs (Add) on 3 and 4 over a loop beside both voices: no underrun, no late block, no gap, the tape never dry; no silent spot in the mixdown.
+  2. A slice in Rec > Edit with a tape open, the tape standing and recording: it plays, no gap. **But only its first part: 1.0 s of 2.0** (preview.c takes half the length until it fits the memory
+     an open tape leaves, about 300 KB). Known in the code, not in the readme; it stops at once, without a fade. To decide with the user: play the slice from the card piece by piece.
+  3. Start on the beat with the user's own clock at CV 3 (120 BPM, shown as 119.99 to 120.02): three starts, each strike of the clock at the same place after the beat to within 1 ms, the first too.
+     The clock has 2 pulses a beat (Pulses a Beat as the user set it); which of them is the beat depends on the first one counted after a stop.
+  - Left to the user: listening.
 - **Branch `envelopes` (2026-12-26, from `synth-engines` 708fc19; worktree `~/ctag-straempler-lfo8`): the four free envelopes**, as settled with the user (below). For release 0.3.
   - `components/audio/envelope.c` (settings), audio.c "the envelopes": worked out once a block, sample by sample; a voice's volume is multiplied with them (`voice_gain`), the rest of the
     matrix takes their value at the block's end (0.7 ms later). `voice[].adsr` says now whether a voice sounds, and is its level where no envelope shuts it. An envelope struck by a voice
