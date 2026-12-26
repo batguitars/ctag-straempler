@@ -57,7 +57,11 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 - On the module 20:17 (7cfb2bc): in time, off_ms within 0.25, no loss; the user had set Live to 90 BPM, the module followed.
 - At the user's word ("source should allow selection of link audio or sample or worm or macr osc", "Voice->Sound should be in the source menu for samples"): **Source has Link** (VOICE_SOURCE_LINK, in the preset; menu_link.c
   `menuLinkKeep` turns Link on for it, finds the channel again, one channel for both voices; Play > Tempo > Link keeps On/Off and Devices; both in CONFIG.JSN settings.link), and **Sound is Source's second row** for a
-  sample (the Voice page: Source, Filter, Envelope, Distortion below the line; tests adapted). Full CI on it: running since 20:25.
+  sample (the Voice page: Source, Filter, Envelope, Distortion below the line; tests adapted). Full CI on it (2aaefa5): 982 ok, 1 failed (57: the test compared two
+  recordings beginning up to 100 ms apart; corrected in 11f4969, phase 57 then ok); ctest 26/26, QEMU ok.
+- On the module 21:07 (2aaefa5's firmware), voice 1 on Source > Link by the menu: Live / Main by itself, 90 BPM, 0 of 24,000 packets lost, 0 gaps, off_ms within 0.2, heap 41 KB, PSRAM 1.39 MB free (no tape open).
+  Link alone: core 0 38 % free, blocks avg 333, max 626 us. With voice 2's WORM: core 0 16.5 % free, avg 412, **max 709 of 725 us** (43 of 5567 over 544): little room; to be looked at before step 3 (the module's sound to Live).
+- The user's decision: Link and Sound's move are for 0.4; 0.3 is released from b49f3c1 without them.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 
