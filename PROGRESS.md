@@ -60,11 +60,19 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 
 ## Now (2026-12-24)
 
+- **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written and tested in the simulator;
+  **not measured on the module yet, not flashed; what gains nothing there goes again.**
+  1. IRAM: heap and libc string functions in flash (nothing that runs with the flash cache off calls them), the LFOs, envelopes, triggers and tempo of each block in IRAM. 5485 bytes free, 405 before.
+     `periph_ctrl` (1.9 KB) stays: ESP-IDF selects it through a hidden setting (ESP_HW_SUPPORT_FUNC_IN_IRAM).
+  2. Envelopes: Attack, Decay, Release in one run a block. Same output to the bit (19.5 million samples; ctest `sampler`).
+  3. The delay line in 16 bits a side, 265 KB of PSRAM, not 529: a small float (4 bits of exponent, 11 of mantissa, 2^-13 to 8). Error 55 dB and more below a loud echo, -88 dB of full scale
+     beside a quiet one; plain 16 bit integers were 15 to 40 dB worse. ctest `delay`. **The user has to listen**: quiet tails, high feedback.
+  4. An LFO that moves nothing only keeps its place in the cycle. Its reading in the harness's state stands still (phase 52's presets now connect theirs).
 - **menu.c in five files, one table for the preset values** (branch `menu-split`, for 0.3; the user: "review the 0.3 code, then split menu.c"). menu.c 5732 -> 3441 lines; `menu_settings.c`,
   `menu_matrix.c`, `menu_presets.c` (Preset, Banks, Live), `menu_preset_data.c` (settings to and from JSON, defaults, the slots' sounds); what they share is in `menu_priv.h`. First commit: moved only.
   Second: each value is one line of a table (key, field, least, most) that saving and loading both go by, and its default stands once (`voiceDefaults`, `effectsDefaults`). In a saved preset only
   the order of the keys differs. Old against new code: 289 real presets, old formats too, and 6000 with values changed at random: settings, matrix and saved JSON the same in all.
-  New ctest `preset`; ctest 24 of 24. IRAM, internal RAM and PSRAM as before to the byte, flash 2.6 KB less. Full CI 968 ok, 0 failed, 61 phases. Still to do: QEMU boot test. Not merged, not flashed.
+  New ctest `preset`; ctest 24 of 24. IRAM, internal RAM and PSRAM as before to the byte, flash 2.6 KB less. Full CI 968 ok, 0 failed, 61 phases. QEMU boot test passed. Not merged, not flashed.
 - **`card-restart` (2026-12-25, from `mod-matrix` 054db46): a card that stops giving data is started again below the file system** (`components/drivers/card_retry.c`, `storage.c`;
   `--wrap` of sdmmc_read_sectors and sdmmc_write_sectors), and the access is made again. In this order: the controller's reset (< 1 ms; the driver never does it after an error), the
   card, both from nothing. At the first error the controller's registers are logged. A card that lost its power (no answer under its old address) or is another one is not started again:
