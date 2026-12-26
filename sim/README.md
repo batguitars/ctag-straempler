@@ -159,14 +159,16 @@ console), plus a few of the simulator's own:
 
 ### Tests (CI)
 
-GitHub Actions (`.github/workflows/sim-tests.yml`) builds the simulator on every push and
+GitHub Actions (`.github/workflows/sim-tests.yml`) builds the simulator on every push of a
+branch (not `master`, which only moves up to tested commits; not when only `.md` files changed) and
 pull request and runs, with the sanitizers on:
 
 - `ctest --test-dir sim/build`: unit tests (`sim/tests/`): the sample rate
   converter, the sampler's loops, their turns and the envelope, saving a file with the power cut
   at every step and while another task reads it, the MP3 decoder (tags, damage, cut or empty
   files, a full card), the clock at a CV jack and the note values, the asteroids game's rules and
-  its sounds
+  its sounds; the settings a preset holds, saved and loaded again, damaged and from older firmware (a new
+  setting goes in there, not into `ci_test.py`); every WORM mode and Macro Osc model sounds when struck
 - `tools/testharness/ci_par.py`, which runs `ci_test.py`: boots the simulator on a card made from
   `tools/testharness/ci-card/` (two CC0 sounds from freesound) and drives the menus through
   the test harness: missing slot files, decoding again with sample rate conversion, exact

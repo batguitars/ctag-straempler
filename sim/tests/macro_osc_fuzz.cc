@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cstdint>
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -18,8 +19,37 @@ void esp_log_write(esp_log_level_t, const char *, const char *, ...) {}
 }
 
 static float r() { return rand() % 10 == 0 ? 0.0f : rand() % 10 == 0 ? 1.0f : rand() / (float)RAND_MAX; }
+
+// every model sounds when struck, in its middle settings, within 0.6 s
+static int all_sound()
+{
+    if (!macro_osc_init(0)) return 2;
+    float out[32], aux[32];
+    int quiet = 0;
+    for (int m = 0; m < MACRO_OSC_MODELS; m++) {
+        macro_osc_params_t p = {};
+        p.model = m;
+        // (6-Op FM 3: Harmonics picks its patch; at 50 % one that stays near silent when struck)
+        p.harmonics = m == 4 ? 0.0f : 0.5f;
+        p.timbre = p.morph = p.decay = p.lpg_colour = 0.5f;
+        p.lpg = true;
+        macro_osc_set(0, &p);
+        for (int b = 0; b < 140; b++) macro_osc_render(0, 60.0f, false, out, aux, 32);
+        macro_osc_trigger(0);
+        float loud = 0.0f;
+        for (int b = 0; b < 830; b++) {
+            macro_osc_render(0, 60.0f, true, out, aux, 32);
+            for (int k = 0; k < 32; k++) loud = fmaxf(loud, fabsf(out[k]));
+        }
+        if (loud < 0.01f) { printf("FAIL model %d (%s) is silent: %.4f\n", m, macro_osc_model_name(m), loud); quiet++; }
+    }
+    printf("%d models, %d silent\n", MACRO_OSC_MODELS, quiet);
+    return quiet != 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "sound")) return all_sound();
     const int seed = argc > 1 ? atoi(argv[1]) : 1, n = argc > 2 ? atoi(argv[2]) : 20000;
     srand(seed);
     if (!macro_osc_init(0) || !macro_osc_init(1)) return 2;

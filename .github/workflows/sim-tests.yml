@@ -6,9 +6,14 @@ name: sim-tests
 # qemu: the firmware binary built for the ESP32 booted in Espressif's QEMU
 # (tools/testharness/qemu_boot_test.py), on a card image the sim job makes.
 
+# Each commit once: not again when master moves up to a commit tested on its branch, nor for a tag; not for
+# a push that changes only notes.
 on:
   push:
+    branches-ignore: [master]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
 
 jobs:
   sim:
@@ -35,7 +40,7 @@ jobs:
       - name: End-to-end test
         env:
           SDL_AUDIODRIVER: dummy
-        run: python3 tools/testharness/ci_par.py --sim-binary sim/build/straempler-sim --out ci-out
+        run: python3 tools/testharness/ci_par.py --sim-binary sim/build/straempler-sim --out ci-out --jobs "$(nproc)"
       - name: Make the card image for the QEMU boot test
         run: |
           python3 -c "import sys; sys.path.insert(0, 'tools/testharness'); import compare; compare.make_card('sim/build/straempler-sim', 'tools/testharness/ci-card', 'qemu-card.img')"
