@@ -58,6 +58,7 @@ const char *audioEngineName(int vid);
 // voice is silent (not the Macro Osc, its envelope off, or paused).
 #define AUDIO_SCOPE_LEN 4096
 bool audioScopeRead(int vid, int16_t *dst, int n, float *period);
+bool audioScopeSounds(int vid);     // the voice sounds now
 void audioScopeDone(int vid);       // the screen drew it: the next frame may be posted
 void audioScopeFlat(int vid, bool wanted);  // a silent voice's flat line: was not drawn, is to come again; or was, and need not
 // the load monitor: blocks whose work ran past the block's time, and Macro Osc blocks late

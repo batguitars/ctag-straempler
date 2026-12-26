@@ -1478,12 +1478,12 @@ def lfo_worm_phase(sim):
 
 def scope_flat_phase(sim):
     """the play screen's live waveform after a note (its own card)"""
-    print("== 62: the play screen: a Macro Osc's and a WORM's waveform is a flat line after the note")
+    print("== 63: the play screen: a Macro Osc's and a WORM's waveform is a flat line after the note")
     env = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "20"}
     macro = dict(env, macro_osc={"source": "1", "model": "0"})
     worm = dict(env, macro_osc={"source": "2"}, worm={"mode": "0", "x": "50", "y": "50", "z": "50", "speed": "60", "once": "0"})
-    img = lfo_card(sim, 62, [("OLD", lfo_rows(), None)], [(macro, worm)])
-    r = Run(sim, img, "62-scope", no_wifi=True)
+    img = lfo_card(sim, 63, [("OLD", lfo_rows(), None)], [(macro, worm)])
+    r = Run(sim, img, "63-scope", no_wifi=True)
     r.do("wait:1000")
     load_now(r, "tab:preset idle press idle press idle press wait:600", "wait:300")
     shown = lambda cmd: [v.get("scope_shown") for v in ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1].get("voices", [])]

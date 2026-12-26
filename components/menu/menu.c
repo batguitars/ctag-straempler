@@ -183,7 +183,8 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTUpdatePlayState(1, (int) event_data);
             break;
         case EV_SCOPE_READY:
-            menuTFTUpdateMacroModel((int)(intptr_t)event_data);
+            // (a silent voice takes a new model or mode at its next trigger: the name set in the menu stays)
+            if(audioScopeSounds((int)(intptr_t)event_data)) menuTFTUpdateMacroModel((int)(intptr_t)event_data);
             playViewScope((int)(intptr_t)event_data, 1);    // a Macro Osc voice's live waveform
             break;
         default:
