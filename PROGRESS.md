@@ -33,6 +33,16 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
 3. Release 0.2, with the matrix (the user: "yes"). **All checks are done (2026-12-26)**: loop fade, loop start and end, the input's delay; overdubs on tracks 3 and 4 beside both voices (no gap;
    the user listened: "clean"); the start on their clock at CV 3 (three starts, within 1 ms); a slice in Rec > Edit with a tape open (it was cut short: now `slice-whole`). Draft: `ci-out/release-0.2-notes.md`. The envelopes are for 0.3. Push only when the user says so.
 
+**Ableton Link, step 1, on the module since 17:43** (branch `link`, 6a37f64, contains 0.3 with the fixes): components/ableton_link (Link 4.1.1, espressif/asio), `link_sync.cpp`: a task reads the
+  session every 50 ms and hands on "beat b at time t, BPM" (`audioFollow`, tempo.h), the audio task goes on by its own clock (`beat_follow`). A CV clock comes first. Off by default, by the harness
+  only so far: `link:on`, `link:off`, `link:128`; state `link`. CI phase 62, tempo-test. IRAM: 28 bytes over, so the heap functions are in flash (6.9 KB free then). QEMU boot test passed.
+  - Found the user's Motivation Radio at once (peers 1, 120 BPM), stable for 15 minutes. **Not seen yet: a tempo changed on the other device.**
+  - Two WORMs of preset 2: core 0 free 39 % (without Link 46), slowest block 627 (608); Klatt Words and Klatt Raw: 22 % (Link off 38), slowest 633 (564). No underrun, no gap.
+  - Internal heap: 26 KB for Link; with a tape open 55 KB free, least 45. Its task was up to 133 ms late: the beats go on by themselves.
+  - The laptop is a virtual machine behind NAT: it cannot be a peer. The user has Live 12.4.x, Move, Push and the Motivation Radio.
+- 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
+- CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
+
 **Then: Ableton Link, a test version** (the user, 2026-12-26: "yes, build the link test version once 0.3 is on. Also look at ableton audio link"), on a branch of its own, a setting, off by default:
 follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4.1.1 as in the user's radio project (`third_party/link`, with espressif/asio).
 - Needs: about 125 KB of flash (from that project's map; 1.2 MB free here); internal RAM about 20 to 30 KB (estimate: its tasks' stacks are 8 + 4 KB); IRAM next to none (409 bytes left); C++
