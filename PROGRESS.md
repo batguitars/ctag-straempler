@@ -40,6 +40,9 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   - Two WORMs of preset 2: core 0 free 39 % (without Link 46), slowest block 627 (608); Klatt Words and Klatt Raw: 22 % (Link off 38), slowest 633 (564). No underrun, no gap.
   - Internal heap: 26 KB for Link; with a tape open 55 KB free, least 45. Its task was up to 133 ms late: the beats go on by themselves.
   - The laptop is a virtual machine behind NAT: it cannot be a peer. The user has Live 12.4.x, Move, Push and the Motivation Radio.
+- **Step 2, on the module since 18:31** (4f45957): a channel of another device as a voice's source. `net_in.c`: packets into a ring in PSRAM (0.74 s), 250 ms in hand, the sender's clock followed within
+  0.2 % (ctest net-in: 120 ms late, 150 ppm off, lost packets, a stop); `link_engine` in audio.c; `LinkAudioSource` in link_sync.cpp. Harness: `link:channels`, `link:from=I/V[/MS]`, `link:from=off`.
+  CI phase 62 has it with a tone; QEMU boot test passed. 29 KB of internal heap with Link on (Link Audio's part 3). Not heard with a real sender yet. No menu page yet; in time by the beats: not built.
 - 0.3 alone on the module before it (e1f237c + test build): a slice of 9 s in Rec > Edit plays to its end, the tape standing and recording, no gap.
 - CP2102N hung once more (17:48), the module ran on; USBDEVFS_RESET of it helped.
 
