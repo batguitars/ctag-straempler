@@ -295,6 +295,17 @@ target_compile_options(worm-core-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE
 target_link_libraries(worm-core-test PRIVATE Threads::Threads m)
 add_test(NAME worm-core COMMAND worm-core-test)
 
+# the delay's line of 16 bits a side against floats
+add_executable(delay-test tests/delay_test.c ${AU}/delay.c)
+target_include_directories(delay-test PRIVATE tests/stubs ${AU}/include)
+target_compile_options(delay-test PRIVATE -Wall -Wextra -O1)
+if(SIM_SANITIZE)
+    target_compile_options(delay-test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(delay-test PRIVATE -fsanitize=address,undefined)
+endif()
+target_link_libraries(delay-test PRIVATE m)
+add_test(NAME delay COMMAND delay-test)
+
 # presets: the settings saved and loaded again, old and damaged ones. The real menu.c, of which only
 # what the presets need is linked: --gc-sections drops the pages (so no address sanitizer, which keeps all)
 add_executable(preset-test tests/preset_test.c ${FW}/components/menu/menu_preset_data.c ${FW}/components/menu/menu.c
