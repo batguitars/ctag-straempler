@@ -353,6 +353,20 @@ target_link_options(deck-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_writ
 target_link_libraries(deck-test PRIVATE Threads::Threads m)
 add_test(NAME deck COMMAND deck-test)
 
+# the editor's slice player: the test is the audio task
+add_executable(preview-test tests/preview_test.c ${AU}/preview.c src/sdcard_sim.c ${FW}/components/util/fileio.c ${FW}/components/util/list.c
+    ${FW}/components/drivers/card_retry.c src/freertos_sim.c ${IDF_SRCS})
+add_dependencies(preview-test sdkconfig_gen)
+target_include_directories(preview-test PRIVATE src $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET preview-test PROPERTY C_STANDARD 11)
+set_property(TARGET preview-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(preview-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_options(preview-test PRIVATE -fsanitize=address -Wl,--wrap=ff_disk_read
+    -Wl,--wrap=fopen,--wrap=stat,--wrap=mkdir,--wrap=remove,--wrap=unlink,--wrap=rename
+    -Wl,--wrap=opendir,--wrap=readdir,--wrap=closedir)
+target_link_libraries(preview-test PRIVATE Threads::Threads m)
+add_test(NAME preview COMMAND preview-test)
+
 # characters, cut lines and the name entry's text (what is not used of the sources left out)
 add_executable(text-test tests/text_test.c ${TFTLIB}/DefaultFont.c)
 file(GLOB TEXT_FONTS ${TFTLIB}/*.c)

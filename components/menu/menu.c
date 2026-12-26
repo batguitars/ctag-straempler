@@ -1138,8 +1138,6 @@ static int waveDo(int a){
                 break;
             }
             if(preview_play(edit_name, from, to - from) != 0) snprintf(wave_msg, sizeof(wave_msg), "Cannot play it");
-            else if(to - from > PREVIEW_MAX_FRAMES) snprintf(wave_msg, sizeof(wave_msg), "Playing the first %.1f s",
-                                                             PREVIEW_MAX_FRAMES / (float)REC_SAMPLE_RATE);
             break;
         case WA_ADD:
             if(wave_marks_add(&wave_mk, wave_snap(edit_name, cf, WAVE_SNAP_FRAMES)) != 0)

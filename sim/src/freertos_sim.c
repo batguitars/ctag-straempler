@@ -104,6 +104,7 @@ struct sim_task {
     uint32_t notify;        /* notification value */
     int notify_pending;     /* a notification arrived and was not yet taken */
     int notify_waiting;     /* blocked in xTaskNotifyWait / ulTaskNotifyTake */
+    int own;                /* nobody was given its handle: freed when it ends */
 };
 
 static __thread struct sim_task *current_task;
@@ -121,6 +122,7 @@ static void *task_trampoline(void *p)
 {
     struct sim_task *t = p;
     current_task = t;
+    t->thread = pthread_self();
     pthread_setname_np(pthread_self(), t->name);
     t->fn(t->arg);
     /* FreeRTOS tasks must not return; treat it like vTaskDelete(NULL) */
@@ -135,10 +137,12 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
     t->fn = fn;
     t->arg = arg;
     if (handle) *handle = t;
+    t->own = handle == NULL;
     pthread_attr_t a;
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-    int err = pthread_create(&t->thread, &a, task_trampoline, t);
+    pthread_t thread;       /* (t may be gone when this returns) */
+    int err = pthread_create(&thread, &a, task_trampoline, t);
     pthread_attr_destroy(&a);
     if (err != 0) {
         if (handle) *handle = NULL;
@@ -163,6 +167,12 @@ const char *pcTaskGetName(TaskHandle_t task)
 void vTaskDelete(TaskHandle_t task)
 {
     if (task == NULL || task == current_task) {
+        if (current_task && current_task->own) {
+            pthread_mutex_destroy(&current_task->m);
+            pthread_cond_destroy(&current_task->c);
+            free(current_task);
+            current_task = NULL;
+        }
         pthread_exit(NULL);
     }
     fprintf(stderr, "[sim] vTaskDelete of another task (%s) is not supported, ignored\n", task->name);

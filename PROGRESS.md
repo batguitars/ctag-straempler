@@ -18,6 +18,10 @@ New since the matrix (all on the module):
     preset was not loaded (mode 4, not 11) while a fourth simulator ran beside the CI; phase 44 twice again, clean. iram0.text 129623 (421 bytes left).
   - On the module, WORM on both voices: 8 rounds of lift, drop, copy, undo while it plays: no block late, dry 0, no write over 50 ms. A 2 s loop onto a track 1.0 s, 4 s of tape 2.3 s.
     Not measured: two samples at +2 octaves beside it with the meter on.
+- **Rec > Edit plays the whole slice** (branch `slice-whole`, for 0.2; the user: "yes, play the whole slice and include it in 0.2"). It read the part into memory at once: at most 5.9 s, and with a
+  tape open 1 to 1.7 s (measured on the module: 1.0 s of a slice of 2 s). preview.c now plays through a ring of 128 KB; a task of its own (core 0, prio 9, only while something is read) reads on.
+  `preview_stop` returns when the file is closed. Also behind Settings > Preview (3 s of a sound in a Slot list). State: `preview.gaps`. ctest `preview` (sample by sample; slow and failing card).
+  iram0.text unchanged. The simulator now frees the record of a task that has ended.
 - **The input's delay**: 299 samples built in. Measured 299, after a restart 300 (0.02 ms); with it built in 0 at three places.
 - **The card reset** and **TAPE.JSN saved later**: under Now.
 

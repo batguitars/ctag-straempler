@@ -180,6 +180,7 @@ char *th_state_json(void)
     cJSON *pv = cJSON_AddObjectToObject(root, "preview");  /* the Rec editor's or Slot's list's */
     cJSON_AddBoolToObject(pv, "playing", preview_status(NULL));
     cJSON_AddStringToObject(pv, "file", preview_file());
+    cJSON_AddNumberToObject(pv, "gaps", preview_gaps());
 
     /* the parts of CONFIG.JSN that are not secrets */
     cJSON *cfg = readJSONFileAsCJSON("/sdcard/CONFIG.JSN");
