@@ -1126,12 +1126,12 @@ void menuTFTPrintValueAt(int row, const char *text){
 
 // Voice > Distortion: one value, or PRINT_ALL
 void menuTFTPrintDistortionValues(param_data_t* data, int r){
-    const int items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
+    const int items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_MIX, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
     char tmp[16];
     TFT_setclipwin(0,TFT_getfontheight()+9, _width-1, _height);
     _bg = TFT_BLACK;
     _fg = TFT_LIGHTGREY;
-    for(int i = 0; i < 5; i++){
+    for(int i = 0; i < 6; i++){
         if(r != PRINT_ALL && r != items[i]) continue;
         if(i == 0) snprintf(tmp, sizeof(tmp), "%s", dist_items[data->dist_type < DIST_TYPES ? data->dist_type : 0]);
         else if(i == 1 && data->dist_type == DIST_CRUSH){      // Crush: Drive is its sample rate
@@ -1140,9 +1140,10 @@ void menuTFTPrintDistortionValues(param_data_t* data, int r){
             else snprintf(tmp, sizeof(tmp), "%.0f Hz", hz);
         }
         else if(i == 1) snprintf(tmp, sizeof(tmp), "%.2f", dist_gain(data->dist_drive));
-        else if(i == 2) snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_level]);
-        else if(i == 3 && data->dist_bits == 0) snprintf(tmp, sizeof(tmp), "with Drive");
-        else if(i == 3) snprintf(tmp, sizeof(tmp), "%d", data->dist_bits);
+        else if(i == 2) snprintf(tmp, sizeof(tmp), "%d %%", data->dist_mix);
+        else if(i == 3) snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_level]);
+        else if(i == 4 && data->dist_bits == 0) snprintf(tmp, sizeof(tmp), "with Drive");
+        else if(i == 4) snprintf(tmp, sizeof(tmp), "%d", data->dist_bits);
         else snprintf(tmp, sizeof(tmp), "%s", toggle_items[data->dist_snap]);
         if(r != PRINT_ALL) menuTFTFlush(i, &_bg);
         TFT_print(tmp, _width/2, 3 + (TFT_getfontheight() + 3) * i);

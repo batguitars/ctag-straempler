@@ -141,6 +141,7 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "dist_type", p->dist_type);
         cJSON_AddNumberToObject(o, "dist_bits", p->dist_bits);
         cJSON_AddBoolToObject(o, "dist_snap", p->dist_snap);
+        cJSON_AddNumberToObject(o, "dist_mix", p->dist_mix);
         {   /* the filter: its settings and the cutoff the audio uses now (CVs, Track) */
             extern volatile float filter_live_hz[2];
             cJSON *f = cJSON_AddObjectToObject(o, "filter");

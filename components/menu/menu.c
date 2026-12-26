@@ -1882,11 +1882,11 @@ static int worm_values_def_handler(int it_id, int event, void* event_data){
 // Distortion: Off dims all but Type; Keep Level has no effect on Crush, Bits and Snap only on it
 static void distDim(int vid){
     const int t = data[vid].dist_type;
-    menuTFTSetDimRows(distortion_menus, t == DIST_OFF ? ~1u : t == DIST_CRUSH ? 1u << 2 : (1u << 3) | (1u << 4));
+    menuTFTSetDimRows(distortion_menus, t == DIST_OFF ? ~1u : t == DIST_CRUSH ? 1u << 3 : (1u << 4) | (1u << 5));
 }
 
 static int distortion_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
+    const int menu_items[] = {SID_DIST_ACTIVE, SID_DIST, SID_DIST_MIX, SID_DIST_LEVEL, SID_DIST_BITS, SID_DIST_SNAP};
     const int items = sizeof(menu_items)/sizeof(int);
     static int menu_pos = 0;
     static int vid = 0;

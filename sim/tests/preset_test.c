@@ -100,7 +100,7 @@ static void in_range(const char *with)
     for (int v = 0; v < 2; v++) {
         const param_data_t *d = &data[v];
         CHECK(d->volume <= 200 && d->pitch <= 24 && abs(d->pan) <= 16384 && abs(d->playback_speed) <= 16384 && d->pitch_cv_active < PITCH_CV_MODES, "%s: voice", with);
-        CHECK(d->dist_drive <= DIST_DRIVE_MAX && d->dist_type < DIST_TYPES && d->dist_bits <= DIST_BITS_MAX && d->delay_send <= 100, "%s: distortion", with);
+        CHECK(d->dist_drive <= DIST_DRIVE_MAX && d->dist_type < DIST_TYPES && d->dist_bits <= DIST_BITS_MAX && d->dist_mix <= 100 && d->delay_send <= 100, "%s: distortion", with);
         CHECK(d->filter.type < VF_TYPES && d->filter.cutoff < 512 && d->filter.res <= 100 && d->filter.width >= 1 && d->filter.width <= FILTER_WIDTH_STEPS && d->filter.morph <= 100 && d->filter.track <= 100, "%s: filter", with);
         CHECK(d->play_state.mode <= SLICE && d->play_state.start <= 800 && d->play_state.loop_start <= 800 && d->play_state.loop_end <= 800, "%s: play mode", with);
         CHECK(d->macro.source < VOICE_SOURCES && d->macro.model < MACRO_OSC_MODELS && d->macro.decay <= 100, "%s: Macro Osc", with);
@@ -123,7 +123,7 @@ static void random_settings(void)
         param_data_t *d = &data[v];
         d->trig_mode_latch = rnd(0, 1); d->volume = rnd(0, 200); d->pitch = rnd(0, 24); d->pan = rnd(-16384, 16384);
         d->pitch_cv_active = rnd(0, PITCH_CV_MODES - 1); d->playback_speed = rnd(-16384, 16384); d->delay_send = rnd(0, 100);
-        d->dist_drive = rnd(0, DIST_DRIVE_MAX); d->dist_type = rnd(0, DIST_TYPES - 1); d->dist_level = rnd(0, 1); d->dist_bits = rnd(0, DIST_BITS_MAX); d->dist_snap = rnd(0, 1);
+        d->dist_drive = rnd(0, DIST_DRIVE_MAX); d->dist_type = rnd(0, DIST_TYPES - 1); d->dist_level = rnd(0, 1); d->dist_bits = rnd(0, DIST_BITS_MAX); d->dist_snap = rnd(0, 1); d->dist_mix = rnd(0, 100);
         d->filter.is_active = rnd(0, 1); d->filter.type = rnd(0, VF_TYPES - 1); d->filter.slope24 = rnd(0, 1); d->filter.cutoff = rnd(0, 511);
         d->filter.res = rnd(0, 100); d->filter.width = rnd(1, FILTER_WIDTH_STEPS); d->filter.morph = rnd(0, 100); d->filter.track = rnd(0, 100);
         d->play_state.mode = rnd(0, SLICE); d->play_state.start = rnd(0, 800); d->play_state.loop_start = rnd(0, 800);
@@ -213,7 +213,7 @@ int main(int argc, char **argv)
     p = cJSON_Parse("{\"presetName\":\"OLD\",\"paramData\":{\"voiceParameters\":[{\"dist_active\":\"1\",\"dist_drive\":\"77\",\"adsr_active\":\"1\",\"adsr_attack\":\"30\"},{\"dist_active\":\"0\",\"adsr_active\":\"0\"}]}}");
     loadParams(p);
     cJSON_Delete(p);
-    CHECK(data[0].dist_type == DIST_SOFT && data[0].dist_drive == 77 && data[1].dist_type == DIST_OFF, "an older preset's distortion");
+    CHECK(data[0].dist_type == DIST_SOFT && data[0].dist_drive == 77 && data[1].dist_type == DIST_OFF && data[0].dist_mix == 100 && data[1].dist_mix == 100, "an older preset's distortion");
     CHECK(effectData.env[0].attack == 30 && matrix[MTX_ENVS].dst == MTX_V0_VOLUME && matrix[MTX_ENVS].amt == 100 && matrix[MTX_ENVS + 1].dst == MTX_NONE, "an older preset's envelopes");
 
     // what older firmware reads: the Drive in two parts, the envelope on each voice's Volume as the voice's own

@@ -9,6 +9,7 @@ void init_ui_params(ui_param_holder_t* params){
     params->dist_level = false;
     params->dist_bits = 0;
     params->dist_snap = false;
+    params->dist_mix = 1.0f;
     params->filter_type = VF_LP;
     params->filter_slope24 = false;
     params->filter_hz = 1000.0f;
@@ -61,6 +62,7 @@ OS IRAM_ATTR bool parse_voice_param_data(QueueHandle_t* queue, voice_t* voice, u
             ui_params->dist_level = params->dist_level;
             ui_params->dist_bits = params->dist_bits;
             ui_params->dist_snap = params->dist_snap;
+            ui_params->dist_mix = params->dist_mix * 0.01f;
             ui_params->pan = FixedToFloat_14(params->pan);
 
 

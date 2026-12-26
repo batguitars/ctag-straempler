@@ -41,7 +41,7 @@ const int n_worm_menus = sizeof(worm_menus) / sizeof(worm_menus[0]);
 const char *const source_items[] = {"Sample", "Macro Osc", "WORM", "Link"};
 const char *const link_menus[] = {"Source", "Sound from", "Delay"};     // the page with Link (menu_link.c)
 const int n_link_menus = sizeof(link_menus) / sizeof(link_menus[0]);
-const char *const distortion_menus[] = {"Type", "Drive", "Keep Level", "Bits", "Snap"};
+const char *const distortion_menus[] = {"Type", "Drive", "Mix", "Keep Level", "Bits", "Snap"};
 const int n_distortion_menus = sizeof(distortion_menus) / sizeof(distortion_menus[0]);
 // row 4 is Slope, Width or Morph by the type (filter_shape_label)
 const char *filter_menus[] = {"Filter", "Type", "Cutoff", "Resonance", "Slope", "Track"};

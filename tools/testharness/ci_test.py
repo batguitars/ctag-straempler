@@ -4453,7 +4453,7 @@ def main():
     want = [curve(1), curve(5), curve(20), curve(100)]
     check(all(abs(a / b - 1) < 0.03 for a, b in zip(soft, want)),
           f"Soft at Drive 1, 5, 20 and 100 as calculated ({[round(x, 3) for x in soft]}, {[round(x, 3) for x in want]})")
-    kept = rms_at(set_row(2, "fwd:1"))
+    kept = rms_at(set_row(3, "fwd:1"))
     check(off < kept < 0.45 < soft[3], f"Keep Level takes the loudness back ({kept:.3f}, off {off:.3f}, without {soft[3]:.3f})")
     # (Crush at full Drive takes 441 samples a second of the 440 Hz tone: a beat of 1 Hz, silent for
     # 0.17 s twice in it. 0.4 s of it could be nearly all silence, when the recording began at
@@ -4466,11 +4466,11 @@ def main():
     want5 = [kept_at(k, 5) for k in ("fold", "warm", "soft")]
     check(all(abs(a / b - 1) < 0.05 for a, b in zip(at5, want5)),
           f"Keep Level at Drive 5: Fold, Warm and Soft as calculated ({[round(x, 3) for x in at5]}, {[round(x, 3) for x in want5]})")
-    r.do(set_row(0, "bwd:9") + " " + set_row(0, "fwd:1") + " " + set_row(2, "fwd:1") + " " + set_row(1, "bwd:410"))
+    r.do(set_row(0, "bwd:9") + " " + set_row(0, "fwd:1") + " " + set_row(3, "fwd:1") + " " + set_row(1, "bwd:410"))
     matrix_set(r, 3, "Voice 1", "V1 Drive", 100)
     up = [rms_at(f"cv:3={v}") for v in (0, 4095)]
     # with Keep Level too: its level follows the CV, also between the Drive's steps
-    r.do(set_row(2, "fwd:1"))
+    r.do(set_row(3, "fwd:1"))
     moved = [rms_at(f"cv:3={v}") for v in (0, 1024, 2560)]
     r.do(set_row(0, "fwd:2"))
     moved += [rms_at(f"cv:3={v}") for v in (0, 1024)]
@@ -4478,7 +4478,7 @@ def main():
                   (("soft", 0), ("soft", 1024), ("soft", 2560), ("fold", 0), ("fold", 1024))]
     check(all(abs(a / b - 1) < 0.05 for a, b in zip(moved, want_moved)),
           f"Keep Level with a CV on the Drive: as calculated ({[round(x, 3) for x in moved]}, {[round(x, 3) for x in want_moved]})")
-    r.do(set_row(0, "bwd:2") + " " + set_row(2, "fwd:1"))
+    r.do(set_row(0, "bwd:2") + " " + set_row(3, "fwd:1"))
     r.do(set_row(1, "fwd:410"))
     matrix_set(r, 3, amount=-100)
     down = [rms_at(f"cv:3={v}") for v in (0, 4095)]
@@ -4815,12 +4815,17 @@ def main():
     # Crush; Drive step 191: 4.00, so Snap holds every value 4 samples (11.025 kHz); Bits 4 (the
     # tone's peak, 0.24, in steps of 1/8: five values)
     # (for Crush clockwise is cleaner: a higher rate, more bits; so both are turned back here)
-    r.do(dist_row(0, "fwd:4") + " " + dist_row(1, "bwd:191") + " " + dist_row(3, "bwd:13") + " " + dist_row(4, "fwd:1"))
+    r.do(dist_row(0, "fwd:4") + " " + dist_row(1, "bwd:191") + " " + dist_row(4, "bwd:13") + " " + dist_row(5, "fwd:1"))
     vs = (last("").get("voice_settings") or [{}])[0]
     ok_set = [rec_set("source", "voice 1"), rec_set("start", "play"), rec_set("then_slot", 0), rec_set("max_s", 5)]
     snap, _ = record("wait:5500")
-    r.do(dist_row(4, "fwd:1"))                                  # Snap off
+    r.do(dist_row(5, "fwd:1"))                                  # Snap off
     smooth, _ = record("wait:5500")
+    # Mix: a new sound is all distorted (100 %); at 0 the clean tone
+    r.do(dist_row(2, "bwd:100"))
+    mix_vs = (last("").get("voice_settings") or [{}])[0]
+    clean, _ = record("wait:5500")
+    r.do(dist_row(2, "fwd:100"))
     r.do(dist_row(0, "bwd:9"))                                  # Off again
     ok_set.append(rec_set("source", "input"))
     r.do("long idle long idle")
@@ -4848,6 +4853,11 @@ def main():
           f"Snap: each value held a whole 4 samples ({sum(1 for n in rs if n % 4 == 0)} of {len(rs)} runs)")
     check(len(mid_m) > 0 and len(set(mid_m)) > 20 and rms_of(mid_m) > 1000,
           f"without Snap the steps are smoothed (values between the five: {len(set(mid_m))} different)")
+    Lc, _ = audio_of(clean)
+    mid_c = Lc[44100:88200]
+    steps = max([abs(a - 2 * b + c) for a, b, c in zip(mid_c, mid_c[1:], mid_c[2:])] or [9999])     # (a 440 Hz sine of 7864: 31)
+    check(vs.get("dist_mix") == 100 and mix_vs.get("dist_mix") == 0 and mix_vs.get("dist_type") == 4 and rms_of(mid_c) > 1000 and steps < 60,
+          f"Mix: 100 % to begin with; at 0 % the clean tone ({vs.get('dist_mix')}, {mix_vs.get('dist_mix')}, RMS {rms_of(mid_c):.0f}, its bends up to {steps})")
 
     print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets; the Delay's echoes")
     r = Run(sim, img, "35-reverb")

@@ -6,7 +6,7 @@ section.
 
 ## Start here (2026-12-26, 22:15)
 
-**If the sessions are lost, go on from here.** The user suspended the laptop and may have switched the module off (22:15). Everything is committed; nothing below is half written.
+**If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
 - **The module** runs `link` at d81505b (test build) since 27 December, 10:20: Link with Delay 1 bar, and the stereo pairs.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
@@ -19,7 +19,9 @@ section.
 1. **Stereo pairs: done** (27 December, on the module). On a test tape, both voices WORMs, voice 1 panned left, voice 2 to the right: a take of 22 s, a clip a side, dry 0, blocks avg 221, max 675 us while it was
    recorded. A take of 4.5 s against the live sound at the same place (levels of 50 ms windows, within 6 ms): left off by 0.09, right by 0.11 (log); with the sides swapped 0.9. Level 50 on it: both sides half; mute: silent.
    Left to do: delete the test tapes CLAUDE_P and CLAUDE_T from the card (harness `tape:delete=NAME`, coming with Mix). The user's ear: open.
-2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. The dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush without Snap, none with Snap.
+2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. **Written on branch `dist-mix`** (from `link`, 27 December): the dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush, with Snap too;
+   its share glides (12 ms for all of it). New ctest `distortion` ok (0 %: the input to 6e-8, 25 %: exact, no comb up to 16 kHz), preset-test ok, an old preset loads at 100 %. **Still to run**: firmware build and IRAM,
+   phases 32 to 34 and the one with the drive curve (set_row), all of ctest, QEMU boot test; its cost on the module.
 3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. Not flashed if they bring dropouts with Link and the tape playing: savings first.
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.

@@ -27,6 +27,7 @@ typedef struct {
     int bits;
     bool snap;
     float gain, level;          // before and after the curve
+    float dry, dry_to;          // Mix: the clean signal's share, as late as the distorted one; where it glides to
     float env[2];               // Warm: the signal's peaks, its curve shifts with them
     float wb0[2], wbase0[2], wslope0[2];   // Warm: soft(bias) worked out at the bias wb0, its slope
     float hp1[2], hp2[2];       // Warm: the 40 Hz high-pass of its asymmetric part (state)
@@ -43,6 +44,8 @@ typedef struct {
 void dist_init(void);         // once, at start-up: Keep Level's table
 // the settings for the next block (cheap when nothing changed, or only the Drive: a CV)
 void dist_set(dist_t *d, int type, float step, bool keep_level, int bits, bool snap);
+// Mix, 0 (clean) to 1 (all distorted, as a zeroed dist_t); before dist_set
+static inline void dist_mix(dist_t *d, float mix) { d->dry_to = 1.0f - mix; }
 void dist_reset(dist_t *d);   // a new note: the last one's history forgotten
 // n samples of both channels, or of a mono voice, in place
 void dist_block(dist_t *d, float *l, float *r, int n);

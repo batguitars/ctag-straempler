@@ -220,6 +220,7 @@ typedef struct{
     float dist_step;
     uint8_t dist_bits;      // Crush: 0 with Drive, else 1 to DIST_BITS_MAX
     bool dist_snap;         // Crush: the rate a whole fraction of 44.1 kHz, held hard
+    float dist_mix;         // 0 clean to 1 all distorted
     bool is_pitch_cv_active;
     bool is_pitch_cv_quantized;     // Pitch CV: Semitones (true) or V/oct (false)
     float delay_send;
@@ -349,6 +350,7 @@ typedef struct
     bool dist_level;        // Keep Level: the drive changes the tone, not the loudness
     uint8_t dist_bits;      // Crush's Bits: 0 with Drive, else 1 to DIST_BITS_MAX
     bool dist_snap;         // Crush's Snap
+    uint8_t dist_mix;       // Mix: 0 clean to 100 all distorted
     int16_t playback_speed;  //Range -100/100
     uint8_t delay_send;
     filter_data_t filter;

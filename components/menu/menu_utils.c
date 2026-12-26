@@ -30,7 +30,7 @@ static int encoderFastStep(int sid){
         case SID_LFO_PHASE: return 3;           // 72: 15 degrees
         case SID_SUSTAIN: case SID_DELAY_SEND: case SID_DELAY_FEEDBACK: case SID_EXTIN_DELAY_SEND:
         case SID_MO_HARMONICS: case SID_MO_TIMBRE: case SID_MO_MORPH: case SID_MO_DECAY:
-        case SID_WORM_X: case SID_WORM_Y: case SID_WORM_Z: case SID_WORM_SPEED:
+        case SID_WORM_X: case SID_WORM_Y: case SID_WORM_Z: case SID_WORM_SPEED: case SID_DIST_MIX:
         case SID_MO_LPG_COLOUR: case SID_REVERB: case SID_REVERB_SEND: case SID_DELAY_SENDS: case SID_Q: case SID_FLT_MORPH: case SID_FLT_TRACK:
             return 3;                           // 100
         default: return 1;                      // switches, lists, Pitch (semitones)
@@ -104,6 +104,9 @@ void incParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             break;
         case SID_DIST_LEVEL:
             data->dist_level = !data->dist_level;
+            break;
+        case SID_DIST_MIX:
+            if(data->dist_mix < 100) data->dist_mix++;
             break;
         case SID_DIST_BITS:     // more bits: 1, 2 ... 16, then with Drive
             if(data->dist_bits >= DIST_BITS_MAX) data->dist_bits = 0;
@@ -182,6 +185,9 @@ void decParamValue(param_data_t* data, int index, int vid, bool* pbs_state, matr
             break;
         case SID_DIST_LEVEL:
             data->dist_level = !data->dist_level;
+            break;
+        case SID_DIST_MIX:
+            if(data->dist_mix > 0) data->dist_mix--;
             break;
         case SID_DIST_BITS:     // fewer: with Drive, 16, 15 ... 1
             if(data->dist_bits == 0) data->dist_bits = DIST_BITS_MAX;

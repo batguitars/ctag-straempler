@@ -150,8 +150,10 @@ __attribute__((optimize("Os"))) IRAM_ATTR void dist_set(dist_t *d, int type, flo
 {
     if (type == d->type && step == d->step && keep_level == d->keep_level && bits == d->bits && snap == d->snap)
         return;
-    if (type != d->type)                        // a clean start: no history of another curve
+    if (type != d->type) {                      // a clean start: no history of another curve
         memset(&d->env, 0, sizeof(*d) - offsetof(dist_t, env));
+        d->dry = d->dry_to;
+    }
     d->type = type;
     d->step = step;
     d->keep_level = keep_level;
@@ -185,6 +187,7 @@ IRAM_ATTR void dist_reset(dist_t *d)
     memset(d->held, 0, sizeof(d->held));
     memset(d->xp, 0, sizeof(d->xp));
     memset(d->next, 0, sizeof(d->next));
+    d->dry = d->dry_to;
     d->phase = 0.0f;                            // (Crush's settings kept: phase_inc, steps, hold_n)
     d->count = 0;
 }
@@ -310,6 +313,32 @@ static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, f
         for (int m = 0; m < n; m++) x[m] *= level;
 }
 
+// Mix: the clean signal beside the distorted one, as late as that is (DIST_HIST samples; Crush: one), or the two would
+// comb. Its share glides, all of it in 12 ms. The step of each of the next n samples; d->dry is then where they end
+#define MIX_GLIDE (1.0f / 512.0f)
+static inline __attribute__((always_inline)) float dry_step(dist_t *d, int n)
+{
+    const float to = d->dry_to - d->dry;
+    if (to == 0.0f) return 0.0f;
+    const float most = n * MIX_GLIDE;
+    if (to > most) { d->dry += most; return MIX_GLIDE; }
+    if (to < -most) { d->dry -= most; return -MIX_GLIDE; }
+    d->dry = d->dry_to;
+    return to / n;
+}
+
+static IRAM_ATTR __attribute__((noinline)) void oversampled_mix(dist_t *d, int ch, float *x, int n, float dry, float step)
+{
+    float late[DIST_HIST + DIST_CHUNK];
+    memcpy(late, d->xh[ch], sizeof(d->xh[ch]));
+    memcpy(late + DIST_HIST, x, n * sizeof(float));
+    oversampled(d, ch, x, n);
+    for (int m = 0; m < n; m++) {
+        dry += step;
+        x[m] += dry * (late[m] - x[m]);
+    }
+}
+
 static inline __attribute__((always_inline)) float crushed(const dist_t *d, float x)
 {
     const float v = x * d->steps;
@@ -351,29 +380,53 @@ static inline __attribute__((always_inline)) float crush(dist_t *d, int ch, floa
 
 void IRAM_ATTR dist_block(dist_t *d, float *l, float *r, int n)
 {
+    float dry = d->dry;
     if (d->type == DIST_CRUSH) {
+        const float step = dry_step(d, n);
         for (int i = 0; i < n; i++) {
-            const float t = crush_tick(d);
+            const float t = crush_tick(d), pl = d->xp[0], pr = d->xp[1];
+            dry += step;
             l[i] = crush(d, 0, l[i], t);
             r[i] = crush(d, 1, r[i], t);
+            l[i] += dry * (pl - l[i]);
+            r[i] += dry * (pr - r[i]);
         }
         return;
     }
     for (int k = 0; k < n; k += DIST_CHUNK) {
         const int c = n - k < DIST_CHUNK ? n - k : DIST_CHUNK;
-        { const int ch = 0; float *x = l + k; oversampled(d, ch, x, c); }
-        { const int ch = 1; float *x = r + k; oversampled(d, ch, x, c); }
+        dry = d->dry;
+        const float step = dry_step(d, c);
+        if (dry == 0.0f && step == 0.0f) {          // all distorted
+            oversampled(d, 0, l + k, c);
+            oversampled(d, 1, r + k, c);
+        } else {
+            oversampled_mix(d, 0, l + k, c, dry, step);
+            oversampled_mix(d, 1, r + k, c, dry, step);
+        }
     }
 }
 
 void IRAM_ATTR dist_block_mono(dist_t *d, float *x, int n)
 {
+    float dry = d->dry;
     if (d->type == DIST_CRUSH) {
-        for (int i = 0; i < n; i++) x[i] = crush(d, 0, x[i], crush_tick(d));
+        const float step = dry_step(d, n);
+        for (int i = 0; i < n; i++) {
+            const float p = d->xp[0];
+            dry += step;
+            x[i] = crush(d, 0, x[i], crush_tick(d));
+            x[i] += dry * (p - x[i]);
+        }
         return;
     }
-    for (int k = 0; k < n; k += DIST_CHUNK)
-        oversampled(d, 0, x + k, n - k < DIST_CHUNK ? n - k : DIST_CHUNK);
+    for (int k = 0; k < n; k += DIST_CHUNK) {
+        const int c = n - k < DIST_CHUNK ? n - k : DIST_CHUNK;
+        dry = d->dry;
+        const float step = dry_step(d, c);
+        if (dry == 0.0f && step == 0.0f) oversampled(d, 0, x + k, c);
+        else oversampled_mix(d, 0, x + k, c, dry, step);
+    }
 }
 
 float dist_run_mono(dist_t *d, float x)

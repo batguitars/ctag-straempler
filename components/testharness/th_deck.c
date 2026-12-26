@@ -4,7 +4,7 @@
  *   tape:new=NAME | open=NAME | close          tape:play | stop | rec | recoff | undo | redo
  *   tape:to=TRACK/SOURCE (1 or 2; voice1, voice2, input, mix)      tape:seek=MS
  *   tape:loop=IN/OUT (ms; loop=off)   tape:onset (the loop to its first sound)   tape:add=0|1   tape:beat=0|1 (starts on one)   tape:trig=0|1 (Rec: from a trigger on)   tape:mixdown (waits for it)
- *   tape:part=1|-1 (the loop to the next part, the one before)   tape:rename=NAME   tape:clone=NAME   tape:count=BEATS (count-in)
+ *   tape:part=1|-1 (the loop to the next part, the one before)   tape:rename=NAME   tape:clone=NAME   tape:count=BEATS (count-in)   tape:delete=NAME (the open one)
  *   tape:mix=TRACK/LEVEL/PAN/MUTE (0..100, -100..100, 0 or 1)      tape:late=SAMPLES (the input)
  *
  * Each waits for its end: TH> tape NAME ok|ERROR pos=MS ... The state has a "tape" object.
@@ -111,6 +111,12 @@ void th_tape(const char *val)
     }
     else if (!strcmp(what, "part")) ok = deck_part(atoi(arg));
     else if (!strcmp(what, "rename")) ok = deck_rename(arg);
+    else if (!strcmp(what, "delete"))
+    {
+        deck_status_t st;                       // (only the tape that is open, by its name)
+        deck_status(&st);
+        ok = st.open && !strcmp(st.name, arg) && deck_delete();
+    }
     else if (!strcmp(what, "clone")) ok = deck_copy(arg);
     else if (!strcmp(what, "count")) deck_count_in(atoi(arg));
     else if (!strcmp(what, "fade")) deck_loop_fade(atoi(arg));

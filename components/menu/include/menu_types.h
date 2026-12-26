@@ -132,6 +132,7 @@ typedef enum{
     SID_PREVIEW,            // Settings > Preview: turning in Slot's sound lists plays the sound
     SID_DIST_BITS,          // Distortion > Bits (Crush)
     SID_DIST_SNAP,          // Distortion > Snap (Crush)
+    SID_DIST_MIX,           // Distortion > Mix
     SID_REVERB,             // Effects > Reverb: its values (0 to 100, for encoderSteps)
     SID_WORM_MODE,          // Voice > Source with the WORM: its rows after Source, in order
     SID_WORM_X,

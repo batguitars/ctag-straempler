@@ -295,6 +295,17 @@ target_compile_options(sampler-test PRIVATE -w -include esp_attr.h)
 target_link_libraries(sampler-test PRIVATE m)
 add_test(NAME sampler COMMAND sampler-test)
 
+# the distortion's Mix
+add_executable(dist-test tests/dist_test.c ${AU}/distortion.c)
+add_dependencies(dist-test sdkconfig_gen)
+target_include_directories(dist-test PRIVATE $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET dist-test PROPERTY C_STANDARD 11)
+set_property(TARGET dist-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(dist-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_options(dist-test PRIVATE -fsanitize=address)
+target_link_libraries(dist-test PRIVATE m)
+add_test(NAME distortion COMMAND dist-test)
+
 # the WORM's render task: the speed held to its core's time
 add_executable(worm-core-test tests/worm_core_test.c)
 add_dependencies(worm-core-test sdkconfig_gen)

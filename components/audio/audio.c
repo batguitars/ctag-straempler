@@ -2123,6 +2123,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         dist_prev[vid] = dist[vid];     // (a change in a fade: from where it is now, nearly)
         dist_xfade[vid] = DIST_XFADE;
     }
+    dist_mix(&dist[vid], ui_params[vid].dist_mix);
     dist_set(&dist[vid], ui_params[vid].dist_type, distorted ? modulated_drive(vid) : 0.0f,
              ui_params[vid].dist_level, ui_params[vid].dist_bits, ui_params[vid].dist_snap);
 

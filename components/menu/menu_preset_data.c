@@ -165,6 +165,7 @@ static const value_t voice_values[] = {     // (dist_drive, pbs_state, play_stat
     V("dist_level", dist_level, 0, 1),
     V("dist_bits", dist_bits, 0, DIST_BITS_MAX),
     V("dist_snap", dist_snap, 0, 1),
+    V("dist_mix", dist_mix, 0, 100),
     // (2026-12; the old filter_base, filter_width and filter_q are not kept)
     V("filter_is_active", filter.is_active, 0, 1),
     V("filter_type", filter.type, 0, VF_TYPES - 1),
@@ -317,6 +318,7 @@ static void voiceDefaults(int vid){
     d->dist_level = false;
     d->dist_bits = 0;
     d->dist_snap = false;
+    d->dist_mix = 100;
     d->delay_send = 0;
     filterDefaults(&d->filter);
     d->play_state.mode = SINGLE;
