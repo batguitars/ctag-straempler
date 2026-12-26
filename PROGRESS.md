@@ -60,6 +60,11 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 
 ## Now (2026-12-24)
 
+- **menu.c in five files, one table for the preset values** (branch `menu-split`, for 0.3; the user: "review the 0.3 code, then split menu.c"). menu.c 5732 -> 3441 lines; `menu_settings.c`,
+  `menu_matrix.c`, `menu_presets.c` (Preset, Banks, Live), `menu_preset_data.c` (settings to and from JSON, defaults, the slots' sounds); what they share is in `menu_priv.h`. First commit: moved only.
+  Second: each value is one line of a table (key, field, least, most) that saving and loading both go by, and its default stands once (`voiceDefaults`, `effectsDefaults`). In a saved preset only
+  the order of the keys differs. Old against new code: 289 real presets, old formats too, and 6000 with values changed at random: settings, matrix and saved JSON the same in all.
+  New ctest `preset`; ctest 24 of 24. IRAM, internal RAM and PSRAM as before to the byte, flash 2.6 KB less. Still to do: full CI, QEMU boot test. Not flashed.
 - **`card-restart` (2026-12-25, from `mod-matrix` 054db46): a card that stops giving data is started again below the file system** (`components/drivers/card_retry.c`, `storage.c`;
   `--wrap` of sdmmc_read_sectors and sdmmc_write_sectors), and the access is made again. In this order: the controller's reset (< 1 ms; the driver never does it after an error), the
   card, both from nothing. At the first error the controller's registers are logged. A card that lost its power (no answer under its old address) or is another one is not started again:

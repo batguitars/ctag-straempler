@@ -295,6 +295,19 @@ target_compile_options(worm-core-test PRIVATE -w -include ${CMAKE_CURRENT_SOURCE
 target_link_libraries(worm-core-test PRIVATE Threads::Threads m)
 add_test(NAME worm-core COMMAND worm-core-test)
 
+# presets: the settings saved and loaded again, old and damaged ones. The real menu.c, of which only
+# what the presets need is linked: --gc-sections drops the pages (so no address sanitizer, which keeps all)
+add_executable(preset-test tests/preset_test.c ${FW}/components/menu/menu_preset_data.c ${FW}/components/menu/menu.c
+    ${FW}/components/menu/menu_matrix.c ${AU}/lfo.c ${AU}/envelope.c ${AU}/tempo.c ${AU}/audio_luts.c
+    ${IDF_PATH}/components/json/cJSON/cJSON.c)
+add_dependencies(preset-test sdkconfig_gen)
+target_include_directories(preset-test PRIVATE $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET preset-test PROPERTY C_STANDARD 11)
+set_property(TARGET preset-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(preset-test PRIVATE -w -O1 -ffunction-sections -fdata-sections -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_libraries(preset-test PRIVATE m -Wl,--gc-sections)
+add_test(NAME preset COMMAND preset-test)
+
 # the live waveforms leave core 0 some time
 add_executable(scope-share-test tests/scope_share_test.c)
 target_include_directories(scope-share-test PRIVATE ${FW}/components/menu/include)

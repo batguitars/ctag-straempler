@@ -1,4 +1,5 @@
 // The settings to and from a preset (JSON), their defaults, and the sounds in the slots
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -136,114 +137,137 @@ void sourcesDefaults(void){
     for(int v = 0; v < 2; v++) matrix[MTX_ENVS + v] = (matrix_ui_row_t){MTX_ENVS + v, v ? MTX_V1_VOLUME : MTX_V0_VOLUME, 100};
 }
 
-void initParams(){
-    sourcesDefaults();
+// ---- a preset's values ----
+// One line for each: its key in the preset, where it is, the least and the most it may be. Saving
+// and loading both go by these; a new value also gets its default, in the ...Defaults functions.
+// (In a preset all are strings.)
+typedef struct {
+    const char *key;
+    uint16_t at;
+    uint8_t type;
+    int16_t min, max;
+} value_t;
+enum { V_U8, V_U16, V_I16, V_ENUM };
+#define VALUE(T, key, field, min, max) {key, offsetof(T, field), \
+    _Generic(((T *)0)->field, bool: V_U8, uint8_t: V_U8, uint16_t: V_U16, int16_t: V_I16, unsigned: V_ENUM), min, max}
+#define VALUES(t) t, sizeof(t) / sizeof(t[0])
 
-    //Init Volume, Pitch & Delay parameter
-    for(int i = 0; i < 2; i++)
-    {
-        data[i].trig_mode_latch = false;
-        disableTrigModeLatch(i);
-        data[i].volume = 100;               
-        data[i].pan = 0;                    //Q2.14 -1.0 = -16384  +1.0 = 16384 -100 = 100L; 100 = 100R; 0 = C
-        data[i].pitch = 12;                 //Shifted +12
-        data[i].pitch_cv_active = 0;        //0 = OFF, 1 = ON
-        data[i].playback_speed = 16384;       //-1/1
-        if(i){
-            pbs_state_v1 = 1;
-            play_state_v1 = SINGLE;
-        }
-        else{
-            pbs_state_v0 = 1;
-            play_state_v0 = SINGLE;
-        }
-        data[i].dist_drive = 0;            
-        data[i].dist_type = DIST_OFF;
-        data[i].dist_level = false;
-        data[i].dist_bits = 0;
-        data[i].dist_snap = false;
-        data[i].delay_send = 0;
-        filterDefaults(&data[i].filter);
-        data[i].play_state.mode = SINGLE;     // 0 = SINGLE, 1 = LOOP, 2 = PIPO
-        data[i].play_state.start = 0;       // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
-        data[i].play_state.loop_start = 0;  // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
-        data[i].play_state.loop_end = 800;  // 0 = 0%, 800 = 100% Q13.3, INCR: 0.125
-        data[i].play_state.loop_position = 0;
-        data[i].play_state.loop_length = data[i].play_state.loop_end - data[i].play_state.loop_start;
-        macroDefaults(&data[i].macro);
-        wormDefaults(i);
+#define V(key, field, min, max) VALUE(param_data_t, key, field, min, max)
+static const value_t voice_values[] = {     // (dist_drive, pbs_state, play_state: in buildPreset and loadParams)
+    V("trig_mode_latch", trig_mode_latch, 0, 1),
+    V("volume", volume, 0, 200),
+    V("pan", pan, -16384, 16384),
+    V("pitch", pitch, 0, 24),
+    V("pitch_cv_active", pitch_cv_active, 0, 255),
+    V("playback_speed", playback_speed, -16384, 16384),
+    V("delay_send", delay_send, 0, 100),
+    V("dist_type", dist_type, 0, DIST_TYPES - 1),
+    V("dist_level", dist_level, 0, 1),
+    V("dist_bits", dist_bits, 0, DIST_BITS_MAX),
+    V("dist_snap", dist_snap, 0, 1),
+    // (2026-12; the old filter_base, filter_width and filter_q are not kept)
+    V("filter_is_active", filter.is_active, 0, 1),
+    V("filter_type", filter.type, 0, VF_TYPES - 1),
+    V("filter_slope24", filter.slope24, 0, 1),
+    V("filter_cutoff", filter.cutoff, 0, 511),
+    V("filter_res", filter.res, 0, 100),
+    V("filter_width_oct", filter.width, 1, FILTER_WIDTH_STEPS),
+    V("filter_morph", filter.morph, 0, 100),
+    V("filter_track", filter.track, 0, 100),
+    V("play_state_mode", play_state.mode, 0, 255),
+    V("play_state_start", play_state.start, 0, 800),
+    V("play_state_loop_start", play_state.loop_start, 0, 800),
+    V("play_state_loop_end", play_state.loop_end, 0, 800),
+    V("play_state_loop_position", play_state.loop_position, 0, 800),
+    V("play_state_loop_length", play_state.loop_length, 0, 800),
+};
+#undef V
 
+#define V(key, field, min, max) VALUE(macro_osc_data_t, key, field, min, max)
+static const value_t macro_values[] = {     // a voice's "macro_osc"
+    V("source", source, 0, VOICE_SOURCES - 1),
+    V("model", model, 0, MACRO_OSC_MODELS - 1),
+    V("harmonics", harmonics, 0, 100),
+    V("timbre", timbre, 0, 100),
+    V("morph", morph, 0, 100),
+    V("decay", decay, 0, 100),
+    V("lpg_colour", lpg_colour, 0, 100),
+    V("lpg", lpg, 0, 1),
+    V("aux", aux, 0, 1),
+};
+#undef V
+
+#define V(key, field, min, max) VALUE(worm_data_t, key, field, min, max)
+static const value_t worm_data_values[] = {     // a voice's "worm" (and menuWormJson's)
+    V("mode", mode, 0, WORM_MODES - 1),
+    V("x", x, 0, 100),
+    V("y", y, 0, 100),
+    V("z", z, 0, 100),
+    V("speed", speed, 0, 100),
+};
+#undef V
+
+#define V(key, field, min, max) VALUE(effect_data_t, key, field, min, max)
+static const value_t effect_values[] = {    // "effectsParameters"
+    V("delay_is_active", delay.is_active, 0, 1),
+    V("delay_time", delay.time, 0, 1500),
+    V("delay_note", delay.note, 0, TEMPO_NOTES - 1),
+    V("tempo_bpm", tempo_bpm, TEMPO_MIN, TEMPO_MAX),
+    V("delay_pan", delay.pan, 0, 128),
+    V("delay_mode", delay.mode, 0, 1),
+    V("delay_feedback", delay.feedback, 0, 100),
+    V("delay_volume", delay.volume, 0, 200),
+    V("extin_is_active", extInData.is_active, 0, 1),
+    V("extin_volume", extInData.volume, 0, 200),
+    V("extin_pan", extInData.pan, -16384, 16384),
+    V("extin_delay_send", extInData.delay_send, 0, 100),
+    V("reverb_is_active", reverb.is_active, 0, 1),
+    V("reverb_level", reverb.level, 0, 100),
+    V("reverb_time", reverb.time, 0, 100),
+    V("reverb_damping", reverb.damping, 0, 100),
+    V("reverb_diffusion", reverb.diffusion, 0, 100),
+    V("reverb_send_v1", reverb.send[0], 0, 100),
+    V("reverb_send_v2", reverb.send[1], 0, 100),
+    V("reverb_send_in", reverb.in_send, 0, 100),
+};
+#undef V
+
+#define V(key, field, min, max) VALUE(lfo_data_t, key, field, min, max)
+static const value_t lfo_values[] = {       // each of "lfos" (and its "phase", in degrees)
+    V("shape", shape, 0, LFO_SHAPES - 1),
+    V("unipolar", unipolar, 0, 1),
+    V("clocked", clocked, 0, 1),
+    V("hz100", hz100, LFO_HZ_MIN, LFO_HZ_MAX),
+    V("div", div, 0, LFO_DIVS - 1),
+    V("width", width, 1, 99),
+    V("probability", chance, 0, 100),
+    V("restart", restart, 0, 2),
+    V("level", level, 0, 100),
+};
+#undef V
+
+#define ENV_MS_MAX 10000    // msLut's last
+#define V(key, field, min, max) VALUE(env_data_t, key, field, min, max)
+static const value_t env_values[] = {       // each of "envelopes"
+    V("attack", attack, 0, ENV_MS_MAX),
+    V("decay", decay, 0, ENV_MS_MAX),
+    V("sustain", sustain, 0, 100),
+    V("release", release, 0, ENV_MS_MAX),
+    V("trigger", trigger, 0, ENV_TRIGGERS - 1),
+};
+#undef V
+
+static void put(cJSON *o, const char *key, int v){
+    char buf[12];
+    cJSON_AddItemToObject(o, key, cJSON_CreateString(itoa(v, buf, 10)));
+}
+
+static void values_save(cJSON *o, const value_t *v, int n, const void *data){
+    for(; n--; v++){
+        const void *p = (const char *)data + v->at;
+        put(o, v->key, v->type == V_U8 ? *(const uint8_t *)p : v->type == V_U16 ? *(const uint16_t *)p :
+                       v->type == V_I16 ? *(const int16_t *)p : (int)*(const unsigned *)p);
     }
-
-    effectData.delay.is_active = 0;         //0 = OFF, 1 = ON
-    effectData.delay.mode = 0;
-    effectData.delay.time = 250; // 0 - 1000ms
-    effectData.delay.note = TEMPO_NOTE_OFF;
-    effectData.tempo_bpm = TEMPO_DEFAULT;
-    effectData.delay.pan = 64;  // center
-    effectData.delay.feedback = 32;    // percent
-    effectData.delay.volume = 50;      // percent
-
-    effectData.extInData.is_active = 0;    // default values ext in off
-    effectData.extInData.volume = 100;     // percent
-    effectData.extInData.pan = 0;         // center
-    effectData.extInData.delay_send = 0;   // don't send anything into delay
-    reverbDefaults(&effectData.reverb);
-
-    //Init Audio-Thread params via. queue
-    xQueueOverwrite(v1_queue, (void*) &data[1]);
-    xQueueOverwrite(v0_queue, (void*) &data[0]);
-    xQueueOverwrite(eff_queue, &effectData);
-    xQueueOverwrite(playbackspeed_state_queue_v0, (void*)&pbs_state_v0);
-    xQueueOverwrite(playbackspeed_state_queue_v1, (void*)&pbs_state_v1);
-    xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
-    xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
-
-    send_matrix();
-}
-
-// a voice's Macro Osc settings in a preset ("macro_osc": strings, as the other values)
-static void macroToJson(cJSON *voice, const macro_osc_data_t *m){
-    char buf[12];
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddItemToObject(voice, "macro_osc", o);
-    cJSON_AddItemToObject(o, "source", cJSON_CreateString(itoa(m->source, buf, 10)));
-    cJSON_AddItemToObject(o, "model", cJSON_CreateString(itoa(m->model, buf, 10)));
-    cJSON_AddItemToObject(o, "harmonics", cJSON_CreateString(itoa(m->harmonics, buf, 10)));
-    cJSON_AddItemToObject(o, "timbre", cJSON_CreateString(itoa(m->timbre, buf, 10)));
-    cJSON_AddItemToObject(o, "morph", cJSON_CreateString(itoa(m->morph, buf, 10)));
-    cJSON_AddItemToObject(o, "decay", cJSON_CreateString(itoa(m->decay, buf, 10)));
-    cJSON_AddItemToObject(o, "lpg_colour", cJSON_CreateString(itoa(m->lpg_colour, buf, 10)));
-    cJSON_AddItemToObject(o, "lpg", cJSON_CreateString(itoa(m->lpg, buf, 10)));
-    cJSON_AddItemToObject(o, "aux", cJSON_CreateString(itoa(m->aux, buf, 10)));
-}
-
-// its text, and the values if any were edited: a string, two hex digits each
-void menuWormJson(int vid, cJSON *o){
-    const worm_extras_t *e = &menu_worm_extras[vid ? 1 : 0];
-    cJSON_AddItemToObject(o, "once", cJSON_CreateString(data[vid ? 1 : 0].worm.once ? "1" : "0"));
-    cJSON_AddItemToObject(o, "text", cJSON_CreateString(e->text));
-    const int n = worm_values(e->mode);
-    if(!n) return;
-    char buf[12];
-    EXT_RAM_BSS_ATTR static char hex[2 * WORM_VALUES + 1];
-    for(int i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", e->value[i]);
-    cJSON_AddItemToObject(o, "values_mode", cJSON_CreateString(itoa(e->mode, buf, 10)));
-    cJSON_AddItemToObject(o, "values", cJSON_CreateString(hex));
-}
-
-// the WORM's ("worm"), the same way
-static void wormToJson(cJSON *voice, int vid){
-    const worm_data_t *w = &data[vid].worm;
-    char buf[12];
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddItemToObject(voice, "worm", o);
-    cJSON_AddItemToObject(o, "mode", cJSON_CreateString(itoa(w->mode, buf, 10)));
-    cJSON_AddItemToObject(o, "x", cJSON_CreateString(itoa(w->x, buf, 10)));
-    cJSON_AddItemToObject(o, "y", cJSON_CreateString(itoa(w->y, buf, 10)));
-    cJSON_AddItemToObject(o, "z", cJSON_CreateString(itoa(w->z, buf, 10)));
-    cJSON_AddItemToObject(o, "speed", cJSON_CreateString(itoa(w->speed, buf, 10)));
-    menuWormJson(vid, o);
 }
 
 // a preset's value as a number, whatever is in the file: held to min..max, def when it is
@@ -264,19 +288,96 @@ static int macroJsonInt(const cJSON *o, const char *key, int max, int def){
     return presetInt(cJSON_GetObjectItemCaseSensitive(o, key), 0, max, def);
 }
 
-static void macroFromJson(const cJSON *voice, macro_osc_data_t *m){
-    macroDefaults(m);
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "macro_osc");
-    if(!cJSON_IsObject(o)) return;      // saved before presets held them: the defaults
-    m->source = macroJsonInt(o, "source", VOICE_SOURCES - 1, m->source);
-    m->model = macroJsonInt(o, "model", MACRO_OSC_MODELS - 1, m->model);
-    m->harmonics = macroJsonInt(o, "harmonics", 100, m->harmonics);
-    m->timbre = macroJsonInt(o, "timbre", 100, m->timbre);
-    m->morph = macroJsonInt(o, "morph", 100, m->morph);
-    m->decay = macroJsonInt(o, "decay", 100, m->decay);
-    m->lpg_colour = macroJsonInt(o, "lpg_colour", 100, m->lpg_colour);
-    m->lpg = macroJsonInt(o, "lpg", 1, m->lpg);
-    m->aux = macroJsonInt(o, "aux", 1, m->aux);
+// those that are missing keep what is there: the defaults (o may be missing too)
+static void values_load(const cJSON *o, const value_t *v, int n, void *data){
+    for(; n--; v++){
+        void *p = (char *)data + v->at;
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(o, v->key);
+        switch(v->type){
+            case V_U8: *(uint8_t *)p = presetInt(j, v->min, v->max, *(uint8_t *)p); break;
+            case V_U16: *(uint16_t *)p = presetInt(j, v->min, v->max, *(uint16_t *)p); break;
+            case V_I16: *(int16_t *)p = presetInt(j, v->min, v->max, *(int16_t *)p); break;
+            default: *(unsigned *)p = presetInt(j, v->min, v->max, *(unsigned *)p); break;
+        }
+    }
+}
+
+// a voice's settings but its Macro Osc and WORM; the effects' and the tempo. (New preset, and what
+// a loaded one does not have)
+static void voiceDefaults(int vid){
+    param_data_t *d = &data[vid];
+    d->trig_mode_latch = false;
+    d->volume = 100;
+    d->pan = 0;                     // Q2.14: -16384 left, 16384 right
+    d->pitch = 12;                  // shifted: 12 is none
+    d->pitch_cv_active = PITCH_CV_OFF;
+    d->playback_speed = 16384;      // Q2.14: 1
+    d->dist_drive = 0;
+    d->dist_type = DIST_OFF;
+    d->dist_level = false;
+    d->dist_bits = 0;
+    d->dist_snap = false;
+    d->delay_send = 0;
+    filterDefaults(&d->filter);
+    d->play_state.mode = SINGLE;
+    d->play_state.start = 0;        // Q13.3 percent: 800 is 100 %
+    d->play_state.loop_start = 0;
+    d->play_state.loop_end = 800;
+    d->play_state.loop_position = 0;
+    d->play_state.loop_length = 800;
+}
+
+static void effectsDefaults(void){
+    effectData.delay.is_active = 0;
+    effectData.delay.mode = 0;
+    effectData.delay.time = 250;        // ms
+    effectData.delay.note = TEMPO_NOTE_OFF;
+    effectData.tempo_bpm = TEMPO_DEFAULT;
+    effectData.delay.pan = 64;          // centre
+    effectData.delay.feedback = 32;     // percent
+    effectData.delay.volume = 50;
+    effectData.extInData.is_active = 0;
+    effectData.extInData.volume = 100;
+    effectData.extInData.pan = 0;       // centre
+    effectData.extInData.delay_send = 0;
+    reverbDefaults(&effectData.reverb);
+}
+
+void initParams(){
+    sourcesDefaults();
+    for(int i = 0; i < 2; i++){
+        voiceDefaults(i);
+        disableTrigModeLatch(i);
+        macroDefaults(&data[i].macro);
+        wormDefaults(i);
+    }
+    pbs_state_v0 = pbs_state_v1 = 1;
+    play_state_v0 = play_state_v1 = SINGLE;
+    effectsDefaults();
+
+    //Init Audio-Thread params via. queue
+    xQueueOverwrite(v1_queue, (void*) &data[1]);
+    xQueueOverwrite(v0_queue, (void*) &data[0]);
+    xQueueOverwrite(eff_queue, &effectData);
+    xQueueOverwrite(playbackspeed_state_queue_v0, (void*)&pbs_state_v0);
+    xQueueOverwrite(playbackspeed_state_queue_v1, (void*)&pbs_state_v1);
+    xQueueOverwrite(mode_queue_v0, (void*)&data[0].play_state);
+    xQueueOverwrite(mode_queue_v1, (void*)&data[1].play_state);
+
+    send_matrix();
+}
+
+// its text, and the values if any were edited: a string, two hex digits each
+void menuWormJson(int vid, cJSON *o){
+    const worm_extras_t *e = &menu_worm_extras[vid ? 1 : 0];
+    put(o, "once", data[vid ? 1 : 0].worm.once ? 1 : 0);
+    cJSON_AddItemToObject(o, "text", cJSON_CreateString(e->text));
+    const int n = worm_values(e->mode);
+    if(!n) return;
+    EXT_RAM_BSS_ATTR static char hex[2 * WORM_VALUES + 1];
+    for(int i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", e->value[i]);
+    put(o, "values_mode", e->mode);
+    cJSON_AddItemToObject(o, "values", cJSON_CreateString(hex));
 }
 
 static int hexDigit(char c){
@@ -288,11 +389,7 @@ static void wormFromJson(const cJSON *voice, int vid){
     wormDefaults(vid);
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(voice, "worm");
     if(!cJSON_IsObject(o)) return;
-    w->mode = macroJsonInt(o, "mode", WORM_MODES - 1, w->mode);
-    w->x = macroJsonInt(o, "x", 100, w->x);
-    w->y = macroJsonInt(o, "y", 100, w->y);
-    w->z = macroJsonInt(o, "z", 100, w->z);
-    w->speed = macroJsonInt(o, "speed", 100, w->speed);
+    values_load(o, VALUES(worm_data_values), w);
     w->once = macroJsonInt(o, "once", 1, w->once);
     worm_extras_t *e = &menu_worm_extras[vid];
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, "text");
@@ -320,9 +417,6 @@ static bool envFromVoice(const cJSON *voice, env_data_t *d){
 }
 
 cJSON* buildPreset(const char* name){
-    char buf[20];
-    cJSON *val;
-
     cJSON *preset = cJSON_CreateObject();
 
     //add name
@@ -336,69 +430,32 @@ cJSON* buildPreset(const char* name){
 
     for(int i=0; i<2; i++){
         cJSON* paramObject = cJSON_CreateObject();
-        val = cJSON_CreateString (itoa((int)data[i].trig_mode_latch, buf, 10));
-        cJSON_AddItemToObject(paramObject, "trig_mode_latch", val); 
-        val = cJSON_CreateString (itoa(data[i].volume, buf, 10));
-        cJSON_AddItemToObject(paramObject, "volume", val);  
-        val = cJSON_CreateString (itoa(data[i].pan, buf, 10));
-        cJSON_AddItemToObject(paramObject, "pan", val);
-        val = cJSON_CreateString (itoa(data[i].pitch, buf, 10));
-        cJSON_AddItemToObject(paramObject, "pitch", val);
-        val = cJSON_CreateString (itoa(data[i].pitch_cv_active, buf, 10));
-        cJSON_AddItemToObject(paramObject, "pitch_cv_active", val);
-        val = cJSON_CreateString (itoa(data[i].playback_speed, buf, 10));
-        cJSON_AddItemToObject(paramObject, "playback_speed", val);
-        val = cJSON_CreateString (itoa(data[i].delay_send, buf, 10));
-        cJSON_AddItemToObject(paramObject, "delay_send", val);
-        if(i){
-            val = cJSON_CreateString (itoa(pbs_state_v1, buf, 10));
-            cJSON_AddItemToObject(paramObject, "pbs_state", val);
-            val = cJSON_CreateString (itoa(play_state_v1, buf, 10));
-            cJSON_AddItemToObject(paramObject, "play_state", val);
-        }else{
-            val = cJSON_CreateString (itoa(pbs_state_v0, buf, 10));
-            cJSON_AddItemToObject(paramObject, "pbs_state", val);
-            val = cJSON_CreateString (itoa(play_state_v0, buf, 10));
-            cJSON_AddItemToObject(paramObject, "play_state", val);
-        }
+        values_save(paramObject, VALUES(voice_values), &data[i]);
+        put(paramObject, "pbs_state", i ? pbs_state_v1 : pbs_state_v0);
+        put(paramObject, "play_state", i ? play_state_v1 : play_state_v0);
         // dist_drive and dist_active as ever (255 at most: older firmware reads a table of 256
-        // with it), the rest in keys of its own
-        cJSON_AddItemToObject(paramObject, "dist_drive", cJSON_CreateString(itoa(data[i].dist_drive > 255 ? 255 : data[i].dist_drive, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_active", cJSON_CreateString(itoa(data[i].dist_type != DIST_OFF, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_type", cJSON_CreateString(itoa(data[i].dist_type, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_more", cJSON_CreateString(itoa(data[i].dist_drive > 255 ? data[i].dist_drive - 255 : 0, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_level", cJSON_CreateString(itoa(data[i].dist_level, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_bits", cJSON_CreateString(itoa(data[i].dist_bits, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "dist_snap", cJSON_CreateString(itoa(data[i].dist_snap, buf, 10)));
-        // the filter (2026-12; the old filter_base, filter_width and filter_q are not kept)
-        cJSON_AddItemToObject(paramObject, "filter_is_active", cJSON_CreateString(itoa(data[i].filter.is_active, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_type", cJSON_CreateString(itoa(data[i].filter.type, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_slope24", cJSON_CreateString(itoa(data[i].filter.slope24, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_cutoff", cJSON_CreateString(itoa(data[i].filter.cutoff, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_res", cJSON_CreateString(itoa(data[i].filter.res, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_width_oct", cJSON_CreateString(itoa(data[i].filter.width, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_morph", cJSON_CreateString(itoa(data[i].filter.morph, buf, 10)));
-        cJSON_AddItemToObject(paramObject, "filter_track", cJSON_CreateString(itoa(data[i].filter.track, buf, 10)));
-        val = cJSON_CreateString (itoa(data[i].play_state.mode, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_mode", val);
-        val = cJSON_CreateString (itoa(data[i].play_state.start, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_start", val);
-        val = cJSON_CreateString (itoa(data[i].play_state.loop_start, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_loop_start", val);
-        val = cJSON_CreateString (itoa(data[i].play_state.loop_end, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_loop_end", val);
-        val = cJSON_CreateString (itoa(data[i].play_state.loop_position, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_loop_position", val);
-        val = cJSON_CreateString (itoa(data[i].play_state.loop_length, buf, 10));
-        cJSON_AddItemToObject(paramObject, "play_state_loop_length", val);
-        macroToJson(paramObject, &data[i].macro);
-        wormToJson(paramObject, i);
+        // with it), the rest in a key of its own
+        const int drive = data[i].dist_drive;
+        put(paramObject, "dist_drive", drive > 255 ? 255 : drive);
+        put(paramObject, "dist_more", drive > 255 ? drive - 255 : 0);
+        put(paramObject, "dist_active", data[i].dist_type != DIST_OFF);
+
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddItemToObject(paramObject, "macro_osc", o);
+        values_save(o, VALUES(macro_values), &data[i].macro);
+        o = cJSON_CreateObject();
+        cJSON_AddItemToObject(paramObject, "worm", o);
+        values_save(o, VALUES(worm_data_values), &data[i].worm);
+        menuWormJson(i, o);
         // the envelope on its volume as firmware 0.2 and older has it, a voice's own; this one reads "envelopes" below
         int n;
         const int k = voice_env(i, &n);
         const env_data_t *e = &effectData.env[k < 0 ? i : k];
-        const struct { const char *key; int v; } ak[] = {{"adsr_attack", e->attack}, {"adsr_decay", e->decay}, {"adsr_sustain", e->sustain}, {"adsr_release", e->release}, {"adsr_active", k >= 0}};
-        for(size_t a = 0; a < sizeof(ak) / sizeof(ak[0]); a++) cJSON_AddItemToObject(paramObject, ak[a].key, cJSON_CreateString(itoa(ak[a].v, buf, 10)));
+        put(paramObject, "adsr_attack", e->attack);
+        put(paramObject, "adsr_decay", e->decay);
+        put(paramObject, "adsr_sustain", e->sustain);
+        put(paramObject, "adsr_release", e->release);
+        put(paramObject, "adsr_active", k >= 0);
 
         cJSON_AddItemToArray(voiceParamArray, paramObject);
     }
@@ -406,53 +463,15 @@ cJSON* buildPreset(const char* name){
     cJSON *efx = cJSON_CreateObject();
     cJSON_AddItemToObject(paramData, "effectsParameters", efx);
 
-    //delay parameters
-    val = cJSON_CreateString (itoa(effectData.delay.is_active, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_is_active", val);
-    val = cJSON_CreateString (itoa(effectData.delay.time, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_time", val);
-    cJSON_AddItemToObject(efx, "delay_note", cJSON_CreateString(itoa(effectData.delay.note, buf, 10)));
-    cJSON_AddItemToObject(efx, "tempo_bpm", cJSON_CreateString(itoa(effectData.tempo_bpm, buf, 10)));
-    val = cJSON_CreateString (itoa(effectData.delay.pan, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_pan", val);
-    val = cJSON_CreateString (itoa(effectData.delay.mode, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_mode", val);
-    val = cJSON_CreateString (itoa(effectData.delay.feedback, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_feedback", val);
-    val = cJSON_CreateString (itoa(effectData.delay.volume, buf, 10));
-    cJSON_AddItemToObject(efx, "delay_volume", val);
-
-    //extin parameters
-    val = cJSON_CreateString (itoa(effectData.extInData.is_active, buf, 10));
-    cJSON_AddItemToObject(efx, "extin_is_active", val);
-    val = cJSON_CreateString (itoa(effectData.extInData.volume, buf, 10));
-    cJSON_AddItemToObject(efx, "extin_volume", val);
-    val = cJSON_CreateString (itoa(effectData.extInData.pan, buf, 10));
-    cJSON_AddItemToObject(efx, "extin_pan", val);
-    val = cJSON_CreateString (itoa(effectData.extInData.delay_send, buf, 10));
-    cJSON_AddItemToObject(efx, "extin_delay_send", val);
-
-    //reverb parameters
-    {
-        const reverb_data_t *rv = &effectData.reverb;
-        const struct { const char *key; int v; } rk[] = {
-            {"reverb_is_active", rv->is_active}, {"reverb_level", rv->level}, {"reverb_time", rv->time},
-            {"reverb_damping", rv->damping}, {"reverb_diffusion", rv->diffusion},
-            {"reverb_send_v1", rv->send[0]}, {"reverb_send_v2", rv->send[1]}, {"reverb_send_in", rv->in_send}};
-        for(size_t k = 0; k < sizeof(rk) / sizeof(rk[0]); k++)
-            cJSON_AddItemToObject(efx, rk[k].key, cJSON_CreateString(itoa(rk[k].v, buf, 10)));
-    }
+    values_save(efx, VALUES(effect_values), &effectData);
 
     // the LFOs
     cJSON *lfos = cJSON_CreateArray();
     cJSON_AddItemToObject(paramData, "lfos", lfos);
     for(int k = 0; k < LFOS; k++){
-        const lfo_data_t *d = &effectData.lfo[k];
-        const struct { const char *key; int v; } lk[] = {{"shape", d->shape}, {"unipolar", d->unipolar}, {"clocked", d->clocked},
-            {"hz100", d->hz100}, {"div", d->div}, {"phase", d->phase * LFO_PHASE_DEG}, {"width", d->width}, {"probability", d->chance}, {"restart", d->restart}, {"level", d->level}};
         cJSON *o = cJSON_CreateObject();
-        for(size_t i = 0; i < sizeof(lk) / sizeof(lk[0]); i++)
-            cJSON_AddItemToObject(o, lk[i].key, cJSON_CreateString(itoa(lk[i].v, buf, 10)));
+        values_save(o, VALUES(lfo_values), &effectData.lfo[k]);
+        put(o, "phase", effectData.lfo[k].phase * LFO_PHASE_DEG);
         cJSON_AddItemToArray(lfos, o);
     }
 
@@ -460,10 +479,8 @@ cJSON* buildPreset(const char* name){
     cJSON *envs = cJSON_CreateArray();
     cJSON_AddItemToObject(paramData, "envelopes", envs);
     for(int k = 0; k < ENVS; k++){
-        const env_data_t *d = &effectData.env[k];
-        const struct { const char *key; int v; } ek[] = {{"attack", d->attack}, {"decay", d->decay}, {"sustain", d->sustain}, {"release", d->release}, {"trigger", d->trigger}};
         cJSON *o = cJSON_CreateObject();
-        for(size_t i = 0; i < sizeof(ek) / sizeof(ek[0]); i++) cJSON_AddItemToObject(o, ek[i].key, cJSON_CreateString(itoa(ek[i].v, buf, 10)));
+        values_save(o, VALUES(env_values), &effectData.env[k]);
         cJSON_AddItemToArray(envs, o);
     }
 
@@ -472,10 +489,8 @@ cJSON* buildPreset(const char* name){
     for(int i = 0; i < MTX_SOURCES; i++)       // (older firmware takes the first 8, the CVs)
     {
         cJSON* matrixObject = cJSON_CreateObject();
-        val = cJSON_CreateString (itoa(matrix[i].amt, buf, 10));
-        cJSON_AddItemToObject(matrixObject, "amount", val);  
-        val = cJSON_CreateString (itoa(matrix[i].dst, buf, 10));
-        cJSON_AddItemToObject(matrixObject, "destination", val);  
+        put(matrixObject, "amount", matrix[i].amt);
+        put(matrixObject, "destination", matrix[i].dst);
         cJSON_AddItemToArray(modMatrixArray, matrixObject);
     }
     // what a source moves beside its own row's (firmware before 2026-12-25 does not know them)
@@ -483,9 +498,10 @@ cJSON* buildPreset(const char* name){
     cJSON_AddItemToObject(paramData, "modMatrixMore", more);
     for(int i = MTX_SOURCES; i < MTX_ROWS; i++){
         if(matrix[i].dst == MTX_NONE) continue;
-        const struct { const char *key; int v; } mk[] = {{"source", matrix[i].src}, {"amount", matrix[i].amt}, {"destination", matrix[i].dst}};
         cJSON *o = cJSON_CreateObject();
-        for(size_t k = 0; k < sizeof(mk) / sizeof(mk[0]); k++) cJSON_AddItemToObject(o, mk[k].key, cJSON_CreateString(itoa(mk[k].v, buf, 10)));
+        put(o, "source", matrix[i].src);
+        put(o, "amount", matrix[i].amt);
+        put(o, "destination", matrix[i].dst);
         cJSON_AddItemToArray(more, o);
     }
 
@@ -566,19 +582,15 @@ void loadParams(cJSON* preset){
 
     for(int i=0; i<2; i++){
         cJSON *voiceParams = cJSON_GetArrayItem(paramObject, i);
-        data[i].trig_mode_latch = macroJsonInt(voiceParams, "trig_mode_latch", 1, 0);
-        // Set trig mode
-        if(data[i].trig_mode_latch)
-            enableTrigModeLatch(i);
-        else
-            disableTrigModeLatch(i);
-        data[i].volume = macroJsonInt(voiceParams, "volume", 200, 100);
-        data[i].pan = presetInt(cJSON_GetObjectItemCaseSensitive(voiceParams, "pan"), -16384, 16384, 0);
-        data[i].pitch = macroJsonInt(voiceParams, "pitch", 24, 12);
-        data[i].pitch_cv_active = macroJsonInt(voiceParams, "pitch_cv_active", 255, PITCH_CV_OFF);  // "1" (the old On): Semitones
+        voiceDefaults(i);
+        // (before 2026-12-20: on or off only, which is Soft)
+        if(macroJsonInt(voiceParams, "dist_active", 1, 0)) data[i].dist_type = DIST_SOFT;
+        values_load(voiceParams, VALUES(voice_values), &data[i]);
+        data[i].dist_drive = macroJsonInt(voiceParams, "dist_drive", 255, 0) + macroJsonInt(voiceParams, "dist_more", DIST_DRIVE_MAX - 255, 0);
         if(data[i].pitch_cv_active >= PITCH_CV_MODES) data[i].pitch_cv_active = PITCH_CV_SEMITONES;
-        data[i].playback_speed = presetInt(cJSON_GetObjectItemCaseSensitive(voiceParams, "playback_speed"), -16384, 16384, 16384);
-        data[i].delay_send = macroJsonInt(voiceParams, "delay_send", 100, 0);
+        if(data[i].play_state.mode > SLICE) data[i].play_state.mode = SINGLE;   // a damaged preset
+        if(data[i].trig_mode_latch) enableTrigModeLatch(i);
+        else disableTrigModeLatch(i);
         if(i){
             pbs_state_v1 = macroJsonInt(voiceParams, "pbs_state", 1, 1);
             play_state_v1 = macroJsonInt(voiceParams, "play_state", SLICE, SINGLE);
@@ -586,94 +598,28 @@ void loadParams(cJSON* preset){
             pbs_state_v0 = macroJsonInt(voiceParams, "pbs_state", 1, 1);
             play_state_v0 = macroJsonInt(voiceParams, "play_state", SLICE, SINGLE);
         }
-        data[i].dist_drive = macroJsonInt(voiceParams, "dist_drive", 255, 0);
-        // (before 2026-12-20: on or off only, which is Soft)
-        data[i].dist_type = macroJsonInt(voiceParams, "dist_type", DIST_TYPES - 1, macroJsonInt(voiceParams, "dist_active", 1, 0) ? DIST_SOFT : DIST_OFF);
-        data[i].dist_drive += macroJsonInt(voiceParams, "dist_more", DIST_DRIVE_MAX - 255, 0);
-        data[i].dist_level = macroJsonInt(voiceParams, "dist_level", 1, 0);
-        data[i].dist_bits = macroJsonInt(voiceParams, "dist_bits", DIST_BITS_MAX, 0);
-        data[i].dist_snap = macroJsonInt(voiceParams, "dist_snap", 1, 0);
-        // the filter: a preset from before 2026-12 (filter_base, _width, _q) gets the defaults
-        filterDefaults(&data[i].filter);
-        data[i].filter.is_active = macroJsonInt(voiceParams, "filter_is_active", 1, 0);
-        data[i].filter.type = macroJsonInt(voiceParams, "filter_type", VF_TYPES - 1, data[i].filter.type);
-        data[i].filter.slope24 = macroJsonInt(voiceParams, "filter_slope24", 1, data[i].filter.slope24);
-        data[i].filter.cutoff = macroJsonInt(voiceParams, "filter_cutoff", 511, data[i].filter.cutoff);
-        data[i].filter.res = macroJsonInt(voiceParams, "filter_res", 100, data[i].filter.res);
-        data[i].filter.width = macroJsonInt(voiceParams, "filter_width_oct", FILTER_WIDTH_STEPS, data[i].filter.width);
-        if(data[i].filter.width < 1) data[i].filter.width = 1;
-        data[i].filter.morph = macroJsonInt(voiceParams, "filter_morph", 100, data[i].filter.morph);
-        data[i].filter.track = macroJsonInt(voiceParams, "filter_track", 100, data[i].filter.track);
-        data[i].play_state.mode = macroJsonInt(voiceParams, "play_state_mode", 255, SINGLE);
-        if(data[i].play_state.mode > SLICE) data[i].play_state.mode = SINGLE;   // a damaged preset
-        data[i].play_state.start = macroJsonInt(voiceParams, "play_state_start", 800, 0);
-        data[i].play_state.loop_start = macroJsonInt(voiceParams, "play_state_loop_start", 800, 0);
-        data[i].play_state.loop_end = macroJsonInt(voiceParams, "play_state_loop_end", 800, 800);
-        data[i].play_state.loop_position = macroJsonInt(voiceParams, "play_state_loop_position", 800, 0);
-        data[i].play_state.loop_length = macroJsonInt(voiceParams, "play_state_loop_length", 800, 800);
-        macroFromJson(voiceParams, &data[i].macro);
+        macroDefaults(&data[i].macro);
+        values_load(cJSON_GetObjectItemCaseSensitive(voiceParams, "macro_osc"), VALUES(macro_values), &data[i].macro);
         wormFromJson(voiceParams, i);
     }
 
-    //delay
-    paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters");
-    effectData.delay.is_active = macroJsonInt(paramObject, "delay_is_active", 1, 0);
-    effectData.delay.time = macroJsonInt(paramObject, "delay_time", 1500, 250);
-    effectData.delay.note = macroJsonInt(paramObject, "delay_note", TEMPO_NOTES - 1, TEMPO_NOTE_OFF);
-    effectData.tempo_bpm = presetInt(cJSON_GetObjectItemCaseSensitive(paramObject, "tempo_bpm"), TEMPO_MIN, TEMPO_MAX, TEMPO_DEFAULT);
-    effectData.delay.pan = macroJsonInt(paramObject, "delay_pan", 128, 64);
-    effectData.delay.mode = macroJsonInt(paramObject, "delay_mode", 1, 0);
-    effectData.delay.feedback = macroJsonInt(paramObject, "delay_feedback", 100, 32);
-    effectData.delay.volume = macroJsonInt(paramObject, "delay_volume", 200, 50);
-
-    //extin
-    effectData.extInData.is_active = macroJsonInt(paramObject, "extin_is_active", 1, 0);
-    effectData.extInData.volume = macroJsonInt(paramObject, "extin_volume", 200, 100);
-    effectData.extInData.pan = presetInt(cJSON_GetObjectItemCaseSensitive(paramObject, "extin_pan"), -16384, 16384, 0);
-    effectData.extInData.delay_send = macroJsonInt(paramObject, "extin_delay_send", 100, 0);
-
-    //reverb (presets from before it: off, its defaults)
-    {
-        reverb_data_t *rv = &effectData.reverb;
-        reverbDefaults(rv);
-        rv->is_active = macroJsonInt(paramObject, "reverb_is_active", 1, 0);
-        rv->level = macroJsonInt(paramObject, "reverb_level", 100, rv->level);
-        rv->time = macroJsonInt(paramObject, "reverb_time", 100, rv->time);
-        rv->damping = macroJsonInt(paramObject, "reverb_damping", 100, rv->damping);
-        rv->diffusion = macroJsonInt(paramObject, "reverb_diffusion", 100, rv->diffusion);
-        rv->send[0] = macroJsonInt(paramObject, "reverb_send_v1", 100, 0);
-        rv->send[1] = macroJsonInt(paramObject, "reverb_send_v2", 100, 0);
-        rv->in_send = macroJsonInt(paramObject, "reverb_send_in", 100, 0);
-    }
-
+    // the effects and the tempo
+    effectsDefaults();
+    values_load(cJSON_GetObjectItemCaseSensitive(paramData, "effectsParameters"), VALUES(effect_values), &effectData);
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "lfos");
     for(int k = 0; k < LFOS; k++){              // (a preset without them: as new)
         const cJSON *o = cJSON_GetArrayItem(paramObject, k);
         lfo_data_t *d = &effectData.lfo[k];
         lfo_defaults(d);
-        d->shape = presetInt(cJSON_GetObjectItemCaseSensitive(o, "shape"), 0, LFO_SHAPES - 1, d->shape);
-        d->unipolar = presetInt(cJSON_GetObjectItemCaseSensitive(o, "unipolar"), 0, 1, d->unipolar);
-        d->clocked = presetInt(cJSON_GetObjectItemCaseSensitive(o, "clocked"), 0, 1, d->clocked);
-        d->hz100 = presetInt(cJSON_GetObjectItemCaseSensitive(o, "hz100"), LFO_HZ_MIN, LFO_HZ_MAX, d->hz100);
-        d->div = presetInt(cJSON_GetObjectItemCaseSensitive(o, "div"), 0, LFO_DIVS - 1, d->div);
+        values_load(o, VALUES(lfo_values), d);
         d->phase = presetInt(cJSON_GetObjectItemCaseSensitive(o, "phase"), 0, 360 - LFO_PHASE_DEG, 0) / LFO_PHASE_DEG;
-        d->width = presetInt(cJSON_GetObjectItemCaseSensitive(o, "width"), 1, 99, d->width);
-        d->chance = presetInt(cJSON_GetObjectItemCaseSensitive(o, "probability"), 0, 100, d->chance);
-        d->restart = presetInt(cJSON_GetObjectItemCaseSensitive(o, "restart"), 0, 2, d->restart);
-        d->level = presetInt(cJSON_GetObjectItemCaseSensitive(o, "level"), 0, 100, d->level);
     }
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData, "envelopes");
     for(int k = 0; k < ENVS; k++){
-        const cJSON *o = cJSON_GetArrayItem(paramObject, k);
-        env_data_t *d = &effectData.env[k];
-        env_defaults(d, k);
-        d->attack = macroJsonInt(o, "attack", msLut[255], d->attack);
-        d->decay = macroJsonInt(o, "decay", msLut[255], d->decay);
-        d->sustain = macroJsonInt(o, "sustain", 100, d->sustain);
-        d->release = macroJsonInt(o, "release", msLut[255], d->release);
-        d->trigger = macroJsonInt(o, "trigger", ENV_TRIGGERS - 1, d->trigger);
+        env_defaults(&effectData.env[k], k);
+        values_load(cJSON_GetArrayItem(paramObject, k), VALUES(env_values), &effectData.env[k]);
     }
 
     paramObject = cJSON_GetObjectItemCaseSensitive(paramData,"modMatrixParameters");
