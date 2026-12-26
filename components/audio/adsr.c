@@ -129,6 +129,39 @@ IRAM_ATTR void get_next_eg_val(adsr_t* adsr, float* sample_left, float* sample_r
     *sample_right *= eg_value;
 }
 
+// Attack, Decay or Release up to its last sample, at most n of them: how many. As eg_step, to the bit,
+// with what it looks up each time held for the run
+static inline int eg_run(adsr_t* adsr, float* g, int n)
+{
+    const float inc = adsr->adsr_increment;
+    float phase = adsr->adsr_phase;
+    int i = 0;
+    if (adsr->adsr_state == R) {
+        const float from = adsr->last_val;
+        for (; i < n && phase < ENV_LUT_SIZE - 1; i++, phase += inc) {
+            const float v = from * (1.0f - env_lut_interp(phase));
+            if (v <= 0.0f) break;
+            g[i] = v;
+        }
+    } else {
+        const bool attack = adsr->adsr_state == A;
+        const float sustain = adsr->sustain_level, depth = 1.0f - sustain;
+        for (; i < n && phase < ENV_LUT_SIZE - 1; i++, phase += inc) {
+            float v = env_lut_interp(phase);
+            if (attack) {
+                if (v >= 1.0f) break;
+            } else {
+                v = 1.0f - depth * v;
+                if (v <= sustain) break;
+            }
+            g[i] = v;
+        }
+        if (i) adsr->last_val = g[i - 1];
+    }
+    adsr->adsr_phase = phase;
+    return i;
+}
+
 // the envelope's next n values into g, as get_next_eg_val sample by sample; Sustain and Off
 // (the usual states) without a step per sample
 IRAM_ATTR void adsr_block(adsr_t* adsr, float* g, int n)
@@ -147,7 +180,8 @@ IRAM_ATTR void adsr_block(adsr_t* adsr, float* g, int n)
         } else if (adsr->adsr_state == OFF) {
             for (; i < n; i++) g[i] = 0.0f;
         } else {
-            g[i++] = eg_step(adsr);
+            i += eg_run(adsr, g + i, n - i);
+            if (i < n) g[i++] = eg_step(adsr);      // the stage's last sample, and what comes after it
         }
     }
 }

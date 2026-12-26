@@ -303,6 +303,43 @@ static void run_moved_envelope(void)
     check(took[0] < 4500 && took[1] < 4500 && took[2] < 4500 && took[0] > 3000 && step < 0.01f, "envelope times moved during a stage", msg);
 }
 
+// blocks of any length give what sample by sample gives, through all the stages and strikes in any of them
+static void run_env_blocks(void)
+{
+    char msg[160];
+    adsr_t a, b;
+    float g[64], far = 0;
+    long n = 0;
+    int ends = 0, states = 0;
+    srand(5);
+    for (int run = 0; run < 3000; run++) {
+        init_adsr(&a);
+        a.attack_time = 44.1f * (1 + rand() % (run % 3 ? 20 : 3000));
+        a.decay_time = 44.1f * (1 + rand() % (run % 3 ? 20 : 3000));
+        a.release_time = 44.1f * (1 + rand() % (run % 3 ? 20 : 3000));
+        a.sustain_level = run % 5 ? (rand() % 101) * 0.01f : run % 2;
+        b = a;
+        for (int k = 0; k < 200; k++) {
+            if (k == 0 || rand() % 50 == 0) {
+                const int ev = k == 0 || rand() % 2 ? 1 : 2;
+                update_eg_state(&a, ev);
+                update_eg_state(&b, ev);
+            }
+            const int len = 1 + rand() % 64;
+            adsr_block(&a, g, len);
+            for (int i = 0; i < len; i++, n++) {
+                float l = 1, r = 1;
+                get_next_eg_val(&b, &l, &r);
+                if (fabsf(l - g[i]) > far) far = fabsf(l - g[i]);
+            }
+            if (a.adsr_state != b.adsr_state || fabsf(a.adsr_phase - b.adsr_phase) > 1e-3f) ends++;
+            states |= 1 << a.adsr_state;
+        }
+    }
+    snprintf(msg, sizeof(msg), "%ld samples, at most %.9f apart, %d blocks end in another state, states seen %x", n, far, ends, states);
+    check(far < 1e-6f && ends == 0 && states == (1 << OFF | 1 << A | 1 << D | 1 << S | 1 << R), "envelopes in blocks as sample by sample", msg);
+}
+
 // the times' steps: up and down again, from a time between two of the table, at its ends
 static void run_env_steps(void)
 {
@@ -368,6 +405,7 @@ int main(void)
     static const float ms[] = {1, 2, 5, 10, 12, 50, 500};
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) run_envelope(ms[i]);
     run_moved_envelope();
+    run_env_blocks();
     run_env_steps();
     free(card_data);
     printf("%d failed\n", failed);
