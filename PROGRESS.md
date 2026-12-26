@@ -153,7 +153,10 @@ The user has no backup of the card and wants none: fault tests on reads only, ta
   - Tapes > Rename (`tape_rename`): the folder's name; the pool stays open, Undo stays.
   - Tests: `deck-test parts` (ctest `deck-parts`), more of phase 58. iram0.text 129595. Full CI 954 ok, 1 failed: phase 60's LFO speed, a gap of the measurement (8 Hz in windows of 50 ms; now 1 and
     4 Hz, three times ok). QEMU boot test passed; flashed 2026-12-26 (b999ad0). **Measured there, the heaviest case** (samples at +2 octaves, four tracks, an overdub, the tape's page): the slowest
-    block 660 us of 725, none late, no gap; least read-ahead 99 ms; internal heap least 69.3 KB. The card's controller was reset once meanwhile (`card.controller` 1, 153 ms), unheard.
+    block 660 us of 725, none late, no gap; least read-ahead 99 ms; internal heap least 69.3 KB.
+  - **The first real card fault that the controller's reset has cleared** (b999ad0, no `cardcut` or `cardstop` sent): `card.controller` 1, restarts 0, failed 0, longest 153 ms. Not in the measurement: after it,
+    between 14:41:20 and 14:42:02, with TAPE_01 just opened again and standing (its longest read 154 ms) and preset 2 loaded; nothing played. The log lines before "CARD: it goes on after" were not kept, so
+    whether it was the fault of 22:41 (0xffffffff) or a silent card (0x107) is open; the measuring scripts keep the firmware's log from now on.
 - **Branch `tape-cv` (2026-12-26, from `tape-parts`): the tape by the CV Matrix, and Tapes > Copy** (asked for by the user). For release 0.3; not on the module yet.
   - Destinations 110 to 117 (`MTX_TAPE_*`): Play (each trigger), Rec (while high), Next, Previous, the tracks' levels. audio.c `tape_block`, only while the matrix has one of them; the parts' triggers
     are counted, the deck's task asks for them. Taken away while held: Rec is let go of.
