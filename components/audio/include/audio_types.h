@@ -299,7 +299,7 @@ typedef struct{
 } reverb_data_t;
 
 // Effects > Compressor (compressor.h); 0 to 100
-enum { COMP_DUCK_VOICE1 = 0, COMP_DUCK_BEAT, COMP_DUCK_BYS };
+enum { COMP_DUCK_VOICE1 = 0, COMP_DUCK_BEAT, COMP_DUCK_VOICE2, COMP_DUCK_BYS };        // (as in the presets)
 typedef struct{
     bool is_active;
     uint8_t amount;

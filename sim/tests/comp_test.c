@@ -157,7 +157,7 @@ int main(void)
     step = 0, was = 0.5;
     for (int b = 0; b < 1400; b++) {                // 120 BPM: a beat is 689 blocks
         for (int i = 0; i < 2 * F; i++) v1[i] = 0.25f, s[i] = 0.5f + v1[i];
-        const bool keeps = comp_main_keeps(&d);
+        const bool keeps = comp_main_keeps(&d) == 0;
         comp_main(&d, s, keeps ? v1 : NULL, F, b == 100 ? DECK_AT_TRIG1 : b == 400 ? DECK_AT_BEAT : 0, 120);
         for (int i = 0; i < F; i++) {
             const float rest = s[2 * i] - 0.25f;
@@ -171,6 +171,18 @@ int main(void)
     check(fabs(most_down - 0.2) < 0.01 && low_at >= 104 && low_at < 112, "Duck 80 %: the rest down to a fifth within 8 ms, voice 1 stays", most_down, low_at - 100);
     check(v1_off == 0 && fabs(end - 0.75) < 1e-4, "all back after 3/4 of a beat; the beat does nothing here", v1_off, end);
     check(step < 0.004, "without a step", step, 0.004);
+    d.duck_by = COMP_DUCK_VOICE2;                   // the same by voice 2: its trigger alone, its own sound stays
+    most_down = 1;
+    float by_other = 1;
+    for (int b = 0; b < 1400; b++) {
+        for (int i = 0; i < 2 * F; i++) v1[i] = 0.25f, s[i] = 0.75f;
+        const int keeps = comp_main_keeps(&d);
+        comp_main(&d, s, keeps == 1 ? v1 : NULL, F, b == 100 ? DECK_AT_TRIG1 | DECK_AT_BEAT : b == 700 ? DECK_AT_TRIG2 : 0, 120);
+        const float rest = (s[2 * F - 1] - 0.25f) / 0.5f;
+        if (b < 700 && rest < by_other) by_other = rest;
+        if (b >= 700 && rest < most_down) most_down = rest;
+    }
+    check(fabs(most_down - 0.2) < 0.01 && by_other > 0.9999, "by voice 2: only at its trigger, it stays itself", most_down, by_other);
     d.duck_by = COMP_DUCK_BEAT;
     most_down = 1;
     for (int b = 0; b < 600; b++) {
@@ -191,7 +203,7 @@ int main(void)
         for (int i = 0; i < 2 * F; i++) s[i] = in[i];
         comp_main(&d, s, v1, F, DECK_AT_BEAT, 120);
     }
-    check(!memcmp(s, in, sizeof(s)) && !comp_main_keeps(&d), "off: the sound itself again", 0, 0);
+    check(!memcmp(s, in, sizeof(s)) && comp_main_keeps(&d) < 0, "off: the sound itself again", 0, 0);
     printf("%d failed\n", failed);
     return failed != 0;
 }

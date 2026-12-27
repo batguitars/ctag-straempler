@@ -7,7 +7,8 @@
 
 static const char *const rows[] = {"Compressor", "Amount", "Mix", "Duck", "Duck by", "V1 Amount", "V1 Mix", "V2 Amount", "V2 Mix", "Reduction"};
 static const int n_rows = sizeof(rows) / sizeof(rows[0]), n_set = 9;        // (the last one only shows)
-static const char *const bys[COMP_DUCK_BYS] = {"V1's trigger", "The beat"};
+static const char *const bys[COMP_DUCK_BYS] = {"V1's trigger", "The beat", "V2's trigger"};
+static const uint8_t next_by[COMP_DUCK_BYS] = {COMP_DUCK_VOICE2, COMP_DUCK_VOICE1, COMP_DUCK_BEAT};       // (what follows V1, the beat, V2)
 static char shown[12];
 
 void compDefaults(comp_data_t *c)
@@ -77,7 +78,7 @@ int compressor_def_handler(int it_id, int event, void *event_data)
                 dim();
                 for (int i = 1; i < n_rows; i++) menuTFTPrintRowLabel(rows, i);
             }
-            else if (menu_pos == 4) c->duck_by = (c->duck_by + by + COMP_DUCK_BYS) % COMP_DUCK_BYS;
+            else if (menu_pos == 4) c->duck_by = by > 0 ? next_by[c->duck_by % COMP_DUCK_BYS] : next_by[next_by[c->duck_by % COMP_DUCK_BYS]];
             else turn_percent(percent(menu_pos), encoderSteps(SID_REVERB) * by);
             print(menu_pos);
             if (menu_pos == 0) menuTFTPrintPageTitle("Compressor");     // (row 0's redraw cleared it)

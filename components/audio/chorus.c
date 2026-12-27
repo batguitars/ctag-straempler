@@ -25,11 +25,13 @@ static bool runs;
 static float gain[3];               // the sends, as they are now
 static int32_t tap[2];              // the delays where the last block ended
 
-float chorus_hz(int rate)           // (squared: slow ones finer)
+static inline __attribute__((always_inline)) float hz_of(int rate)      // (squared: slow ones finer)
 {
     const float r = rate * 0.01f;
     return 0.05f + 5.95f * r * r;
 }
+
+float chorus_hz(int rate) { return hz_of(rate); }
 
 bool chorus_init(void)
 {
@@ -38,7 +40,7 @@ bool chorus_init(void)
 }
 
 // -1 to 1, x in turns, 0 or more: a sine within 0.1 %
-static inline float wave(float x)
+static inline __attribute__((always_inline)) float wave(float x)
 {
     x -= (int)x;
     x = x < 0.5f ? x * 4.0f - 1.0f : 3.0f - x * 4.0f;       // a triangle, -1 to 1 and back
@@ -97,7 +99,7 @@ HOT void chorus_process(const chorus_data_t *d, const float *send, float *out, i
     }
     depth += (d->depth * 0.01f - depth) * 0.02f;        // (35 ms)
     width += (d->width * 0.01f - width) * 0.02f;
-    phase += chorus_hz(d->rate) * frames * (1.0f / 44100.0f);
+    phase += hz_of(d->rate) * frames * (1.0f / 44100.0f);
     if (phase >= 1.0f) phase -= 1.0f;
     const float was = wet, per = 1.0f / frames, swing = SWING * depth;
     if (fill) fill--;

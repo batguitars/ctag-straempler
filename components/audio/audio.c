@@ -2271,8 +2271,11 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
         }
         // the voice's compressor (Effects > Compressor): by its level as if Volume were at 100 %, or it would work against that knob
         if (comp->voice_amount[vid] || voice_comp[vid].gain != 1.0f)
+        {
+            const float v = vol > mix->vol ? vol : mix->vol;
             comp_voice(&voice_comp[vid], comp->voice_amount[vid] * 0.01f, comp->voice_mix[vid] * 0.01f, L, eng->mono ? NULL : R, m,
-                       (g0[0] > g0[m - 1] ? g0[0] : g0[m - 1]) / fmaxf(fmaxf(vol, mix->vol), 0.01f));
+                       (g0[0] > g0[m - 1] ? g0[0] : g0[m - 1]) / (v > 0.01f ? v : 0.01f));
+        }
         const float *Rs = eng->mono ? L : R;
         const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start;
@@ -2758,6 +2761,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         if (live_ready) live_beat();
         else live_got = false, live_at[0] = live_at[1] = 0;
         // do the DSP; the recorder may want a voice on its own (silence while it is off)
+        const int duck_keeps = comp_main_keeps(&effectData.comp);
         float *tap[2] = {NULL, NULL};
         bool tap_raw[2] = {false, false}, tap_rec[2] = {false, false};      // (tap_rec: for Rec, not only for the tape or the duck)
         for (int i = 0; i < 2; i++)
@@ -2770,7 +2774,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 tap_rec[i] = true;
             }
             else if (tape_wants >> (DECK_SRC_VOICE1 + i) & 1) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
-            if (!tap[i] && i == 0 && comp_main_keeps(&effectData.comp)) tap[0] = voice_tap[0];
+            if (!tap[i] && i == duck_keeps) tap[i] = voice_tap[i];
             if (tap[i]) memset(voice_tap[i], 0, sizeof(voice_tap[i]));
         }
         envs_block(effectData.env);
@@ -2856,7 +2860,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             if (tape_left > 0) tape_left--, tape_block();
             const int at = (beats.beat != beat_was) | (lfo_restart & 3) << 1;       // (DECK_AT_*)
             deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, at);
-            comp_main(&effectData.comp, float_sum, tap_raw[0] ? NULL : tap[0], BUF_SZ / 2, at, tempo_now);     // (a take from Mix is without it)
+            comp_main(&effectData.comp, float_sum, duck_keeps < 0 || tap_raw[duck_keeps] ? NULL : tap[duck_keeps], BUF_SZ / 2, at, tempo_now);     // (a take from Mix is without it)
             beat_was = beats.beat;
         }
         // the editor's slice preview

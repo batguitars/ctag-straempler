@@ -15,7 +15,9 @@
 
 typedef union { float f; int32_t i; } bits_t;
 
-static inline float log2_near(float x)      // within 0.01 (0.06 dB)
+// (always_inline: built for size, GCC left them as functions, in flash)
+
+static inline __attribute__((always_inline)) float log2_near(float x)      // within 0.01 (0.06 dB)
 {
     bits_t b = {x};
     const int e = (b.i >> 23) - 128;
@@ -23,7 +25,7 @@ static inline float log2_near(float x)      // within 0.01 (0.06 dB)
     return e + ((-1.0f / 3.0f) * b.f + 2.0f) * b.f - 2.0f / 3.0f;
 }
 
-static inline float exp2_near(float x)      // within 0.02 %
+static inline __attribute__((always_inline)) float exp2_near(float x)      // within 0.02 %
 {
     if (x < -60.0f) return 0.0f;
     int e = (int)x;
@@ -33,7 +35,7 @@ static inline float exp2_near(float x)      // within 0.02 %
     return b.f * (1.0f + f * (0.6960656f + f * (0.2244943f + f * 0.0794415f)));
 }
 
-static inline float toward(float is, float to)
+static inline __attribute__((always_inline)) float toward(float is, float to)
 {
     return to > is + GLIDE ? is + GLIDE : to < is - GLIDE ? is - GLIDE : to;
 }
@@ -41,7 +43,7 @@ static inline float toward(float is, float to)
 void comp_init(comp_t *c) { *c = (comp_t){.gain = 1.0f, .open = 1.0f, .x = 1.0f}; }
 
 // the largest value, by the bits of the floats without their sign: they are in the floats' order (a third of the time)
-static inline int32_t largest(const float *s, int n, int32_t most)
+static inline __attribute__((always_inline)) int32_t largest(const float *s, int n, int32_t most)
 {
     const bits_t *const b = (const bits_t *)s;
     for (int i = 0; i < n; i++)
@@ -164,16 +166,17 @@ static comp_t it = {.gain = 1.0f, .open = 1.0f, .x = 1.0f};
 static volatile float most;         // for the page
 static volatile bool asked;
 
-HOT bool comp_main_keeps(const comp_data_t *d)
+HOT int comp_main_keeps(const comp_data_t *d)
 {
-    return (d->is_active && d->duck > 0 && d->duck_by == COMP_DUCK_VOICE1) || it.open < 1.0f;
+    if (d->duck_by == COMP_DUCK_BEAT || !((d->is_active && d->duck > 0) || it.open < 1.0f)) return -1;
+    return d->duck_by == COMP_DUCK_VOICE2;
 }
 
-HOT void comp_main(const comp_data_t *d, float *sum, const float *voice1, int frames, int at, float bpm)
+HOT void comp_main(const comp_data_t *d, float *sum, const float *own, int frames, int at, float bpm)
 {
     const float on = d->is_active ? 0.01f : 0.0f;
-    const bool by_beat = d->duck_by == COMP_DUCK_BEAT;
-    comp_block(&it, d->amount * on, d->mix * 0.01f, d->duck * on, sum, by_beat ? 0 : voice1, frames, on > 0.0f && at & (by_beat ? DECK_AT_BEAT : DECK_AT_TRIG1),
+    const int by = d->duck_by == COMP_DUCK_BEAT ? DECK_AT_BEAT : d->duck_by == COMP_DUCK_VOICE2 ? DECK_AT_TRIG2 : DECK_AT_TRIG1;
+    comp_block(&it, d->amount * on, d->mix * 0.01f, d->duck * on, sum, by == DECK_AT_BEAT ? 0 : own, frames, on > 0.0f && at & by,
                bpm * frames * (1.0f / (60.0f * 44100.0f * DUCK_BEATS)));
     const float less = it.mix * it.less + (it.open < 1.0f ? -DB_OCT * log2_near(it.open + 0.001f) : 0.0f);
     if (asked || less > most) most = less, asked = false;
