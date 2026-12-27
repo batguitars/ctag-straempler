@@ -82,6 +82,8 @@ CONFIG_LWIP_MAX_SOCKETS=16
 # Link Audio: 350 packets a second, up to 40 at once after a pause of the WiFi (link_hook.h takes them from lwIP's task)
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+# lwIP's task beside WiFi's: free to choose, it took 5 to 12 % of the audio task's core, and of what the tape gets
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # (10 lost 3 to 5 % of them beside a strong signal; 1.6 KB each)
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
 # (the frames behind them, up to lwIP's task; in PSRAM. With 32, half of 48 or more at once were lost)
