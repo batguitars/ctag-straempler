@@ -84,6 +84,8 @@ CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 # (10 lost 3 to 5 % of them beside a strong signal; 1.6 KB each)
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
+# (the frames behind them, up to lwIP's task; in PSRAM. With 32, half of 48 or more at once were lost)
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=96
 
 # No test of the whole PSRAM at each start: 0.55 s sooner ready. (That it is there and answers is still checked)
 CONFIG_SPIRAM_MEMTEST=n
