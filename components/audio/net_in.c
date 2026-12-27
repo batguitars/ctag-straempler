@@ -1,4 +1,5 @@
 // net_in.c: see net_in.h
+#include "esp_attr.h"
 #include "net_in.h"
 
 #define OUT_RATE 44100.0f
@@ -172,7 +173,7 @@ void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, 
     atomic_store_explicit(&n->w, w, memory_order_release);
 }
 
-static inline float cubic(float a, float b, float c, float d, float f)
+static inline __attribute__((always_inline)) float cubic(float a, float b, float c, float d, float f)
 {
     const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2.0f * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
     return ((c3 * f + c2) * f + c1) * f + b;
@@ -184,6 +185,36 @@ void net_in_note(net_in_t *n)
     uint32_t at;
     if (n->beats > 0.0f) n->plays = n->plays && place(n, n->late, &at) && (uint32_t)(at - r + 200) < 400;
     else if (atomic_load_explicit(&n->w, memory_order_acquire) - r > 2 * n->target) n->plays = false;    // (net_in_get begins target frames back)
+}
+
+// n_frames of it from frame r on, step frames of the sender's a frame of ours; returns the next r. (In IRAM, and small: from flash it
+// waited there longer than it calculated)
+static IRAM_ATTR __attribute__((noinline, optimize("Os"))) uint32_t play(net_in_t *n, uint32_t r, float step, float gain, float fade, float *left, float *right, int n_frames)
+{
+    float f = n->frac;
+    uint32_t in = r % n->size / NET_IN_PIECE;
+    const int16_t *a = frame(n, r % n->size), *end = n->piece[in] + 2 * NET_IN_PIECE;
+    for (int i = 0; i < n_frames; i++)
+    {
+        const float g = gain * (1.0f / 32768.0f);
+        left[i] = g * cubic(a[0], a[2], a[4], a[6], f);
+        right[i] = g * cubic(a[1], a[3], a[5], a[7], f);
+        gain += fade;
+        f += step;
+        const int on = (int)f;
+        r += on;
+        a += 2 * on;
+        f -= on;
+        if (a >= end)
+        {
+            const uint32_t over = (a - end) / 2;
+            if (++in == n->pieces) in = 0;
+            a = n->piece[in] + 2 * over;
+            end = n->piece[in] + 2 * NET_IN_PIECE;
+        }
+    }
+    n->frac = f;
+    return r;
 }
 
 bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
@@ -239,29 +270,7 @@ bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
         n->plays = false;
         if (dry) atomic_fetch_add(&n->gaps, 1);
     }
-    float f = n->frac;
-    uint32_t in = r % n->size / NET_IN_PIECE;
-    const int16_t *a = frame(n, r % n->size), *end = n->piece[in] + 2 * NET_IN_PIECE;
-    for (int i = 0; i < n_frames; i++)
-    {
-        const float g = gain * (1.0f / 32768.0f);
-        left[i] = g * cubic(a[0], a[2], a[4], a[6], f);
-        right[i] = g * cubic(a[1], a[3], a[5], a[7], f);
-        gain += fade;
-        f += step;
-        const int on = (int)f;
-        r += on;
-        a += 2 * on;
-        f -= on;
-        if (a >= end)
-        {
-            const uint32_t over = (a - end) / 2;
-            if (++in == n->pieces) in = 0;
-            a = n->piece[in] + 2 * over;
-            end = n->piece[in] + 2 * NET_IN_PIECE;
-        }
-    }
-    n->frac = f;
+    r = play(n, r, step, gain, fade, left, right, n_frames);
     atomic_store_explicit(&n->r, r, memory_order_release);
     return true;
 }

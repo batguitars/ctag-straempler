@@ -34,6 +34,7 @@
 
 #include "reverb.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -44,6 +45,11 @@ namespace {
 typedef plaits::FxEngine<16384, plaits::FORMAT_12_BIT> E;
 E engine;
 uint16_t *buffer;
+// The four short diffusers at the input have an engine and 2 KB of internal RAM of their own: each line is read and written at a
+// place of its own, so a block costs the PSRAM's cache a miss or two a line, however short it is. The sound is the same to the bit
+typedef plaits::FxEngine<1024, plaits::FORMAT_12_BIT> D;
+D diffuser;
+uint16_t *short_lines;
 float lp_decay_1, lp_decay_2;
 float last_l, last_r;       // the previous wet frame, for the interpolation
 int to_clear;               // samples of the buffer that still hold an old tail
@@ -53,10 +59,20 @@ int to_clear;               // samples of the buffer that still hold an old tail
 extern "C" bool reverb_init(void)
 {
     buffer = static_cast<uint16_t *>(heap_caps_calloc(16384, sizeof(uint16_t), MALLOC_CAP_SPIRAM));
-    if (buffer == NULL) return false;
+    short_lines = static_cast<uint16_t *>(heap_caps_calloc(1024, sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (short_lines == NULL) short_lines = static_cast<uint16_t *>(heap_caps_calloc(1024, sizeof(uint16_t), MALLOC_CAP_SPIRAM));
+    if (buffer == NULL || short_lines == NULL) {
+        free(buffer);
+        free(short_lines);
+        buffer = short_lines = NULL;
+        return false;
+    }
     engine.Init(buffer);
-    engine.SetLFOFrequency(plaits::LFO_1, 0.5f / 22050.0f);
+    diffuser.Init(short_lines);
+    engine.SetLFOFrequency(plaits::LFO_1, 0.5f / 22050.0f);     // (each engine has both; the diffusers use the first, the loop the second)
     engine.SetLFOFrequency(plaits::LFO_2, 0.3f / 22050.0f);
+    diffuser.SetLFOFrequency(plaits::LFO_1, 0.5f / 22050.0f);
+    diffuser.SetLFOFrequency(plaits::LFO_2, 0.3f / 22050.0f);
     return true;
 }
 
@@ -71,6 +87,7 @@ extern "C" IRAM_ATTR void reverb_process(const float *send, float *out, int fram
 {
     if (buffer == NULL) return;
     if (to_clear > 0) {         // turned on just now: silent for 16 blocks, 11.6 ms, a part cleared in each
+        if (to_clear == 16384) memset(short_lines, 0, 1024 * sizeof(uint16_t));
         to_clear -= 1024;
         memset(buffer + to_clear, 0, 1024 * sizeof(uint16_t));
         return;
@@ -80,26 +97,27 @@ extern "C" IRAM_ATTR void reverb_process(const float *send, float *out, int fram
     // Modulation is applied in the loop of the first diffuser AP for additional
     // smearing; and to the two long delays for a slow shimmer/chorus effect.
     // (Clouds' lengths 113, 162, 241, 399, 1653, 2038, 3411, 1913, 1663, 4782 at 32 kHz.)
-    typedef E::Reserve<78,
-      E::Reserve<112,
-      E::Reserve<166,
-      E::Reserve<275,
-      E::Reserve<1139,
+    typedef D::Reserve<78,
+      D::Reserve<112,
+      D::Reserve<166,
+      D::Reserve<275> > > > Short;
+    typedef E::Reserve<1139,
       E::Reserve<1404,
       E::Reserve<2350,
       E::Reserve<1318,
       E::Reserve<1146,
-      E::Reserve<3295> > > > > > > > > > Memory;
-    E::DelayLine<Memory, 0> ap1;
-    E::DelayLine<Memory, 1> ap2;
-    E::DelayLine<Memory, 2> ap3;
-    E::DelayLine<Memory, 3> ap4;
-    E::DelayLine<Memory, 4> dap1a;
-    E::DelayLine<Memory, 5> dap1b;
-    E::DelayLine<Memory, 6> del1;
-    E::DelayLine<Memory, 7> dap2a;
-    E::DelayLine<Memory, 8> dap2b;
-    E::DelayLine<Memory, 9> del2;
+      E::Reserve<3295> > > > > > Memory;
+    D::DelayLine<Short, 0> ap1;
+    D::DelayLine<Short, 1> ap2;
+    D::DelayLine<Short, 2> ap3;
+    D::DelayLine<Short, 3> ap4;
+    E::DelayLine<Memory, 0> dap1a;
+    E::DelayLine<Memory, 1> dap1b;
+    E::DelayLine<Memory, 2> del1;
+    E::DelayLine<Memory, 3> dap2a;
+    E::DelayLine<Memory, 4> dap2b;
+    E::DelayLine<Memory, 5> del2;
+    D::Context d;
     E::Context c;
 
     const float kap = p->diffusion;
@@ -116,24 +134,25 @@ extern "C" IRAM_ATTR void reverb_process(const float *send, float *out, int fram
         float wet_l, wet_r;
         float wet;
         float apout = 0.0f;
+        diffuser.Start(&d);
         engine.Start(&c);
 
         // Smear AP1 inside the loop. (Clouds: 10, 60, 100)
-        c.Interpolate(ap1, 6.9f, plaits::LFO_1, 41.3f, 1.0f);
-        c.Write(ap1, 69, 0.0f);
+        d.Interpolate(ap1, 6.9f, plaits::LFO_1, 41.3f, 1.0f);
+        d.Write(ap1, 69, 0.0f);
 
-        c.Read((send[2 * i] + send[2 * i + 1] + send[2 * i + 2] + send[2 * i + 3]) * 0.5f, gain);
+        d.Read((send[2 * i] + send[2 * i + 1] + send[2 * i + 2] + send[2 * i + 3]) * 0.5f, gain);
 
         // Diffuse through 4 allpasses.
-        c.Read(ap1 TAIL, kap);
-        c.WriteAllPass(ap1, -kap);
-        c.Read(ap2 TAIL, kap);
-        c.WriteAllPass(ap2, -kap);
-        c.Read(ap3 TAIL, kap);
-        c.WriteAllPass(ap3, -kap);
-        c.Read(ap4 TAIL, kap);
-        c.WriteAllPass(ap4, -kap);
-        c.Write(apout);
+        d.Read(ap1 TAIL, kap);
+        d.WriteAllPass(ap1, -kap);
+        d.Read(ap2 TAIL, kap);
+        d.WriteAllPass(ap2, -kap);
+        d.Read(ap3 TAIL, kap);
+        d.WriteAllPass(ap3, -kap);
+        d.Read(ap4 TAIL, kap);
+        d.WriteAllPass(ap4, -kap);
+        d.Write(apout);
 
         // Main reverb loop. (Clouds: 4680, 100)
         c.Load(apout);
