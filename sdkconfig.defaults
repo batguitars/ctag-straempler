@@ -79,8 +79,9 @@ CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
 # Ableton Link (components/ableton_link): its code throws; its sockets beside the web server's
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_LWIP_MAX_SOCKETS=16
-# Link Audio: 350 packets a second, fetched every 10 ms
+# Link Audio: 350 packets a second, up to 40 at once after a pause of the WiFi (link_hook.h takes them from lwIP's task)
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 # (10 lost 3 to 5 % of them beside a strong signal; 1.6 KB each)
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
 

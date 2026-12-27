@@ -22,6 +22,16 @@ static inline bool link_packet_is(const uint8_t *p, size_t n)
     return n >= 20 && memcmp(p, "chnnlsv\1", 8) == 0 && p[8] == 6 && p[10] == 0 && p[11] == 0;
 }
 
+// the sound in an IPv4 packet of len bytes; NULL: something else, or a part of a longer one. *n: its bytes
+static inline const uint8_t *link_packet_ip(const uint8_t *ip, size_t len, size_t *n)
+{
+    if (len < 28 || ip[0] >> 4 != 4 || ip[9] != 17 || (ip[6] & 0x3f) || ip[7]) return NULL;        // (17: UDP)
+    const size_t head = (ip[0] & 15) * 4, all = ip[2] << 8 | ip[3];
+    if (head < 20 || all < head + 8 || all > len || link_be(ip + head + 4, 2) != all - head) return NULL;
+    *n = all - head - 8;
+    return link_packet_is(ip + head + 8, *n) ? ip + head + 8 : NULL;
+}
+
 // frames taken in; 0: another channel's, or not whole. tmp: LINK_PACKET_SAMPLES. at: this module's beat at the
 // session's beat 0 (millionths), NULL: not known
 static inline int link_packet_put(net_in_t *in, const uint8_t *p, size_t n, const uint8_t channel[8], int16_t *tmp, int *channels, const int64_t *at)

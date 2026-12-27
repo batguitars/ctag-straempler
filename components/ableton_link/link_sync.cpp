@@ -6,6 +6,7 @@
 #include <ableton/LinkAudio.hpp>
 
 #include "link_sync.h"
+#include "link_hook.h"
 
 #include <atomic>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/pbuf.h"
 
 extern "C" {
 #include "tempo.h"
@@ -143,11 +145,14 @@ static std::atomic<unsigned> packets, last_frames, last_chans;
 static std::atomic<bool> taking;
 static uint8_t wanted[8];
 
-// each packet of Link Audio's socket, in Link's task (platforms/asio/Socket.hpp); true: it was sound
-extern "C" bool link_sound(const uint8_t *p, size_t n)
+// what comes by Link Audio's socket, in Link's task (platforms/asio/Socket.hpp); true: sound, which link_packet_in
+// would have had (one that came in parts: too late for it, and only one task may put packets into the store)
+extern "C" bool link_sound(const uint8_t *p, size_t n) { return link_packet_is(p, n); }
+
+// each packet of sound as it comes, in lwIP's task
+static void sound_in(const uint8_t *p, size_t n)
 {
     static int16_t tmp[LINK_PACKET_SAMPLES];
-    if (!link_packet_is(p, n)) return false;
     int chans = 0;
     const int64_t zero = beat_zero;
     const int frames = taking ? link_packet_put(&in, p, n, wanted, tmp, &chans, beat_known ? &zero : nullptr) : 0;
@@ -161,7 +166,18 @@ extern "C" bool link_sound(const uint8_t *p, size_t n)
         last_frames = frames;
         last_chans = chans;
     }
-    return true;
+}
+
+// (link_hook.h) an IPv4 packet, in lwIP's task
+extern "C" int link_packet_in(struct pbuf *p)
+{
+    size_t n;
+    if (!on || p->next != nullptr) return 0;            // (WiFi's are in one piece)
+    const uint8_t *sound = link_packet_ip((const uint8_t *)p->payload, p->len, &n);
+    if (sound == nullptr) return 0;
+    sound_in(sound, n);
+    pbuf_free(p);
+    return 1;
 }
 
 static void name_of(const ableton::LinkAudio::Channel &c, char *to, size_t n)
@@ -230,7 +246,7 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
 {
     static_assert(NET_IN_ROUND == BEATS_ROUND);
     taking = false;
-    if (source != nullptr) {                        // (its thread may be in link_sound: told to stop first)
+    if (source != nullptr) {                        // (lwIP's task may be in sound_in: told to stop first)
         delete source;
         source = nullptr;
         vTaskDelay(pdMS_TO_TICKS(30));
@@ -257,7 +273,7 @@ extern "C" bool link_audio_take(int i, int vid, int target_ms)
     try {
         std::copy(all[i].id.begin(), all[i].id.end(), wanted);
         taking = true;
-        // (it asks for the channel; the sound itself comes through link_sound)
+        // (it asks for the channel; the sound itself comes through link_packet_in)
         source = new ableton::LinkAudioSource(*session, all[i].id, [](ableton::LinkAudioSource::BufferHandle) {});
     } catch (const std::exception &e) {
         ESP_LOGE(TAG, "no source: %s", e.what());

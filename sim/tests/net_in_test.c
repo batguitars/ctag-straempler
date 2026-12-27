@@ -218,6 +218,28 @@ int main(void)
             link_packet_put(&in, w, sizeof(m), head + 20, tmp, &ch, NULL);
         }
         check(bad == 0 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "another channel's, cut short, a wrong byte: nothing taken, nothing broken", bad, 0);
+        // the same in an IPv4 packet, as lwIP shows it: found; anything else is left to its socket
+        enum { ALL = 28 + sizeof(m) };
+        uint8_t ip[ALL] = {0x45, 0, ALL >> 8, ALL & 255, 1, 2, 0x40, 0, 64, 17, [24] = (ALL - 20) >> 8, [25] = (ALL - 20) & 255};
+        memcpy(ip + 28, m, sizeof(m));
+        size_t n = 0;
+        const bool found = link_packet_ip(ip, ALL, &n) == ip + 28 && n == sizeof(m);
+        const struct { int at; uint8_t is; } not_it[] = {{0, 0x65}, {0, 0x44}, {0, 0x4f}, {9, 6}, {9, 1}, {6, 0x20}, {7, 1}, {2, 0xff}, {2, 0}, {25, 9}, {28, 'x'}, {35, 2}, {36, 1}};
+        int taken = 0;
+        for (size_t i = 0; i < sizeof(not_it) / sizeof(not_it[0]); i++) {
+            const uint8_t was = ip[not_it[i].at];
+            ip[not_it[i].at] = not_it[i].is;
+            taken += link_packet_ip(ip, ALL, &n) != NULL;
+            ip[not_it[i].at] = was;
+        }
+        for (size_t k = 0; k < ALL; k++) {              // (cut short)
+            uint8_t *cut = malloc(k + 1), *end;
+            memcpy(cut, ip, k);
+            end = realloc(cut, k ? k : 1);
+            taken += link_packet_ip(end, k, &n) != NULL;
+            free(end);
+        }
+        check(found && taken == 0, "the sound in an IP packet: found; TCP, parts, other messages, cut short: left alone", found, taken);
     }
     return failed != 0;
 }

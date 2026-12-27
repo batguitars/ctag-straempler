@@ -1,5 +1,5 @@
 Ableton Link 4.1.1, commit 5ba907ae027a8c2ec8824463e37296dcefc5e9be, with four changes for this module (marked "Straempler"):
-platforms/asio/Socket.hpp: packets with sound go to link_sync.cpp's link_sound, in batches of 10 ms
+platforms/asio/Socket.hpp: packets with sound are left to link_sync.cpp (which has nearly all of them from lwIP already), in batches of 10 ms
 link_audio/MainProcessor.hpp: the timer for sources and sinks 20 ms instead of 1
 link_audio/SourceProcessor.hpp: 1 KB of buffers instead of 24
 platforms/esp32/Context.hpp: the task's priority from LINK_ESP_TASK_PRIO
