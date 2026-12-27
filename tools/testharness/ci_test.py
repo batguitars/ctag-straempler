@@ -1941,8 +1941,8 @@ def compressor_phase(sim):
     v_low = mid(heard(f"tab:play idle press idle press bwd:90 press idle {BACK} wait:1200", 500))
     v_page = state(f"gate:1=off tab:play idle fwd:2 press idle fwd:3 press idle fwd:5 press bwd:100 press fwd:3 press bwd:20 press idle shot:{OUT}/64-voices.png").get("compressor") or {}
     load(5)
-    kick2 = heard("gate:1=on wait:1000 gate:2=1000", 700)           # (voice 2 plays its own over the ducked constant)
-    kick2_v1 = heard("wait:1500 gate:1=off wait:300 gate:1=on wait:60", 400)
+    kick2 = heard("gate:1=on wait:1000 gate:2=on wait:20", 700)     # (voice 2 plays its own over the ducked constant)
+    kick2_v1 = heard("gate:2=off wait:1500 gate:1=off wait:300 gate:1=on wait:60", 400)
     turned = [(state(f"tab:play idle fwd:2 press idle fwd:3 press idle fwd:4 press fwd:1 press idle" if k == 0 else "press fwd:1 press idle").get("compressor") or {}).get("duck_by") for k in range(3)]
     r.finish()
     c = page.get("compressor") or {}
