@@ -46,6 +46,7 @@ and checks:
 
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
 """
+import gzip
 import argparse
 import array
 import http.server
@@ -2532,8 +2533,10 @@ def main():
     r = Run(sim, img, "5-network")
     r.do("wait:2500 idle")
     code, body = web("GET", "/")
-    check(code == 200 and b"Upload a sound" in body and body.rstrip(b"\0\r\n ").endswith(b"</html>") and len(body) > 2 * 2800,
-          f"GET /: the web page, whole: it goes out in pieces ({code}, {len(body)} bytes)")
+    sent, body = len(body), gzip.decompress(body) if body[:2] == b"\x1f\x8b" else b""
+    with open(os.path.join(HERE, "../../components/rest-api/html/index.html"), "rb") as f:
+        check(code == 200 and body == f.read() and sent > 2 * 2800,
+              f"GET /: the web page, whole and compressed: it goes out in pieces ({code}, {sent} of {len(body)} bytes)")
     code, j = web_json("GET", "/api/info")
     check(code == 200 and j and j.get("version", "").endswith("-sim") and j.get("card_size", 0) > j.get("card_free", -1) > 0
           and j.get("ip") == "127.0.0.1" and j.get("ssid") and isinstance(j.get("rssi"), int),
