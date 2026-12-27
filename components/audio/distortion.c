@@ -232,10 +232,25 @@ static inline __attribute__((always_inline)) float hb_side(const float *p)
         memcpy(d->eh[ch], eb + n, sizeof(d->eh[ch]));                                          \
     } while (0)
 
+// Warm in silence (Link's source stopped, a voice held on after its sound): nothing goes in, nothing is left to come out. What the
+// high-pass still holds is under 2e-5, less than a step of 16 bits. (In flash: only with the peaks at 0, a second after the last sound)
+static __attribute__((noinline)) bool warm_rests(dist_t *d, int ch, const float *x, int n)
+{
+    for (int m = 0; m < n; m++)
+        if (x[m] != 0.0f) return false;
+    for (int m = 0; m < DIST_HIST; m++)
+        if (d->xh[ch][m] != 0.0f) return false;
+    if (fabsf(d->hp1[ch]) > 2e-5f || fabsf(d->hp2[ch]) > 2e-5f) return false;
+    d->hp1[ch] = d->hp2[ch] = 0.0f;
+    memset(d->eh[ch], 0, sizeof(d->eh[ch]));
+    return true;
+}
+
 // one copy, called by dist_block and dist_block_mono (inlined into both it took 7.5 KB of IRAM,
 // which the audio task needed); a call per 32 samples costs nothing measurable
-// (Warm: 73 us a stereo block when loud, 99 when quiet or silent: soft() is done at once from 3 on)
-static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
+// (Warm: a stereo block takes 73 us when loud, 99 when quiet: soft() is done at once from 3 on; silent 4: warm_rests. soft() in
+// passes of its own, so that its constants stay in the registers, gained nothing on the module)
+static IRAM_ATTR __attribute__((noinline)) void curve(dist_t *d, int ch, float *x, int n)
 {
     const float g = d->gain, level = d->level;
     switch (d->type) {
@@ -312,6 +327,12 @@ static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, f
     }
     if (level != 1.0f)
         for (int m = 0; m < n; m++) x[m] *= level;
+}
+
+// (around curve(): the look at the peaks inside it cost 100 bytes of IRAM more)
+static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
+{
+    if (d->type != DIST_WARM || d->env[ch] != 0.0f || !warm_rests(d, ch, x, n)) curve(d, ch, x, n);
 }
 
 // Mix: the clean signal beside the distorted one, as late as that is (DIST_HIST samples; Crush: one), or the two would
