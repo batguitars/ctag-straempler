@@ -274,7 +274,7 @@ bool worm_start_task(int core, int priority)
 
 bool worm_started(void) { return task != NULL; }
 void worm_voice_both(bool two) { atomic_store_explicit(&both, two, memory_order_release); }
-void worm_voice_set(int vid, const worm_params_t *p) { voice[vid].params = *p; }
+IRAM_ATTR void worm_voice_set(int vid, const worm_params_t *p) { voice[vid].params = *p; }
 
 void worm_voice_trigger(int vid)
 {
@@ -288,7 +288,7 @@ static void fade_in(float *out, int frames)
     for (int i = 0; i < frames; i++) out[i] *= (float)i / frames;
 }
 
-bool worm_voice_render(int vid, float *out, int frames)
+IRAM_ATTR __attribute__((optimize("Os"))) bool worm_voice_render(int vid, float *out, int frames)
 {
     voice_t *v = &voice[vid];
 #ifdef STRAEMPLER_SIM

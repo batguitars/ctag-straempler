@@ -44,6 +44,10 @@
 #include "macro_osc.h"
 #include "worm.h"
 
+// what runs in every block belongs in IRAM: from flash it waits for the cache, and how long depends on where the linker puts it
+// (measured: 50 us a block between two builds). Built for size
+#define SMALL_HOT IRAM_ATTR __attribute__((optimize("Os")))
+
 #define SILENCE_FILE "/SILENCE.RAW"   /* FatFS path of the file played by a voice without a sound */
 
 #define DIR_FWD 0
@@ -1432,7 +1436,7 @@ static void scope_tell(int vid, bool sounding)
     }
 }
 
-static void scope_push(int vid, const float *x, int frames, bool sounding)
+SMALL_HOT static void scope_push(int vid, const float *x, int frames, bool sounding)
 {
     if (!scope_buf[vid]) return;
     uint32_t p = scope_pos[vid];
@@ -1684,7 +1688,7 @@ static worm_params_t worm_sent[2];              // what plays: with the matrix
 static int worm_mode_off[2];                    // the mode CV's, in modes
 static volatile bool worm_wanted;               // its task is started by audio_monitor_task
 
-static void worm_update(int vid, bool struck)
+SMALL_HOT static void worm_update(int vid, bool struck)
 {
     const worm_data_t *w = &worm_applied[vid];
     const int by = mtx_dst(vid, MTX_V0_WORM_MODE);
@@ -1722,7 +1726,7 @@ static void worm_start(int vid)
     worm_voice_trigger(vid);
 }
 
-static void worm_block(int vid)
+SMALL_HOT static void worm_block(int vid)
 {
     // normal speed at 0 V, not at +2 V as a sample: with no cable in Pitch CV it speaks as recorded
     const float zero = ui_params[vid].is_pitch_cv_active ? CV_PITCH_ROOT_V : 0.0f;
@@ -1730,7 +1734,7 @@ static void worm_block(int vid)
     worm_update(vid, false);
 }
 
-static void worm_voice(int vid, float *left, float *right, int frames)
+SMALL_HOT static void worm_voice(int vid, float *left, float *right, int frames)
 {
     (void)right;
     worm_voice_render(vid, left, frames);
@@ -1755,7 +1759,7 @@ static bool live_got;
 static int live_at[2];
 
 static void live_start(int vid) { (void)vid; if (live_ready) net_in_note(live_in); }
-static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
+SMALL_HOT static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
 
 // each block, the voice silent or not: which beat it is; what nobody listened to goes
 static __attribute__((noinline)) void live_beat(void)
@@ -1769,7 +1773,7 @@ static __attribute__((noinline)) void live_beat(void)
     net_in_skip(live_in);
 }
 
-static void live_render(int vid, float *left, float *right, int frames)
+SMALL_HOT static void live_render(int vid, float *left, float *right, int frames)
 {
     if (!live_got) {
         if (live_ready) net_in_get(live_in, live_buf[0], live_buf[1], BUF_SZ / 2);

@@ -4,6 +4,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 
+#define HOT IRAM_ATTR __attribute__((optimize("Os")))       // (in every block)
 #define LEN 1024                    // frames, a power of two
 #define MASK (LEN - 1)
 #define FINE 20                     // bits of a frame's fraction
@@ -71,7 +72,7 @@ static IRAM_ATTR __attribute__((noinline)) void run(const float *send, float *ou
     d[1] = r;
 }
 
-float chorus_send(const chorus_data_t *d, int k)
+HOT float chorus_send(const chorus_data_t *d, int k)
 {
     const float want = (k == 2 ? d->in_send : d->send[k]) * 0.01f;
     if (!runs) return gain[k] = d->is_active ? want : 0.0f;
@@ -79,7 +80,7 @@ float chorus_send(const chorus_data_t *d, int k)
     return gain[k] = by > SLEW ? gain[k] + SLEW : by < -SLEW ? gain[k] - SLEW : want;
 }
 
-void chorus_process(const chorus_data_t *d, const float *send, float *out, int frames)
+HOT void chorus_process(const chorus_data_t *d, const float *send, float *out, int frames)
 {
     if (!line || (!d->is_active && wet == 0.0f))
     {

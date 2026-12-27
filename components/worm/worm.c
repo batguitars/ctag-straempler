@@ -420,7 +420,7 @@ static __attribute__((noinline)) void worm_take_now(const worm_extras_t *e)
 
 // Two voices: what fits at 4 times on the module with both the same (`wormbench`, 2026-12-23) but
 // for these, Speak & Spell's 12 and 13 and Klatt's 54 to 58: at twice
-float worm_max_speed(int m, bool two)
+IRAM_ATTR float worm_max_speed(int m, bool two)
 {
     if (m < 0 || m >= WORM_MODES) return 1.0f;
     const bool heavy = m == 11 || m == 12 || (m >= 53 && m <= 57);

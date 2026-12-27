@@ -426,7 +426,7 @@ static IRAM_ATTR __attribute__((noinline)) void mix_mono(float *sum, const int16
 // what goes into the delay, the reverb and (mono) the chorus in the next block (deck_send)
 static float send_buf[TAPE_SENDS + 1][2 * FRAMES];           // (the last: for a send that is not used, not read)
 static bool send_there[TAPE_SENDS];
-const float *deck_send(int which) { return send_there[which] ? send_buf[which] : NULL; }
+HOT const float *deck_send(int which) { return send_there[which] ? send_buf[which] : NULL; }
 
 // a track into the sum and its sends: its gains in this block (l0, r0 to t->gl, t->gr), for a send times its own.
 // Into the sum and all its sends in one go: two or more used, that is a third cheaper than one after the other
