@@ -118,6 +118,30 @@ int main(void)
         snprintf(t, sizeof(t), "%s: nothing taken away from 200 Hz to 16 kHz, at the most %.4f too much", names[type], high - 1);
         check(low > 0.99 && high < 1.01, t, low);
     }
+    // Warm in silence does nothing (warm_rests): no step as it begins, none as the next note comes, and that one is as ever
+    for (int mono = 0; mono < 2; mono++) {
+        static float y[8 * N], y2[8 * N], w[N], w2[N];
+        const int end = 2 * N, on = 6 * N;          // (N is 93 ms; the peaks are at 0 after about a second at the most: a quiet note)
+        dist_t d, f;
+        for (int i = 0; i < 8 * N; i++) y[i] = y2[i] = i < end || i >= on ? 0.0001f * sinf((i < end ? i : i - on) * 0.031f) : 0;
+        start(&d, DIST_WARM, 200, true, false, 1.0f);
+        int rests = 0;
+        for (int i = 0; i < 8 * N; i += 32) {
+            if (mono) dist_block_mono(&d, y + i, 32);
+            else dist_block(&d, y + i, y2 + i, 32);
+            if (!rests && i > end && d.hp1[0] == 0.0f) rests = i;
+        }
+        double step = 0, left = 0, wrong = 0;
+        for (int i = rests ? rests : on; i < on; i++) left = fmax(left, fabs(y[i]));
+        if (rests) step = fabs(y[rests] - y[rests - 1]);
+        start(&f, DIST_WARM, 200, true, false, 1.0f);
+        for (int i = 0; i < N; i++) w[i] = w2[i] = 0.0001f * sinf(i * 0.031f);
+        run(&f, w, mono ? NULL : w2, false);
+        for (int i = 0; i < N; i++) wrong = fmax(wrong, fabs(w[i] - y[on + i]));
+        snprintf(t, sizeof(t), "Warm%s: at rest %d ms after a note, silent then", mono ? "" : ", stereo", (rests - end) * 10 / 441);
+        check(rests && left == 0, t, left);
+        check(step < 3e-5 && wrong < 3e-5, "no step into the rest, and the next note is as the first", fmax(step, wrong));
+    }
     printf("%d failed\n", failed);
     return failed != 0;
 }
