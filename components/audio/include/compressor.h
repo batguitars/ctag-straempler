@@ -1,0 +1,22 @@
+// Effects > Compressor: on the whole mix, before the output. One knob (Amount: threshold, ratio and the loudness made up go together), Mix
+// (the untouched sound beside it) and Duck (voice 1's trigger or the beat pushes the rest down). The gain is found once a block and
+// glides over it, so that it costs little. comp_block alone is for any stereo signal
+#pragma once
+#include <stdbool.h>
+#include "audio_types.h"
+
+typedef struct {
+    float amount, mix, duck;        // as they are now: they glide to what is set
+    float less;                     // the reduction, dB
+    float gain, open;               // at the last block's end: the compressor's, and what the duck lets through
+    float x, down;                  // the duck: its way back, 0 to 1; how far down it is
+} comp_t;
+
+void comp_init(comp_t *c);
+// s: interleaved, frames of it. keep: what is in s and is not ducked (or NULL). hit: the duck begins; back: a block's part of its way back
+void comp_block(comp_t *c, float amount, float mix, float duck, float *s, const float *keep, int frames, bool hit, float back);
+
+// the main one
+bool comp_main_keeps(const comp_data_t *d);         // voice 1's own sound is wanted: its trigger does not duck itself
+void comp_main(const comp_data_t *d, float *sum, const float *voice1, int frames, int at, float bpm);   // at: as deck_block's DECK_AT_*
+float comp_main_reduction(void);                    // the most since it was asked last, in dB (for the page)

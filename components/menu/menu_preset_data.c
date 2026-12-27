@@ -230,6 +230,11 @@ static const value_t effect_values[] = {    // "effectsParameters"
     V("reverb_send_v1", reverb.send[0], 0, 100),
     V("reverb_send_v2", reverb.send[1], 0, 100),
     V("reverb_send_in", reverb.in_send, 0, 100),
+    V("comp_is_active", comp.is_active, 0, 1),
+    V("comp_amount", comp.amount, 0, 100),
+    V("comp_mix", comp.mix, 0, 100),
+    V("comp_duck", comp.duck, 0, 100),
+    V("comp_duck_by", comp.duck_by, 0, COMP_DUCK_BYS - 1),
 };
 #undef V
 
@@ -343,6 +348,7 @@ static void effectsDefaults(void){
     effectData.extInData.pan = 0;       // centre
     effectData.extInData.delay_send = 0;
     reverbDefaults(&effectData.reverb);
+    compDefaults(&effectData.comp);
 }
 
 void initParams(){

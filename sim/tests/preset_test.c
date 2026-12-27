@@ -109,6 +109,7 @@ static void in_range(const char *with)
     const effect_data_t *e = &effectData;
     CHECK(e->delay.time <= 1500 && e->delay.note < TEMPO_NOTES && e->delay.pan <= 128 && e->delay.feedback <= 100 && e->tempo_bpm >= TEMPO_MIN && e->tempo_bpm <= TEMPO_MAX, "%s: delay", with);
     CHECK(e->reverb.level <= 100 && e->reverb.send[1] <= 100 && e->reverb.in_send <= 100 && abs(e->extInData.pan) <= 16384, "%s: reverb", with);
+    CHECK(e->comp.amount <= 100 && e->comp.mix <= 100 && e->comp.duck <= 100 && e->comp.duck_by < COMP_DUCK_BYS, "%s: compressor", with);
     for (int k = 0; k < LFOS; k++) CHECK(e->lfo[k].shape < LFO_SHAPES && e->lfo[k].hz100 >= LFO_HZ_MIN && e->lfo[k].hz100 <= LFO_HZ_MAX && e->lfo[k].div < LFO_DIVS && e->lfo[k].phase < LFO_PHASES && e->lfo[k].width >= 1 && e->lfo[k].width <= 99, "%s: LFO %d", with, k + 1);
     for (int k = 0; k < ENVS; k++) CHECK(e->env[k].attack <= 10000 && e->env[k].release <= 10000 && e->env[k].sustain <= 100 && e->env[k].trigger < ENV_TRIGGERS, "%s: envelope %d", with, k + 1);
     for (int i = 0; i < MTX_ROWS; i++) CHECK(matrix[i].src < MTX_SOURCES && matrix[i].dst < MTX_COUNT && abs(matrix[i].amt) <= 100, "%s: matrix row %d", with, i);
@@ -140,6 +141,7 @@ static void random_settings(void)
     e->delay.feedback = rnd(0, 100); e->delay.volume = rnd(0, 200); e->tempo_bpm = rnd(TEMPO_MIN, TEMPO_MAX);
     e->extInData.is_active = rnd(0, 1); e->extInData.volume = rnd(0, 200); e->extInData.pan = rnd(-16384, 16384); e->extInData.delay_send = rnd(0, 100);
     e->reverb.is_active = rnd(0, 1); e->reverb.level = rnd(0, 100); e->reverb.time = rnd(0, 100); e->reverb.damping = rnd(0, 100); e->reverb.diffusion = rnd(0, 100);
+    e->comp = (comp_data_t){rnd(0, 1), rnd(0, 100), rnd(0, 100), rnd(0, 100), rnd(0, COMP_DUCK_BYS - 1)};
     e->reverb.send[0] = rnd(0, 100); e->reverb.send[1] = rnd(0, 100); e->reverb.in_send = rnd(0, 100);
     for (int k = 0; k < LFOS; k++) {
         lfo_data_t *l = &e->lfo[k];

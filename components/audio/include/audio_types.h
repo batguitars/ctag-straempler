@@ -298,10 +298,21 @@ typedef struct{
     uint8_t in_send;        // External In's
 } reverb_data_t;
 
+// Effects > Compressor (compressor.h); 0 to 100
+enum { COMP_DUCK_VOICE1 = 0, COMP_DUCK_BEAT, COMP_DUCK_BYS };
+typedef struct{
+    bool is_active;
+    uint8_t amount;
+    uint8_t mix;
+    uint8_t duck;
+    uint8_t duck_by;        // COMP_DUCK_*: what pushes it down
+} comp_data_t;
+
 typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
     reverb_data_t reverb;
+    comp_data_t comp;
     uint16_t tempo_bpm;     // Play > Tempo; a clock at a CV jack goes before it
     lfo_data_t lfo[LFOS];   // Play > LFOs
     env_data_t env[ENVS];   // Play > Envelopes

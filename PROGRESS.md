@@ -35,7 +35,9 @@ section.
    reverb 95 -> 79 us in the heaviest case). That case now: avg 492, max 788 without sends; avg 530, max 889 with all eight; no underrun, no gap. The loop that plays Link Audio in IRAM (476 bytes) brought 3 us: taken out
    again; its 54 us are not explained yet. Start-up: 0.16 s from "Multicore app" to main_task; the web page 11 KB in 0.14 s, opens. Fixed on the way: "not saved" stayed after a retry had saved the tape's list
    (e2c6838; for synth-engines on branch `tape-saved-fix`). Memory after Link was used once: 39 KB free inside, least 21 KB.
-4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
+4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. **Written on branch `compressor`** (from `savings`, 27 December): components/audio/compressor.c (one gain a block, glides over it;
+   threshold -8 to -30 dB, ratio 1 to 6, 65 % made up, no peak lifted over the top; `comp_block` is meant for the voices too), components/menu/menu_compressor.c, "comp_*" in effectsParameters. Voice 1 is kept out of its own duck
+   by its tap. ctest `compressor`, preset, phase 64 ok. **Still to run**: the other phases, all of ctest, QEMU; the load on the module. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
 7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
@@ -2865,6 +2867,8 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   `dsp_lib.c`) stays uncalled.
 
 ## Open issues
+- A card that fails for longer than the driver's 4 s and close_file's 0.5 s while a .JSN is written: FatFS keeps the .NEW locked, and that file (a preset bank, the settings, a tape's list) cannot be saved again until a restart
+  (found 2026-12-27 in deck-test, not seen on the module). The simulator has no real fsync for a file opened by fopen, so close_stream's tries are not tested there. To do, low priority: write_json with f_open and close_file.
 
 - **HIGH PRIORITY to do (the user, 2026-12-23): Bluetooth MIDI. Studied 2026-12-24 (branch `ble-midi`, 58926aa, local; the plan
   is in BLE_MIDI.md, not committed):** beside WiFi it does not fit: at least 75 KB of internal RAM (QEMU: 108.8 KB free

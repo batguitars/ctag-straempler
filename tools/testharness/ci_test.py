@@ -1899,6 +1899,48 @@ def link_phase(sim):
     check(n > slow >= 1 and abs(n / slow - 1.5) < 0.35, f"an LFO by the clock goes by it ({n} times in 4 s at 180, {slow} at 120)")
 
 
+def compressor_phase(sim):
+    """Effects > Compressor: its page, a preset's, what it does to a constant sound, the duck by the beat and by voice 1 (its own card)"""
+    print("== 64: Effects > Compressor: off at first; loud and quiet closer; Duck by the beat, by voice 1's trigger; the page")
+    comp = lambda **kw: {"effectsParameters": dict({"tempo_bpm": "120", "comp_is_active": "1", "comp_mix": "100"}, **{f"comp_{k}": str(v) for k, v in kw.items()})}
+    img = lfo_card(sim, 64, [("OLD", lfo_rows(), None), ("COMP", lfo_rows(), comp(amount=100, duck=0)), ("BEAT", lfo_rows(), comp(amount=0, duck=100, duck_by=1)),
+                             ("KICK", lfo_rows(), comp(amount=0, duck=100, duck_by=0))])
+    r = Run(sim, img, "64-compressor")
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    BACK = "long wait:300 long wait:300 long wait:300 tab:main wait:200"        # (a note's waveform there is never still)
+    load = lambda n: (load_now(r, f"gate:1=off tab:preset idle press idle press idle fwd:{n} idle press wait:1200"), r.do("tab:main wait:300"))
+
+    def heard(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [x[1] for x in (res.audio[-1][2] if res and res.audio else [])]     # the level in each 50 ms, 8000 at Volume 100
+    mid = lambda w: sorted(w)[len(w) // 2] if w else -1
+    r.do("wait:1500 idle")
+    old = state().get("compressor") or {}
+    plain = mid(heard("gate:1=on wait:700", 500))
+    page = state(f"tab:play idle fwd:2 press idle fwd:3 press idle press fwd:1 press idle fwd:1 press fwd:100 press idle wait:600 shot:{OUT}/64-page.png")
+    by_page = mid(heard("wait:300", 500))
+    off = state(f"bwd:1 press bwd:1 press idle {BACK}").get("compressor") or {}
+    again = mid(heard("wait:300", 500))
+    load(1)
+    st = state().get("compressor") or {}
+    loud = mid(heard("gate:1=on wait:1000", 500))
+    quiet = mid(heard(f"tab:play idle press idle press bwd:90 press idle {BACK} wait:1200", 500))
+    load(2)
+    beat = heard("gate:1=on wait:700", 3000)
+    load(3)
+    kick = heard("gate:1=on wait:100 gate:1=off wait:300 gate:1=on wait:60", 400)
+    r.finish()
+    c = page.get("compressor") or {}
+    check([old.get(k) for k in ("active", "amount", "mix", "duck", "duck_by")] == [False, 40, 100, 0, 0] and abs(plain - 8000) < 100, f"an older preset: off, the sound as it was ({old}, {plain})")
+    check(page.get("menu_name") == "compressor" and c.get("active") is True and c.get("amount") == 100 and 13 < c.get("reduction", 0) < 17 and abs(by_page - 9450) < 500,
+          f"Play > Effects > Compressor: on, Amount 100 %; it shows its reduction ({page.get('menu_name')}, {c}, {by_page})")
+    check(off.get("active") is False and abs(again - 8000) < 100, f"off again: the sound as it was ({off}, {again})")
+    check(st.get("active") is True and st.get("amount") == 100 and abs(loud - 9450) < 500 and abs(quiet - 5170) < 500, f"from a preset; a sound 20 dB quieter is 5 dB quieter ({st}, {loud}, {quiet})")
+    dips = sum(a >= 4000 > b for a, b in zip(beat, beat[1:]))
+    check(dips in (5, 6, 7) and min(beat or [9999]) < 1500 and max(beat or [0]) > 7800, f"Duck by the beat: down and up twice a second at 120 BPM ({dips} in 3 s, {min(beat or [-1])} to {max(beat or [-1])})")
+    check(len(kick) > 5 and min(kick) > 7500, f"Duck by voice 1: its own sound stays ({kick})")
+
+
 def mixed_places(d):
     """card-57's mix of tracks 1 and 2 onto 3: where in it (ms) each sound recorded before it is, to the sample; -1: it is not"""
     clips = json.load(open(find(d, "TAPE/SONG/TAPE.JSN")))["tracks"][2]["clips"]
@@ -5044,6 +5086,7 @@ def main():
     envelopes_phase(sim)
     tape_matrix_phase(sim)
     link_phase(sim)
+    compressor_phase(sim)
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)

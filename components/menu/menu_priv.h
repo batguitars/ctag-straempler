@@ -37,6 +37,8 @@ void print_current_preset(void);
 void wormSetText(int vid, const char *s);
 void filterDefaults(filter_data_t *f);
 void reverbDefaults(reverb_data_t *r);
+void compDefaults(comp_data_t *c);
+int compressor_def_handler(int it_id, int event, void *event_data);
 int voice_env(int vid, int *n);
 
 // ---- menu_settings.c ----

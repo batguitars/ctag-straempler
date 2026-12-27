@@ -20,6 +20,7 @@
 #include "tempo.h"
 #include "net_in.h"
 #include "reverb.h"
+#include "compressor.h"
 #include "fast_math.h"
 #include "vfilter.h"
 #include "fixed.h"
@@ -2735,6 +2736,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 tap_raw[i] = t == 2;
             }
             else if (tape_wants >> (DECK_SRC_VOICE1 + i) & 1) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
+            if (!tap[i] && i == 0 && comp_main_keeps(&effectData.comp)) tap[0] = voice_tap[0];
             if (tap[i]) memset(voice_tap[i], 0, sizeof(voice_tap[i]));
         }
         envs_block(effectData.env);
@@ -2816,7 +2818,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
             static int beat_was, tape_left;
             if (tape_moved) tape_left = 3;      // (and when it is taken away: Rec let go of, the levels as set)
             if (tape_left > 0) tape_left--, tape_block();
-            deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, (beats.beat != beat_was) | (lfo_restart & 3) << 1);     // (DECK_AT_*)
+            const int at = (beats.beat != beat_was) | (lfo_restart & 3) << 1;       // (DECK_AT_*)
+            deck_block(float_sum, in_read ? in : NULL, tap, BUF_SZ, at);
+            comp_main(&effectData.comp, float_sum, tap_raw[0] ? NULL : tap[0], BUF_SZ / 2, at, tempo_now);     // (a take from Mix is without it)
             beat_was = beats.beat;
         }
         // the editor's slice preview
