@@ -2673,6 +2673,13 @@ static IRAM_ATTR void audio_task(void *pvParams)
             if (listen && in_read && !game_on)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
+        // the tape's sends, from the last block (it plays after the effects)
+        for (int k = 0; k < TAPE_SENDS; k++)
+        {
+            const float *const s = deck_send(k);
+            float *const to = k == TAPE_SEND_DELAY ? dly_send : rev_send;
+            if (s) for (int i = 0; i < BUF_SZ; i++) to[i] += s[i];
+        }
         TH_PART(TH_P_PRE, th_p0);
         th_p0 = TH_PART_T();
 

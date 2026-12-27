@@ -43,9 +43,9 @@ static const char *const menu_names[] = {
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
     "worm_text", "worm_values",
-    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "envelopes", "tape", "tape_setup", "tape_list", "tape_name", "link",
+    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "envelopes", "tape", "tape_setup", "tape_list", "tape_name", "link", "tape_mixer",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_LINK - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_TAPE_MIXER - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)

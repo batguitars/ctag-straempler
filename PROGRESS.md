@@ -22,7 +22,9 @@ section.
 2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. **Written on branch `dist-mix`** (from `link`, 27 December): the dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush, with Snap too;
    its share glides (12 ms for all of it). New ctest `distortion` ok (0 %: the input to 6e-8, 25 %: exact, no comb up to 16 kHz), preset-test ok, an old preset loads at 100 %. **Still to run**: firmware build and IRAM,
    phases 32 to 34 and the one with the drive curve (set_row), all of ctest, QEMU boot test; its cost on the module.
-3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. Not flashed if they bring dropouts with Link and the tape playing: savings first.
+3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. **Written on branch `tape-sends`** (from `dist-mix`, 27 December):
+   `tape_track_t.send`, "delay_send"/"reverb_send" in TAPE.JSN; the deck runs after the effects, so `deck_send` goes into the next block's sends (0.7 ms); after level, pan and mute; a mix onto a track leaves its sends.
+   Set was full (13 rows): Mixer is a page of its own now (Track, Level, Pan, the sends). ctest `deck-sends` (new: exact to 3e-5, over a loop's crossfade too), tape ok. **Still to run**: phases 57, 58, 61, all of ctest, firmware, IRAM, QEMU; the load on the module. Not flashed if they bring dropouts with Link and the tape playing: savings first.
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.

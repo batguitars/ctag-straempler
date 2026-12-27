@@ -321,6 +321,111 @@ static bool same(const char *what)
     return d < 0.0002f;
 }
 
+// The sends (a test of its own: deck-test sends): what deck_send has is what is heard of the track, times its send
+static float send_off, send_most;
+static int send_blocks;
+static void send_check(int which, uint32_t from, float a0, float a1, float a2)     // of tracks 1, 2 and the pair 3+4
+{
+    char t[120];
+    send_off = send_most = 0.0f;
+    send_blocks = 0;
+    deck_seek(from);
+    settle();
+    deck_play(true);
+    blocks(60);                                 // (it starts, the gains are there)
+    for (int b = 0; b < 300; b++)
+    {
+        block();
+        const float *const s = deck_send(which);
+        if (s) send_blocks++;
+        for (int i = 0; i < N; i++)
+        {
+            const uint32_t p = heard_at + i;
+            if (m.edge[0][p] || m.edge[1][p] || m.edge[2][p] || m.edge[3][p]) continue;
+            const float l = (m.s[0][p] * a0 + m.s[1][p] * a1 + m.s[2][p] * a2) / 32768.0f, r = (m.s[0][p] * a0 + m.s[1][p] * a1 + m.s[3][p] * a2) / 32768.0f;
+            send_off = fmaxf(send_off, fmaxf(fabsf((s ? s[2 * i] : 0.0f) - l), fabsf((s ? s[2 * i + 1] : 0.0f) - r)));
+            send_most = fmaxf(send_most, fabsf(l));
+        }
+    }
+    deck_play(false);
+    settle();
+    snprintf(t, sizeof(t), "%s: %.2f, %.2f and %.2f of the tracks (off by %.6f, up to %.2f, %d blocks)", which == TAPE_SEND_DELAY ? "delay" : "reverb", a0, a1, a2, send_off, send_most, send_blocks);
+    check(send_off < 0.0002f && (a0 + a1 + a2 == 0.0f ? send_blocks == 0 : send_blocks == 300 && send_most > 0.02f), t);
+}
+static void sends(void)
+{
+    deck_open("SENDS", true);
+    settle();
+    for (int k = 0; k < DECK_TRACKS; k++) deck_mixer(k, 1.0f, 0.0f, false);
+    deck_stereo(2);
+    settle();
+    take(0, DECK_SRC_VOICE1, 3200, 4000, 3, false);
+    take(1, DECK_SRC_MIX, 3200, 4000, 7, true);
+    wide = 40;
+    take(2, DECK_SRC_MIX, 3200, 4000, 11, true);
+    wide = 0;
+    same("three takes, one in stereo");
+    send_check(TAPE_SEND_DELAY, 8000, 0.0f, 0.0f, 0.0f);
+    deck_sends(0, (const float[TAPE_SENDS]){0.5f, 0.0f});
+    deck_sends(1, (const float[TAPE_SENDS]){0.0f, 0.25f});
+    deck_sends(3, (const float[TAPE_SENDS]){1.0f, 0.1f});       // (the pair, by its second track)
+    settle();
+    check(st.mix[2].send[0] == 1.0f && st.mix[3].send[0] == 1.0f && st.mix[0].level == 1.0f, "the pair has one send for both sides");
+    send_check(TAPE_SEND_DELAY, 8000, 0.5f, 0.0f, 1.0f);
+    send_check(TAPE_SEND_REVERB, 8000, 0.0f, 0.25f, 0.1f);
+    same("what is heard is as it was");
+    deck_mixer(0, 0.5f, 0.0f, false);
+    deck_mixer(2, 1.0f, 0.0f, true);
+    settle();
+    check(st.mix[0].send[0] == 0.5f && st.mix[2].send[1] == 0.1f, "the mixer leaves the sends");
+    send_check(TAPE_SEND_DELAY, 8000, 0.25f, 0.0f, 0.0f);       // after the level, nothing of a muted one
+    deck_mixer(0, 1.0f, 0.0f, false);
+    deck_mixer(2, 1.0f, 0.0f, false);
+    settle();
+    block();
+    check(deck_send(TAPE_SEND_DELAY) == NULL, "nothing when it stands");
+    deck_close();
+    settle();
+    deck_open("SENDS", false);
+    settle();
+    check(st.open && st.mix[0].send[0] == 0.5f && st.mix[1].send[1] == 0.25f && st.mix[2].send[0] == 1.0f && st.mix[3].send[1] == 0.1f, "saved with the tape");
+    send_check(TAPE_SEND_DELAY, 8000, 0.5f, 0.0f, 1.0f);
+    // the loop's crossfade is in the sends too
+    deck_sends(0, (const float[TAPE_SENDS]){1.0f, 0.0f});
+    deck_sends(2, (const float[TAPE_SENDS]){1.0f, 0.0f});
+    deck_sends(1, (const float[TAPE_SENDS]){1.0f, 0.0f});
+    deck_loop_fade(50);
+    deck_loop(true, 20000, 20000 + 48000);
+    settle();
+    deck_seek(60000);
+    settle();
+    deck_play(true);
+    blocks(60);
+    float worst = 0.0f;
+    for (int b = 0; b < 600; b++)
+    {
+        block();
+        const float *const s = deck_send(TAPE_SEND_DELAY);
+        for (int i = 0; s && i < 2 * N; i++) worst = fmaxf(worst, fabsf(s[i] - out[i]));
+        if (!s) worst = 9.0f;
+    }
+    deck_play(false);
+    settle();
+    char t[100];
+    snprintf(t, sizeof(t), "all sent, over a loop's crossfade: the send is what is heard (off by %.6f)", worst);
+    check(worst < 0.0002f, t);
+    // a mix onto a track is dry, the track's own sends stay
+    deck_loop(false, 0, 48000);
+    deck_sends(1, (const float[TAPE_SENDS]){0.3f, 0.7f});
+    settle();
+    deck_mixdown(1);
+    settle();
+    check(st.err == TAPE_OK && fabsf(st.mix[1].send[1] - 0.7f) < 1e-6f && st.mix[1].level == 1.0f, "a mix onto track 2: its sends as they were");
+    deck_undo();
+    settle();
+    check(fabsf(st.mix[1].send[1] - 0.7f) < 1e-6f && st.mix[1].send[0] == 0.3f, "undone: as well");
+}
+
 // Stereo pairs (a test of its own: deck-test pairs)
 static void pairs(void)
 {
@@ -810,9 +915,9 @@ int main(int argc, char **argv)
     unlink(img);
     if (f_mount(&fs, "", 1) != FR_OK) { printf("FAIL  mounting\n"); return 1; }
 
-    if (argc > 1 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "pairs")))
+    if (argc > 1 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "pairs") || !strcmp(argv[1], "sends")))
     {
-        argv[1][1] == 'a' && argv[1][2] == 'r' ? parts() : pairs();
+        !strcmp(argv[1], "parts") ? parts() : !strcmp(argv[1], "pairs") ? pairs() : sends();
         deck_close();
         settle();
         printf("%d failed\n", failed);

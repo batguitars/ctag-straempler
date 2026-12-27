@@ -109,6 +109,8 @@ typedef struct
     float gl, gr;                       // the audio task's: the gains now
     atomic_uint want_l, want_r;         // floats: the pan (muted: 0), and the level
     atomic_uint level;
+    float send[TAPE_SENDS];             // the audio task's: the sends now
+    atomic_uint want_send[TAPE_SENDS];
     float moved_level;                  // the audio task's: the level as the CV Matrix moves it
     bool moved;
     // the reader's: head's place; the sample before it, what would go on from it, and the cut dying away
@@ -231,7 +233,7 @@ static char open_name[TAPE_NAME_MAX + 1];
 
 typedef struct
 {
-    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_COPY, RQ_EDIT, RQ_STEREO } what;
+    enum { RQ_OPEN, RQ_MAKE, RQ_CLOSE, RQ_SEEK, RQ_UNDO, RQ_REDO, RQ_MIXER, RQ_SENDS, RQ_LOOP, RQ_ONSET, RQ_PART, RQ_MIXDOWN, RQ_DELETE, RQ_RENAME, RQ_COPY, RQ_EDIT, RQ_STEREO } what;
     uint32_t pos;
     loop_t loop;
     int track;
@@ -409,6 +411,25 @@ static IRAM_ATTR __attribute__((noinline)) void mix_track(float *sum, const int1
     }
 }
 
+// what goes into the delay and the reverb in the next block (deck_send)
+static float send_buf[TAPE_SENDS][2 * FRAMES];
+static bool send_there[TAPE_SENDS];
+const float *deck_send(int which) { return send_there[which] ? send_buf[which] : NULL; }
+
+// a track into its sends: its gains in this block (l0, r0 to t->gl, t->gr) times the send's
+static HOT __attribute__((noinline)) void send_track(track_t *t, const int16_t *s, float l0, float r0)
+{
+    for (int j = 0; j < TAPE_SENDS; j++)
+    {
+        const float was = t->send[j], now = toward(was, unbits(MINE(&t->want_send[j])), RAMP);
+        t->send[j] = now;
+        if (was == 0.0f && now == 0.0f) continue;
+        if (!send_there[j]) memset(send_buf[j], 0, sizeof(send_buf[j]));
+        send_there[j] = true;
+        mix_track(send_buf[j], s, l0 * was, r0 * was, t->gl * now, t->gr * now);
+    }
+}
+
 static COLD void stands(bool holding)
 {
     for (int k = 0; k < DECK_TRACKS; k++) trk[k].gl = trk[k].gr = 0.0f;
@@ -434,6 +455,12 @@ static COLD void loop_fade(float *sum, const loops_t *l, cursor_t at)
             const float x = (p[j] * g[j] + s[j] * (h[j] - 1.0f)) * (1.0f / 32768.0f);       // (s is in the sum already)
             sum[2 * j] += x * t->gl;
             sum[2 * j + 1] += x * t->gr;
+            for (int q = 0; q < TAPE_SENDS; q++)
+                if (send_there[q])
+                {
+                    send_buf[q][2 * j] += x * t->gl * t->send[q];
+                    send_buf[q][2 * j + 1] += x * t->gr * t->send[q];
+                }
         }
     }
 }
@@ -497,6 +524,7 @@ static HOT __attribute__((noinline)) void meter(const float *sum, const int32_t 
 
 HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what)
 {
+    for (int j = 0; j < TAPE_SENDS; j++) send_there[j] = false;
     if (!atomic_load_explicit(&is_open, memory_order_acquire) || n != 2 * FRAMES) return;
     if (MINE(&meter_left) > 0) meter(sum, in, voice);
     const bool holding = atomic_load_explicit(&hold, memory_order_acquire);
@@ -546,6 +574,7 @@ HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n,
         t->gr = toward(r0, on * unbits(MINE(&t->want_r)), RAMP);
         if (l0 == 0.0f && r0 == 0.0f && t->gl == 0.0f && t->gr == 0.0f) continue;
         mix_track(sum, &t->ring[at.v % RING], l0, r0, t->gl, t->gr);
+        send_track(t, &t->ring[at.v % RING], l0, r0);
     }
     const loops_t *l = loops();
     if (l->now.fade && at.place < l->now.out && at.place + l->now.fade >= l->now.out) loop_fade(sum, l, at);
@@ -603,6 +632,7 @@ static void gains(int k)
     atomic_store(&trk[k].level, bits(m->level));
     atomic_store(&trk[k].want_l, bits(!left ? 0.0f : m->pan > 0.0f ? g * (1.0f - m->pan) : g));
     atomic_store(&trk[k].want_r, bits(!right ? 0.0f : m->pan < 0.0f ? g * (1.0f + m->pan) : g));
+    for (int j = 0; j < TAPE_SENDS; j++) atomic_store(&trk[k].want_send[j], bits(m->send[j]));
     mix_shown[k] = *m;
 }
 
@@ -1430,7 +1460,7 @@ static bool needs_hold(const request_t *r)
 {
     switch (r->what)
     {
-        case RQ_MIXER: case RQ_RENAME: return false;
+        case RQ_MIXER: case RQ_SENDS: case RQ_RENAME: return false;
         case RQ_UNDO: case RQ_REDO: case RQ_EDIT: case RQ_LOOP: case RQ_ONSET: case RQ_PART: return !atomic_load(&moving);
         default: return true;
     }
@@ -1602,10 +1632,16 @@ static bool serve(const request_t *r)
             break;
         }
         case RQ_MIXER:
-            tape->track[first_of(r->track)] = r->mix;
+        case RQ_SENDS:
+        {
+            tape_track_t *const m = &tape->track[first_of(r->track)], was = *m;
+            *m = r->mix;
+            if (r->what == RQ_MIXER) memcpy(m->send, was.send, sizeof(m->send));
+            else m->level = was.level, m->pan = was.pan, m->mute = was.mute;
             for (int k = 0; k < DECK_TRACKS; k++) gains(k);
             changed();
             break;
+        }
         case RQ_STEREO:
             if (r->track == tape->stereo) break;
             if (!set_pairs(r->track))
@@ -1929,6 +1965,18 @@ bool deck_mixer(int track, float level, float pan, bool mute)
 {
     if (track < 0 || track >= DECK_TRACKS || !(level >= 0.0f && level <= 1.0f) || !(pan >= -1.0f && pan <= 1.0f)) return false;
     return request(&(request_t){.what = RQ_MIXER, .track = track, .mix = {.level = level, .pan = pan, .mute = mute}});
+}
+
+bool deck_sends(int track, const float send[TAPE_SENDS])
+{
+    request_t r = {.what = RQ_SENDS, .track = track};
+    if (track < 0 || track >= DECK_TRACKS) return false;
+    for (int j = 0; j < TAPE_SENDS; j++)
+    {
+        if (!(send[j] >= 0.0f && send[j] <= 1.0f)) return false;
+        r.mix.send[j] = send[j];
+    }
+    return request(&r);
 }
 
 void deck_on_beat(bool on) { atomic_store(&on_beat, on); }

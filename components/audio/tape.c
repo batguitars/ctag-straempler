@@ -201,15 +201,15 @@ uint32_t tape_find(const tape_t *t, int track, uint32_t at, uint32_t max, uint32
 tape_err_t tape_save(tape_t *t)
 {
     const tape_list_t *l = &t->list[t->now];
-    const size_t size = 256 + TAPE_TRACKS * 80 + l->n * 40;
+    const size_t size = 256 + TAPE_TRACKS * 160 + l->n * 40;
     char *s = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
     if (!s) return TAPE_NOT_SAVED;
     size_t n = snprintf(s, size, "{\"version\":1,\"rate\":%d,\"stereo\":%d,\"bpm\":%.2f,\"loop\":%s,\"loop_in\":%u,\"loop_out\":%u,\n\"tracks\":[",
                         TAPE_RATE, t->stereo, t->bpm, t->loop ? "true" : "false", (unsigned)t->loop_in, (unsigned)t->loop_out);
     for (int k = 0; k < TAPE_TRACKS; k++)
     {
-        n += snprintf(s + n, size - n, "%s\n{\"level\":%.4f,\"pan\":%.4f,\"mute\":%s,\"clips\":[", k ? "," : "",
-                      t->track[k].level, t->track[k].pan, t->track[k].mute ? "true" : "false");
+        n += snprintf(s + n, size - n, "%s\n{\"level\":%.4f,\"pan\":%.4f,\"mute\":%s,\"delay_send\":%.4f,\"reverb_send\":%.4f,\"clips\":[", k ? "," : "",
+                      t->track[k].level, t->track[k].pan, t->track[k].mute ? "true" : "false", t->track[k].send[TAPE_SEND_DELAY], t->track[k].send[TAPE_SEND_REVERB]);
         bool first = true;
         for (int i = 0; i < l->n; i++)
         {
@@ -272,6 +272,8 @@ static bool load(tape_t *t)
         t->track[k].level = number(tr, "level", 1.0f, 0.0f, 1.0f);
         t->track[k].pan = number(tr, "pan", 0.0f, -1.0f, 1.0f);
         t->track[k].mute = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tr, "mute"));
+        t->track[k].send[TAPE_SEND_DELAY] = number(tr, "delay_send", 0.0f, 0.0f, 1.0f);
+        t->track[k].send[TAPE_SEND_REVERB] = number(tr, "reverb_send", 0.0f, 0.0f, 1.0f);
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(tr, "clips"))
         {
             tape_clip_t n = {.track = k};
@@ -506,6 +508,14 @@ static tape_err_t step(tape_t *t)
     return changed(t);
 }
 
+// (the sends are not a step's)
+static void set_mixer(tape_track_t *m, const tape_track_t *to)
+{
+    m->level = to->level;
+    m->pan = to->pan;
+    m->mute = to->mute;
+}
+
 // right: where the next track's is, or TAPE_SILENCE: this track alone
 static tape_err_t put(tape_t *t, int track, unsigned tracks, uint32_t at, uint32_t from, uint32_t right, uint32_t len, const tape_track_t *mixer)
 {
@@ -525,7 +535,8 @@ static tape_err_t put(tape_t *t, int track, unsigned tracks, uint32_t at, uint32
     {
         l->mixed = track + 1;
         l->was = t->track[track];
-        l->is = t->track[track] = *mixer;
+        l->is = *mixer;
+        set_mixer(&t->track[track], mixer);
     }
     return step(t);
 }
@@ -650,7 +661,7 @@ static void mixer_step(tape_t *t, const tape_list_t *l, bool back)
 {
     if (!l->mixed) return;
     tape_track_t *m = &t->track[l->mixed - 1];
-    if (same_mixer(m, back ? &l->is : &l->was)) *m = back ? l->was : l->is;
+    if (same_mixer(m, back ? &l->is : &l->was)) set_mixer(m, back ? &l->was : &l->is);
 }
 
 tape_err_t tape_undo(tape_t *t)

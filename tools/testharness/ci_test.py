@@ -2048,15 +2048,18 @@ def tape_page_phase(sim):
     r.do("long wait:300")
     tape("tape:loop=500/1500 tape:seek=500 wait:300")
     r.do(item("Trk", "press wait:200 fwd:1 press wait:300"))
-    r.do(item("Set") + " fwd:11 press fwd:2 press bwd:1 press wait:3000")
+    r.do(item("Set") + " fwd:9 press fwd:2 press bwd:1 press wait:3000")
     mixed = state("wait:1500")
     r.do(f"shot:{OUT}/58-setup.png")
     # Mix down to: Track 3, and undone
     onto = tape(f"fwd:1 press fwd:3 press bwd:1 press wait:2500 shot:{OUT}/58-onto.png")
     r.do("tape:undo fwd:1 press bwd:3 press bwd:1 wait:300")
     # Track 1 Level half; the buttons: trigger 1 plays and stops, the voices are silent
-    lev = tape("bwd:8 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
-    r.do("fwd:2 press fwd:1 press long wait:300")
+    # (Set > Mixer: its first row is the track)
+    lev = tape("bwd:6 press wait:300 press " + ("bwd:1 " if two.get("track") == 2 else "") + "press fwd:1 press " + "bwd:1 wait:300 " * 5 + "press")
+    sent = tape(f"fwd:2 press fwd:30 press fwd:1 press fwd:10 press wait:300 shot:{OUT}/58-mixer.png")
+    kept = state("fwd:1 press fwd:1 press long wait:300")              # another track; a long press: Set
+    r.do("fwd:1 press fwd:1 press long wait:300")
     v0 = state()
     r.do(f"long wait:1500 shot:{OUT}/58-main.png tab:tape wait:500")       # (the Play screen: Triggers: tape)
     b1 = tape("gate:1=100 wait:300")
@@ -2146,6 +2149,9 @@ def tape_page_phase(sim):
     check((mixed.get("tape") or {}).get("mixed") == "TAPE_0001" and raw is not None and abs(os.path.getsize(raw) - 44100 * 4) < 200
           and "TAPE_0001" in json.dumps(mixed.get("slots")), f"the loop mixed down, in voice 2's slot ({(mixed.get('tape') or {}).get('mixed')}, {mixed.get('slots')})")
     check((lev.get("mix") or [{}])[0].get("level") == 95, f"the level ({lev.get('mix')})")
+    of = lambda t: [[m.get(k) for k in ("level", "delay_send", "reverb_send")] for m in (t.get("mix") or [{}, {}])[:2]]
+    check(of(sent) == [[95, 30, 10], [100, 0, 0]] and of(kept.get("tape") or {}) == of(sent) and kept.get("menu_name") == "tape_setup",
+          f"Set > Mixer: Delay Send 30, Reverb Send 10, of that track alone ({of(sent)}, {kept.get('menu_name')})")
     check(b1.get("playing") is True and b2.get("recording") is True and b3.get("recording") is False and b3.get("playing") is True and not b4.get("playing"),
           "Buttons: Tape: 1 plays, 2 records while down, 1 stops")
     check(left.get("open") is True and not shut.get("open") and again.get("name") == "TAPE_01" and again.get("clips", 0) >= 1

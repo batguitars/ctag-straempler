@@ -15,6 +15,7 @@
 #include "ff.h"
 #include "audio.h"
 #include "fileio.h"
+#include "menu.h"
 #include "menu_items.h"
 #include "menu_tape.h"
 #include "menu_types.h"
@@ -726,16 +727,13 @@ int menuTape(int it_id, int event, void *event_data)
 
 // ---- Setup
 
-enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_LEVEL, ST_PAN, ST_BUTTONS, ST_START, ST_COUNT_IN, ST_FADE, ST_GRID, ST_MIXDOWN, ST_MIXTO, ST_TRACKS, ST_TAPES };
-static const char *const setup_items[] = {"Source", "Record", "Mixer", "Level", "Pan", "Buttons", "Start", "Count-in", "Loop fade", "Grid",
+enum { ST_SOURCE, ST_RECORD, ST_MIXER, ST_BUTTONS, ST_START, ST_COUNT_IN, ST_FADE, ST_GRID, ST_MIXDOWN, ST_MIXTO, ST_TRACKS, ST_TAPES };
+static const char *const setup_items[] = {"Source", "Record", "Mixer", "Buttons", "Start", "Count-in", "Loop fade", "Grid",
                                           "Mix down", "Mix down to", "Tracks", "Tapes"};
 static const char *const pair_labels[] = {"4 mono", "1+2 stereo", "3+4 stereo", "Both stereo"};
 static int pairs;                       // Tracks: turned to; it is done when the row is released (the tape stops for it)
 static bool pairs_turned, pairs_asked;
 static const int n_setup_items = sizeof(setup_items) / sizeof(setup_items[0]);
-static tape_track_t mix[DECK_TRACKS];
-static bool mix_late[DECK_TRACKS];       // turned fast, the deck was too busy to take the last one
-static int mixed;                       // the track that Level and Pan are of
 static bool mix_asked;                  // Mix down was pressed
 
 static void setup_value(int row, bool all)
@@ -744,25 +742,11 @@ static void setup_value(int row, bool all)
     char t[40];
     deck_status_t st;
     deck_status(&st);
-    const tape_track_t *m = &mix[mixed];
     switch (row)
     {
         case ST_SOURCE: snprintf(t, sizeof(t), "%s", src_labels[set.src]); break;
         case ST_RECORD: snprintf(t, sizeof(t), "%s", set.add ? "Add" : "Replace"); break;
-        case ST_MIXER: snprintf(t, sizeof(t), "Track %s", track_name(&st, mixed)); break;
-        case ST_LEVEL:
-            if (!st.open) strcpy(t, "-");
-            else if (m->mute) strcpy(t, "Mute");
-            else snprintf(t, sizeof(t), "%d %%", (int)(m->level * 100.0f + 0.5f));
-            break;
-        case ST_PAN:
-        {
-            const int p = (int)(m->pan * 100.0f + (m->pan < 0 ? -0.5f : 0.5f));
-            if (!st.open) strcpy(t, "-");
-            else if (p == 0) strcpy(t, "Centre");
-            else snprintf(t, sizeof(t), "%s %d", p < 0 ? "Left" : "Right", abs(p));
-            break;
-        }
+        case ST_MIXER: strcpy(t, st.open ? ">" : "-"); break;
         case ST_BUTTONS: snprintf(t, sizeof(t), "%s", set.buttons ? "Tape" : "Voices"); break;
         case ST_START: snprintf(t, sizeof(t), "%s", set.start == START_NOW ? "At once" : set.start == START_BEAT ? "On the beat" : "Rec: on a trigger"); break;
         case ST_FADE:
@@ -804,33 +788,10 @@ static void setup_change(int row, int dir)
 {
     deck_status_t st;
     deck_status(&st);
-    tape_track_t *m = &mix[mixed];
-    bool mixer = false;
     switch (row)
     {
         case ST_SOURCE: set.src = (deck_src_t)((set.src + DECK_SRC_COUNT + dir) % DECK_SRC_COUNT); break;
         case ST_RECORD: set.add = !set.add; break;
-        case ST_MIXER:
-            mixed = next_track(&st, mixed, dir, DECK_TRACKS);
-            for (int i = ST_MIXER; i <= ST_PAN; i++) setup_value(i, i == ST_MIXER);
-            return;
-        case ST_LEVEL:
-        {
-            // below 0: mute, with the level kept
-            const int v = (int)(m->level * 100.0f + 0.5f) + dir * encoderSteps(SID_TAPE_LEVEL);
-            mixer = true;
-            if (m->mute) m->mute = dir < 0;
-            else if (m->level == 0.0f && dir < 0) m->mute = true;
-            else m->level = (v < 0 ? 0 : v > 100 ? 100 : v) * 0.01f;
-            break;
-        }
-        case ST_PAN:
-        {
-            const int v = (int)(m->pan * 100.0f + (m->pan < 0 ? -0.5f : 0.5f)) + dir * encoderSteps(SID_TAPE_PAN);
-            mixer = true;
-            m->pan = (v < -100 ? -100 : v > 100 ? 100 : v) * 0.01f;
-            break;
-        }
         case ST_BUTTONS: set.buttons = !set.buttons; break;
         case ST_START: set.start = (set.start + START_COUNT + dir) % START_COUNT; break;
         case ST_FADE: set.fade = set.fade + dir < 0 ? 0 : set.fade + dir >= FADES ? FADES - 1 : set.fade + dir; break;
@@ -849,15 +810,8 @@ static void setup_change(int row, int dir)
             return;
         default: return;
     }
-    if (mixer)
-    {
-        if (st.open) mix_late[mixed] = !deck_mixer(mixed, m->level, m->pan, m->mute);
-    }
-    else
-    {
-        set_dirty = true;
-        apply();
-    }
+    set_dirty = true;
+    apply();
     setup_value(row, true);
 }
 
@@ -866,8 +820,6 @@ static void set_pairs(void)             // Tracks is released
     if (!pairs_turned) return;
     pairs_asked = deck_stereo(pairs);
     pairs_turned = false;
-    mixed &= ~1;
-    for (int i = ST_MIXER; i <= ST_PAN; i++) setup_value(i, false);
 }
 
 int menuTapeSetup(int it_id, int event, void *event_data)
@@ -879,9 +831,6 @@ int menuTapeSetup(int it_id, int event, void *event_data)
         {
             deck_status_t st;
             deck_status(&st);
-            memcpy(mix, st.mix, sizeof(mix));
-            memset(mix_late, 0, sizeof(mix_late));
-            mixed = st.track;
             selected = 0;
             mix_asked = pairs_turned = pairs_asked = false;
             menuTFTPrintMenu(setup_items, &n_setup_items);
@@ -904,6 +853,14 @@ int menuTapeSetup(int it_id, int event, void *event_data)
                 menuTFTFlushMenuDataRect();
                 return M_TAPE_LIST;
             }
+            if (pos == ST_MIXER)
+            {
+                deck_status_t st;
+                deck_status(&st);
+                if (!st.open) break;
+                menuTFTFlushMenuDataRect();
+                return M_TAPE_MIXER;
+            }
             if (pos == ST_MIXDOWN)
             {
                 mix_asked = deck_mixdown(set.mix_to >= MIX_TRACK ? set.mix_to - MIX_TRACK : -1);
@@ -919,12 +876,6 @@ int menuTapeSetup(int it_id, int event, void *event_data)
             setup_value(ST_MIXDOWN, false);
             setup_value(ST_TAPES, false);
             setup_value(ST_TRACKS, false);
-            deck_status_t st;
-            deck_status(&st);
-            for (int k = 0; k < DECK_TRACKS && st.open && !st.busy; k++)
-                if (mix_late[k]) mix_late[k] = !deck_mixer(k, mix[k].level, mix[k].pan, mix[k].mute);
-                else mix[k] = st.mix[k];        // (a mix onto a track sets its mixer)
-            for (int i = ST_LEVEL; i <= ST_PAN; i++) setup_value(i, false);
             break;
         }
         case EV_LONG_PRESS:
@@ -932,6 +883,153 @@ int menuTapeSetup(int it_id, int event, void *event_data)
             save_settings();
             menuTFTFlushMenuDataRect();
             return M_TAPE;
+        default:
+            break;
+    }
+    return 0;
+}
+
+// ---- Setup > Mixer: a track's or a stereo pair's level, pan and sends
+
+enum { MX_TRACK, MX_LEVEL, MX_PAN, MX_DELAY, MX_REVERB };
+static const char *const mixer_items[] = {"Track", "Level", "Pan", "Delay Send", "Reverb Send"};
+static const int n_mixer_items = sizeof(mixer_items) / sizeof(mixer_items[0]);
+static tape_track_t mix[DECK_TRACKS];
+static bool mix_late[DECK_TRACKS], sends_late[DECK_TRACKS];     // turned fast, the deck was too busy to take the last one
+static int mixed;                       // the track they are of
+
+static void mixer_value(int row, bool all)
+{
+    EXT_RAM_BSS_ATTR static char shown[sizeof(mixer_items) / sizeof(mixer_items[0])][40];
+    char t[40];
+    deck_status_t st;
+    deck_status(&st);
+    const tape_track_t *m = &mix[mixed];
+    switch (row)
+    {
+        case MX_TRACK: strcpy(t, st.open ? track_name(&st, mixed) : "-"); break;
+        case MX_LEVEL:
+            if (!st.open) strcpy(t, "-");
+            else if (m->mute) strcpy(t, "Mute");
+            else snprintf(t, sizeof(t), "%d %%", (int)(m->level * 100.0f + 0.5f));
+            break;
+        case MX_PAN:
+        {
+            const int p = (int)(m->pan * 100.0f + (m->pan < 0 ? -0.5f : 0.5f));
+            if (!st.open) strcpy(t, "-");
+            else if (p == 0) strcpy(t, "Centre");
+            else snprintf(t, sizeof(t), "%s %d", p < 0 ? "Left" : "Right", abs(p));
+            break;
+        }
+        default:
+        {
+            const int j = row - MX_DELAY, v = (int)(m->send[j] * 100.0f + 0.5f);
+            const bool on = j == TAPE_SEND_DELAY ? menuEffectSettings()->delay.is_active : menuEffectSettings()->reverb.is_active;
+            if (!st.open) strcpy(t, "-");
+            else snprintf(t, sizeof(t), "%d %%%s", v, v == 0 || on ? "" : j == TAPE_SEND_DELAY ? " (Delay is off)" : " (Reverb is off)");
+            break;
+        }
+    }
+    if (!all && !strcmp(t, shown[row])) return;
+    strcpy(shown[row], t);
+    menuTFTPrintSettingValue(mixer_items, &n_mixer_items, mixer_items[row], t);
+}
+
+static void mixer_change(int row, int dir)
+{
+    deck_status_t st;
+    deck_status(&st);
+    if (!st.open) return;
+    tape_track_t *m = &mix[mixed];
+    switch (row)
+    {
+        case MX_TRACK:
+            mixed = next_track(&st, mixed, dir, DECK_TRACKS);
+            for (int i = 0; i < n_mixer_items; i++) mixer_value(i, i == MX_TRACK);
+            return;
+        case MX_LEVEL:
+        {
+            // below 0: mute, with the level kept
+            const int v = (int)(m->level * 100.0f + 0.5f) + dir * encoderSteps(SID_TAPE_LEVEL);
+            if (m->mute) m->mute = dir < 0;
+            else if (m->level == 0.0f && dir < 0) m->mute = true;
+            else m->level = (v < 0 ? 0 : v > 100 ? 100 : v) * 0.01f;
+            break;
+        }
+        case MX_PAN:
+        {
+            const int v = (int)(m->pan * 100.0f + (m->pan < 0 ? -0.5f : 0.5f)) + dir * encoderSteps(SID_TAPE_PAN);
+            m->pan = (v < -100 ? -100 : v > 100 ? 100 : v) * 0.01f;
+            break;
+        }
+        default:
+        {
+            float *const s = &m->send[row - MX_DELAY];
+            const int v = (int)(*s * 100.0f + 0.5f) + dir * encoderSteps(SID_TAPE_LEVEL);
+            *s = (v < 0 ? 0 : v > 100 ? 100 : v) * 0.01f;
+            break;
+        }
+    }
+    if (row >= MX_DELAY) sends_late[mixed] = !deck_sends(mixed, m->send);
+    else mix_late[mixed] = !deck_mixer(mixed, m->level, m->pan, m->mute);
+    mixer_value(row, true);
+}
+
+int menuTapeMixer(int it_id, int event, void *event_data)
+{
+    static int pos, selected;
+    switch (event)
+    {
+        case EV_ENTERED_MENU:
+        {
+            deck_status_t st;
+            deck_status(&st);
+            memcpy(mix, st.mix, sizeof(mix));
+            memset(mix_late, 0, sizeof(mix_late));
+            memset(sends_late, 0, sizeof(sends_late));
+            mixed = st.track;
+            selected = 0;
+            menuTFTPrintMenu(mixer_items, &n_mixer_items);
+            menuTFTSelectMenuItem(&pos, selected, mixer_items, &n_mixer_items);
+            for (int i = 0; i < n_mixer_items; i++) mixer_value(i, true);
+            break;
+        }
+        case EV_FWD:
+        case EV_BWD:
+            if (selected) mixer_change(pos, event == EV_FWD ? 1 : -1);
+            else
+            {
+                pos = (pos + n_mixer_items + (event == EV_FWD ? 1 : -1)) % n_mixer_items;
+                menuTFTSelectMenuItem(&pos, selected, mixer_items, &n_mixer_items);
+            }
+            break;
+        case EV_SHORT_PRESS:
+            selected = !selected;
+            menuTFTSelectMenuItem(&pos, selected, mixer_items, &n_mixer_items);
+            break;
+        case EV_TIMER_REPEATING_FAST:
+        {
+            deck_status_t st;
+            deck_status(&st);
+            for (int k = 0; k < DECK_TRACKS && st.open && !st.busy; k++)
+            {
+                const bool late = mix_late[k] || sends_late[k];
+                if (mix_late[k]) mix_late[k] = !deck_mixer(k, mix[k].level, mix[k].pan, mix[k].mute);
+                if (sends_late[k]) sends_late[k] = !deck_sends(k, mix[k].send);
+                if (!late) mix[k] = st.mix[k];
+            }
+            for (int i = 0; i < n_mixer_items; i++) mixer_value(i, false);
+            break;
+        }
+        case EV_LONG_PRESS:
+            if (selected)               // one step back: the value first
+            {
+                selected = 0;
+                menuTFTSelectMenuItem(&pos, selected, mixer_items, &n_mixer_items);
+                break;
+            }
+            menuTFTFlushMenuDataRect();
+            return M_TAPE_SETUP;
         default:
             break;
     }

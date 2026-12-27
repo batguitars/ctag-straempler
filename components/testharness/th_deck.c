@@ -60,6 +60,8 @@ cJSON *th_tape_state(void)
         cJSON_AddNumberToObject(t, "level", (int)(st.mix[k].level * 100.0f + 0.5f));
         cJSON_AddNumberToObject(t, "pan", (int)(st.mix[k].pan * 100.0f + (st.mix[k].pan < 0 ? -0.5f : 0.5f)));
         cJSON_AddBoolToObject(t, "mute", st.mix[k].mute);
+        cJSON_AddNumberToObject(t, "delay_send", (int)(st.mix[k].send[TAPE_SEND_DELAY] * 100.0f + 0.5f));
+        cJSON_AddNumberToObject(t, "reverb_send", (int)(st.mix[k].send[TAPE_SEND_REVERB] * 100.0f + 0.5f));
         cJSON_AddItemToArray(mix, t);
     }
     cJSON_AddNumberToObject(o, "left_s", st.pool_left / TAPE_RATE);
@@ -149,6 +151,8 @@ void th_tape(const char *val)
     }
     else if (!strcmp(what, "mix") && sscanf(arg, "%d/%d/%d/%d", &track, &level, &pan, &mute) == 4)
         ok = deck_mixer(track - 1, level * 0.01f, pan * 0.01f, mute != 0);
+    else if (!strcmp(what, "sends") && sscanf(arg, "%d/%d/%d", &track, &level, &pan) == 3)      // TRACK/DELAY/REVERB
+        ok = deck_sends(track - 1, (const float[TAPE_SENDS]){level * 0.01f, pan * 0.01f});
     else ok = false;
     if (!ok)
     {

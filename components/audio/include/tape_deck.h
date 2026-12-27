@@ -99,6 +99,9 @@ typedef enum { DECK_LIFT, DECK_COPY, DECK_DROP, DECK_SPLIT } deck_edit_t;
 typedef enum { DECK_TAKE, DECK_LOOP, DECK_LOOP_ALL } deck_part_t;
 bool deck_edit(deck_edit_t what, deck_part_t part, int track, uint32_t at);
 bool deck_mixer(int track, float level, float pan, bool mute);
+// how much of a track goes into the delay and the reverb (0 to 1), as it is heard: after its level, pan and mute. A mix down is
+// without them; a take from the mix has what comes back from them
+bool deck_sends(int track, const float send[TAPE_SENDS]);
 // the loop, or without one all there is; stops the tape. Again: gives up. onto -1: as a stereo sound /USR/TAPE_nnnn. A track:
 // what is heard goes onto it, in mono (a pair: in stereo), and is gone from the others: one step for undo. If the track has nothing else, it plays
 // at 100 % in the centre from then on; else its level and pan stay as they are
@@ -119,6 +122,8 @@ int deck_wants(void);           // a bit for each deck_src_t that deck_block is 
 // voices' signals where wanted, or NULL; what: DECK_AT_*, what begins in this block
 enum { DECK_AT_BEAT = 1, DECK_AT_TRIG1 = 2, DECK_AT_TRIG2 = 4 };
 void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what);
+// what the last deck_block had for a send (TAPE_SEND_*), n samples; NULL: nothing. (It runs after the effects: for the next block)
+const float *deck_send(int which);
 // a trigger button as the tape's (0: play and stop, 1: records while down), at its edges
 void deck_button(int which, bool down);
 // the CV Matrix's: a part on (1) or back; a track's level is moved: by add (0 to 200 %), then times mul

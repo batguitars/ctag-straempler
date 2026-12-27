@@ -3428,6 +3428,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
     menusys_item_set_default_cb(_ms, M_TAPE, menuTape);
         menusys_new_item(_ms, M_TAPE_SETUP);
         menusys_item_set_default_cb(_ms, M_TAPE_SETUP, menuTapeSetup);
+        menusys_new_item(_ms, M_TAPE_MIXER);
+        menusys_item_set_default_cb(_ms, M_TAPE_MIXER, menuTapeMixer);
         menusys_new_item(_ms, M_TAPE_LIST);
         menusys_item_set_default_cb(_ms, M_TAPE_LIST, menuTapeList);
         menusys_new_item(_ms, M_TAPE_NAME);

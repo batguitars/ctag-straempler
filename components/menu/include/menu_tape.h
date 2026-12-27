@@ -4,6 +4,7 @@
 
 int menuTape(int it_id, int event, void *event_data);
 int menuTapeSetup(int it_id, int event, void *event_data);
+int menuTapeMixer(int it_id, int event, void *event_data);
 int menuTapeList(int it_id, int event, void *event_data);
 int menuTapeName(int it_id, int event, void *event_data);
 void menuTapeTick(void);            // once a second, on any page: Setup > Mix to

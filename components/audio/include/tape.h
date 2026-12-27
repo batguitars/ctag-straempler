@@ -43,12 +43,13 @@ typedef enum
 } tape_err_t;
 
 typedef struct { uint32_t at, from, len; uint8_t track; } tape_clip_t;
-typedef struct { float level, pan; bool mute; } tape_track_t;                  // 0..1, -1..1
+enum { TAPE_SEND_DELAY, TAPE_SEND_REVERB, TAPE_SENDS };
+typedef struct { float level, pan; bool mute; float send[TAPE_SENDS]; } tape_track_t;        // 0..1, -1..1; the sends 0..1, after level and mute
 typedef struct
 {
     uint16_t n;
     tape_clip_t clip[TAPE_CLIPS];       // by track, then place; none overlap
-    // a mix onto a track: this step changed the track's mixer too, from was to is. mixed: the track + 1, 0: it did not
+    // a mix onto a track: this step changed the track's mixer too, from was to is (its sends stay as they are). mixed: the track + 1, 0: it did not
     uint8_t mixed;
     tape_track_t was, is;
 } tape_list_t;
