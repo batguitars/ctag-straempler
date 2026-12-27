@@ -86,10 +86,10 @@ GitHub's tests have passed.
 - **Where this session's work stands (2026-12-26, 22:40).** In this order:
   1. **Done:** `scope-flat` (the waveform fix, phase 63) and `ci-tidy` (the shorter CI) merged into `synth-engines` and pushed (the user's word). Firmware build (5405 bytes of IRAM free), QEMU boot
      test, ctest 27 of 27. Full CI on ea3a508: 889 ok, 5 failed, all in phases 52 and 34, where the trimming had taken out a line that later checks needed; both corrected and run again alone: all pass.
-     It took 39 minutes on the laptop, which was suspended for a part of it (42 before). GitHub's time: to be seen. The fix is not on the module yet.
+     It took 39 minutes on the laptop, which was suspended for a part of it (42 before). GitHub: passed on 614e4d2, 28 minutes in all (the big test alone took 42 before). The fix is not on the module yet.
   2. Then the laptop is the other session's (stereo pairs on `link`), until it writes.
-  3. `optimise-0.4` (on `ci-tidy`; the user's yes), built and tested 2026-12-27, not merged, not on the module: the web page compressed (11326 bytes for 42456; flash 34 KB less) and no PSRAM test at start
-     (0.55 s by the module's log of earlier starts). Firmware build, QEMU boot test, ctest 27 of 27, phases 1, 5 and 53 passed (with the IRAM commit in it, too).
+  3. `optimise-0.4` (on `ci-tidy`; the user's yes), built and tested 2026-12-27, merged into `synth-engines` (the user's yes; local, not pushed), not on the module: the web page compressed (11326 bytes for 42456; flash 34 KB less) and no PSRAM test at start
+     (0.55 s by the module's log of earlier starts). Firmware build, QEMU boot test, ctest 27 of 27, phases 1, 5 and 53 passed (with the IRAM commit in it, too). Without it: firmware build and QEMU boot test passed.
      Beat, clock, voice start and codec calls in IRAM: 2340 bytes of 5405; taken out, on a branch of its own, `iram-blocks`: `link` has 4405 left and more to come. Not measured.
   4. **GCC 15.3 tried for our sound code (2026-12-27, the user's yes): no gain, not worth a move.** `audio`, `macro_osc` and `worm` compiled with it (today's assembler and linker, all else GCC 14.2), instructions
      counted in QEMU: the 24 Macro Osc models +2.3 % (0 to +5.8), the 64 WORM modes +1.2 % (-1.3 to +3.8), the audio task's block 99.8 -> 101.8 us; IRAM +2068 bytes, flash +6.9 KB. (Not on the module; QEMU
