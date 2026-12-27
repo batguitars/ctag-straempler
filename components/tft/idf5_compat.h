@@ -27,4 +27,5 @@
 #include "esp_attr.h"
 #undef IRAM_ATTR
 #define IRAM_ATTR
-#define TFT_IRAM __attribute__((section(".iram1.tft")))
+// (for size: what takes the time is the bus, a pixel is converted while the ones before are sent)
+#define TFT_IRAM __attribute__((section(".iram1.tft"), optimize("Os")))
