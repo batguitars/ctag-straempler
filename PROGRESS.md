@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at fa97fdb's firmware (test build) since 27 December, 14:17: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressors, the chorus.
+- **The module** runs `link` at acfe728 (test build) since 27 December, 14:28 (fa97fdb, which had all the tests, without the distortion's alignment): Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressors, the chorus.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -60,7 +60,14 @@ section.
    envelope come before the distortion and the filter here). "comp_v1_amount" and so on, "comp_duck_by" 2 is voice 2. The user's ear: open.
    **The heaviest case** as before: chorus avg 557, max 879 us; and the main compressor 565, 847; and both voices' 582 to 584, max 894; tape dry 0 (limit about 590). That is with Live stopped: **Warm takes 99 us a stereo block for silence
    or quiet sounds, 73 for loud ones** (soft() is done at once from 3 on), so with Live playing it is about 560. When comparing builds, look at chainparts' `dist` first. IRAM free 1373 bytes, least internal heap 17.7 KB.
-7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
+7. **One shared distortion for the tape: measured** on 27 December, 14:24 (branch `tape-dist-test`, d601e09, local, not to be merged: `tape:dist=TYPE/DRIVE`; the tape's sum in stereo, Drive 400, Live silent). Average us a block, tape dry or not:
+   | with it | off | Soft | Warm | Fold | Crush |
+   | --- | --- | --- | --- | --- | --- |
+   | Link Warm, WORM, 4 tracks, no sends | 514 | 565 | 604 | 572 | 528 |
+   | and delay and reverb sends | 550 | - | 620, dry | - | - |
+   | and chorus and main compressor (no voice compressors) | 573 | 613, dry | 634, dry | 619, dry | 588, 2 dry |
+   So it does not fit beside everything else (limit about 590). Recommended to the user: not live, but as a choice when tracks are mixed onto a track (no time needed while playing); their decision is open.
+   Ideas to make Warm cheaper (from the other session, not measured): return at once on true silence; one recip for soft(b + v) and soft(b - v).
 
 Rules of the day: `link` goes into `synth-engines` only at the user's word (for 0.4). No push, no PR without the user.
 No trigger held open by the harness (gate:1=on) without telling the user. Voice 1 on Link is not saved in the preset; the 1 bar is saved in the settings. Open question to the user: how 1 bar feels with Live.
