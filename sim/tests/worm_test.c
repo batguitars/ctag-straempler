@@ -106,8 +106,36 @@ static int once(void)
     return wrong;
 }
 
-int main(int argc, char **argv)     // "once": that test, or else the other
+static float loudest(const worm_params_t *p, int blocks)
+{
+    float loud = 0.0f;
+    for (int i = 0; i < blocks; i++)
+    {
+        worm_render(0, p, i == 0, other, 32);
+        for (int j = 0; j < 32; j++) loud = fmaxf(loud, fabsf(other[j]));
+    }
+    return loud;
+}
+
+// every mode sounds when struck, in its middle settings, within 0.45 s
+static int all_sound(void)
+{
+    int quiet = 0;
+    for (int m = 0; m < WORM_MODES; m++)
+    {
+        const worm_params_t p = {.mode = m, .x = 0.5f, .y = 0.5f, .z = 0.5f, .speed = 1.0f};
+        float loud = loudest(&p, 620);
+        // (Compost replays 10 ms of what was spoken, which can be a pause between words)
+        for (int k = 0; k < 8 && m >= 62 && loud < 0.01f; k++) loud = loudest(&p, 620);
+        if (loud < 0.01f) printf("FAIL mode %d (%s) is silent: %.4f\n", m + 1, worm_mode_name(m), loud), quiet++;
+    }
+    printf("%d modes, %d silent\n", WORM_MODES, quiet);
+    return quiet;
+}
+
+int main(int argc, char **argv)     // "once", "sound": that test, or else the first
 {
     worm_init();
+    if (argc > 1 && strcmp(argv[1], "sound") == 0) return all_sound() != 0;
     return (argc > 1 && strcmp(argv[1], "once") == 0 ? once() : struck_again()) != 0;
 }

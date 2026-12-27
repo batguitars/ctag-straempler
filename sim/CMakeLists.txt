@@ -245,6 +245,7 @@ if(SIM_SANITIZE)
 endif()
 add_test(NAME worm COMMAND worm-test)
 add_test(NAME worm-once COMMAND worm-test once)
+add_test(NAME worm-sound COMMAND worm-test sound)
 
 # both voice engines with random settings, triggers and texts
 add_executable(worm-fuzz tests/worm_fuzz.c)
@@ -263,6 +264,7 @@ if(SIM_SANITIZE)
 endif()
 add_test(NAME worm-fuzz COMMAND worm-fuzz 1 40000)
 add_test(NAME macro-osc-fuzz COMMAND macro-osc-fuzz 5 60000)
+add_test(NAME macro-osc-sound COMMAND macro-osc-fuzz sound)
 
 # the LFOs, and the beats they follow
 add_executable(lfo-test tests/lfo_test.c ${FW}/components/audio/lfo.c ${FW}/components/audio/tempo.c)

@@ -33,4 +33,5 @@ const char *playViewMacro(int vid);         // what it shows ("" the sample's wa
 // EV_SCOPE_READY: the Macro Osc voice's live waveform drawn from the audio's last samples
 // (on_screen 0: only taken, as when the play screen is not showing)
 void playViewScope(int vid, int on_screen);
+bool playViewScopeShown(int vid);           // it shows a wave, not the flat line (the test harness)
 unsigned playViewScopeFrames(int vid);      // live waveforms drawn (the test harness)

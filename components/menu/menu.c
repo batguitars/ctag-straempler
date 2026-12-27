@@ -153,6 +153,7 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTPrintCurrentSettings(data);      // the waveforms with the playheads
             print_play_preset();
             playViewRefresh();                      // a slot may have changed
+            for(int v = 0; v < 2; v++) audioScopeFlat(v, true);     // fell silent while another page showed: its flat line
             break;
         case EV_WAVE_READY:
             if(!main_shown) break;
@@ -183,7 +184,8 @@ static int main_menu_def_handler(int it_id, int event, void* event_data){
             menuTFTUpdatePlayState(1, (int) event_data);
             break;
         case EV_SCOPE_READY:
-            menuTFTUpdateMacroModel((int)(intptr_t)event_data);
+            // (a silent voice takes a new model or mode at its next trigger: the name set in the menu stays)
+            if(audioScopeSounds((int)(intptr_t)event_data)) menuTFTUpdateMacroModel((int)(intptr_t)event_data);
             playViewScope((int)(intptr_t)event_data, 1);    // a Macro Osc voice's live waveform
             break;
         default:

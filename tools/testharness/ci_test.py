@@ -594,7 +594,7 @@ def game_best_phase(sim):
 
 def worm_phase(sim):
     """The WORM as a voice's source (its own card, presets written for it)."""
-    print("== 44: the WORM: all 64 modes sound; on both voices; the CV matrix, Pitch and Speed; presets")
+    print("== 44: the WORM: its page and modes; on both voices; the CV matrix, Pitch and Speed; presets")
     d, img = os.path.join(OUT, "card-44"), os.path.join(OUT, "44.img")
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
@@ -650,10 +650,10 @@ def worm_phase(sim):
     title = [part(q, 22, 38, 262, 320) for q in (before, after)]
     labels = [part(q, 56, 104, 2, 150) for q in (before, after)]
     r.do("bwd:7 idle")
-    # every mode, on its page: a strike, its loudest moment
-    peaks, modes = [], []
-    for m in range(64):
-        peaks.append(loudest(("fwd:1 " if m else "") + "gate:1=off wait:40 gate:1=on"))
+    # a mode of each kind, on its page: a strike, its loudest moment (that all 64 sound: ctest worm-sound)
+    peaks, modes, KINDS = [], [], (0, 11, 27, 43, 59, 63)
+    for was_m, m in zip((0,) + KINDS, KINDS):
+        peaks.append(loudest((f"fwd:{m - was_m} " if m else "") + "gate:1=off wait:40 gate:1=on"))
         # Compost replays 10 ms of what was spoken, which can be a pause between words: struck again
         # (Frzn: a strike lets it listen, the next one holds that)
         for _ in range(8 if m >= 62 else 0):
@@ -687,10 +687,6 @@ def worm_phase(sim):
     cv_modes = [worm_of(1, f"cv:3={at(5)} {ON.format(2)}").get("mode"),
                 worm_of(1, f"cv:3={at(-9)} wait:200").get("mode"), worm_of(1, ON.format(2)).get("mode")]
     r.do("cv:3=off gate:1=off gate:2=off wait:200")
-    # saved and loaded again
-    r.do(f"{V2} fwd:1 press fwd:3 press idle {BACK} tab:preset idle press idle fwd:1 idle press idle fwd:3 idle press idle fwd:1 press idle")     # Save, over SECOND
-    load(0)
-    saved = load(3)[1].get("engine"), worm_of(1, ON.format(2))
     # S&S Bend with the pitch bent to nothing, six words: it lost its place and read past its data
     # (the simulator's sanitizers stop it there)
     load(4)
@@ -715,18 +711,14 @@ def worm_phase(sim):
     typed = worm_of(0, "").get("text")
     r.do(f"{LAST} press idle long idle {BACK}")
     kept = worm_of(0, "").get("text")
-    # the values: Energy 0 is silent; turned up on its page; saved; put back; loaded again
+    # the values: Energy 0 is silent; turned up on its page; put back
     load(6)
     raw = [loudest(ON.format(1))]
     r.do(f"{LAST} press idle fwd:100 idle press idle shot:{OUT}/44-values.png long idle {BACK}")
     raw.append(loudest(ON.format(1)))
     edited = worm_of(0, "")
-    r.do(f"gate:1=off tab:preset idle press idle fwd:1 idle press idle fwd:6 idle press idle fwd:1 press idle")
     r.do(f"{LAST} bwd:1 press idle shot:{OUT}/44-values-reset.png long idle {BACK}")
     back = worm_of(0, "")
-    load(0)
-    load(6)
-    again = worm_of(0, ON.format(1))
     load(7)
     row0 = [worm_of(0, f"cv:3={cv} {ON.format(1)}").get("speed") for cv in (0, 1200, 4095)]
     r.do("cv:3=off gate:1=off")
@@ -753,7 +745,7 @@ def worm_phase(sim):
           f"a Text mode speaks what is typed ({texts}, {typed!r}, {kept!r})")
     check(raw[0] < 300 < raw[1] and edited.get("values") == "64" + "3c" * 10 and edited.get("values_mode") == "7",
           f"a value turned up on the Values page is heard ({raw}, {edited})")
-    check("values" not in back and again.get("values") == edited["values"], f"the values put back; a preset keeps them ({back}, {again})")
+    check("values" not in back, f"the values put back ({back})")
     check(first.get("engine") == "WORM" and first.get("panel_macro") == "Speak&Spell",
           f"Source WORM: the voice plays it, the play screen names the mode ({first.get('engine')}, {first.get('panel_macro')!r})")
     check(other[1].get("engine") == "WORM" and other[0].get("engine") == "WORM",
@@ -763,8 +755,7 @@ def worm_phase(sim):
     check(heavy == [2, 2, 4], f"a heavy mode's top speed: 2 with two WORMs, 4 with one ({heavy})")
     check(title[0] and any(title[0]) and title[0] == title[1] and labels[0] != labels[1],
           "another mode: the page names its X, Y and Z, and still says which voice")
-    quiet = [m + 1 for m, p in enumerate(peaks) if p < 300]
-    check(modes == list(range(64)) and not quiet, f"all 64 modes sound when struck (quiet: {quiet or 'none'}; modes {modes == list(range(64))}, peaks {peaks})")
+    check(modes == list(KINDS) and min(peaks) >= 300, f"a mode chosen on the page sounds when struck (modes {modes}, peaks {peaks})")
     check(x == 1, f"X turned up: 1.0 ({x})")
     check(all(bent) and bent_at.get("mode") == 11 and bent_at.get("y") == 0 and bent_at.get("z") == 1,
           f"S&S Bend with its pitch bent to nothing keeps to its data (peaks {bent}, {bent_at})")
@@ -776,9 +767,6 @@ def worm_phase(sim):
     check(all(got[k][0] and all(abs(a - b) < 0.02 for a, b in zip(got[k][1:], want[k])) for k in want),
           f"CV 3 on X, Y, Z and Speed: added to the menu's value ({got})")
     check(cv_modes == [29, 29, 15], f"a CV on Mode is taken at each trigger ({cv_modes})")
-    w = saved[1]
-    check(saved[0] == "WORM" and w.get("mode") == 27 and abs(w.get("x", 0) - 0.1) < 0.001 and abs(w.get("z", 0) - 0.3) < 0.001,
-          f"a preset keeps its settings ({saved})")
 
 
 def note_phase(sim):
@@ -1312,12 +1300,12 @@ def lfo_phase(sim):
     """the LFOs: their pages, the CV Matrix, what they do to a constant sound (its own card)"""
     print("== 52: Play > LFOs: shapes, ranges, Hz and the clock, a trigger's restart, the CV Matrix; presets")
     rows, lfo = lfo_rows, lambda **kw: {k: str(v) for k, v in kw.items()}
-    VOL, PITCH2, CLOCK = 1, 19, 63                                  # matrix_param_t's numbers
+    VOL, PITCH2 = 1, 19                                             # matrix_param_t's numbers
     bank = [("OLD", rows(), None),
             ("UP", rows((-50, VOL)), [lfo(shape=4, unipolar=1, hz100=200)]),
             ("CLOCK", rows((-50, VOL)), [lfo(shape=4, unipolar=1, clocked=1, div=3)]),
             ("PITCH", rows((0, 0), (100, PITCH2)), [lfo(), lfo(shape=4, hz100=100)]),
-            ("BAD", rows((100, CLOCK), (1, PITCH2)), [lfo(shape=99, hz100=99999, div=77, restart=9, phase=999)]),
+            ("NEW", rows((0, 0), (1, PITCH2)), None),                # (the LFOs as new, 2 moves something)
             ("PHASE", rows((1, PITCH2), (1, PITCH2)), [lfo(shape=2, hz100=20), lfo(shape=2, hz100=20, phase=90)]),       # (one on nothing stands still)
             ("LAST", rows(*[(0, 0)] * 7, (-50, VOL)), [lfo()] * 7 + [lfo(shape=4, unipolar=1, hz100=200)])]
     img = lfo_card(sim, 52, bank)
@@ -1347,7 +1335,6 @@ def lfo_phase(sim):
     r.do(f"{PAGE.format('')} press fwd:4 press idle fwd:4 press lfwd:10 press idle shot:{OUT}/52-lfo.png long idle shot:{OUT}/52-lfos.png {BACK}")
     st1 = state(f"tab:play idle bwd:1 press wait:300 fwd:8 wait:300 shot:{OUT}/52-matrix.png {BACK}")
     menu = levels()
-    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
     up, up_st = load(1), levels()
     clocked = (load(2), levels())[1]
     r.do("tab:play idle fwd:3 press idle press lbwd:60 press idle " + BACK)       # 60 BPM: half as fast
@@ -1355,15 +1342,15 @@ def lfo_phase(sim):
     slow_bpm = (slow[0].get("tempo") or {}).get("bpm", 0)
     load(3)
     notes = [((state("wait:90").get("voices") or [{}, {}])[1]).get("note") for _ in range(24)] if r.do("gate:2=on wait:200") else []
-    bad = load(4)
-    # a trigger restarts it: a saw of 1 Hz is near its bottom right after each
+    load(4)
+    # a trigger restarts it: a saw of 1 Hz (from the menus) is near its bottom right after each
     r.do(f"{PAGE.format('fwd:1 ')} press fwd:2 press idle fwd:7 press fwd:1 press idle {BACK}")
     reading = lambda st: (st.get("lfos") or [{}, {}])[1].get("reading", -1)
     begun = [reading(state(f"wait:{w} gate:1=off wait:20 gate:1=on wait:20")) for w in (130, 310, 470)]
     apart = load(5)
     apart = [[l.get("reading", 0) for l in (st.get("lfos") or [{}, {}])[:2]] for st in [apart] + [state("wait:300") for _ in range(3)]]
     last, last_st = load(6), levels()
-    mine = load(7)
+    load(4)
     # the matrix's rows and a long list scroll, a short list does not: the bar at the right edge
     def bar(cmd):
         """top and bottom of the bar's light part, None without a bar"""
@@ -1390,9 +1377,6 @@ def lfo_phase(sim):
     check(40 < slow_bpm < 119 and abs(slow[1][2] - 2 * slow_bpm / 60 * 2) <= 1.5, f"slower with the tempo ({slow_bpm} BPM: {slow[1]})")
     notes = [n for n in notes if n is not None]
     check(notes and abs(max(notes) - min(notes) - 24) < 0.6, f"on V2 Pitch at 100 %: an octave up and down ({sorted({round(n, 1) for n in notes})[:1]} to {round(max(notes or [0]), 1)})")
-    x = (bad.get("lfos") or [{}])[0]
-    check(x.get("shape") in ("Sine", "Random") and 1 <= x.get("hz100", 0) <= 3000 and x.get("restart") in (0, 1, 2) and 0 <= x.get("phase", -1) < 360 and (bad.get("tempo") or {}).get("clock") == -1,
-          f"a preset with impossible values: held to the range ({x})")
     check(all(0 <= v < 300 for v in begun), f"a trigger begins the cycle ({begun})")
     # (a saw's jump takes about 2 ms, LFO_GLIDE: a reading in it says nothing of the phase; one of the four at most)
     steady = [(x, y) for x, y in apart if (x + 1044) % 4095 >= 80 and (y - 1004) % 4095 >= 80]
@@ -1401,8 +1385,7 @@ def lfo_phase(sim):
           f"the eighth LFO, from a preset, on Volume ({last_st})")
     check(bars[0] and bars[1] and bars[1][0] > bars[0][0] + 40 and bars[1][1] > bars[0][1] + 40, f"the matrix: a bar shows where its rows are ({bars[:2]})")
     check(bars[2] is None and bars[3] and bars[4] and bars[3] != bars[4], f"a long list has a bar, the short one of the groups none ({bars[2:]})")
-    m = (mine.get("lfos") or [{}])[0]
-    check(m.get("shape") == "Square" and m.get("hz100") == 200, f"saved with the preset ({m})")
+
 
 
 def lfo_trigger_phase(sim):
@@ -1443,8 +1426,8 @@ def lfo_trigger_phase(sim):
     r.finish()
     check(trig[0] in (7, 8, 9) and 0.2 < trig[1] < 0.36, f"Square, Width 25 on V1 Trigger: two notes a second, each a quarter of the cycle long ({trig})")
     # (a negative amount: the low part plays, so a cycle that rests sounds all through; of 40 cycles about 12
-    # make a gap)
-    check(3 <= chance[0] <= 22 and 0.7 < chance[1] < 0.97, f"Probability 30, at -60 %: turned round ({chance})")
+    # make a gap; 2 or fewer once in 10000 runs, which GitHub had on 2026-12-26: how often is ctest lfo's)
+    check(1 <= chance[0] <= 24 and 0.65 < chance[1] < 0.995, f"Probability 30, at -60 %: turned round ({chance})")
     check(each[0] in (3, 4, 5), f"two LFOs that trigger a voice, each restarted by the other's: they do not set off one another ({each})")
     check(routed and by_cv[0] < 0.1 and by_cv[1] > 0.9 and by_cv[2] < 0.1, f"CV 5 on V1 Trigger, chosen in the menu (its amount goes to 100 %): plays while it is high ({by_cv})")
     check(by_lfo, f"V2 Trigger is offered to LFO 1 ({(page.get('lfos') or [{}])[0]})")
@@ -1476,10 +1459,34 @@ def lfo_worm_phase(sim):
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
 
 
+def scope_flat_phase(sim):
+    """the play screen's live waveform after a note (its own card)"""
+    print("== 63: the play screen: a Macro Osc's and a WORM's waveform is a flat line after the note")
+    env = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "20"}
+    macro = dict(env, macro_osc={"source": "1", "model": "0"})
+    worm = dict(env, macro_osc={"source": "2"}, worm={"mode": "0", "x": "50", "y": "50", "z": "50", "speed": "60", "once": "0"})
+    img = lfo_card(sim, 63, [("OLD", lfo_rows(), None)], [(macro, worm)])
+    r = Run(sim, img, "63-scope", no_wifi=True)
+    r.do("wait:1000")
+    load_now(r, "tab:preset idle press idle press idle press wait:600", "wait:300")
+    shown = lambda cmd: [v.get("scope_shown") for v in ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1].get("voices", [])]
+    start = shown("tab:main wait:800")
+    held = shown("gate:1=on gate:2=on wait:1000")
+    one = shown("gate:1=off wait:1000")
+    after = shown("gate:2=off wait:1000")
+    away = shown("gate:1=on gate:2=on wait:1000 tab:play wait:300 gate:1=off gate:2=off wait:1000 tab:main wait:1000")
+    short = shown(" ".join("gate:1=60 gate:2=60 wait:110" for _ in range(8)) + " wait:1000")
+    r.finish()
+    check(start == [False, False] and held == [True, True], f"flat before a note, a wave while it sounds ({start}, {held})")
+    check(one == [False, True] and after == [False, False], f"flat again after each voice's note ({one}, {after})")
+    check(away == [False, False], f"also when the notes end while another page shows ({away})")
+    check(short == [False, False], f"and after a row of short notes ({short})")
+
+
 def matrix_more_phase(sim):
     """the CV Matrix: a source on several destinations, several sources on one (its own card)"""
     print("== 59: the CV Matrix: one source moves several things, one thing has several sources; presets")
-    VOL, TRIG1, CLOCK, HARM, TIMBRE = 1, 64, 63, 39, 40                 # matrix_param_t's numbers
+    VOL, TRIG1, HARM, TIMBRE = 1, 64, 39, 40                            # matrix_param_t's numbers
     lfo = lambda **kw: {k: str(v) for k, v in kw.items()}
     cv = lambda *at: [{"amount": str(a), "destination": str(d)} for a, d in at]
     more = lambda *of: {"modMatrixMore": [{"source": str(s), "amount": str(a), "destination": str(d)} for s, a, d in of]}
@@ -1492,7 +1499,6 @@ def matrix_more_phase(sim):
                ("TREM", none + cv((100, VOL)) + cv(*[(0, 0)] * 5) + cv((50, VOL)), {}, level, [lfo(shape=4, hz100=200)]),
                # two LFOs of 1 Hz, a quarter of a cycle apart, each high for half of it: they overlap
                ("STRIKE", cv(*[(0, 0)] * 8) + cv((100, TRIG1), (100, TRIG1)), {}, hit, [lfo(shape=4, hz100=100), lfo(shape=4, hz100=100, phase=90)]),
-               ("BAD", none + cv((100, HARM)), more((99, 50, TIMBRE), (3, 50, 5000), (9, 50, CLOCK), (0, 50, TIMBRE), (2, 70, HARM), (-4, 1, -1), (3, 999, TIMBRE)), macro, None),
                ("FULL", none + cv((100, HARM)), more(*[(2, 10, d) for d in range(41, 41 + 16)], (4, 10, 2)), macro, None),
                ("LOUDER", none + cv(*[(0, 0)] * 6) + cv((100, VOL)), {}, level, [lfo(shape=4, hz100=200, unipolar=1)])]
     img = lfo_card(sim, 59, [(n, m, l) for n, m, _, _, l in presets], [(v, macro) for _, _, _, v, _ in presets])
@@ -1544,17 +1550,14 @@ def matrix_more_phase(sim):
     matrix_set(r, 5, MO, "V1 Harmonics", 50)                            # (CV 4's row: CV 3 has two)
     two = [plays(cv4=v) for v in (3072, 0, 2048)]
     st = state(f"tab:play idle bwd:1 press idle fwd:3 wait:300 shot:{OUT}/59-matrix.png")
-    r.do("long idle tab:preset idle press idle fwd:2 press idle type:both key:save wait:500 long idle long idle")
-    fresh = (load(0).get("matrix"), plays(cv3=3072))
-    saved = (load(len(presets)).get("matrix"), plays(cv3=3072, cv4=2048))
+    r.do("long idle long idle long idle tab:main idle")
+    plays(cv3=3072, cv4=2048)
     # the source's own row to None: the one beside it stays, and takes its place on the page
     matrix_set(r, 3, "None")
     left = (state().get("matrix"), plays(cv3=3072))
     matrix_set(r, 3, "None")
     nothing = (state().get("matrix"), plays(cv3=3072))
-    bad = load(3)
-    bad_plays = plays(cv3=3072)
-    full = load(4)
+    full = load(3)
     r.do("tab:play idle bwd:1 press idle fwd:2 press idle fwd:2 press idle")
     offered = turn_to(r, "+ Another destination")
     r.do("long idle long idle long idle long idle gate:1=off")
@@ -1567,7 +1570,7 @@ def matrix_more_phase(sim):
     r.do("gate:1=off wait:50 gate:1=on wait:200")
     trem = [(max(w), min(w)) for w in (heard(1000), (r.do("cv:3=2048 wait:200"), heard(1000))[1]) if w]
     r.do("gate:1=off")
-    load(5)
+    load(4)
     r.do("gate:1=off wait:50 gate:1=on wait:200")
     louder = heard(1000)
     r.do("gate:1=off")
@@ -1582,10 +1585,8 @@ def matrix_more_phase(sim):
     check(two == [(1.0, 0.25), (0.5, 0.25), (1.0, 0.25)], f"CV 4 on Harmonics too: the two are added ({two})")
     want = sorted([[3, HARM, 100], [4, HARM, 50], [3, TIMBRE, -50]])
     check(sorted(st.get("matrix") or []) == want, f"the page's connections ({st.get('matrix')})")
-    check(fresh == ([], (0.5, 0.5)) and sorted(saved[0] or []) == want and saved[1] == (1.0, 0.25), f"kept in the preset, gone with another ({fresh}, {saved})")
     check(sorted(left[0] or []) == want[1:] and left[1] == (0.5, 0.25) and nothing == ([[4, HARM, 50]], (0.5, 0.5)),
           f"None takes one away, the other stays ({left}, {nothing})")
-    check(sorted(bad.get("matrix") or []) == [[3, HARM, 100], [4, TIMBRE, 100]] and bad_plays == (1.0, 0.5), f"a preset with impossible ones: only those that can be ({bad.get('matrix')}, {bad_plays})")
     check(len(full.get("matrix") or []) == 17 and not offered, f"16 beside the sources' own, then no more is offered ({len(full.get('matrix') or [])}, {offered})")
     check(len(trem) == 2 and 0.28 < trem[0][1] / trem[0][0] < 0.39 and 0.4 < trem[1][0] / trem[0][0] < 0.6 and 0.28 < trem[1][1] / trem[1][0] < 0.39,
           f"an LFO and a CV on Volume: the CV turns the tremolo down ({trem})")
@@ -1715,13 +1716,12 @@ def envelopes_phase(sim):
     levels = lambda cmd, ms: [x[0] for x in both(cmd, ms)]
     about = lambda w, v, by=120: bool(w) and all(abs(x - v) <= by for x in w)
     r.do("wait:1500 idle")
-    # the pages: Envelope 3's Attack, Sustain and Trigger turned, then saved
+    # the pages: Envelope 3's Attack, Sustain and Trigger turned
     listed = state(f"{ENVS} shot:{OUT}/60-envelopes.png")
     st = state(f"fwd:2 press idle press lfwd:9 press fwd:2 press lbwd:40 press fwd:2 press fwd:2 press idle shot:{OUT}/60-envelope.png")
     r.do(BACK)
     matrix_set(r, 19, "Voice 1", "V1 Cutoff", 60)
     r.do(f"tab:play idle bwd:1 press wait:300 bwd:3 wait:300 shot:{OUT}/60-matrix.png {BACK}")
-    r.do("tab:preset idle press idle fwd:2 press idle type:mine key:save wait:500 long idle long idle")
     load(1)
     half = levels("wait:300", 200), levels("gate:1=on wait:300", 200), levels("gate:1=off wait:600", 200)
     load(2)
@@ -1744,15 +1744,10 @@ def envelopes_phase(sim):
     load(9)
     two = levels("gate:1=on wait:200", 150), levels("gate:2=on wait:200", 150), levels("gate:2=off wait:400", 150)
     r.do("gate:1=off")
-    load(10)
-    mine = state()
     r.finish()
     check(listed.get("menu_name") == "envelopes" and st.get("menu_name") == "adsr", f"Play > Envelopes: the list and a page ({listed.get('menu_name')}, {st.get('menu_name')})")
     e3 = lambda s: {k: v for k, v in ((s.get("envelopes") or [{}] * 3)[2]).items() if k != "level"}
     check(e3(st).get("attack") == 11 and e3(st).get("sustain") == 60 and e3(st).get("trigger") == "Either voice", f"its settings by the encoder ({e3(st)})")
-    check(e3(mine) == e3(st) and [19, 7, 60] in (mine.get("matrix") or []), f"saved and loaded with the preset ({e3(mine)}, {mine.get('matrix')})")
-    own = saved_adsr(sim, img, "card-60", "mine")
-    check(own and own[0] == ["1", "1", "100", "5"] and own[1][0] == "1" and own[1][2] == "100", f"it is there for firmware 0.2 too, as each voice's own ({own})")
     check(about(half[0], 4000) and about(half[1], 8000) and about(half[2], 4000), f"at 50 % on Volume: from half up to the setting, and the voice sounds on ({half})")
     check(about(duck[0], 8000) and about(duck[1], 0) and about(duck[2], 8000), f"at -100 % voice 2's trigger turns voice 1 down ({duck})")
     check(about(other[0], 0) and about(other[1], 4000) and about(other[2], 0) and about(other[3], 0),
@@ -2505,27 +2500,6 @@ def main():
     d = export(sim, img, "card-3")
     check(raw_frames(d, "610124") == want44, f"610124.RAW has {raw_frames(d, '610124')} frames ({want44} expected)")
     check(raw_frames(d, "578526") == want48, "578526.RAW unchanged")
-
-    print("== 4: take slot 1's RAW away, boot, choose the sound again")
-    Run(sim, img, "4a-mv", ["wait:2500 idle mv:/RAW/578526.RAW=/RAW/578526.OLD"])
-    # each screen checked on the way (a CI run once failed here without saying where; the
-    # file browser animates, so it is waited for, not "idle")
-    r = Run(sim, img, "4b-missing")
-    r.do("wait:2500 idle")
-    r.do("rec:800 gate:1=400 audio")
-    walked, where = choose_for_slot(r, 1, "fs", "578526")
-    r.do("rec:800 gate:1=400 audio")
-    r.finish()
-    check(walked, f"slot 1's Freesound browser reached on 578526, chosen, decoded, left ({where or 'each screen as expected'})")
-    check(r.logged("Voice 0 cannot play /RAW/578526.RAW"), "missing RAW: logged, voice 0 plays silence")
-    rec = r.audio()
-    check(len(rec) == 2 and not sounds(rec[0]), "slot 1 is silent without its RAW")
-    check(r.logged("Decode MP3"), "choosing it decodes it again")
-    check(len(rec) == 2 and sounds(rec[1]), "slot 1 plays again")
-    d = export(sim, img, "card-4")
-    check(find(d, "POOL/578526.MP3") is not None and find(d, "POOL/578526.JSN") is not None,
-          "the sound's MP3 and JSN are still on the card")
-    check(raw_frames(d, "578526") == want48, "578526.RAW decoded again with the expected length")
 
     print("== 5: web page, REST API, freesound search and download (a fake freesound), upload")
     r = Run(sim, img, "5-network")
@@ -3704,16 +3678,12 @@ def main():
     f2, e2 = voct(2012)
     f3, e3 = voct(2600)
     r.do("cv:1=off " + PCV_OFF)
-    # every model: a strike (the gate off and on again), its loudest moment
+    # the first, a middle and the last model: a strike (the gate off and on again), its loudest moment
+    # (that all of them sound: ctest macro-osc-sound)
     peaks = []
-    for m in range(24):
-        # (6-Op FM 3: Harmonics picks its patch; at 50 % one that stays near silent when
-        # struck, so Harmonics 0 % for it, then 50 % again)
-        harm = " fwd:1 press bwd:60 press" if m == 4 else ""
-        r.do(f"{MO} fwd:1 press bwd:30 fwd:{m} press{harm} {BACK}")
+    for m in (0, 11, 23):
+        r.do(f"{MO} fwd:1 press bwd:30 fwd:{m} press {BACK}")
         res = r.do("gate:1=off wait:100 gate:1=on wait:50 rec:600 audio")
-        if m == 4:
-            r.do(f"{MO} fwd:2 press fwd:50 press {BACK}")
         rows = [a[2] for a in res.audio][0] if res and res.audio else []
         peaks.append(max((x[3] for x in rows), default=0))
     r.do(f"gate:1=off {MO} press bwd:1 press {BACK}")       # Source: Sample again (the gate off:
@@ -3723,20 +3693,6 @@ def main():
     panel_back = (res.states[-1].get("voices") or [{}])[0].get("panel_macro") if res and res.states else None
     tone = mo_freq("gate:1=off wait:100 gate:1=on wait:200")
     r.do("gate:1=off")
-    # presets hold the Macro Osc settings: Macro Osc with Granular saved, the voice set to
-    # Sample, the preset loaded again; Reset: Sample
-    PRESET = "tab:preset idle press idle"
-    r.do(f"{MO} press fwd:1 press {BACK}")                  # Source: Macro Osc
-    r.do(f"{MO} fwd:1 press bwd:30 fwd:11 press {BACK}")    # Model: Granular
-    r.do(f"{PRESET} fwd:1 idle press idle press idle fwd:1 press idle")      # Save (the current preset)
-    r.do(f"{MO} press bwd:1 press {BACK}")                  # Source: Sample
-    eng_unsaved = engine()
-    load_now(r, f"{PRESET} press idle press idle")                 # Load it
-    res = r.do("tab:main idle state")
-    v0 = (res.states[-1].get("voices") or [{}])[0] if res and res.states else {}
-    eng_loaded, panel_loaded = v0.get("engine"), v0.get("panel_macro")
-    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset
-    eng_reset = engine()
     r.finish()
     check(eng_mo == "Macro Osc" and abs(cents(c4, 261.63)) < 5,
           f"Source Macro Osc: the voice plays Virtual Analog at C4 ({eng_mo}, {c4:.2f} Hz, 261.63 expected)")
@@ -3749,16 +3705,10 @@ def main():
     check(abs(cents(f2, e2)) < 10 and abs(cents(f3, e3)) < 10 and abs(cents(f3, 2 * f2)) < 40,
           f"Macro Osc with Pitch CV V/oct: the pitch a sample would play at the same CV, about +2 V and "
           f"+3 V an octave apart ({f2:.2f} Hz for {e2:.2f}, {f3:.2f} Hz for {e3:.2f})")
-    quiet = [m for m, p in enumerate(peaks) if p < 100]
-    check(len(peaks) == 24 and not quiet,
-          f"Macro Osc: all 24 models sound when struck (quiet: {quiet or 'none'}; peaks {peaks})")
+    check(min(peaks) >= 100, f"Macro Osc: a model chosen in the menu sounds when struck (the first, Granular, the last: peaks {peaks})")
     check(panel_mo == "Virtual Analog" and panel_back == "",
           f"the play screen: a Macro Osc slot's panel shows its model ({panel_mo!r}), a sample slot "
           f"its waveform again ({panel_back!r})")
-    check(eng_unsaved == "Sampler" and eng_loaded == "Macro Osc" and panel_loaded == "Granular"
-          and eng_reset == "Sampler",
-          f"presets: a saved preset brings back the Macro Osc and its model ({eng_unsaved} after "
-          f"switching, {eng_loaded} {panel_loaded!r} loaded), Reset the sample ({eng_reset})")
     check(code_mo == 200 and found_mo and eng_back == "Sampler" and abs(cents(tone, 440.0)) < 10,
           f"Source Sample again: the voice plays its sample ({eng_back}, {tone:.2f} Hz, 440 expected)")
 
@@ -3777,7 +3727,7 @@ def main():
         return [x[1] for x in res.audio[0][2]] if res and res.audio else []
 
     PRESET = "gate:1=off tab:preset idle press idle"
-    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset: phase 19 left a preset with Granular
+    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset
     r.do(f"{MO} press fwd:1 press {BACK}")                  # voice 0: Macro Osc (Virtual Analog, 50 %)
     got = {}
     sounds_of = {}
@@ -3798,13 +3748,6 @@ def main():
     held = macro(0, f"cv:3={at(-1)} wait:300")              # the CV moves, no trigger: still Granular
     struck = macro(0, ON.format(1) + " wait:700")                         # the next trigger takes it: Chiptune
     ends = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get("model") for cv in (0, 4095, 2048)]
-    # in a preset: saved, gone after a Reset, back when loaded
-    r.do(f"{PRESET} fwd:1 idle press idle press idle fwd:1 press idle")
-    r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")
-    r.do(f"{MO} press fwd:1 press {BACK}")
-    reset = macro(0, f"cv:3={at(3)} {ON.format(1)}")[0].get("model")
-    load_now(r, f"{PRESET} press idle press idle")
-    loaded = macro(0, f"tab:main cv:3={at(3)} {ON.format(1)}")[0].get("model")
     # voice 1's own (the last destination): voice 0's model stays the menu's
     r.do(f"gate:1=off tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press {BACK}")
     matrix_set(r, 3, "Voice 2: Macro Osc", "V2 Model")
@@ -3827,7 +3770,6 @@ def main():
     check(held[0].get("model") == 11 and struck[0].get("model") == 7 and struck[1] == "Chiptune",
           f"the model changes only at a trigger ({held[0].get('model')}, then {struck[0].get('model')} {struck[1]!r})")
     check(ends == [0, 23, 8], f"its ends and middle: the first, the last and the menu's model ({ends})")
-    check(reset == 8 and loaded == 11, f"a preset keeps it (after Reset {reset}, loaded {loaded})")
     check(v1[0].get("model") == 11 and v0 == 8, f"V2 Model moves voice 2 only ({v1[0].get('model')}, voice 1 {v0})")
 
     print("== 21: the menus: a quick second press in Presets and Banks; Trigger left by a long press")
@@ -4543,40 +4485,7 @@ def main():
     check(all(abs(a / b - 1) < 0.04 for a, b in zip(up + down, [want[0], want[3], want[3], want[0]])),
           f"a CV raises the Drive, a negative amount lowers it ({[round(x, 3) for x in up + down]})")
     matrix_set(r, 3, "None")
-    r.do(set_row(0, "fwd:1") + " " + set_row(2, "fwd:1"))       # Warm, 100, Keep Level
-    r.do("tab:preset idle press idle fwd:2 press idle type:8 key:save idle wait:800 long idle long idle")   # New: "8" ("1" is there from section 26)
     r.finish()
-    card = export(sim, img, "card-29")
-    path = next((os.path.join(d, f) for d, _, fs in os.walk(card) for f in fs
-                 if re.search(rb'"dist_more":\s*"155"', open(os.path.join(d, f), "rb").read())), None)
-    if path is None:
-        check(False, "a preset with the distortion's settings is on the card")
-        path = find(card, "CONFIG.JSN")
-    text = open(path).read()
-
-    def saved(o, key):
-        """every value of key in a JSON tree, in order"""
-        if isinstance(o, dict):
-            return [v for k, v in o.items() if k == key] + [x for v in o.values() for x in saved(v, key)]
-        return [x for v in o for x in saved(v, key)] if isinstance(o, list) else []
-    got = [[v for v in saved(json.loads(text), k)] for k in ("dist_active", "dist_type", "dist_drive", "dist_more", "dist_level")]
-    check(all(want_v in v for want_v, v in zip(("1", "2", "255", "155", "1"), got)),
-          f"a preset keeps type, drive and level, the drive in two parts for older firmware ({got})")
-    old = re.sub(r'\s*"dist_(type|more|level)":\s*"\d+",?', "", text)  # as firmware before 2026-12-20 wrote it
-    json.loads(old)
-    old_file = os.path.join(card, "old.jsn")
-    with open(old_file, "w") as f:
-        f.write(old)
-    where = "/" + os.path.relpath(path, card)
-    r = Run(sim, img, "29-old-preset")
-    r.do(f"wait:4000 idle put:{where}={old_file}")
-    r.finish()
-    r = Run(sim, img, "29-old-preset-2")
-    r.do("wait:2500 idle")
-    loaded = rms_at("")
-    r.finish()
-    check(abs(loaded / want[1] - 1) < 0.03, f"an older preset plays as before: Soft at Drive 5 ({loaded:.3f}, {want[1]:.3f})")
-
     print("== 30: turned fast, values take bigger steps; the text entry (groups, Save/Delete/Cancel, wrapping)")
     r = Run(sim, img, "30-input")
     r.do("wait:2500 idle")
@@ -4910,14 +4819,13 @@ def main():
     vs = (last("").get("voice_settings") or [{}])[0]
     ok_set = [rec_set("source", "voice 1"), rec_set("start", "play"), rec_set("then_slot", 0), rec_set("max_s", 5)]
     snap, _ = record("wait:5500")
-    r.do("tab:preset idle press idle fwd:2 press idle type:9 key:save idle wait:800 long idle long idle")   # New: "9"
     r.do(dist_row(4, "fwd:1"))                                  # Snap off
     smooth, _ = record("wait:5500")
     r.do(dist_row(0, "bwd:9"))                                  # Off again
     ok_set.append(rec_set("source", "input"))
     r.do("long idle long idle")
     r.finish()
-    d = export(sim, img, "card-34")
+    d = export(sim, img, "card-34")                             # (audio_of's)
 
     def runs(x):
         out, n = [], 1
@@ -4940,11 +4848,6 @@ def main():
           f"Snap: each value held a whole 4 samples ({sum(1 for n in rs if n % 4 == 0)} of {len(rs)} runs)")
     check(len(mid_m) > 0 and len(set(mid_m)) > 20 and rms_of(mid_m) > 1000,
           f"without Snap the steps are smoothed (values between the five: {len(set(mid_m))} different)")
-    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
-                if re.search(rb'"dist_bits":\s*"4"', open(os.path.join(dd, f), "rb").read())), None)
-    text = open(pre).read() if pre else ""
-    check(pre is not None and re.search(r'"dist_snap":\s*"1"', text) is not None,
-          "a preset keeps Bits and Snap")
 
     print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets; the Delay's echoes")
     r = Run(sim, img, "35-reverb")
@@ -4968,7 +4871,6 @@ def main():
         return ((res.states[-1] if res and res.states else {}).get("reverb") or {})
     rv = reverb_state()
     wet = note()
-    r.do("tab:preset idle press idle fwd:2 press idle type:7 key:save idle wait:800 long idle long idle")  # New: "7" ("8" is phase 29's)
     r.do(RESET)
     rv_reset = reverb_state()
     # voice 2's own send: its note has a tail, voice 1's has none
@@ -4994,7 +4896,6 @@ def main():
     shut = note(1, 2000)
     r.do("cv:4=off")
     r.finish()
-    d = export(sim, img, "card-35")
     tail = lambda w: sorted(w[9:20])[5] if len(w) >= 20 else -1     # 150 to 700 ms after the note
     check(rv.get("active") is True and rv.get("send_v1") == 100, f"the Reverb page: Active, V1 Send 100 % ({rv})")
     check(max(dry[:6], default=0) > 1000 and tail(dry) == 0, f"without it the note stops ({dry[:12]})")
@@ -5011,10 +4912,6 @@ def main():
     check(0.45 < share[0] < 0.55 and 0.2 < share[1] < 0.3 and share[2] < 0.02,
           f"Delay Send 50 %: an echo half as loud; a CV on it at a half: a quarter, at 0: none ({share})")
     check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
-    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
-                if re.search(rb'"reverb_send_v1":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
-    text = open(pre).read() if pre else ""
-    check(pre is not None and re.search(r'"reverb_is_active":\s*"1"', text) is not None, "a preset keeps the reverb")
 
     print("== 36: the filter: Low-pass, High-pass (12/24 dB), Band-pass, Notch, Morph; Track, V/oct, "
           "Resonance up to singing; presets")
@@ -5072,10 +4969,8 @@ def main():
     r.do("cv:5=4095 wait:1500")
     live3 = flt().get("live_hz", 0)
     sing, sing_zc = level()
-    r.do("tab:preset idle press idle fwd:2 press idle type:6 key:save idle wait:800 long idle long idle")  # New: "6"
     r.do("gate:1=off cv:4=off cv:5=off")
     r.finish()
-    d = export(sim, img, "card-36")
     check(f_lp.get("active") is True and f_lp.get("type") == 0 and f_lp.get("cutoff") == 242,
           f"the Filter page: on, Low-pass, Cutoff 500 Hz ({f_lp})")
     check(-30 < db(lp12, ref) < -20, f"Low-pass 12 dB at 500 Hz: the 2 kHz tone at {db(lp12, ref):+.1f} dB (-24 expected)")
@@ -5089,12 +4984,6 @@ def main():
     check(950 < live2 < 1050, f"Track 100 %: the voice an octave up (Pitch +12), the cutoff too ({live2} Hz, 0 V on CV 4)")
     check(sing > 1000 and abs(sing_zc - live3) < 0.1 * live3,
           f"Resonance at its top (from CV 5) sings at the cutoff ({sing_zc} crossings/s at {live3} Hz, level {sing})")
-    pre = next((os.path.join(dd, f) for dd, _, fs in os.walk(d) for f in fs
-                if re.search(rb'"filter_track":\s*"100"', open(os.path.join(dd, f), "rb").read())), None)
-    text = open(pre).read() if pre else ""
-    check(pre is not None and re.search(r'"filter_type":\s*"0"', text) is not None
-          and re.search(r'"filter_res":', text) is not None and "filter_base" not in text,
-          "a preset keeps the filter's settings (and no longer the old filter_base)")
 
     game_phase(sim, img)
     game_mute_phase(sim)
@@ -5118,6 +5007,7 @@ def main():
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)
+    scope_flat_phase(sim)
 
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)

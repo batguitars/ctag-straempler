@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The simulator's CI (ci_test.py) in groups of phases, two groups at a time: the same checks in
-about half the time. Each group is a process with a card, a port and an output folder of its own.
+"""The simulator's CI (ci_test.py) in groups of phases, two groups at a time (--jobs), in less
+time than one after the other. Each group is a process with a card, a port and an output folder of its own.
 
     tools/testharness/ci_par.py [--sim-binary BIN] [--out ci-out] [--jobs 2]
     tools/testharness/ci_par.py --phases 29,36      only these (and what they need)
@@ -8,7 +8,7 @@ about half the time. Each group is a process with a card, a port and an output f
 A phase may use what an earlier one left on the card or in a variable. The variables are looked
 after here (functions and plain settings of left-out phases are kept, a missing one stops the
 run); what is on the card is in GROUPS: phase 1 makes the card, 8 needs 5's upload, 26 needs 25's
-preset, 31 a sound decoded in 26 or 27 (--phases 25,26,27,31). The phases that are functions of their own (after the last one in main()) need nothing.
+preset, 31 a sound decoded in 26 or 27 (--phases 25,26,27,31). The phases that are functions of their own (after the last one in main()) need nothing: they can be in any group.
 A phase in no group, or one that did not run, fails the CI.
 
 The simulator plays in real time, so more --jobs than about one for each core of the computer
@@ -24,17 +24,18 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CI = os.path.join(HERE, "ci_test.py")
-ALONE = "alone"         # the phases that are functions of their own
 # the longest first
 GROUPS = [
-    ["1", ALONE],
     ["1", "25", "26", "27", "28", "29", "30", "31"],
-    ["1", "19", "20", "21"],
-    ["1", "32", "33", "34", "35", "36"],
+    ["1", "44", "59", "42", "38", "37", "39"],
+    ["1", "52", "48", "53", "49", "54"],
+    ["1", "58", "61", "40", "50", "63", "41"],
+    ["1", "60", "55", "51", "43", "57", "62"],
     ["1", "6", "13", "14", "15", "16", "17", "18", "46", "47"],
-    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+    ["1", "2", "3", "5", "5a", "5b", "6", "7", "8", "9", "10", "11", "12"],
+    ["1", "32", "33", "34", "35", "36"],
+    ["1", "19", "20", "21"],
     ["1", "22", "23", "24"],
-    ["1", "2", "3", "4", "5", "5a", "5b"],
 ]
 SCOPES = (ast.FunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
@@ -153,7 +154,7 @@ def main():
         return run_group(a.group.split(","), sim, out)
 
     ph = Phases()
-    groups = [[p for g in grp for p in (ph.alone if g == ALONE else [g])] for grp in GROUPS]
+    groups = GROUPS
     if a.phases:
         groups = [["1"] + [p for p in a.phases.split(",") if p != "1"]]
     unknown = {p for g in groups for p in g} - set(ph.names)

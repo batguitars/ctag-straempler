@@ -1406,17 +1406,9 @@ static volatile bool scope_on[2], scope_pending[2];
 static volatile bool scope_flat[2];             // it fell silent: the flat line is still to be drawn
 static uint32_t scope_blocks[2], scope_posted_at[2];
 
-static void scope_push(int vid, const float *x, int frames, bool sounding)
+// once a block, also while the voice is silent and not rendered: else its flat line never came
+static void scope_tell(int vid, bool sounding)
 {
-    if (!scope_buf[vid]) return;
-    uint32_t p = scope_pos[vid];
-    for (int i = 0; i < frames; i++) {
-        float v = x[i] * 32767.0f;
-        if (v > 32767.0f) v = 32767.0f;
-        if (v < -32768.0f) v = -32768.0f;
-        scope_buf[vid][(p + i) % AUDIO_SCOPE_LEN] = (int16_t)v;
-    }
-    scope_pos[vid] = p + frames;
     const uint32_t b = ++scope_blocks[vid];
     if (scope_on[vid] && !sounding) scope_flat[vid] = true;
     scope_on[vid] = sounding;
@@ -1434,6 +1426,20 @@ static void scope_push(int vid, const float *x, int frames, bool sounding)
     }
 }
 
+static void scope_push(int vid, const float *x, int frames, bool sounding)
+{
+    if (!scope_buf[vid]) return;
+    uint32_t p = scope_pos[vid];
+    for (int i = 0; i < frames; i++) {
+        float v = x[i] * 32767.0f;
+        if (v > 32767.0f) v = 32767.0f;
+        if (v < -32768.0f) v = -32768.0f;
+        scope_buf[vid][(p + i) % AUDIO_SCOPE_LEN] = (int16_t)v;
+    }
+    scope_pos[vid] = p + frames;
+    scope_tell(vid, sounding);
+}
+
 bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
 {
     if (vid < 0 || vid > 1 || n <= 0 || n > AUDIO_SCOPE_LEN || !scope_buf[vid]) return false;
@@ -1447,6 +1453,8 @@ bool audioScopeRead(int vid, int16_t *dst, int n, float *period)
     }
     return scope_on[vid];
 }
+
+bool audioScopeSounds(int vid) { return scope_on[vid]; }
 
 void audioScopeFlat(int vid, bool wanted) { if (!scope_on[vid]) scope_flat[vid] = wanted; }
 
@@ -2730,6 +2738,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             if (skip)
             {
                 voice_mix[i].on = false;
+                scope_tell(i, false);
                 th_m0 = TH_PART_T();
                 continue;
             }

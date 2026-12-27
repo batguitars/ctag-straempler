@@ -216,6 +216,48 @@ int main(int argc, char **argv)
     CHECK(data[0].dist_type == DIST_SOFT && data[0].dist_drive == 77 && data[1].dist_type == DIST_OFF, "an older preset's distortion");
     CHECK(effectData.env[0].attack == 30 && matrix[MTX_ENVS].dst == MTX_V0_VOLUME && matrix[MTX_ENVS].amt == 100 && matrix[MTX_ENVS + 1].dst == MTX_NONE, "an older preset's envelopes");
 
+    // what older firmware reads: the Drive in two parts, the envelope on each voice's Volume as the voice's own
+    initParams();
+    data[0].dist_type = DIST_WARM; data[0].dist_drive = 410; data[0].dist_level = 1;
+    effectData.env[0].sustain = 60;
+    matrix[MTX_ENVS + 1].dst = MTX_NONE;
+    p = buildPreset("C");
+    const cJSON *voices = cJSON_GetObjectItem(cJSON_GetObjectItem(p, "paramData"), "voiceParameters"), *v0 = cJSON_GetArrayItem(voices, 0);
+    static const char *const kept[][2] = {{"dist_active", "1"}, {"dist_drive", "255"}, {"dist_more", "155"}, {"dist_level", "1"}, {"adsr_active", "1"}, {"adsr_sustain", "60"}};
+    for (size_t k = 0; k < sizeof(kept) / sizeof(kept[0]); k++) {
+        const char *s = cJSON_GetStringValue(cJSON_GetObjectItem(v0, kept[k][0]));
+        CHECK(s && !strcmp(s, kept[k][1]), "for older firmware: %s is %s, not %s", kept[k][0], s ? s : "missing", kept[k][1]);
+    }
+    const char *none = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(voices, 1), "adsr_active"));
+    CHECK(none && !strcmp(none, "0"), "for older firmware: a voice without an envelope");
+    cJSON_Delete(p);
+
+    // connections that cannot be: left out, the others stay (CV 3 is row 2; an LFO is no clock)
+    p = cJSON_Parse("{\"presetName\":\"M\",\"paramData\":{\"voiceParameters\":[{},{}],\"envelopes\":[],\"modMatrixParameters\":[{},{}],\"modMatrixMore\":[]}}");
+    cJSON *own = cJSON_GetObjectItem(cJSON_GetObjectItem(p, "paramData"), "modMatrixParameters"), *more = cJSON_GetObjectItem(cJSON_GetObjectItem(p, "paramData"), "modMatrixMore");
+    const int rows[][2] = {{100, MTX_V0_PAN}, {50, 5000}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {100, MTX_CLOCK}};     // CV 3 to 8, LFO 1
+    const int others[][3] = {{99, 50, MTX_V0_VOLUME}, {3, 50, 5000}, {CV_JACKS + 1, 50, MTX_CLOCK}, {0, 50, MTX_V0_VOLUME}, {2, 70, MTX_V0_PAN}, {-4, 1, -1}, {3, 999, MTX_V0_VOLUME}};
+    char s[3][12];
+    for (size_t k = 0; k < sizeof(rows) / sizeof(rows[0]); k++) {
+        cJSON *o = cJSON_CreateObject();
+        for (int i = 0; i < 2; i++) snprintf(s[i], sizeof(s[i]), "%d", rows[k][i]), cJSON_AddStringToObject(o, i ? "destination" : "amount", s[i]);
+        cJSON_AddItemToArray(own, o);
+    }
+    for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++) {
+        cJSON *o = cJSON_CreateObject();
+        for (int i = 0; i < 3; i++) snprintf(s[i], sizeof(s[i]), "%d", others[k][i]), cJSON_AddStringToObject(o, i == 2 ? "destination" : i ? "amount" : "source", s[i]);
+        cJSON_AddItemToArray(more, o);
+    }
+    loadParams(p);
+    cJSON_Delete(p);
+    int used = 0, right = 0;
+    for (int i = 2; i < MTX_ROWS; i++) {
+        used += matrix[i].dst != MTX_NONE;
+        right += matrix[i].dst == MTX_V0_PAN && matrix[i].src == 2 && matrix[i].amt == 100;
+        right += matrix[i].dst == MTX_V0_VOLUME && matrix[i].src == 3 && matrix[i].amt == 100;
+    }
+    CHECK(used == 2 && right == 2, "impossible connections: %d kept, %d of the 2 that can be", used, right);
+
     puts(failed ? "preset-test: FAILED" : "preset-test: ok");
     return failed != 0;
 }

@@ -11,8 +11,7 @@ section.
 - **The module** runs `link` at d81505b (test build) since 27 December, 10:20: Link with Delay 1 bar, and the stereo pairs.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
-- **Another session** had its CI running on `ci-tidy` (worktree `~/ctag-straempler-menu`, ea3a508; 22:10: 340 ok, 2 failed). Both failures are phase 52's (LFOs) and come from the shortened test; it has a fix on
-  `optimise-0.4` (a preset NEW), to be brought to `ci-tidy`, then phase 52 again. A suspend can cause false failures in what was running. Then it merges `scope-flat` and `ci-tidy` into `synth-engines` and pushes (the user's yes).
+- **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
@@ -27,7 +26,7 @@ section.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
 7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
 
-Rules of the day: `link` goes into `synth-engines` only at the user's word (for 0.4). When `ci-tidy` comes into `link`: put phase 62 into a list of GROUPS in ci_par.py. No push, no PR without the user.
+Rules of the day: `link` goes into `synth-engines` only at the user's word (for 0.4). No push, no PR without the user.
 No trigger held open by the harness (gate:1=on) without telling the user. Voice 1 on Link is not saved in the preset; the 1 bar is saved in the settings. Open question to the user: how 1 bar feels with Live.
 Tools for the module, copied out of /tmp: `~/ctag-straempler/ci-out/session-tools` (mod/flash.sh closes the tape, checks the MAC, flashes this worktree's build-test; mod/st.py CMD..., mod/simshot.py; pair_ci.sh runs the
 stereo pairs' phases). The disk was cleared today (test card images, old builds; the user's yes): 15 GB free.
@@ -135,10 +134,10 @@ GitHub's tests have passed.
 | Branch | What it is for | On GitHub |
 |---|---|---|
 | `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
-| `synth-engines` | the main line of work; 0.3 came from it: since 0.2 the three fixes, `menu-split` and `optimise-0.3` | yes |
+| `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
 | `link` | for 0.4: Ableton Link (the tempo from Live, Live's sound as a voice's source), stereo pairs on the tape, then the list under Start here (worktree `~/ctag-straempler-tape4`) | no |
-| `ci-tidy`, `scope-flat` | the other session's: a shorter CI; the live waveform is flat after a note. Being tested, then into `synth-engines` (worktree `~/ctag-straempler-menu`) | no |
-| `optimise-0.4` | the other session's: gzipped web page, a faster start, functions in IRAM (worktree `~/ctag-straempler-opt4`) | no |
+| `dist-mix` | Mix on Voice > Distortion, from `link`; goes back into it when it is on the module | no |
+| `optimise-0.4` | the compressed web page, no PSRAM test at start, a little more in IRAM; for 0.4 (worktree `~/ctag-straempler-opt4`) | no |
 
 **Kept, not merged**
 
@@ -165,6 +164,27 @@ GitHub's tests have passed.
 
 ## Now (2026-12-24)
 
+- **Where this session's work stands (2026-12-26, 22:40).** In this order:
+  1. **Done:** `scope-flat` (the waveform fix, phase 63) and `ci-tidy` (the shorter CI) merged into `synth-engines` and pushed (the user's word). Firmware build (5405 bytes of IRAM free), QEMU boot
+     test, ctest 27 of 27. Full CI on ea3a508: 889 ok, 5 failed, all in phases 52 and 34, where the trimming had taken out a line that later checks needed; both corrected and run again alone: all pass.
+     It took 39 minutes on the laptop, which was suspended for a part of it (42 before). GitHub's time: to be seen. The fix is not on the module yet.
+  2. Then the laptop is the other session's (stereo pairs on `link`), until it writes.
+  3. `optimise-0.4` (worktree `~/ctag-straempler-opt4`, on `ci-tidy`; the user's yes): **written, not built, not run**: the web page compressed (bc8e15f, 11 KB for 42), no PSRAM test at start
+     (6a814ce, 0.55 s), beat, clock, voice start and codec calls in IRAM (55dd442, 2.5 KB; only if a measurement on the module shows a gain, and `link` can spare the IRAM). A flash needs the user's yes.
+  4. A compiler test with GCC 15.3 (the user's yes): only our sound code built with it, compared in QEMU (`qemu_bench.py`) for instructions, IRAM and flash. The archive (72 MB, checksum right) is
+     `~/ctag-straempler-opt4/ci-out/gcc15.tar.xz`. ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own; 5.5.7 exists, after 0.4.
+- **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
+  the PSRAM workaround must stay (chip revision 1.0). Reserve if internal RAM gets short: fewer WiFi receive buffers, 1.6 KB each.
+- **GitHub's run of `master` (b49f3c1) failed one check of 968:** phase 53's Probability 30 (2 of 40 cycles), chance: about once in 10000 runs; the same commit passed twice. Limits widened (ea3a508).
+- **Disk:** 13 GB of old test cards and three old builds deleted (the user's yes), 15 GB free. Kept: `ci-out/module`, notes, logs, `build-ble`.
+
+- **Branch `scope-flat` (2026-12-26, from `synth-engines` f8a768c): the play screen kept the last wave of a Macro Osc or WORM voice that had ended** (the user, on 0.3). 0.2 has it too. Cause: a silent
+  voice is not rendered, and only the rendering told the screen, so the flat line was never asked for. Now `scope_tell` runs each block for a silent voice too, and coming back to the main screen asks for
+  the flat line again (one that fell due on another page was lost). State `scope_shown`; phase 63 (62 is on `link`): 3 checks fail without it, all pass with it. The first version named a silent voice's old mode after a preset was loaded (found by phase 44): the name is only taken from the sound while the voice sounds. To do: full CI, QEMU, firmware build, the module.
+- **Release 0.3 (2026-12-26, 20:53; the user: "release 0.3 and move master up to it now"):** b49f3c1, tag `v0.3`, `master` moved up to it, "Forestcaver 0.3" with GitHub's binaries.zip (version v0.3,
+  partition table as in 0.2). In it: the four envelopes, the tape's parts, count-in, grid, rename and copy, the tape by CV, the three fixes, `menu-split`, `optimise-0.3`. GitHub's tests passed on
+  b49f3c1 before. This build itself was not on the module before the release; the same code (b2516da) was, for the measurements and the delay. **On the module since 2026-12-26, evening** (the user: "flash it"; GitHub's files; its web page reports v0.3). **The user, on the module: "0.3 works".**
+- **For 0.4 (the user: "leave 0.3 as it is; let link etc go in 0.4"):** Ableton Link, the sample's Sound row in Voice > Source (both on `link`); copying a tape faster.
 - **Four optimisations** (branch `optimise-0.3` on `menu-split`, for 0.3; the user: "yes, build all four after the menu.c split", and "yes" to more fast memory). Written, tested in the simulator, measured on
   the module 2026-12-26 (a bank of its own, removed again; 6 s each, 2 or 3 times, within 0.3 us; four envelopes in their attack, LFO 1 to 3 connected, Delay and Reverb on). All four gain, all stay:
 
