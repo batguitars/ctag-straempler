@@ -8,16 +8,18 @@ section.
 
 **If the sessions are lost, go on from here.** The user suspended the laptop and may have switched the module off (22:15). Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at 1a0b539 (test build): Voice > Source > Link with Delay 1 bar. The stereo pairs are not on it.
+- **The module** runs `link` at d81505b (test build) since 27 December, 10:20: Link with Delay 1 bar, and the stereo pairs.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
-  **Not done yet for 2810bdd: firmware and QEMU build, phases 57, 58, 61, 62, all of ctest, QEMU boot test, IRAM check (4733 bytes free at 1a0b539).** No full CI on `link` since 2aaefa5.
+  **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **Another session** had its CI running on `ci-tidy` (worktree `~/ctag-straempler-menu`, ea3a508; 22:10: 340 ok, 2 failed). Both failures are phase 52's (LFOs) and come from the shortened test; it has a fix on
   `optimise-0.4` (a preset NEW), to be brought to `ci-tidy`, then phase 52 again. A suspend can cause false failures in what was running. Then it merges `scope-flat` and `ci-tidy` into `synth-engines` and pushes (the user's yes).
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
 **The list, approved by the user, in this order; each is flashed without asking again once its tests pass, and reported with what to listen for:**
-1. **Stereo pairs**: the tests above, flash, then a stereo take on a TEST tape (CLAUDE_*, never TAPE_01) with both voices playing.
+1. **Stereo pairs: done** (27 December, on the module). On a test tape, both voices WORMs, voice 1 panned left, voice 2 to the right: a take of 22 s, a clip a side, dry 0, blocks avg 221, max 675 us while it was
+   recorded. A take of 4.5 s against the live sound at the same place (levels of 50 ms windows, within 6 ms): left off by 0.09, right by 0.11 (log); with the sides swapped 0.9. Level 50 on it: both sides half; mute: silent.
+   Left to do: delete the test tapes CLAUDE_P and CLAUDE_T from the card (harness `tape:delete=NAME`, coming with Mix). The user's ear: open.
 2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. The dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush without Snap, none with Snap.
 3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. Not flashed if they bring dropouts with Link and the tape playing: savings first.
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
