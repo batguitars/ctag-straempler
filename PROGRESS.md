@@ -94,6 +94,12 @@ GitHub's tests have passed.
   4. **GCC 15.3 tried for our sound code (2026-12-27, the user's yes): no gain, not worth a move.** `audio`, `macro_osc` and `worm` compiled with it (today's assembler and linker, all else GCC 14.2), instructions
      counted in QEMU: the 24 Macro Osc models +2.3 % (0 to +5.8), the 64 WORM modes +1.2 % (-1.3 to +3.8), the audio task's block 99.8 -> 101.8 us; IRAM +2068 bytes, flash +6.9 KB. (Not on the module; QEMU
      does not show cache waits.) ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own. 5.5.7 exists: after 0.4.
+- **Tape: "not saved" stayed on the screen though the second try had saved the list; the tape test no longer depends on the computer's speed** (2026-12-27, `tape-saved-fix`, merged into `synth-engines` and
+  pushed at the user's word). GitHub's run of 8a9f8ee had failed in ctest `deck` (dry 96 after a failing card; not reproduced here). Under load on the laptop (4 at a time) the old test failed 1 of 8 times, "not saved":
+  a real, small fault (`save_now`), no sound lost. Now: gaps counted from when the card works again; the retry waited for; the part where the voices want the card runs at the module's speed; new ctest
+  `deck-saving`. Firmware build, QEMU boot test, `deck` once beside others and 8 times under load, `deck-parts`, `deck-saving`: all passed. Not on the module yet (comes with `link`).
+- **The compressed page and the shorter start, measured on the module** (2026-12-27, the other session, with `link`): "Multicore app" to main_task 0.158 s, 0.60 to 0.63 s in the logs of older versions; the page 11326 bytes
+  in 0.14 s. The bootloader takes 0.95 s to there, 0.47 to 0.56 s in mid-December: probably the larger firmware.
 - **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
   1. `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
      twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
