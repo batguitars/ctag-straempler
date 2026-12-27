@@ -12,6 +12,11 @@ section.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
+- **`boot-iram`** (27 December, from `link` dc2990d, local, not merged; worktree `~/ctag-straempler-menu`): the display's drawing code stays in IRAM, compiled for size, its unused 24-bit part in flash: IRAM free 1813 -> 2697 bytes.
+  Firmware build, QEMU boot test ok; 261 checks of phases 1, 10, 15, 18, 20 to 24, 43, 48, 49, 51 to 55, 59 to 61, 63 ok (with `matrix-half` on top). **To measure on the module: the screen's time.** Has a commit of the display's
+  submodule (8fa0e04, branch push-color-flash): push that first. (Not in flash as a whole: 40 % slower once, idf5_compat.h.)
+  Looked at and left: the bootloader's check skipped at power-on (the user: no benefit in a faster start); **`matrix-half`** (930f510, on `boot-iram`): the CV Matrix every second block, 2.6 of 44 us in QEMU with 20 connections, for
+  0.35 KB of IRAM; the tape's task on either core (ESP-IDF pins a task at its first use of the FPU; core 0 was slower on 24 December). Not tried: blocks of 64 frames (25 to 50 us estimated, 0.7 ms later), the reverb at a lower rate.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
