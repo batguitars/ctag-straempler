@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at eced75a's firmware (test build) since 27 December, 12:09: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressor.
+- **The module** runs `chorus` at 4bfda16 (test build) since 27 December, 13:16: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressor, the chorus.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -46,7 +46,15 @@ section.
    since 11:57** (27 December), merged into `link`. The heaviest case with all eight sends: off avg 525, max 957 us; on (Amount 70, Duck 60) avg 549, max 919; no underrun, no gap, tape dry 0: about 175 us left on average. IRAM 1813
    bytes free: before the chorus free some (_TFT_pushColorRep 1842 bytes, esp_flash_write_encrypted 659). The user's ear: open.
    **Link Audio lost packets that day from about 11:58** (2 to 20 %, bridged, no gap; the router's answers 17 to 57 ms, up to 435): the 11:28 firmware, flashed again to compare, lost as many, so it is the network, not the firmware. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
-5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
+5. **Chorus send**: **on the module since 27 December, 13:16** (4bfda16; phases 32 to 35, 51, 57, 58, 61, 62, 64, 65, ctest 34/34, QEMU boot ok), merged into `link`. components/audio/chorus.c (a mono line of 23 ms read at two places, in whole numbers),
+   menu_chorus.c (Rate, Depth, Width, V1, V2 and In Send; the Voice page is full), Chorus Send in the tape's Mixer; "chorus_*" in effectsParameters, "chorus_send" in the tape's list. The user's ear: open.
+   **The heaviest case** (Link on voice 1 Warm, WORM on voice 2, 4 tracks, twelve sends): off avg 529, max 784 us; on 548, 835; with the compressor 560, 855; tape dry 0.
+   **The tape runs dry from about 590 us on average** (its task has what the audio task leaves of core 1), long before the voices drop out: that is the limit, not 725. The first version (606 and 623 us) made it run dry.
+   **What it took:** what runs in every block belongs in IRAM. The chorus build was 50 us slower with the chorus off, same settings, only because code lay elsewhere in flash (three measurements of the old one: 524, 534, 526; two builds
+   of the new one: 577 to 582). Now in IRAM: worm_update, worm_block, worm_voice_render, live_render, scope_push and the small ones (SMALL_HOT in audio.c). Room for it: CONFIG_SPI_FLASH_ENABLE_ENCRYPTED_READ_WRITE=n,
+   `boot-iram` (display drawing for size; submodule commit 8fa0e04, **to be pushed before the main repository**), FreeRTOS' timer task and rtc_time to flash (components/audio/linker.lf). rtc_clk must stay in IRAM: esp_restart calls it
+   with the cache off. IRAM free: 1905 bytes; net_in_get (1419 bytes) is the next one worth it. Open: the display's drawing time before and after `boot-iram` (after: 0.77 us a pixel on mixed pages, two WORMs sounding).
+   After a flash the USB adapter hung once more: USBDEVFS_RESET on it alone brought it back (session-tools has no script for it: ioctl 0x5514 on /dev/bus/usb/BUS/DEV).
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
 7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
 
