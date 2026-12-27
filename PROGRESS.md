@@ -54,7 +54,8 @@ GitHub's tests have passed.
 |---|---|---|
 | `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
 | `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
-| `optimise-0.4` | the compressed web page, no PSRAM test at start, a little more in IRAM; for 0.4 (worktree `~/ctag-straempler-opt4`) | no |
+| `optimise-0.4` | the compressed web page, no PSRAM test at start; for 0.4 | no |
+| `iram-blocks` | the beat, the clock and the codec's calls in IRAM, 2.3 KB: only if room is left after 0.4, and a measurement shows a gain | no |
 | `link` | Ableton Link: the tempo from Live, and Live's sound as a voice's source. Being written (worktree `~/ctag-straempler-tape4`); for 0.4 (the user) | no |
 
 **Kept, not merged**
@@ -87,8 +88,9 @@ GitHub's tests have passed.
      test, ctest 27 of 27. Full CI on ea3a508: 889 ok, 5 failed, all in phases 52 and 34, where the trimming had taken out a line that later checks needed; both corrected and run again alone: all pass.
      It took 39 minutes on the laptop, which was suspended for a part of it (42 before). GitHub's time: to be seen. The fix is not on the module yet.
   2. Then the laptop is the other session's (stereo pairs on `link`), until it writes.
-  3. `optimise-0.4` (worktree `~/ctag-straempler-opt4`, on `ci-tidy`; the user's yes): **written, not built, not run**: the web page compressed (bc8e15f, 11 KB for 42), no PSRAM test at start
-     (6a814ce, 0.55 s), beat, clock, voice start and codec calls in IRAM (55dd442, 2.5 KB; only if a measurement on the module shows a gain, and `link` can spare the IRAM). A flash needs the user's yes.
+  3. `optimise-0.4` (on `ci-tidy`; the user's yes), built and tested 2026-12-27, not merged, not on the module: the web page compressed (11326 bytes for 42456; flash 34 KB less) and no PSRAM test at start
+     (0.55 s by the module's log of earlier starts). Firmware build, QEMU boot test, ctest 27 of 27, phases 1, 5 and 53 passed (with the IRAM commit in it, too).
+     Beat, clock, voice start and codec calls in IRAM: 2340 bytes of 5405; taken out, on a branch of its own, `iram-blocks`: `link` has 4405 left and more to come. Not measured.
   4. A compiler test with GCC 15.3 (the user's yes): only our sound code built with it, compared in QEMU (`qemu_bench.py`) for instructions, IRAM and flash. The archive (72 MB, checksum right) is
      `~/ctag-straempler-opt4/ci-out/gcc15.tar.xz`. ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own; 5.5.7 exists, after 0.4.
 - **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
