@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `savings` at e2c6838 (test build) since 27 December, 11:28: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends.
+- **The module** runs `link` at eced75a's firmware (test build) since 27 December, 12:09: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressor.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -37,7 +37,10 @@ section.
    (e2c6838; for synth-engines on branch `tape-saved-fix`). Memory after Link was used once: 39 KB free inside, least 21 KB.
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. **Written on branch `compressor`** (from `savings`, 27 December): components/audio/compressor.c (one gain a block, glides over it;
    threshold -8 to -30 dB, ratio 1 to 6, 65 % made up, no peak lifted over the top; `comp_block` is meant for the voices too), components/menu/menu_compressor.c, "comp_*" in effectsParameters. Voice 1 is kept out of its own duck
-   by its tap. ctest `compressor`, preset, phase 64 ok. **Still to run**: the other phases, all of ctest, QEMU; the load on the module. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
+   by its tap. ctest `compressor`, preset, phase 64 ok. Phases 32 to 35, 51, 57, 58, 61, 62, 64, ctest 33/33 and QEMU boot ok. **On the module
+   since 11:57** (27 December), merged into `link`. The heaviest case with all eight sends: off avg 525, max 957 us; on (Amount 70, Duck 60) avg 549, max 919; no underrun, no gap, tape dry 0: about 175 us left on average. IRAM 1813
+   bytes free: before the chorus free some (_TFT_pushColorRep 1842 bytes, esp_flash_write_encrypted 659). The user's ear: open.
+   **Link Audio lost packets that day from about 11:58** (2 to 20 %, bridged, no gap; the router's answers 17 to 57 ms, up to 435): the 11:28 firmware, flashed again to compare, lost as many, so it is the network, not the firmware. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
 7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
