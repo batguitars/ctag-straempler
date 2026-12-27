@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at d81505b (test build) since 27 December, 10:20: Link with Delay 1 bar, and the stereo pairs.
+- **The module** runs `link` at 9092b2d (test build) since 27 December, 10:55: Link with Delay 1 bar, stereo pairs, the distortion's Mix.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -18,10 +18,11 @@ section.
 **The list, approved by the user, in this order; each is flashed without asking again once its tests pass, and reported with what to listen for:**
 1. **Stereo pairs: done** (27 December, on the module). On a test tape, both voices WORMs, voice 1 panned left, voice 2 to the right: a take of 22 s, a clip a side, dry 0, blocks avg 221, max 675 us while it was
    recorded. A take of 4.5 s against the live sound at the same place (levels of 50 ms windows, within 6 ms): left off by 0.09, right by 0.11 (log); with the sides swapped 0.9. Level 50 on it: both sides half; mute: silent.
-   Left to do: delete the test tapes CLAUDE_P and CLAUDE_T from the card (harness `tape:delete=NAME`, coming with Mix). The user's ear: open.
-2. **Distortion Mix**: per voice, clean to fully distorted; old presets load fully distorted. **Written on branch `dist-mix`** (from `link`, 27 December): the dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush, with Snap too;
-   its share glides (12 ms for all of it). New ctest `distortion` ok (0 %: the input to 6e-8, 25 %: exact, no comb up to 16 kHz), preset-test ok, an old preset loads at 100 %. **Still to run**: firmware build and IRAM,
-   phases 32 to 34 and the one with the drive curve (set_row), all of ctest, QEMU boot test; its cost on the module.
+   The test tapes are deleted (harness `tape:delete=NAME`, only the open one). The user's ear: open.
+2. **Distortion Mix: done** (27 December, on the module at 9092b2d, merged into `link`): the dry way 9 samples late for Soft, Warm and Fold (DIST_HIST), one for Crush, with Snap too; its share glides (12 ms for all of
+   it). ctest `distortion`: 0 % the input to 6e-8, no comb up to 16 kHz; an old preset loads at 100 %. Phases 25 to 35, 52, 63 ok, ctest 30/30, QEMU boot ok; IRAM 3709 bytes free. On the module (voice 1 WORM, Warm,
+   Drive 100): the distortion's part of a block 12.8 -> 14.0 us averaged over notes and rests with Mix below 100, nothing more at 100. One block of 740 us in the run at Mix 0 (560 at 100), no gap heard of; to be watched.
+   The user's ear: open. (The harness times one gate at once: `gate:1=MS gate:2=MS` cancels the first; a folder's name with a comma breaks its commands; phase 30 needs 25 to 29.)
 3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. **Written on branch `tape-sends`** (from `dist-mix`, 27 December):
    `tape_track_t.send`, "delay_send"/"reverb_send" in TAPE.JSN; the deck runs after the effects, so `deck_send` goes into the next block's sends (0.7 ms); after level, pan and mute; a mix onto a track leaves its sends.
    Set was full (13 rows): Mixer is a page of its own now (Track, Level, Pan, the sends). ctest `deck-sends` (new: exact to 3e-5, over a loop's crossfade too), tape ok. **Still to run**: phases 57, 58, 61, all of ctest, firmware, IRAM, QEMU; the load on the module. Not flashed if they bring dropouts with Link and the tape playing: savings first.
@@ -140,7 +141,7 @@ GitHub's tests have passed.
 | `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
 | `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
 | `link` | for 0.4: Ableton Link (the tempo from Live, Live's sound as a voice's source), stereo pairs on the tape, then the list under Start here (worktree `~/ctag-straempler-tape4`) | no |
-| `dist-mix` | Mix on Voice > Distortion, from `link`; goes back into it when it is on the module | no |
+| `tape-sends` | the tape's sends, from `link`; goes back into it when it is on the module | no |
 | `optimise-0.4` | the compressed web page, no PSRAM test at start, a little more in IRAM; for 0.4 (worktree `~/ctag-straempler-opt4`) | no |
 
 **Kept, not merged**
