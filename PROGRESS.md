@@ -94,6 +94,12 @@ GitHub's tests have passed.
   4. **GCC 15.3 tried for our sound code (2026-12-27, the user's yes): no gain, not worth a move.** `audio`, `macro_osc` and `worm` compiled with it (today's assembler and linker, all else GCC 14.2), instructions
      counted in QEMU: the 24 Macro Osc models +2.3 % (0 to +5.8), the 64 WORM modes +1.2 % (-1.3 to +3.8), the audio task's block 99.8 -> 101.8 us; IRAM +2068 bytes, flash +6.9 KB. (Not on the module; QEMU
      does not show cache waits.) ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own. 5.5.7 exists: after 0.4.
+- **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
+  1. `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
+     twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
+  2. `components/audio/audio.c` (3184 lines, 141 file-level variables) in about four files: the card's reading, triggers and envelopes, CV and tempo, the audio loop. Code only moved, not changed; IRAM
+     and `blocktime` on the module before and after (`bench.py`'s scenes: two samplers with filter and drive, two WORMs).
+  - Left as they are: `menu.c` (split for 0.3), `menutft.c`, `tape_deck.c`, third-party code. Until then: new features in files of their own, not in `audio.c`.
 - **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
   the PSRAM workaround must stay (chip revision 1.0). Reserve if internal RAM gets short: fewer WiFi receive buffers, 1.6 KB each.
 - **GitHub's run of `master` (b49f3c1) failed one check of 968:** phase 53's Probability 30 (2 of 40 cycles), chance: about once in 10000 runs; the same commit passed twice. Limits widened (ea3a508).
