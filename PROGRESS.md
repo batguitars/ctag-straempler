@@ -91,8 +91,9 @@ GitHub's tests have passed.
   3. `optimise-0.4` (on `ci-tidy`; the user's yes), built and tested 2026-12-27, not merged, not on the module: the web page compressed (11326 bytes for 42456; flash 34 KB less) and no PSRAM test at start
      (0.55 s by the module's log of earlier starts). Firmware build, QEMU boot test, ctest 27 of 27, phases 1, 5 and 53 passed (with the IRAM commit in it, too).
      Beat, clock, voice start and codec calls in IRAM: 2340 bytes of 5405; taken out, on a branch of its own, `iram-blocks`: `link` has 4405 left and more to come. Not measured.
-  4. A compiler test with GCC 15.3 (the user's yes): only our sound code built with it, compared in QEMU (`qemu_bench.py`) for instructions, IRAM and flash. The archive (72 MB, checksum right) is
-     `~/ctag-straempler-opt4/ci-out/gcc15.tar.xz`. ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own; 5.5.7 exists, after 0.4.
+  4. **GCC 15.3 tried for our sound code (2026-12-27, the user's yes): no gain, not worth a move.** `audio`, `macro_osc` and `worm` compiled with it (today's assembler and linker, all else GCC 14.2), instructions
+     counted in QEMU: the 24 Macro Osc models +2.3 % (0 to +5.8), the 64 WORM modes +1.2 % (-1.3 to +3.8), the audio task's block 99.8 -> 101.8 us; IRAM +2068 bytes, flash +6.9 KB. (Not on the module; QEMU
+     does not show cache waits.) ESP-IDF 6 has no old I2S driver (`driver/i2s.h`) any more: a port of its own. 5.5.7 exists: after 0.4.
 - **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
   the PSRAM workaround must stay (chip revision 1.0). Reserve if internal RAM gets short: fewer WiFi receive buffers, 1.6 KB each.
 - **GitHub's run of `master` (b49f3c1) failed one check of 968:** phase 53's Probability 30 (2 of 40 cycles), chance: about once in 10000 runs; the same commit passed twice. Limits widened (ea3a508).
