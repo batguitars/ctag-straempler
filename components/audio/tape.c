@@ -201,15 +201,15 @@ uint32_t tape_find(const tape_t *t, int track, uint32_t at, uint32_t max, uint32
 tape_err_t tape_save(tape_t *t)
 {
     const tape_list_t *l = &t->list[t->now];
-    const size_t size = 256 + TAPE_TRACKS * 160 + l->n * 40;
+    const size_t size = 256 + TAPE_TRACKS * 190 + l->n * 40;
     char *s = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
     if (!s) return TAPE_NOT_SAVED;
     size_t n = snprintf(s, size, "{\"version\":1,\"rate\":%d,\"stereo\":%d,\"bpm\":%.2f,\"loop\":%s,\"loop_in\":%u,\"loop_out\":%u,\n\"tracks\":[",
                         TAPE_RATE, t->stereo, t->bpm, t->loop ? "true" : "false", (unsigned)t->loop_in, (unsigned)t->loop_out);
     for (int k = 0; k < TAPE_TRACKS; k++)
     {
-        n += snprintf(s + n, size - n, "%s\n{\"level\":%.4f,\"pan\":%.4f,\"mute\":%s,\"delay_send\":%.4f,\"reverb_send\":%.4f,\"clips\":[", k ? "," : "",
-                      t->track[k].level, t->track[k].pan, t->track[k].mute ? "true" : "false", t->track[k].send[TAPE_SEND_DELAY], t->track[k].send[TAPE_SEND_REVERB]);
+        n += snprintf(s + n, size - n, "%s\n{\"level\":%.4f,\"pan\":%.4f,\"mute\":%s,\"delay_send\":%.4f,\"reverb_send\":%.4f,\"chorus_send\":%.4f,\"clips\":[", k ? "," : "",
+                      t->track[k].level, t->track[k].pan, t->track[k].mute ? "true" : "false", t->track[k].send[TAPE_SEND_DELAY], t->track[k].send[TAPE_SEND_REVERB], t->track[k].send[TAPE_SEND_CHORUS]);
         bool first = true;
         for (int i = 0; i < l->n; i++)
         {
@@ -274,6 +274,7 @@ static bool load(tape_t *t)
         t->track[k].mute = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tr, "mute"));
         t->track[k].send[TAPE_SEND_DELAY] = number(tr, "delay_send", 0.0f, 0.0f, 1.0f);
         t->track[k].send[TAPE_SEND_REVERB] = number(tr, "reverb_send", 0.0f, 0.0f, 1.0f);
+        t->track[k].send[TAPE_SEND_CHORUS] = number(tr, "chorus_send", 0.0f, 0.0f, 1.0f);
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(tr, "clips"))
         {
             tape_clip_t n = {.track = k};

@@ -43,7 +43,7 @@ typedef enum
 } tape_err_t;
 
 typedef struct { uint32_t at, from, len; uint8_t track; } tape_clip_t;
-enum { TAPE_SEND_DELAY, TAPE_SEND_REVERB, TAPE_SENDS };
+enum { TAPE_SEND_DELAY, TAPE_SEND_REVERB, TAPE_SEND_CHORUS, TAPE_SENDS };
 typedef struct { float level, pan; bool mute; float send[TAPE_SENDS]; } tape_track_t;        // 0..1, -1..1; the sends 0..1, after level and mute
 typedef struct
 {

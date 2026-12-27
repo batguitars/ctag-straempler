@@ -298,6 +298,17 @@ target_compile_options(sampler-test PRIVATE -w -include esp_attr.h)
 target_link_libraries(sampler-test PRIVATE m)
 add_test(NAME sampler COMMAND sampler-test)
 
+# the chorus
+add_executable(chorus-test tests/chorus_test.c ${AU}/chorus.c)
+add_dependencies(chorus-test sdkconfig_gen)
+target_include_directories(chorus-test PRIVATE $<TARGET_PROPERTY:straempler-sim,INCLUDE_DIRECTORIES>)
+set_property(TARGET chorus-test PROPERTY C_STANDARD 11)
+set_property(TARGET chorus-test PROPERTY C_EXTENSIONS ON)
+target_compile_options(chorus-test PRIVATE -D_GNU_SOURCE -w -O1 -fsanitize=address -include ${CMAKE_CURRENT_SOURCE_DIR}/include/sim_compat.h)
+target_link_options(chorus-test PRIVATE -fsanitize=address)
+target_link_libraries(chorus-test PRIVATE m)
+add_test(NAME chorus COMMAND chorus-test)
+
 # the compressor and its duck
 add_executable(comp-test tests/comp_test.c ${AU}/compressor.c)
 add_dependencies(comp-test sdkconfig_gen)
@@ -344,7 +355,7 @@ add_test(NAME delay COMMAND delay-test)
 # presets: the settings saved and loaded again, old and damaged ones. The real menu.c, of which only
 # what the presets need is linked: --gc-sections drops the pages (so no address sanitizer, which keeps all)
 add_executable(preset-test tests/preset_test.c ${FW}/components/menu/menu_preset_data.c ${FW}/components/menu/menu.c
-    ${FW}/components/menu/menu_compressor.c
+    ${FW}/components/menu/menu_compressor.c ${FW}/components/menu/menu_chorus.c
     ${FW}/components/menu/menu_matrix.c ${AU}/lfo.c ${AU}/envelope.c ${AU}/tempo.c ${AU}/audio_luts.c
     ${IDF_PATH}/components/json/cJSON/cJSON.c)
 add_dependencies(preset-test sdkconfig_gen)

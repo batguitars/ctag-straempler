@@ -21,6 +21,7 @@
 #include "net_in.h"
 #include "reverb.h"
 #include "compressor.h"
+#include "chorus.h"
 #include "fast_math.h"
 #include "vfilter.h"
 #include "fixed.h"
@@ -2103,7 +2104,9 @@ static voice_mix_t voice_mix[2];
 static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
 static int32_t voice_tap_i[2][BUF_SZ];
 
-static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, float *rev_send, float rev_gain,
+typedef struct { float *to, gain; } send_t;     // the reverb's, the chorus's
+
+static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, const send_t *sends,
                                                int32_t buffer_len, int8_t vid, float *tap, bool raw)
 {
     const voice_engine_t *eng = voice_engine[vid];
@@ -2259,7 +2262,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
         }
         const float *Rs = eng->mono ? L : R;
         const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
-        float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start, *const rs = rev_send + 2 * start;
+        float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start;
         for (int i = 0; i < m; i++)
         {
             const float l = L[i] * (pl + l_by * i) * g0[i], r = Rs[i] * (pr + r_by * i) * g1[i], d = sd + send_by * i;
@@ -2269,12 +2272,17 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, f
             out[2 * i] += l;
             out[2 * i + 1] += r;
         }
-        if (rev_gain > 0.0f)
-            for (int i = 0; i < m; i++)
-            {
-                rs[2 * i] += L[i] * (pl + l_by * i) * g0[i] * rev_gain;
-                rs[2 * i + 1] += Rs[i] * (pr + r_by * i) * g1[i] * rev_gain;
-            }
+        for (int k = 0; k < 2; k++)
+        {
+            const float gain = sends[k].gain;
+            float *const rs = sends[k].to + 2 * start;
+            if (gain > 0.0f)
+                for (int i = 0; i < m; i++)
+                {
+                    rs[2 * i] += L[i] * (pl + l_by * i) * g0[i] * gain;
+                    rs[2 * i + 1] += Rs[i] * (pr + r_by * i) * g1[i] * gain;
+                }
+        }
         if (tap && !raw)
             for (int i = 0; i < m; i++)
             {
@@ -2568,7 +2576,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 {
     // audio buffers
     int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ];
+    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ], cho_send[BUF_SZ];
     size_t nb;
     // control data
     uint16_t cvData[8] = {0};   // as read
@@ -2594,6 +2602,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
     delayCfg.mode = DELAY_STEREO;
     delay_create(&delay, 44100.0, DELAY_MAX_LENGTH_MS, delayCfg);
     dist_init();
+    if (!chorus_init()) ESP_LOGE("AUDIO", "chorus: no memory for its line");
     if (!reverb_init()) ESP_LOGE("AUDIO", "reverb: no memory for its buffer");
     reverb_params_t revCfg = {0.5f, 0.665f, 0.86f, 0.63f, 0.2f};
     bool reverb_was_on = false, delay_was_on = false;
@@ -2665,12 +2674,15 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 rev_send[i * 2] = float_sum[i * 2] * rev_in_send;
                 rev_send[i * 2 + 1] = float_sum[i * 2 + 1] * rev_in_send;
             }
+            const float to_chorus = chorus_send(&effectData.chorus, 2);
+            for (int i = 0; i < BUF_SZ; i++) cho_send[i] = float_sum[i] * to_chorus;
         }
         else
         {
             memset(float_sum, 0, sizeof(float) * BUF_SZ);
             memset(dly_send, 0, sizeof(float) * BUF_SZ);
             memset(rev_send, 0, sizeof(float) * BUF_SZ);
+            memset(cho_send, 0, sizeof(float) * BUF_SZ);
             if (listen && in_read && !game_on)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
@@ -2678,7 +2690,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         for (int k = 0; k < TAPE_SENDS; k++)
         {
             const float *const s = deck_send(k);
-            float *const to = k == TAPE_SEND_DELAY ? dly_send : rev_send;
+            float *const to = k == TAPE_SEND_DELAY ? dly_send : k == TAPE_SEND_REVERB ? rev_send : cho_send;
             if (s) for (int i = 0; i < BUF_SZ; i++) to[i] += s[i];
         }
         TH_PART(TH_P_PRE, th_p0);
@@ -2757,8 +2769,9 @@ static IRAM_ATTR void audio_task(void *pvParams)
             voice_engine[i]->block(i);
             TH_PART(i ? TH_P_V1_BLOCK : TH_P_V0_BLOCK, th_v0);
             th_v0 = TH_PART_T();
-            process_next_audio_block(float_sum, dly_send, rev_send,
-                                     effectData.reverb.is_active ? effectData.reverb.send[i] * 0.01f : 0.0f,
+            const send_t sends[2] = {{rev_send, effectData.reverb.is_active ? effectData.reverb.send[i] * 0.01f : 0.0f},
+                                     {cho_send, chorus_send(&effectData.chorus, i)}};
+            process_next_audio_block(float_sum, dly_send, sends,
                                      BUF_SZ, i, tap[i], tap_raw[i]);
             TH_PART(i ? TH_P_V1_CHAIN : TH_P_V0_CHAIN, th_v0);    // with its render: subtracted in th_blocktime
             th_m0 = TH_PART_T();
@@ -2811,6 +2824,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         th_p0 = TH_PART_T();
         if (effectData.reverb.is_active)
             reverb_process(rev_send, float_sum, BUF_SZ / 2, &revCfg);
+        chorus_process(&effectData.chorus, cho_send, float_sum, BUF_SZ / 2);
         TH_PART(TH_P_REVERB, th_p0);
         th_p0 = TH_PART_T();
 

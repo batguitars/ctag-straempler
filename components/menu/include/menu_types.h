@@ -65,7 +65,8 @@ typedef enum{
     M_TAPE_NAME,
     M_LINK,                 // Play > Tempo > Link (menu_link.c)
     M_TAPE_MIXER,           // Tape > Set > Mixer
-    M_COMPRESSOR            // Play > Effects > Compressor
+    M_COMPRESSOR,           // Play > Effects > Compressor
+    M_CHORUS                // Play > Effects > Chorus
 } menu_ids_t;
 
 typedef enum{

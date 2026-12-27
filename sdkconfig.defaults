@@ -86,3 +86,6 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
 
 # No test of the whole PSRAM at each start: 0.55 s sooner ready. (That it is there and answers is still checked)
 CONFIG_SPIRAM_MEMTEST=n
+
+# Nothing here is encrypted: 0.7 KB of IRAM less
+CONFIG_SPI_FLASH_ENABLE_ENCRYPTED_READ_WRITE=n

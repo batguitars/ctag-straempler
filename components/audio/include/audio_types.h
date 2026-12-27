@@ -308,11 +308,22 @@ typedef struct{
     uint8_t duck_by;        // COMP_DUCK_*: what pushes it down
 } comp_data_t;
 
+// Effects > Chorus (chorus.h), a send effect; 0 to 100
+typedef struct{
+    bool is_active;
+    uint8_t rate;
+    uint8_t depth;
+    uint8_t width;
+    uint8_t send[2];        // the voices' sends (after their pan, as the others)
+    uint8_t in_send;        // External In's
+} chorus_data_t;
+
 typedef struct{
     delay_data_t delay;
     ext_in_data_t extInData;
     reverb_data_t reverb;
     comp_data_t comp;
+    chorus_data_t chorus;
     uint16_t tempo_bpm;     // Play > Tempo; a clock at a CV jack goes before it
     lfo_data_t lfo[LFOS];   // Play > LFOs
     env_data_t env[ENVS];   // Play > Envelopes

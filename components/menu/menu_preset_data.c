@@ -235,6 +235,13 @@ static const value_t effect_values[] = {    // "effectsParameters"
     V("comp_mix", comp.mix, 0, 100),
     V("comp_duck", comp.duck, 0, 100),
     V("comp_duck_by", comp.duck_by, 0, COMP_DUCK_BYS - 1),
+    V("chorus_is_active", chorus.is_active, 0, 1),
+    V("chorus_rate", chorus.rate, 0, 100),
+    V("chorus_depth", chorus.depth, 0, 100),
+    V("chorus_width", chorus.width, 0, 100),
+    V("chorus_send_v1", chorus.send[0], 0, 100),
+    V("chorus_send_v2", chorus.send[1], 0, 100),
+    V("chorus_send_in", chorus.in_send, 0, 100),
 };
 #undef V
 
@@ -349,6 +356,7 @@ static void effectsDefaults(void){
     effectData.extInData.delay_send = 0;
     reverbDefaults(&effectData.reverb);
     compDefaults(&effectData.comp);
+    chorusDefaults(&effectData.chorus);
 }
 
 void initParams(){

@@ -891,8 +891,8 @@ int menuTapeSetup(int it_id, int event, void *event_data)
 
 // ---- Setup > Mixer: a track's or a stereo pair's level, pan and sends
 
-enum { MX_TRACK, MX_LEVEL, MX_PAN, MX_DELAY, MX_REVERB };
-static const char *const mixer_items[] = {"Track", "Level", "Pan", "Delay Send", "Reverb Send"};
+enum { MX_TRACK, MX_LEVEL, MX_PAN, MX_DELAY, MX_REVERB, MX_CHORUS };
+static const char *const mixer_items[] = {"Track", "Level", "Pan", "Delay Send", "Reverb Send", "Chorus Send"};
 static const int n_mixer_items = sizeof(mixer_items) / sizeof(mixer_items[0]);
 static tape_track_t mix[DECK_TRACKS];
 static bool mix_late[DECK_TRACKS], sends_late[DECK_TRACKS];     // turned fast, the deck was too busy to take the last one
@@ -924,9 +924,10 @@ static void mixer_value(int row, bool all)
         default:
         {
             const int j = row - MX_DELAY, v = (int)(m->send[j] * 100.0f + 0.5f);
-            const bool on = j == TAPE_SEND_DELAY ? menuEffectSettings()->delay.is_active : menuEffectSettings()->reverb.is_active;
+            const effect_data_t *fx = menuEffectSettings();
+            const bool on = j == TAPE_SEND_DELAY ? fx->delay.is_active : j == TAPE_SEND_REVERB ? fx->reverb.is_active : fx->chorus.is_active;
             if (!st.open) strcpy(t, "-");
-            else snprintf(t, sizeof(t), "%d %%%s", v, v == 0 || on ? "" : j == TAPE_SEND_DELAY ? " (Delay is off)" : " (Reverb is off)");
+            else snprintf(t, sizeof(t), "%d %%%s", v, v == 0 || on ? "" : j == TAPE_SEND_DELAY ? " (Delay is off)" : j == TAPE_SEND_REVERB ? " (Reverb is off)" : " (Chorus is off)");
             break;
         }
     }

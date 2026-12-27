@@ -44,9 +44,9 @@ static const char *const menu_names[] = {
     "preset_delete", "preset_bank_load", "preset_bank_new", "preset_bank_delete", "record",
     "rec_files", "rec_copy", "wave", "rec_rename", "rec_kit", "cv_cal", "macro_osc",
     "worm_text", "worm_values",
-    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "envelopes", "tape", "tape_setup", "tape_list", "tape_name", "link", "tape_mixer", "compressor",
+    "settings_wifi", "game", "live", "tempo", "lfos", "lfo", "envelopes", "tape", "tape_setup", "tape_list", "tape_name", "link", "tape_mixer", "compressor", "chorus",
 };
-_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_COMPRESSOR - M_MAIN + 1,
+_Static_assert(sizeof(menu_names) / sizeof(menu_names[0]) == M_CHORUS - M_MAIN + 1,
                "menu_names must list every menu_ids_t");
 
 static void copy_string(cJSON *to, const char *name, const cJSON *from)
@@ -125,7 +125,7 @@ char *th_state_json(void)
     int id = (_ms && _ms->active_item) ? _ms->active_item->id : 0;
     cJSON_AddNumberToObject(root, "menu", id);
     cJSON_AddStringToObject(root, "menu_name",
-                            id >= M_MAIN && id <= M_COMPRESSOR ? menu_names[id - M_MAIN] : "?");
+                            id >= M_MAIN && id <= M_CHORUS ? menu_names[id - M_MAIN] : "?");
     cJSON_AddNumberToObject(root, "tab", menuMainTab());
     cJSON *vs = cJSON_AddArrayToObject(root, "voice_settings");    /* as the menus hold them */
     for (int v = 0; v < 2; v++) {
@@ -485,6 +485,17 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "send_v1", rv->send[0]);
         cJSON_AddNumberToObject(o, "send_v2", rv->send[1]);
         cJSON_AddNumberToObject(o, "send_in", rv->in_send);
+    }
+    {   /* Effects > Chorus */
+        const chorus_data_t *c = &menuEffectSettings()->chorus;
+        cJSON *o = cJSON_AddObjectToObject(root, "chorus");
+        cJSON_AddBoolToObject(o, "active", c->is_active);
+        cJSON_AddNumberToObject(o, "rate", c->rate);
+        cJSON_AddNumberToObject(o, "depth", c->depth);
+        cJSON_AddNumberToObject(o, "width", c->width);
+        cJSON_AddNumberToObject(o, "send_v1", c->send[0]);
+        cJSON_AddNumberToObject(o, "send_v2", c->send[1]);
+        cJSON_AddNumberToObject(o, "send_in", c->in_send);
     }
     {   /* Effects > Compressor */
         const comp_data_t *c = &menuEffectSettings()->comp;

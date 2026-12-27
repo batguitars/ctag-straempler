@@ -1941,6 +1941,50 @@ def compressor_phase(sim):
     check(len(kick) > 5 and min(kick) > 7500, f"Duck by voice 1: its own sound stays ({kick})")
 
 
+def chorus_phase(sim):
+    """Effects > Chorus: its page, a preset's, the sends of voice, tape and page (its own card)"""
+    print("== 65: Effects > Chorus: nothing at first; the voice's send, the tape's; its page and the Mixer's row")
+    cho = lambda **kw: {"effectsParameters": dict({"chorus_is_active": "1"}, **{f"chorus_{k}": str(v) for k, v in kw.items()})}
+    img = lfo_card(sim, 65, [("OLD", lfo_rows(), None), ("SENT", lfo_rows(), cho(rate=35, depth=0, width=0, send_v1=100, send_v2=20, send_in=30)),
+                             ("SWING", lfo_rows(), cho(rate=60, depth=100, width=100, send_v1=100)), ("TAPE", lfo_rows(), cho(rate=35, depth=0, width=0))])
+    r = Run(sim, img, "65-chorus")
+    state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
+    load = lambda n: (load_now(r, f"gate:1=off tab:preset idle press idle press idle fwd:{n} idle press wait:1200"), r.do("tab:main wait:300"))
+
+    def heard(cmd, ms):
+        res = r.do(f"{cmd} rec:{ms} audio")
+        return [x[1:3] for x in (res.audio[-1][2] if res and res.audio else [])]     # left and right in each 50 ms
+    mid = lambda w: sorted(x[0] for x in w)[len(w) // 2] if w else -1
+    r.do("wait:1500 idle")
+    old = state().get("chorus") or {}
+    plain = mid(heard("gate:1=on wait:700", 500))
+    page = state(f"gate:1=off tab:play idle fwd:2 press idle fwd:4 press idle press fwd:1 press fwd:4 press fwd:100 press idle wait:600 shot:{OUT}/65-page.png")
+    load(1)
+    st = state().get("chorus") or {}
+    still = heard("gate:1=on wait:1000", 1000)
+    load(2)
+    swing = heard("gate:1=on wait:1000", 2000)
+    load(3)
+    # a take of voice 1, played back with its Chorus Send at 100
+    state("tape:new=SONG tape:mix=1/100/0/0 tape:to=1/voice1 tape:rec tape:play wait:300 gate:1=1500 wait:300 tape:stop")
+    dry = mid(heard("tape:seek=0 tape:play wait:800", 400))
+    sent = state("tape:stop tape:sends=1/0/0/100").get("tape") or {}
+    wet = mid(heard("tape:seek=0 tape:play wait:800", 400))
+    kept = state("tape:stop tape:close tape:open=SONG").get("tape") or {}
+    r.finish()
+    c = page.get("chorus") or {}
+    check([old.get(k) for k in ("active", "rate", "depth", "width", "send_v1", "send_v2", "send_in")] == [False, 35, 40, 100, 0, 0, 0] and abs(plain - 8000) < 100,
+          f"an older preset: off, nothing sent, the sound as it was ({old}, {plain})")
+    check(page.get("menu_name") == "chorus" and c.get("active") is True and c.get("send_v1") == 100, f"Play > Effects > Chorus: on, V1 Send 100 % ({page.get('menu_name')}, {c})")
+    check([st.get(k) for k in ("active", "depth", "width", "send_v1", "send_v2", "send_in")] == [True, 0, 0, 100, 20, 30], f"from a preset ({st})")
+    print("   levels, for the record:", mid(still), swing[:8], dry, wet)
+    check(still and max(x[0] for x in still) - min(x[0] for x in still) < 60 and abs(mid(still) - plain) > 300, f"Depth 0: heard, and still ({mid(still)})")
+    check(swing and max(x[0] for x in swing) - min(x[0] for x in swing) > 1000 and max(abs(x[0] - x[1]) for x in swing) > 500, f"Depth 100: it swings, left and right apart ({swing[:6]})")
+    of = lambda t: [m.get("chorus_send") for m in (t.get("mix") or [])]
+    check(of(sent) == [100, 0, 0, 0] and of(kept) == of(sent), f"the tape's Chorus Send, kept with the tape ({of(sent)}, {of(kept)})")
+    check(dry > 1000 and abs(wet - dry) > 300, f"and heard ({dry}, {wet})")
+
+
 def mixed_places(d):
     """card-57's mix of tracks 1 and 2 onto 3: where in it (ms) each sound recorded before it is, to the sample; -1: it is not"""
     clips = json.load(open(find(d, "TAPE/SONG/TAPE.JSN")))["tracks"][2]["clips"]
@@ -5087,6 +5131,7 @@ def main():
     tape_matrix_phase(sim)
     link_phase(sim)
     compressor_phase(sim)
+    chorus_phase(sim)
     matrix_more_phase(sim)
     tape_phase(sim)
     tape_page_phase(sim)

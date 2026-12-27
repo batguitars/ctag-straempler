@@ -2132,7 +2132,7 @@ static int reverb_def_handler(int it_id, int event, void* event_data){
 }
 
 static int effects_def_handler(int it_id, int event, void* event_data){
-    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB, M_COMPRESSOR};
+    const int menu_states[] = {M_DELAY, M_EXTERNAL_IN, M_REVERB, M_COMPRESSOR, M_CHORUS};
     const int states = sizeof(menu_states)/sizeof(int);
     static int menu_state_current = 0; 
     
@@ -3377,6 +3377,8 @@ void initMenu(QueueHandle_t ui_queue_v0, QueueHandle_t ui_queue_v1, QueueHandle_
             menusys_item_set_default_cb(_ms, M_REVERB, reverb_def_handler);
             menusys_new_item(_ms, M_COMPRESSOR);
             menusys_item_set_default_cb(_ms, M_COMPRESSOR, compressor_def_handler);
+            menusys_new_item(_ms, M_CHORUS);
+            menusys_item_set_default_cb(_ms, M_CHORUS, chorus_def_handler);
             menusys_new_item(_ms, M_TEMPO);
             menusys_item_set_default_cb(_ms, M_TEMPO, tempo_def_handler);
             menusys_new_item(_ms, M_LINK);
