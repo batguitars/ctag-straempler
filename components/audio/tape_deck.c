@@ -995,9 +995,10 @@ static void save_now(void)
     if (fr != FR_OK) fault("Saving the list of", 0, fr);
     const tape_err_t e = fr == FR_OK ? tape_save(tape) : TAPE_NOT_SAVED;
     took(true, t0);
+    if (e != TAPE_OK) set_err(e);
+    else if (atomic_load(&last_err) == TAPE_NOT_SAVED) set_err(TAPE_OK);     // (tried again: it is saved now; before dirty says so)
     if (e == TAPE_OK || ++save_fails >= SAVE_TRIES) dirty = takes_dirty = false;
     else dirty_at = xTaskGetTickCount();
-    if (e != TAPE_OK) set_err(e);
     show();                             // (the pool's place for the next take can be another one)
 }
 

@@ -901,6 +901,28 @@ static void parts(void)
     }
 }
 
+// ---- the list not saved, then saved when tried again: the message goes too
+static void saving(void)
+{
+    deck_open("LIST", true);
+    settle();
+    atomic_store(&bad_writes, 1);       // (one alone: close_stream's tries, for a card that fails longer, are not in the simulator)
+    deck_mixer(3, 0.5f, 0.0f, false);
+    int w = 0;
+    while (st.err != TAPE_NOT_SAVED && w++ < 400000) block();
+    const bool told = st.err == TAPE_NOT_SAVED && st.unsaved;
+    for (w = 0; st.unsaved && w < 400000; w++) block();
+    printf("      told %d, then saved after %d blocks, unsaved %d, %s\n", told, w, st.unsaved, deck_err_name(st.err));
+    check(told && !st.unsaved && st.err == TAPE_OK, "a list that is saved at the second try is not called unsaved any more");
+    deck_close();
+    settle();
+    deck_open("LIST", false);
+    settle();
+    check(st.mix[3].level == 0.5f, "and it is on the card");
+    deck_close();
+    settle();
+}
+
 int main(int argc, char **argv)
 {
     static FATFS fs;
@@ -915,9 +937,9 @@ int main(int argc, char **argv)
     unlink(img);
     if (f_mount(&fs, "", 1) != FR_OK) { printf("FAIL  mounting\n"); return 1; }
 
-    if (argc > 1 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "pairs") || !strcmp(argv[1], "sends")))
+    if (argc > 1 && (!strcmp(argv[1], "parts") || !strcmp(argv[1], "pairs") || !strcmp(argv[1], "sends") || !strcmp(argv[1], "saving")))
     {
-        !strcmp(argv[1], "parts") ? parts() : !strcmp(argv[1], "pairs") ? pairs() : sends();
+        !strcmp(argv[1], "parts") ? parts() : !strcmp(argv[1], "pairs") ? pairs() : !strcmp(argv[1], "saving") ? saving() : sends();
         deck_close();
         settle();
         printf("%d failed\n", failed);
@@ -1222,6 +1244,7 @@ int main(int argc, char **argv)
     take(0, DECK_SRC_MIX, 0, 9000, 3, false);
     take(1, DECK_SRC_VOICE1, 3200, 9000, 6, true);
     const uint32_t f1 = st.faults;
+    for (int i = 0; i < 60000 && st.unsaved; i++) block();      // (a fault may have hit the list: it is saved again, a little later)
     show("faults");
     same("a card that fails now and then: the takes are whole, and play without a gap");
     printf("      %u faults, %u of them while recording, %u cut\n", (unsigned)st.faults, (unsigned)f1, (unsigned)st.cut_short);
