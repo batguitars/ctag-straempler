@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `chorus` at 4bfda16 (test build) since 27 December, 13:16: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressor, the chorus.
+- **The module** runs `link` at fa97fdb's firmware (test build) since 27 December, 14:17: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressors, the chorus.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -55,7 +55,11 @@ section.
    `boot-iram` (display drawing for size; submodule commit 8fa0e04, **to be pushed before the main repository**), FreeRTOS' timer task and rtc_time to flash (components/audio/linker.lf). rtc_clk must stay in IRAM: esp_restart calls it
    with the cache off. IRAM free: 1905 bytes; net_in_get (1419 bytes) is the next one worth it. Open: the display's drawing time before and after `boot-iram` (after: 0.77 us a pixel on mixed pages, two WORMs sounding).
    After a flash the USB adapter hung once more: USBDEVFS_RESET on it alone brought it back (session-tools has no script for it: ioctl 0x5514 on /dev/bus/usb/BUS/DEV).
-6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
+6. **Voice compressors** and **Duck by V2's trigger**: **on the module since 27 December, 14:17** (fa97fdb; phases 32 to 35, 51, 57, 58, 61, 62, 64, 65, ctest 34/34, QEMU boot ok; phase 64's check of the duck by voice 2 recorded too late, corrected),
+   merged into `link`. V1 and V2 Amount and Mix on Effects > Compressor (the Voice page is full), after the filter, before pan and sends; `comp_voice` in compressor.c. A voice's Volume is taken out of the level it goes by (Volume and
+   envelope come before the distortion and the filter here). "comp_v1_amount" and so on, "comp_duck_by" 2 is voice 2. The user's ear: open.
+   **The heaviest case** as before: chorus avg 557, max 879 us; and the main compressor 565, 847; and both voices' 582 to 584, max 894; tape dry 0 (limit about 590). That is with Live stopped: **Warm takes 99 us a stereo block for silence
+   or quiet sounds, 73 for loud ones** (soft() is done at once from 3 on), so with Live playing it is about 560. When comparing builds, look at chainparts' `dist` first. IRAM free 1373 bytes, least internal heap 17.7 KB.
 7. **One shared distortion for the tape: only measured** (a test version on the module, Link and the tape playing, each type). Figures and a recommendation; it goes into the menus only at the user's yes.
 
 Rules of the day: `link` goes into `synth-engines` only at the user's word (for 0.4). No push, no PR without the user.

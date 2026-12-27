@@ -234,9 +234,8 @@ static inline __attribute__((always_inline)) float hb_side(const float *p)
 
 // one copy, called by dist_block and dist_block_mono (inlined into both it took 7.5 KB of IRAM,
 // which the audio task needed); a call per 32 samples costs nothing measurable
-// (aligned: 4 bytes further on, the same code took 99 us a block instead of 73)
-#define LOOPS __attribute__((aligned(16)))
-static IRAM_ATTR LOOPS __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
+// (Warm: 73 us a stereo block when loud, 99 when quiet or silent: soft() is done at once from 3 on)
+static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
 {
     const float g = d->gain, level = d->level;
     switch (d->type) {
@@ -380,7 +379,7 @@ static inline __attribute__((always_inline)) float crush(dist_t *d, int ch, floa
     return out;
 }
 
-LOOPS void IRAM_ATTR dist_block(dist_t *d, float *l, float *r, int n)
+void IRAM_ATTR dist_block(dist_t *d, float *l, float *r, int n)
 {
     float dry = d->dry;
     if (d->type == DIST_CRUSH) {
@@ -409,7 +408,7 @@ LOOPS void IRAM_ATTR dist_block(dist_t *d, float *l, float *r, int n)
     }
 }
 
-LOOPS void IRAM_ATTR dist_block_mono(dist_t *d, float *x, int n)
+void IRAM_ATTR dist_block_mono(dist_t *d, float *x, int n)
 {
     float dry = d->dry;
     if (d->type == DIST_CRUSH) {
