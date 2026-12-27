@@ -1007,13 +1007,17 @@ static volatile uint32_t out_clips;
 
 static IRAM_ATTR void out_level(const float *s)
 {
-    float l = 0.0f, r = 0.0f;
+    // (the bits of floats without their sign are in the floats' order: quicker)
+    typedef union { float f; int32_t i; } bits_t;
+    const bits_t *const v = (const bits_t *)s;
+    bits_t tl = {0.0f}, tr = {0.0f};
     for (int i = 0; i < BUF_SZ; i += 2)
     {
-        const float a = fabsf(s[i]), b = fabsf(s[i + 1]);
-        if (a > l) l = a;
-        if (b > r) r = b;
+        const int32_t a = v[i].i & 0x7fffffff, b = v[i + 1].i & 0x7fffffff;
+        if (a > tl.i) tl.i = a;
+        if (b > tr.i) tr.i = b;
     }
+    const float l = tl.f, r = tr.f;
     if (l > 1.0f || r > 1.0f) out_clips++;
     const bool seen = out_peak_seen;
     if (seen || l > out_peak[0]) out_peak[0] = l;
@@ -2104,7 +2108,7 @@ static voice_mix_t voice_mix[2];
 static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
 static int32_t voice_tap_i[2][BUF_SZ];
 
-typedef struct { float *to, gain; } send_t;     // the reverb's, the chorus's
+typedef struct { float *to, gain; } send_t;     // the reverb's, stereo, and the chorus's, mono
 
 static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, const send_t *sends,
                                                int32_t buffer_len, int8_t vid, float *tap, bool raw)
@@ -2266,28 +2270,35 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
         for (int i = 0; i < m; i++)
         {
             const float l = L[i] * (pl + l_by * i) * g0[i], r = Rs[i] * (pr + r_by * i) * g1[i], d = sd + send_by * i;
+            L[i] = l;               // (for the other sends and the tape)
+            R[i] = r;
             // (the sends fade too: cut off dead at a retrigger, the delay and the reverb clicked)
             ds[2 * i] += l * d;
             ds[2 * i + 1] += r * d;
             out[2 * i] += l;
             out[2 * i + 1] += r;
         }
-        for (int k = 0; k < 2; k++)
+        if (sends[0].gain > 0.0f)
         {
-            const float gain = sends[k].gain;
-            float *const rs = sends[k].to + 2 * start;
-            if (gain > 0.0f)
-                for (int i = 0; i < m; i++)
-                {
-                    rs[2 * i] += L[i] * (pl + l_by * i) * g0[i] * gain;
-                    rs[2 * i + 1] += Rs[i] * (pr + r_by * i) * g1[i] * gain;
-                }
+            const float gain = sends[0].gain;
+            float *const rs = sends[0].to + 2 * start;
+            for (int i = 0; i < m; i++)
+            {
+                rs[2 * i] += L[i] * gain;
+                rs[2 * i + 1] += R[i] * gain;
+            }
+        }
+        if (sends[1].gain > 0.0f)
+        {
+            const float gain = 0.5f * sends[1].gain;
+            float *const cs = sends[1].to + start;
+            for (int i = 0; i < m; i++) cs[i] += (L[i] + R[i]) * gain;
         }
         if (tap && !raw)
             for (int i = 0; i < m; i++)
             {
-                tap[2 * (start + i)] = L[i] * (pl + l_by * i) * g0[i];
-                tap[2 * (start + i) + 1] = Rs[i] * (pr + r_by * i) * g1[i];
+                tap[2 * (start + i)] = L[i];
+                tap[2 * (start + i) + 1] = R[i];
             }
         int next = start + m;
         if (voice[vid].fade[0].state == OFF)
@@ -2576,7 +2587,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
 {
     // audio buffers
     int32_t out[BUF_SZ], in[BUF_SZ];
-    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ], cho_send[BUF_SZ];
+    float float_sum[BUF_SZ], dly_send[BUF_SZ], rev_send[BUF_SZ], cho_send[BUF_SZ / 2];     // (the chorus's is mono)
     size_t nb;
     // control data
     uint16_t cvData[8] = {0};   // as read
@@ -2675,14 +2686,14 @@ static IRAM_ATTR void audio_task(void *pvParams)
                 rev_send[i * 2 + 1] = float_sum[i * 2 + 1] * rev_in_send;
             }
             const float to_chorus = chorus_send(&effectData.chorus, 2);
-            for (int i = 0; i < BUF_SZ; i++) cho_send[i] = float_sum[i] * to_chorus;
+            for (int i = 0; i < BUF_SZ / 2; i++) cho_send[i] = (float_sum[2 * i] + float_sum[2 * i + 1]) * (0.5f * to_chorus);
         }
         else
         {
             memset(float_sum, 0, sizeof(float) * BUF_SZ);
             memset(dly_send, 0, sizeof(float) * BUF_SZ);
             memset(rev_send, 0, sizeof(float) * BUF_SZ);
-            memset(cho_send, 0, sizeof(float) * BUF_SZ);
+            memset(cho_send, 0, sizeof(cho_send));
             if (listen && in_read && !game_on)
                 for (int i = 0; i < BUF_SZ; i++) float_sum[i] = (float)in[i] * DIVISOR;
         }
@@ -2691,7 +2702,8 @@ static IRAM_ATTR void audio_task(void *pvParams)
         {
             const float *const s = deck_send(k);
             float *const to = k == TAPE_SEND_DELAY ? dly_send : k == TAPE_SEND_REVERB ? rev_send : cho_send;
-            if (s) for (int i = 0; i < BUF_SZ; i++) to[i] += s[i];
+            const int n = k == TAPE_SEND_CHORUS ? BUF_SZ / 2 : BUF_SZ;
+            if (s) for (int i = 0; i < n; i++) to[i] += s[i];
         }
         TH_PART(TH_P_PRE, th_p0);
         th_p0 = TH_PART_T();
@@ -2738,7 +2750,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         else live_got = false, live_at[0] = live_at[1] = 0;
         // do the DSP; the recorder may want a voice on its own (silence while it is off)
         float *tap[2] = {NULL, NULL};
-        bool tap_raw[2] = {false, false};
+        bool tap_raw[2] = {false, false}, tap_rec[2] = {false, false};      // (tap_rec: for Rec, not only for the tape or the duck)
         for (int i = 0; i < 2; i++)
         {
             const int t = recorder_voice_tap(i);
@@ -2746,6 +2758,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             {
                 tap[i] = voice_tap[i];
                 tap_raw[i] = t == 2;
+                tap_rec[i] = true;
             }
             else if (tape_wants >> (DECK_SRC_VOICE1 + i) & 1) tap[i] = voice_tap[i];    // (Rec's raw signal goes before the tape's)
             if (!tap[i] && i == 0 && comp_main_keeps(&effectData.comp)) tap[0] = voice_tap[0];
@@ -2851,7 +2864,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             const bool gate[2] = {trigVal[0] == 0, trigVal[1] == 0};   // as EV_TRG_DOWN
             const int32_t *vtap[2] = {NULL, NULL};
             for (int i = 0; i < 2; i++)
-                if (tap[i])
+                if (tap_rec[i])
                 {
                     float_to_int(voice_tap_i[i], tap[i], BUF_SZ);
                     vtap[i] = voice_tap_i[i];

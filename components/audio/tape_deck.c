@@ -411,22 +411,74 @@ static IRAM_ATTR __attribute__((noinline)) void mix_track(float *sum, const int1
     }
 }
 
-// what goes into the delay and the reverb in the next block (deck_send)
-static float send_buf[TAPE_SENDS][2 * FRAMES];
+// the same into a mono sum: g the middle of left and right
+static IRAM_ATTR __attribute__((noinline)) void mix_mono(float *sum, const int16_t *s, float g0, float g1)
+{
+    const float sc = 1.0f / 32768.0f, dg = (g1 - g0) * (sc / FRAMES);
+    float g = g0 * sc;
+    for (int i = 0; i < FRAMES; i++)
+    {
+        g += dg;
+        sum[i] += s[i] * g;
+    }
+}
+
+// what goes into the delay, the reverb and (mono) the chorus in the next block (deck_send)
+static float send_buf[TAPE_SENDS + 1][2 * FRAMES];           // (the last: for a send that is not used, not read)
 static bool send_there[TAPE_SENDS];
 const float *deck_send(int which) { return send_there[which] ? send_buf[which] : NULL; }
 
-// a track into its sends: its gains in this block (l0, r0 to t->gl, t->gr) times the send's
-static HOT __attribute__((noinline)) void send_track(track_t *t, const int16_t *s, float l0, float r0)
+// a track into the sum and its sends: its gains in this block (l0, r0 to t->gl, t->gr), for a send times its own.
+// Into the sum and all its sends in one go: two or more used, that is a third cheaper than one after the other
+static IRAM_ATTR __attribute__((noinline)) void mix_all(float *sum, const int16_t *s, const float *l, const float *r, const float (*q)[2], float *const *to)
 {
+    const float sc = 1.0f / 32768.0f, per = 1.0f / FRAMES;
+    const float dgl = (l[1] - l[0]) * (sc * per), dgr = (r[1] - r[0]) * (sc * per);
+    const float d0 = (q[0][1] - q[0][0]) * per, d1 = (q[1][1] - q[1][0]) * per, d2 = (q[2][1] - q[2][0]) * (0.5f * per);
+    float gl = l[0] * sc, gr = r[0] * sc, a = q[0][0], b = q[1][0], c = 0.5f * q[2][0];
+    float *restrict o = sum, *restrict x = to[0], *restrict y = to[1], *restrict z = to[2];
+    for (int i = 0; i < FRAMES; i++)
+    {
+        gl += dgl, gr += dgr, a += d0, b += d1, c += d2;
+        const float v = s[i], u = v * gl, w = v * gr;
+        o[2 * i] += u;
+        o[2 * i + 1] += w;
+        x[2 * i] += u * a;
+        x[2 * i + 1] += w * a;
+        y[2 * i] += u * b;
+        y[2 * i + 1] += w * b;
+        z[i] += (u + w) * c;
+    }
+}
+
+static HOT __attribute__((noinline)) void play_track(track_t *t, float *sum, const int16_t *s, float l0, float r0)
+{
+    float q[TAPE_SENDS][2], *to[TAPE_SENDS];
+    int used = 0;
     for (int j = 0; j < TAPE_SENDS; j++)
     {
-        const float was = t->send[j], now = toward(was, unbits(MINE(&t->want_send[j])), RAMP);
-        t->send[j] = now;
-        if (was == 0.0f && now == 0.0f) continue;
+        q[j][0] = t->send[j];
+        t->send[j] = q[j][1] = toward(q[j][0], unbits(MINE(&t->want_send[j])), RAMP);
+        const bool on = q[j][0] != 0.0f || q[j][1] != 0.0f;
+        to[j] = send_buf[on ? j : TAPE_SENDS];
+        if (!on) continue;
+        used++;
         if (!send_there[j]) memset(send_buf[j], 0, sizeof(send_buf[j]));
         send_there[j] = true;
-        mix_track(send_buf[j], s, l0 * was, r0 * was, t->gl * now, t->gr * now);
+    }
+    if (used > 1)
+    {
+        const float l[2] = {l0, t->gl}, r[2] = {r0, t->gr};
+        mix_all(sum, s, l, r, q, to);
+        return;
+    }
+    mix_track(sum, s, l0, r0, t->gl, t->gr);
+    for (int j = 0; used && j < TAPE_SENDS; j++)
+    {
+        const float was = q[j][0], now = q[j][1];
+        if (to[j] != send_buf[j]) continue;
+        if (j == TAPE_SEND_CHORUS) mix_mono(to[j], s, 0.5f * (l0 + r0) * was, 0.5f * (t->gl + t->gr) * now);
+        else mix_track(to[j], s, l0 * was, r0 * was, t->gl * now, t->gr * now);
     }
 }
 
@@ -456,7 +508,8 @@ static COLD void loop_fade(float *sum, const loops_t *l, cursor_t at)
             sum[2 * j] += x * t->gl;
             sum[2 * j + 1] += x * t->gr;
             for (int q = 0; q < TAPE_SENDS; q++)
-                if (send_there[q])
+                if (q == TAPE_SEND_CHORUS && send_there[q]) send_buf[q][j] += x * 0.5f * (t->gl + t->gr) * t->send[q];
+                else if (send_there[q])
                 {
                     send_buf[q][2 * j] += x * t->gl * t->send[q];
                     send_buf[q][2 * j + 1] += x * t->gr * t->send[q];
@@ -573,8 +626,7 @@ HOT void deck_block(float *sum, const int32_t *in, float *const voice[2], int n,
         t->gl = toward(l0, on * unbits(MINE(&t->want_l)), RAMP);
         t->gr = toward(r0, on * unbits(MINE(&t->want_r)), RAMP);
         if (l0 == 0.0f && r0 == 0.0f && t->gl == 0.0f && t->gr == 0.0f) continue;
-        mix_track(sum, &t->ring[at.v % RING], l0, r0, t->gl, t->gr);
-        send_track(t, &t->ring[at.v % RING], l0, r0);
+        play_track(t, sum, &t->ring[at.v % RING], l0, r0);
     }
     const loops_t *l = loops();
     if (l->now.fade && at.place < l->now.out && at.place + l->now.fade >= l->now.out) loop_fade(sum, l, at);

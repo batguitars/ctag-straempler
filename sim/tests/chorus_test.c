@@ -14,12 +14,12 @@ static void check(bool ok, const char *what, double a, double b)
     printf("%s  %s (%.4g, %.4g)\n", ok ? "ok  " : "FAIL", what, a, b);
     if (!ok) failed++;
 }
-static float in[2 * F], out[2 * F];
+static float in[F], out[2 * F];
 static long t;
 static void block(const chorus_data_t *d, double level, double hz)
 {
     const double g = chorus_send(d, 0);         // (the send as the firmware has it: with its gain, none while it is off)
-    for (int i = 0; i < F; i++, t++) in[2 * i] = in[2 * i + 1] = g * level * sin(2 * M_PI * hz * t / RATE);
+    for (int i = 0; i < F; i++, t++) in[i] = g * level * sin(2 * M_PI * hz * t / RATE);
     memset(out, 0, sizeof(out));
     chorus_process(d, in, out, F);
 }

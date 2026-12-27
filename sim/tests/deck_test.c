@@ -338,19 +338,21 @@ static void send_check(int which, uint32_t from, float a0, float a1, float a2)  
     {
         block();
         const float *const s = deck_send(which);
+        const bool mono = which == TAPE_SEND_CHORUS;
         if (s) send_blocks++;
         for (int i = 0; i < N; i++)
         {
             const uint32_t p = heard_at + i;
             if (m.edge[0][p] || m.edge[1][p] || m.edge[2][p] || m.edge[3][p]) continue;
             const float l = (m.s[0][p] * a0 + m.s[1][p] * a1 + m.s[2][p] * a2) / 32768.0f, r = (m.s[0][p] * a0 + m.s[1][p] * a1 + m.s[3][p] * a2) / 32768.0f;
-            send_off = fmaxf(send_off, fmaxf(fabsf((s ? s[2 * i] : 0.0f) - l), fabsf((s ? s[2 * i + 1] : 0.0f) - r)));
+            if (mono) send_off = fmaxf(send_off, fabsf((s ? s[i] : 0.0f) - 0.5f * (l + r)));
+            else send_off = fmaxf(send_off, fmaxf(fabsf((s ? s[2 * i] : 0.0f) - l), fabsf((s ? s[2 * i + 1] : 0.0f) - r)));
             send_most = fmaxf(send_most, fabsf(l));
         }
     }
     deck_play(false);
     settle();
-    snprintf(t, sizeof(t), "%s: %.2f, %.2f and %.2f of the tracks (off by %.6f, up to %.2f, %d blocks)", which == TAPE_SEND_DELAY ? "delay" : "reverb", a0, a1, a2, send_off, send_most, send_blocks);
+    snprintf(t, sizeof(t), "%s: %.2f, %.2f and %.2f of the tracks (off by %.6f, up to %.2f, %d blocks)", which == TAPE_SEND_DELAY ? "delay" : which == TAPE_SEND_CHORUS ? "chorus" : "reverb", a0, a1, a2, send_off, send_most, send_blocks);
     check(send_off < 0.0002f && (a0 + a1 + a2 == 0.0f ? send_blocks == 0 : send_blocks == 300 && send_most > 0.02f), t);
 }
 static void sends(void)
@@ -369,11 +371,12 @@ static void sends(void)
     send_check(TAPE_SEND_DELAY, 8000, 0.0f, 0.0f, 0.0f);
     deck_sends(0, (const float[TAPE_SENDS]){0.5f, 0.0f});
     deck_sends(1, (const float[TAPE_SENDS]){0.0f, 0.25f});
-    deck_sends(3, (const float[TAPE_SENDS]){1.0f, 0.1f});       // (the pair, by its second track)
+    deck_sends(3, (const float[TAPE_SENDS]){1.0f, 0.1f, 0.6f});       // (the pair, by its second track)
     settle();
     check(st.mix[2].send[0] == 1.0f && st.mix[3].send[0] == 1.0f && st.mix[0].level == 1.0f, "the pair has one send for both sides");
     send_check(TAPE_SEND_DELAY, 8000, 0.5f, 0.0f, 1.0f);
     send_check(TAPE_SEND_REVERB, 8000, 0.0f, 0.25f, 0.1f);
+    send_check(TAPE_SEND_CHORUS, 8000, 0.0f, 0.0f, 0.6f);
     same("what is heard is as it was");
     deck_mixer(0, 0.5f, 0.0f, false);
     deck_mixer(2, 1.0f, 0.0f, true);
@@ -392,9 +395,9 @@ static void sends(void)
     check(st.open && st.mix[0].send[0] == 0.5f && st.mix[1].send[1] == 0.25f && st.mix[2].send[0] == 1.0f && st.mix[3].send[1] == 0.1f, "saved with the tape");
     send_check(TAPE_SEND_DELAY, 8000, 0.5f, 0.0f, 1.0f);
     // the loop's crossfade is in the sends too
-    deck_sends(0, (const float[TAPE_SENDS]){1.0f, 0.0f});
-    deck_sends(2, (const float[TAPE_SENDS]){1.0f, 0.0f});
-    deck_sends(1, (const float[TAPE_SENDS]){1.0f, 0.0f});
+    deck_sends(0, (const float[TAPE_SENDS]){1.0f, 0.0f, 0.5f});
+    deck_sends(2, (const float[TAPE_SENDS]){1.0f, 0.0f, 0.5f});
+    deck_sends(1, (const float[TAPE_SENDS]){1.0f, 0.0f, 0.5f});
     deck_loop_fade(50);
     deck_loop(true, 20000, 20000 + 48000);
     settle();
@@ -406,7 +409,8 @@ static void sends(void)
     for (int b = 0; b < 600; b++)
     {
         block();
-        const float *const s = deck_send(TAPE_SEND_DELAY);
+        const float *const s = deck_send(TAPE_SEND_DELAY), *const c = deck_send(TAPE_SEND_CHORUS);
+        for (int i = 0; i < N; i++) worst = fmaxf(worst, c ? fabsf(c[i] - 0.25f * (out[2 * i] + out[2 * i + 1])) : 9.0f);
         for (int i = 0; s && i < 2 * N; i++) worst = fmaxf(worst, fabsf(s[i] - out[i]));
         if (!s) worst = 9.0f;
     }

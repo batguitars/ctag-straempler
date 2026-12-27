@@ -5,7 +5,7 @@
 #include "audio_types.h"
 
 bool chorus_init(void);             // false: no memory, it stays silent
-// send: interleaved, frames of it (32); the wet sound is added to out. Off: it fades out in 15 ms, then takes no time
+// send: mono, frames of it (32); out: interleaved, the wet sound is added to out. Off: it fades out in 15 ms, then takes no time
 void chorus_process(const chorus_data_t *d, const float *send, float *out, int frames);
 // a send's gain for this block, 0: nothing to add. k: 0, 1 the voices, 2 External In. It glides, and goes on while the chorus fades out: the
 // line keeps a jump for 8 ms and would play it as a click

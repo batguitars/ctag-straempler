@@ -122,7 +122,7 @@ int deck_wants(void);           // a bit for each deck_src_t that deck_block is 
 // voices' signals where wanted, or NULL; what: DECK_AT_*, what begins in this block
 enum { DECK_AT_BEAT = 1, DECK_AT_TRIG1 = 2, DECK_AT_TRIG2 = 4 };
 void deck_block(float *sum, const int32_t *in, float *const voice[2], int n, int what);
-// what the last deck_block had for a send (TAPE_SEND_*), n samples; NULL: nothing. (It runs after the effects: for the next block)
+// what the last deck_block had for a send (TAPE_SEND_*), n samples (the chorus's: mono, n / 2); NULL: nothing. (It runs after the effects: for the next block)
 const float *deck_send(int which);
 // a trigger button as the tape's (0: play and stop, 1: records while down), at its edges
 void deck_button(int which, bool down);

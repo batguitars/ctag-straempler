@@ -58,12 +58,15 @@ HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, co
     bool quick = false;
     if (c->amount > 0.0f)
     {
-        float peak = 1e-5f;
+        // (the bits of floats without their sign are in the floats' order: a third of the time)
+        bits_t top = {1e-5f};
+        const bits_t *const b = (const bits_t *)s;
         for (int i = 0; i < 2 * frames; i++)
         {
-            const float a = s[i] < 0.0f ? -s[i] : s[i];
-            if (a > peak) peak = a;
+            const int32_t a = b[i].i & 0x7fffffff;
+            if (a > top.i) top.i = a;
         }
+        const float peak = top.f;
         const float level = DB_OCT * log2_near(peak), from = -8.0f - 22.0f * c->amount;
         const float ratio = 1.0f + 5.0f * c->amount, slope = 5.0f * c->amount * (1.0f / ratio), up = -0.65f * slope * from;
         float over = level - from;
@@ -90,15 +93,25 @@ HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, co
     float g = c->gain * c->open, k = c->gain - g;
     const float dg = (gain * open - g) * per, dk = (gain * (1.0f - open) - k) * per;
     if (k == 0.0f && dk == 0.0f) keep = 0;
-    for (int i = 0; i < frames; i++)
+    for (int at = 0; at < 2 * frames; at += 2 * n)          // (n frames of the way, then none)
     {
-        if (i < n) g += dg, k += dk;
-        s[2 * i] *= g;
-        s[2 * i + 1] *= g;
+        float *restrict o = s + at;
+        const float by = at ? 0.0f : dg, kby = at ? 0.0f : dk;
         if (keep)
         {
-            s[2 * i] += keep[2 * i] * k;
-            s[2 * i + 1] += keep[2 * i + 1] * k;
+            const float *restrict v = keep + at;
+            for (int i = 0; i < 2 * n; i += 2)
+            {
+                g += by, k += kby;
+                o[i] = o[i] * g + v[i] * k;
+                o[i + 1] = o[i + 1] * g + v[i + 1] * k;
+            }
+        }
+        else for (int i = 0; i < 2 * n; i += 2)
+        {
+            g += by;
+            o[i] *= g;
+            o[i + 1] *= g;
         }
     }
     c->gain = gain;
