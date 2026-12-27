@@ -67,6 +67,7 @@ static uint32_t now;                    // blocks so far
 static bool beat;
 static int trig;                        // DECK_AT_TRIG*: in the next block
 static int trouble;                     // in every so many blocks the card fails once or twice
+static bool as_module;                  // at the module's speed throughout: how much is in hand is what is looked at
 static int in_late;                     // the input comes this many samples late
 static deck_status_t st;
 
@@ -109,7 +110,7 @@ static void block(void)
     // some ms to go on) and while little is in hand: how fast this computer is, is not what is tested
     static int since;                   // blocks since it started
     since = st.playing ? since + 1 : 0;
-    const bool pace = (st.playing && since < 60) || deck_runs_low();
+    const bool pace = (st.playing && (since < 60 || as_module)) || deck_runs_low();
     usleep(pace && !atomic_load(&slow_us) && !atomic_load(&no_write) ? 725 : 40);
 }
 static void show(const char *at)
@@ -714,10 +715,12 @@ int main(int argc, char **argv)
     for (int need = 1; need <= 2; need++)
     {
         atomic_store(&voices_need, need);
+        as_module = true;                   // (18 times as fast, 25 ms in which this computer does something else took 0.45 s)
         take(1, DECK_SRC_VOICE1, 130000 + 1000 * need, 5000, 11 + need, true);
         check(st.err == TAPE_OK && st.cut_short == 0 && st.dry == 0 && st.least > TAPE_RATE / 2, "a take while the voices want the card all the time");
         printf("      least %u, read %u us, write %u us\n", (unsigned)st.least, (unsigned)st.slow_read, (unsigned)st.slow_write);
         atomic_store(&voices_need, 0);
+        as_module = false;
         same("it is whole");
     }
     check(st.slow_read > 0 && st.slow_write > 0, "the longest read and write are known");
