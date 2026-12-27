@@ -64,13 +64,6 @@ static inline __attribute__((always_inline)) float soft_slope(float x, float *sl
     return x * (27.0f + x2) * r;
 }
 
-// soft() of n values in place. A pass of its own: its constants stay in the registers. Amid other work the compiler loaded all
-// six again for each value (the same sum, to the bit)
-static IRAM_ATTR __attribute__((noinline)) void soft_all(float *x, int n)
-{
-    for (int m = 0; m < n; m++) x[m] = soft(x[m]);
-}
-
 // Warm: the curve off its centre by WARM_BIAS, and by WARM_FOLLOW of the signal's own (driven)
 // peaks, as a tube's bias shifts. A fixed offset would vanish next to a strong drive (Soft
 // again), one growing with the drive alone would silence quiet sounds.
@@ -222,8 +215,8 @@ static inline __attribute__((always_inline)) float hb_side(const float *p)
 // One channel at twice the rate, n samples in place (n <= DIST_CHUNK). The doubled stream's
 // even samples are the halfband of the input (curve stored in e), the odd ones the input itself
 // DIST_HB_TAPS - 1 back; down again, the even ones through the halfband and the odd one at 0.5.
-// SHAPE(v, m) is the curve of v at sample m, THEN the rest of it, for all samples at once.
-#define OVERSAMPLED(SHAPE, THEN)                                                               \
+// SHAPE(v, m) is the curve of v at sample m.
+#define OVERSAMPLED(SHAPE)                                                                     \
     do {                                                                                       \
         float xb[DIST_HIST + DIST_CHUNK], eb[DIST_HIST + DIST_CHUNK];                          \
         memcpy(xb, d->xh[ch], sizeof(d->xh[ch]));                                              \
@@ -232,10 +225,9 @@ static inline __attribute__((always_inline)) float hb_side(const float *p)
         for (int m = 0; m < n; m++) eb[DIST_HIST + m] = 2.0f * hb_side(xb + DIST_HIST + m);    \
         for (int m = 0; m < n; m++) {                                                          \
             eb[DIST_HIST + m] = SHAPE(eb[DIST_HIST + m], m);                                   \
-            x[m] = SHAPE(xb[m], m);                                                            \
+            x[m] = 0.5f * SHAPE(xb[m], m);                                                     \
         }                                                                                      \
-        THEN;                                                                                  \
-        for (int m = 0; m < n; m++) x[m] = 0.5f * x[m] + hb_side(eb + DIST_HIST + m);          \
+        for (int m = 0; m < n; m++) x[m] += hb_side(eb + DIST_HIST + m);                       \
         memcpy(d->xh[ch], xb + n, sizeof(d->xh[ch]));                                          \
         memcpy(d->eh[ch], eb + n, sizeof(d->eh[ch]));                                          \
     } while (0)
@@ -256,19 +248,19 @@ static __attribute__((noinline)) bool warm_rests(dist_t *d, int ch, const float 
 
 // one copy, called by dist_block and dist_block_mono (inlined into both it took 7.5 KB of IRAM,
 // which the audio task needed); a call per 32 samples costs nothing measurable
-// (Warm: a stereo block took 73 us when loud, 99 when quiet: soft() is done at once from 3 on; silent, next to nothing: warm_rests)
+// (Warm: a stereo block takes 73 us when loud, 99 when quiet: soft() is done at once from 3 on; silent 4: warm_rests. soft() in
+// passes of its own, so that its constants stay in the registers, gained nothing on the module)
 static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
 {
     const float g = d->gain, level = d->level;
     switch (d->type) {
     case DIST_SOFT:
-#define SOFT_GAIN(v, m) (g * (v))
-#define SOFT_CURVE() (soft_all(eb + DIST_HIST, n), soft_all(x, n))
-        OVERSAMPLED(SOFT_GAIN, SOFT_CURVE());
+#define SOFT_SHAPE(v, m) soft(g * (v))
+        OVERSAMPLED(SOFT_SHAPE);
         break;
     case DIST_FOLD:
 #define FOLD_SHAPE(v, m) fold(g * (v))
-        OVERSAMPLED(FOLD_SHAPE, (void)0);
+        OVERSAMPLED(FOLD_SHAPE);
         break;
     default: {                      // Warm: its offset follows the signal's peaks, sample by sample
         if (d->env[ch] == 0.0f && warm_rests(d, ch, x, n)) return;
@@ -310,19 +302,12 @@ static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, f
         // and the high-pass spilled and reloaded its constants on every sample
         const float g2 = 2.0f * g;
         for (int m = 0; m < n; m++) eb[DIST_HIST + m] = g2 * hb_side(xb + DIST_HIST + m) + bias[m];
-        float up[DIST_CHUNK], even[DIST_CHUNK];     // the curve of v and of -v
+        float even[DIST_CHUNK];
         for (int m = 0; m < n; m++) {
-            const float v = g * xb[m], b = bias[m];
-            up[m] = b + v;
-            even[m] = b - v;
-        }
-        soft_all(eb + DIST_HIST, n);
-        soft_all(up, n);
-        soft_all(even, n);
-        for (int m = 0; m < n; m++) {
-            const float bs = base[m], sp = up[m];
-            eb[DIST_HIST + m] -= bs;
-            even[m] = 0.5f * (sp + even[m]) - bs;
+            const float v = g * xb[m], b = bias[m], bs = base[m];
+            eb[DIST_HIST + m] = soft(eb[DIST_HIST + m]) - bs;
+            const float sp = soft(b + v);
+            even[m] = 0.5f * (sp + soft(b - v)) - bs;
             x[m] = 0.5f * (sp - bs);
         }
         float z1 = d->hp1[ch], z2 = d->hp2[ch];
