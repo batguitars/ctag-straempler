@@ -63,6 +63,12 @@ section.
    envelope come before the distortion and the filter here). "comp_v1_amount" and so on, "comp_duck_by" 2 is voice 2. The user's ear: open.
    **The heaviest case** as before: chorus avg 557, max 879 us; and the main compressor 565, 847; and both voices' 582 to 584, max 894; tape dry 0 (limit about 590). That is with Live stopped: **Warm takes 99 us a stereo block for silence
    or quiet sounds, 73 for loud ones** (soft() is done at once from 3 on), so with Live playing it is about 560. When comparing builds, look at chainparts' `dist` first. IRAM free 1373 bytes, least internal heap 17.7 KB.
+   **Open, found 27 December, 16:43 (6fb7145): the module hung under too much load.** The user's sound live1227 (Link with Warm, filter with an LFO, WORM mode 43, chorus), test tape with 4 tracks and all sends, main and both voice
+   compressors: avg 523.6 us, max 853 to 963, tape dry 0; with a silent Link channel 423, 755. Then the reverb switched on (about 87 us more): no answer by the serial line, web page 4 to 5 s, watchdog on IDLE1, 143 output underruns; letting
+   go of the gates did not get through, only a restart helped. To find out: only the load, or also Link's packets, which now go in by lwIP's task (`link_packet_in`, seen on core 1 in the backtrace; its core is not fixed). Until then `warm-merge` is not merged into `link`.
+   **Link Audio's packets**: up to about 5 % lost while the user played (14:33); not seen again since. The WiFi pauses for up to 120 ms about every 15 s (once up to 277), then all come at once; the socket held 32. Now `link_hook.h` takes them in lwIP's task, and WiFi has
+   96 receive buffers (PSRAM). Bursts of 96 from the laptop (branch `link-burst-test`): 256 to 370 of 768 came the old way, 767 the new way. Normal use: 0.02 % lost before, as many with the first half of the fix (32 buffers).
+   The shared tape distortion and a distortion in Mix down: the user does not want them (27 December).
 7. **One shared distortion for the tape: measured** on 27 December, 14:24 (branch `tape-dist-test`, d601e09, local, not to be merged: `tape:dist=TYPE/DRIVE`; the tape's sum in stereo, Drive 400, Live silent). Average us a block, tape dry or not:
    | with it | off | Soft | Warm | Fold | Crush |
    | --- | --- | --- | --- | --- | --- |
