@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at c9169a3 (test build) since 27 December, 11:12: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends.
+- **The module** runs `savings` at e2c6838 (test build) since 27 December, 11:28: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -31,6 +31,10 @@ section.
    3.6 % over with all eight; no output underrun, tape dry 0, Link gaps 0, 0 late blocks in 4 x 7 s. So about 165 us on average are left: **savings before the compressor.** The user's ear: open.
    Tests: phase 57's mix onto a track is compared on the card to the sample (the old one failed now and then: the sound's edge in a 50 ms step); ctest deck's failing card no longer depends on the computer (GitHub's red run
    of synth-engines 8a9f8ee; fde1e19, which the other session takes into synth-engines at the user's wish).
+   **Savings before the compressor** (27 December, on the module 11:28, branch `savings`): the reverb's four short diffusers have an engine and 2 KB of internal RAM of their own (25.6 million samples the same to the bit;
+   reverb 95 -> 79 us in the heaviest case). That case now: avg 492, max 788 without sends; avg 530, max 889 with all eight; no underrun, no gap. The loop that plays Link Audio in IRAM (476 bytes) brought 3 us: taken out
+   again; its 54 us are not explained yet. Start-up: 0.16 s from "Multicore app" to main_task; the web page 11 KB in 0.14 s, opens. Fixed on the way: "not saved" stayed after a retry had saved the tape's list
+   (e2c6838; for synth-engines on branch `tape-saved-fix`). Memory after Link was used once: 39 KB free inside, least 21 KB.
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
