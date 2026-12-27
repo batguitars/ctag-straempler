@@ -17,6 +17,9 @@ section.
   submodule (8fa0e04, branch push-color-flash): push that first. (Not in flash as a whole: 40 % slower once, idf5_compat.h.)
   Looked at and left: the bootloader's check skipped at power-on (the user: no benefit in a faster start); **`matrix-half`** (930f510, on `boot-iram`): the CV Matrix every second block, 2.6 of 44 us in QEMU with 20 connections, for
   0.35 KB of IRAM; the tape's task on either core (ESP-IDF pins a task at its first use of the FPU; core 0 was slower on 24 December). Not tried: blocks of 64 frames (25 to 50 us estimated, 0.7 ms later), the reverb at a lower rate.
+- **`warm-quiet`** (da25079, 27 December, from `link` ce56b6c, local, not merged; the user's yes): Warm returns at once in silence (`warm_rests`: Live stopped cost the full 99 us a stereo block), and soft() runs in passes of its
+  own (`soft_all`: its constants stay in the registers; one reciprocal shared by two values gained nothing by the instruction count). To the bit the same while something plays. ctest distortion (new: no step into the rest or out
+  of it), firmware build, QEMU boot test, phases 1, 25 to 31 (85 ok). IRAM 609 bytes free. **To measure on the module: Live stopped, Live quiet.** The full CI not run.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
