@@ -1273,8 +1273,9 @@ def lfo_rows(*lfo):
     return [{"amount": "0", "destination": "0"}] * 8 + [{"amount": str(a), "destination": str(t)} for a, t in lfo]
 
 
-def lfo_card(sim, n, bank, voices=()):
-    """a card with (name, matrix, LFOs or a dict of paramData) as its presets; voice 1 a constant sound, voice 2 the Macro Osc, or a preset's own voices"""
+def lfo_card(sim, n, bank, voices=(), tone=0):
+    """a card with (name, matrix, LFOs or a dict of paramData) as its presets; voice 1 a constant sound, voice 2 the Macro Osc, or a preset's own voices
+    (tone: voice 1 that many Hz, as loud, for what a constant does not show)"""
     d, img = os.path.join(OUT, f"card-{n}"), os.path.join(OUT, f"{n}.img")
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
@@ -1286,7 +1287,10 @@ def lfo_card(sim, n, bank, voices=()):
     for sub in ("USR", "BANKS"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
     with open(os.path.join(d, "USR", "LEVEL.RAW"), "wb") as f:      # a constant: the level heard is the volume
-        f.write(struct.pack("<hh", 8000, 8000) * 88200)
+        if tone:
+            f.write(b"".join(struct.pack("<hh", v, v) for v in (round(8000 * math.sqrt(2) * math.sin(2 * math.pi * tone * k / 44100)) for k in range(88200))))
+        else:
+            f.write(struct.pack("<hh", 8000, 8000) * 88200)
     voice = {"volume": "100", "adsr_attack": "1", "adsr_sustain": "100", "adsr_release": "5", "play_state_mode": "1",
              "play_state_loop_end": "800"}
     macro = {"volume": "100", "adsr_sustain": "100", "macro_osc": {"source": "1", "model": "0"}}
@@ -1946,7 +1950,7 @@ def chorus_phase(sim):
     print("== 65: Effects > Chorus: nothing at first; the voice's send, the tape's; its page and the Mixer's row")
     cho = lambda **kw: {"effectsParameters": dict({"chorus_is_active": "1"}, **{f"chorus_{k}": str(v) for k, v in kw.items()})}
     img = lfo_card(sim, 65, [("OLD", lfo_rows(), None), ("SENT", lfo_rows(), cho(rate=35, depth=0, width=0, send_v1=100, send_v2=20, send_in=30)),
-                             ("SWING", lfo_rows(), cho(rate=60, depth=100, width=100, send_v1=100)), ("TAPE", lfo_rows(), cho(rate=35, depth=0, width=0))])
+                             ("SWING", lfo_rows(), cho(rate=60, depth=100, width=100, send_v1=100)), ("TAPE", lfo_rows(), cho(rate=35, depth=0, width=0))], tone=405)     # (3 1/4 turns in the middle delay: left and right differ)
     r = Run(sim, img, "65-chorus")
     state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
     load = lambda n: (load_now(r, f"gate:1=off tab:preset idle press idle press idle fwd:{n} idle press wait:1200"), r.do("tab:main wait:300"))
@@ -1978,7 +1982,8 @@ def chorus_phase(sim):
     check(page.get("menu_name") == "chorus" and c.get("active") is True and c.get("send_v1") == 100, f"Play > Effects > Chorus: on, V1 Send 100 % ({page.get('menu_name')}, {c})")
     check([st.get(k) for k in ("active", "depth", "width", "send_v1", "send_v2", "send_in")] == [True, 0, 0, 100, 20, 30], f"from a preset ({st})")
     print("   levels, for the record:", mid(still), swing[:8], dry, wet)
-    check(still and max(x[0] for x in still) - min(x[0] for x in still) < 60 and abs(mid(still) - plain) > 300, f"Depth 0: heard, and still ({mid(still)})")
+    spread = max(x[0] for x in still) - min(x[0] for x in still) if still else 9999        # (50 ms are not whole turns of the tone: 1 %)
+    check(spread < 0.02 * mid(still) and abs(mid(still) - plain) > 300, f"Depth 0: heard, and still ({mid(still)}, within {spread})")
     check(swing and max(x[0] for x in swing) - min(x[0] for x in swing) > 1000 and max(abs(x[0] - x[1]) for x in swing) > 500, f"Depth 100: it swings, left and right apart ({swing[:6]})")
     of = lambda t: [m.get("chorus_send") for m in (t.get("mix") or [])]
     check(of(sent) == [100, 0, 0, 0] and of(kept) == of(sent), f"the tape's Chorus Send, kept with the tape ({of(sent)}, {of(kept)})")
