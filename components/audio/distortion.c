@@ -250,7 +250,7 @@ static __attribute__((noinline)) bool warm_rests(dist_t *d, int ch, const float 
 // which the audio task needed); a call per 32 samples costs nothing measurable
 // (Warm: a stereo block takes 73 us when loud, 99 when quiet: soft() is done at once from 3 on; silent 4: warm_rests. soft() in
 // passes of its own, so that its constants stay in the registers, gained nothing on the module)
-static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
+static IRAM_ATTR __attribute__((noinline)) void curve(dist_t *d, int ch, float *x, int n)
 {
     const float g = d->gain, level = d->level;
     switch (d->type) {
@@ -263,7 +263,6 @@ static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, f
         OVERSAMPLED(FOLD_SHAPE);
         break;
     default: {                      // Warm: its offset follows the signal's peaks, sample by sample
-        if (d->env[ch] == 0.0f && warm_rests(d, ch, x, n)) return;
         float bias[DIST_CHUNK], base[DIST_CHUNK];
         float env = d->env[ch];
         const float follow = WARM_FOLLOW * g;
@@ -328,6 +327,12 @@ static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, f
     }
     if (level != 1.0f)
         for (int m = 0; m < n; m++) x[m] *= level;
+}
+
+// (around curve(): the look at the peaks inside it cost 100 bytes of IRAM more)
+static IRAM_ATTR __attribute__((noinline)) void oversampled(dist_t *d, int ch, float *x, int n)
+{
+    if (d->type != DIST_WARM || d->env[ch] != 0.0f || !warm_rests(d, ch, x, n)) curve(d, ch, x, n);
 }
 
 // Mix: the clean signal beside the distorted one, as late as that is (DIST_HIST samples; Crush: one), or the two would
