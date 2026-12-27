@@ -8,7 +8,7 @@ section.
 
 **If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
 
-- **The module** runs `link` at 9092b2d (test build) since 27 December, 10:55: Link with Delay 1 bar, stereo pairs, the distortion's Mix.
+- **The module** runs `link` at c9169a3 (test build) since 27 December, 11:12: Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends.
 - **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
   **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
 - **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
@@ -25,7 +25,12 @@ section.
    The user's ear: open. (The harness times one gate at once: `gate:1=MS gate:2=MS` cancels the first; a folder's name with a comma breaks its commands; phase 30 needs 25 to 29.)
 3. **Tape sends**: Delay Send and Reverb Send per track or pair, zero at first, saved with the tape; mix down stays dry. **Written on branch `tape-sends`** (from `dist-mix`, 27 December):
    `tape_track_t.send`, "delay_send"/"reverb_send" in TAPE.JSN; the deck runs after the effects, so `deck_send` goes into the next block's sends (0.7 ms); after level, pan and mute; a mix onto a track leaves its sends.
-   Set was full (13 rows): Mixer is a page of its own now (Track, Level, Pan, the sends). ctest `deck-sends` (new: exact to 3e-5, over a loop's crossfade too), tape ok. **Still to run**: phases 57, 58, 61, all of ctest, firmware, IRAM, QEMU; the load on the module. Not flashed if they bring dropouts with Link and the tape playing: savings first.
+   Set was full (13 rows): Mixer is a page of its own now (Track, Level, Pan, the sends). ctest `deck-sends` (new: exact to 3e-5, over a loop's crossfade too), tape ok. **Done** (27 December, on the module since 11:12 at c9169a3):
+   phases 32 to 35, 51, 57, 58, 61, 62, ctest 31/31, QEMU boot ok; IRAM 3465 bytes free. On the module, 4 tracks x 2 sends at 50 %, delay and reverb on: +30 us a block (3.7 a track and send); after the tape stops: 0 without
+   sends, the delay's repeats, the reverb's tail. **The heaviest case** (Link with Live's Main on voice 1, Warm; WORM on voice 2; 4 tracks): avg 515, max 868 us, 2 % of blocks over 725 without sends; avg 559, max 996, about
+   3.6 % over with all eight; no output underrun, tape dry 0, Link gaps 0, 0 late blocks in 4 x 7 s. So about 165 us on average are left: **savings before the compressor.** The user's ear: open.
+   Tests: phase 57's mix onto a track is compared on the card to the sample (the old one failed now and then: the sound's edge in a 50 ms step); ctest deck's failing card no longer depends on the computer (GitHub's red run
+   of synth-engines 8a9f8ee; fde1e19, which the other session takes into synth-engines at the user's wish).
 4. **Main compressor**: Amount, Mix, Duck (voice 1's trigger or the beat), off at first, gain reduction shown. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: Rate, Depth, Width; sends for voices, input, tape. If it does not fit: figures and a choice to the user, no flash.
 6. **Voice compressors**: Amount and Mix after the filter, before the sends. Kept only if Link, a heavy WORM, the tape and all compressors stay under 725 us; else figures and a choice, no flash.
@@ -141,7 +146,6 @@ GitHub's tests have passed.
 | `master` | what is released: 0.3 (b49f3c1). A push to it makes GitHub build a draft release | yes |
 | `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
 | `link` | for 0.4: Ableton Link (the tempo from Live, Live's sound as a voice's source), stereo pairs on the tape, then the list under Start here (worktree `~/ctag-straempler-tape4`) | no |
-| `tape-sends` | the tape's sends, from `link`; goes back into it when it is on the module | no |
 | `optimise-0.4` | the compressed web page, no PSRAM test at start, a little more in IRAM; for 0.4 (worktree `~/ctag-straempler-opt4`) | no |
 
 **Kept, not merged**
