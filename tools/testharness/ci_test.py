@@ -47,6 +47,7 @@ and checks:
   ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
 """
 import argparse
+import array
 import http.server
 import json
 import re
@@ -1897,6 +1898,21 @@ def link_phase(sim):
     check(n > slow >= 1 and abs(n / slow - 1.5) < 0.35, f"an LFO by the clock goes by it ({n} times in 4 s at 180, {slow} at 120)")
 
 
+def mixed_places(d):
+    """card-57's mix of tracks 1 and 2 onto 3: where in it (ms) each sound recorded before it is, to the sample; -1: it is not"""
+    clips = json.load(open(find(d, "TAPE/SONG/TAPE.JSN")))["tracks"][2]["clips"]
+    if len(clips) != 1:
+        return []
+    _, at, n = clips[0]
+    with open(find(d, "TAPE/SONG/POOL.RAW"), "rb") as f:
+        raw = f.read(2 * (at + n))
+    pcm = array.array("h", raw[:2 * at])
+    loud = [i for i, v in enumerate(pcm) if abs(v) > 20]
+    cut = [0] + [i for i in range(1, len(loud)) if loud[i] - loud[i - 1] > 2000] + [len(loud)]
+    found = [raw[2 * at:].find(raw[2 * loud[x]:2 * loud[y - 1] + 2]) for x, y in zip(cut, cut[1:]) if y > x]
+    return [round(b / 2 / 44.1) if b >= 0 else -1 for b in found]
+
+
 def tape_phase(sim):
     """the tape in the whole firmware, by the harness (it has no page yet); its own card"""
     print("== 57: the tape: a voice recorded and played back in its place, a second track, undo, kept on the card")
@@ -1966,10 +1982,15 @@ def tape_phase(sim):
           f"dropped twice, one after the other ({dropped.get('pos_ms')} ms, sound from {m0} to {m1})")
     level = lambda w, ms: max([x[1] for x in w if abs(x[0] - ms) <= 100] or [0])
     check(back2.get("undo") == 0 and back2.get("clips") == 2 and all(abs(x - y) <= 100 for x, y in zip(span(whole), span(again))), f"undone ({back2.get('undo')}, {span(whole)})")
+    # heard: a point counts where the sound neither begins nor ends (the two recordings begin up to 100 ms after the tape, on
+    # a busy computer, and a step of 50 ms with the edge in it is as loud as chance has it); on the card: to the sample, below
+    steady = [t for t in range(200, 2400, 100) if max(lv := [level(whole, t + e) for e in (-150, -100, 0, 100, 150)]) - min(lv) < 100]
     check(onto.get("mixed_track") == 3 and onto.get("clips") == 1 and onto.get("undo") == 1 and onto.get("mixed") == ""
-          # (each recording begins up to 100 ms after the tape, on a busy computer)
-          and any(all(abs(level(onto_heard, t) - level(whole, t + d)) < 300 for t in range(200, 2400, 200)) for d in range(-100, 101, 50)),
-          f"mixed onto track 3: it sounds the same ({onto.get('mixed_track')}, {onto.get('clips')}, {[(level(onto_heard, t), level(whole, t)) for t in range(200, 2400, 400)]})")
+          and any(level(whole, t) > 1000 for t in steady) and all(abs(level(onto_heard, t) - level(whole, t)) < 300 for t in steady)
+          and all(abs(x - y) <= 100 for x, y in zip(span(onto_heard), span(whole))),
+          f"mixed onto track 3: it sounds the same ({onto.get('mixed_track')}, {onto.get('clips')}, {span(onto_heard)} {span(whole)}, {[(t, level(onto_heard, t), level(whole, t)) for t in steady]})")
+    placed = mixed_places(d)
+    check(len(placed) == 2 and abs(placed[0] - a) <= 100 and abs(placed[1] - c) <= 100, f"and its file has both sounds, to the sample, each in its place ({placed} ms)")
     check(not closed.get("open") and kept.get("open") and kept.get("clips") == 2 and abs(span(again)[0] - c) <= 100 and find(d, "TAPE/SONG/TAPE.JSN") is not None,
           f"redone, closed, and there after a restart ({kept})")
 
