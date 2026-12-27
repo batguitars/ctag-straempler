@@ -128,7 +128,7 @@ HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, co
     c->open = open;
 }
 
-// ---- a voice's: before its envelope, volume and pan, but by the level after the envelope
+// ---- a voice's: after its filter, before pan and sends
 
 static HOT void scale(float *s, int n, int ramp, float from, float to)
 {

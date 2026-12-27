@@ -2115,7 +2115,7 @@ static int32_t voice_tap_i[2][BUF_SZ];
 static comp_t voice_comp[2] = {{.gain = 1.0f, .open = 1.0f, .x = 1.0f}, {.gain = 1.0f, .open = 1.0f, .x = 1.0f}};
 typedef struct { float *to, gain; } send_t;     // the reverb's, stereo, and the chorus's, mono
 
-static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, const send_t *sends,
+static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, const send_t *sends, const comp_data_t *comp,
                                                int32_t buffer_len, int8_t vid, float *tap, bool raw)
 {
     const voice_engine_t *eng = voice_engine[vid];
@@ -2269,10 +2269,10 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
                 filter_wet[vid] = wet;
             }
         }
-        // the voice's compressor (Effects > Compressor)
-        if (effectData.comp.voice_amount[vid] || voice_comp[vid].gain != 1.0f)
-            comp_voice(&voice_comp[vid], effectData.comp.voice_amount[vid] * 0.01f, effectData.comp.voice_mix[vid] * 0.01f, L, eng->mono ? NULL : R, m,
-                       g0[0] > g0[m - 1] ? g0[0] : g0[m - 1]);
+        // the voice's compressor (Effects > Compressor): by its level as if Volume were at 100 %, or it would work against that knob
+        if (comp->voice_amount[vid] || voice_comp[vid].gain != 1.0f)
+            comp_voice(&voice_comp[vid], comp->voice_amount[vid] * 0.01f, comp->voice_mix[vid] * 0.01f, L, eng->mono ? NULL : R, m,
+                       (g0[0] > g0[m - 1] ? g0[0] : g0[m - 1]) / fmaxf(fmaxf(vol, mix->vol), 0.01f));
         const float *Rs = eng->mono ? L : R;
         const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start;
@@ -2793,7 +2793,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
             th_v0 = TH_PART_T();
             const send_t sends[2] = {{rev_send, effectData.reverb.is_active ? effectData.reverb.send[i] * 0.01f : 0.0f},
                                      {cho_send, chorus_send(&effectData.chorus, i)}};
-            process_next_audio_block(float_sum, dly_send, sends,
+            process_next_audio_block(float_sum, dly_send, sends, &effectData.comp,
                                      BUF_SZ, i, tap[i], tap_raw[i]);
             TH_PART(i ? TH_P_V1_CHAIN : TH_P_V0_CHAIN, th_v0);    // with its render: subtracted in th_blocktime
             th_m0 = TH_PART_T();

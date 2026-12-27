@@ -16,7 +16,7 @@ void comp_init(comp_t *c);
 // s: interleaved, frames of it. keep: what is in s and is not ducked (or NULL). hit: the duck begins; back: a block's part of its way back
 void comp_block(comp_t *c, float amount, float mix, float duck, float *s, const float *keep, int frames, bool hit, float back);
 
-// a voice's: l and r (NULL: mono), n frames up to a block, on their way to the envelope; env: how far open that is. amount 0 and gain 1: need not be called
+// a voice's: l and r (NULL: mono), n frames up to a block; env: what their level counts times (what comes after, or came before and is not to count). amount 0 and gain 1: need not be called
 void comp_voice(comp_t *c, float amount, float mix, float *l, float *r, int n, float env);
 
 // the main one
