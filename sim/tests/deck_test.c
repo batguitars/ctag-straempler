@@ -930,7 +930,14 @@ int main(int argc, char **argv)
     deck_seek(0);
     settle();
     show("after");
-    check(st.open && st.err == TAPE_OK && st.undo == 1 && st.dry == 0, "what was written of the take is kept, and it goes on");
+    check(st.open && st.err == TAPE_OK && st.undo == 1, "what was written of the take is kept");
+    // (while the card failed the blocks went by 18 times as fast as the module's: a slow computer has some without sound there)
+    const uint32_t d1 = st.dry;
+    deck_play(true);
+    blocks(2000);
+    check(st.playing && st.err == TAPE_OK && st.dry == d1 && st.pos > 1000 * N, "and it goes on, without a gap");
+    deck_play(false);
+    settle();
     deck_close();
     settle();
 
