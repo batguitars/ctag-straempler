@@ -306,6 +306,7 @@ typedef struct{
     uint8_t mix;
     uint8_t duck;
     uint8_t duck_by;        // COMP_DUCK_*: what pushes it down
+    uint8_t voice_amount[2], voice_mix[2];      // the voices' own; amount 0: off
 } comp_data_t;
 
 // Effects > Chorus (chorus.h), a send effect; 0 to 100

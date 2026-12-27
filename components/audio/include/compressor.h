@@ -16,6 +16,9 @@ void comp_init(comp_t *c);
 // s: interleaved, frames of it. keep: what is in s and is not ducked (or NULL). hit: the duck begins; back: a block's part of its way back
 void comp_block(comp_t *c, float amount, float mix, float duck, float *s, const float *keep, int frames, bool hit, float back);
 
+// a voice's: l and r (NULL: mono), n frames up to a block, on their way to the envelope; env: how far open that is. amount 0 and gain 1: need not be called
+void comp_voice(comp_t *c, float amount, float mix, float *l, float *r, int n, float env);
+
 // the main one
 bool comp_main_keeps(const comp_data_t *d);         // voice 1's own sound is wanted: its trigger does not duck itself
 void comp_main(const comp_data_t *d, float *sum, const float *voice1, int frames, int at, float bpm);   // at: as deck_block's DECK_AT_*

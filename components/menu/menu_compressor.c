@@ -1,23 +1,25 @@
-// Play > Effects > Compressor: the whole mix, before the output (components/audio/compressor.c)
+// Play > Effects > Compressor: the whole mix, before the output, and each voice's own (components/audio/compressor.c)
 #include <stdio.h>
 #include <string.h>
 #include "menu_priv.h"
 #include "menu_items.h"
 #include "compressor.h"
 
-static const char *const rows[] = {"Compressor", "Amount", "Mix", "Duck", "Duck by", "Reduction"};
-static const int n_rows = sizeof(rows) / sizeof(rows[0]), n_set = 5;        // (the last one only shows)
+static const char *const rows[] = {"Compressor", "Amount", "Mix", "Duck", "Duck by", "V1 Amount", "V1 Mix", "V2 Amount", "V2 Mix", "Reduction"};
+static const int n_rows = sizeof(rows) / sizeof(rows[0]), n_set = 9;        // (the last one only shows)
 static const char *const bys[COMP_DUCK_BYS] = {"V1's trigger", "The beat"};
 static char shown[12];
 
 void compDefaults(comp_data_t *c)
 {
-    *c = (comp_data_t){.is_active = false, .amount = 40, .mix = 100, .duck = 0, .duck_by = COMP_DUCK_VOICE1};
+    *c = (comp_data_t){.is_active = false, .amount = 40, .mix = 100, .duck = 0, .duck_by = COMP_DUCK_VOICE1,
+                       .voice_amount = {0, 0}, .voice_mix = {100, 100}};
 }
 
 static uint8_t *percent(int row)
 {
     comp_data_t *c = &effectData.comp;
+    if (row > 4) return row & 1 ? &c->voice_amount[(row - 5) / 2] : &c->voice_mix[(row - 5) / 2];
     return row == 1 ? &c->amount : row == 2 ? &c->mix : &c->duck;
 }
 
@@ -41,7 +43,8 @@ static void reduction(void)
     menuTFTPrintValueAt(n_rows - 1, s);
 }
 
-static void dim(void) { menuTFTSetDimRows(rows, effectData.comp.is_active ? 0 : ~1u); }
+// (off: only the mix's rows; a voice's are on by their Amount)
+static void dim(void) { menuTFTSetDimRows(rows, effectData.comp.is_active ? 0 : 0x1e | 1u << (n_rows - 1)); }
 
 int compressor_def_handler(int it_id, int event, void *event_data)
 {

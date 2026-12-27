@@ -40,6 +40,34 @@ static inline float toward(float is, float to)
 
 void comp_init(comp_t *c) { *c = (comp_t){.gain = 1.0f, .open = 1.0f, .x = 1.0f}; }
 
+// the largest value, by the bits of the floats without their sign: they are in the floats' order (a third of the time)
+static inline int32_t largest(const float *s, int n, int32_t most)
+{
+    const bits_t *const b = (const bits_t *)s;
+    for (int i = 0; i < n; i++)
+    {
+        const int32_t a = b[i].i & 0x7fffffff;
+        if (a > most) most = a;
+    }
+    return most;
+}
+
+// the gain for a block with this peak (c->amount not 0); *quick: it must be there in a few samples
+static HOT __attribute__((noinline)) float gain_for(comp_t *c, float peak, bool *quick)
+{
+    const float level = DB_OCT * log2_near(peak), from = -8.0f - 22.0f * c->amount;
+    const float ratio = 1.0f + 5.0f * c->amount, slope = 5.0f * c->amount * (1.0f / ratio), up = -0.65f * slope * from;
+    float over = level - from;
+    over = over <= -0.5f * KNEE ? 0.0f : over < 0.5f * KNEE ? (over + 0.5f * KNEE) * (over + 0.5f * KNEE) * (0.5f / KNEE) : over;
+    const float to = slope * over;
+    c->less += (to - c->less) * (to > c->less ? ATTACK : RELEASE);
+    // the loudness made up must not send a peak over the top: down at once, and back as slowly as from any other
+    float least = up + level - TOP;
+    if (least > up) least = up;
+    if (c->less < least) c->less = least, *quick = c->gain * peak > 1.02f;      // (at once only if it would go over)
+    return 1.0f + c->mix * (exp2_near((up - c->less) * (1.0f / DB_OCT)) - 1.0f);
+}
+
 HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, const float *keep, int frames, bool hit, float back)
 {
     c->amount = toward(c->amount, amount);
@@ -58,26 +86,8 @@ HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, co
     bool quick = false;
     if (c->amount > 0.0f)
     {
-        // (the bits of floats without their sign are in the floats' order: a third of the time)
-        bits_t top = {1e-5f};
-        const bits_t *const b = (const bits_t *)s;
-        for (int i = 0; i < 2 * frames; i++)
-        {
-            const int32_t a = b[i].i & 0x7fffffff;
-            if (a > top.i) top.i = a;
-        }
-        const float peak = top.f;
-        const float level = DB_OCT * log2_near(peak), from = -8.0f - 22.0f * c->amount;
-        const float ratio = 1.0f + 5.0f * c->amount, slope = 5.0f * c->amount * (1.0f / ratio), up = -0.65f * slope * from;
-        float over = level - from;
-        over = over <= -0.5f * KNEE ? 0.0f : over < 0.5f * KNEE ? (over + 0.5f * KNEE) * (over + 0.5f * KNEE) * (0.5f / KNEE) : over;
-        const float to = slope * over;
-        c->less += (to - c->less) * (to > c->less ? ATTACK : RELEASE);
-        // the loudness made up must not send a peak over the top: down at once, and back as slowly as from any other
-        float least = up + level - TOP;
-        if (least > up) least = up;
-        if (c->less < least) c->less = least, quick = c->gain * peak > 1.02f;    // (at once only if it would go over)
-        gain = 1.0f + c->mix * (exp2_near((up - c->less) * (1.0f / DB_OCT)) - 1.0f);
+        const bits_t least = {1e-5f}, top = {.i = largest(s, 2 * frames, least.i)};
+        gain = gain_for(c, top.f, &quick);
     }
     else c->less = 0.0f;
 
@@ -116,6 +126,36 @@ HOT void comp_block(comp_t *c, float amount, float mix, float duck, float *s, co
     }
     c->gain = gain;
     c->open = open;
+}
+
+// ---- a voice's: before its envelope, volume and pan, but by the level after the envelope
+
+static HOT void scale(float *s, int n, int ramp, float from, float to)
+{
+    const float by = (to - from) / ramp;
+    for (int i = 0; i < ramp; i++) s[i] *= from += by;
+    for (int i = ramp; i < n; i++) s[i] *= to;
+}
+
+HOT void comp_voice(comp_t *c, float amount, float mix, float *l, float *r, int n, float env)
+{
+    c->amount = toward(c->amount, amount);
+    c->mix = toward(c->mix, mix);
+    float gain = 1.0f;
+    bool quick = false;
+    if (c->amount > 0.0f)
+    {
+        int32_t most = largest(l, n, 0);
+        if (r) most = largest(r, n, most);
+        const bits_t top = {.i = most};
+        gain = gain_for(c, top.f * env + 1e-5f, &quick);
+    }
+    else c->less = 0.0f;
+    if (gain == 1.0f && c->gain == 1.0f) return;
+    const int ramp = quick && n > 8 ? 8 : n;
+    scale(l, n, ramp, c->gain, gain);
+    if (r) scale(r, n, ramp, c->gain, gain);
+    c->gain = gain;
 }
 
 // ---- the main one

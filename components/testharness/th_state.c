@@ -505,6 +505,10 @@ char *th_state_json(void)
         cJSON_AddNumberToObject(o, "mix", c->mix);
         cJSON_AddNumberToObject(o, "duck", c->duck);
         cJSON_AddNumberToObject(o, "duck_by", c->duck_by);
+        cJSON_AddNumberToObject(o, "v1_amount", c->voice_amount[0]);
+        cJSON_AddNumberToObject(o, "v1_mix", c->voice_mix[0]);
+        cJSON_AddNumberToObject(o, "v2_amount", c->voice_amount[1]);
+        cJSON_AddNumberToObject(o, "v2_mix", c->voice_mix[1]);
         cJSON_AddNumberToObject(o, "reduction", comp_main_reduction());
     }
 

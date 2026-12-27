@@ -1908,7 +1908,8 @@ def compressor_phase(sim):
     print("== 64: Effects > Compressor: off at first; loud and quiet closer; Duck by the beat, by voice 1's trigger; the page")
     comp = lambda **kw: {"effectsParameters": dict({"tempo_bpm": "120", "comp_is_active": "1", "comp_mix": "100"}, **{f"comp_{k}": str(v) for k, v in kw.items()})}
     img = lfo_card(sim, 64, [("OLD", lfo_rows(), None), ("COMP", lfo_rows(), comp(amount=100, duck=0)), ("BEAT", lfo_rows(), comp(amount=0, duck=100, duck_by=1)),
-                             ("KICK", lfo_rows(), comp(amount=0, duck=100, duck_by=0))])
+                             ("KICK", lfo_rows(), comp(amount=0, duck=100, duck_by=0)),
+                             ("VOICES", lfo_rows(), comp(is_active=0, v1_amount=100, v1_mix=100, v2_amount=30, v2_mix=60))])
     r = Run(sim, img, "64-compressor")
     state = lambda cmd="": ((r.do(cmd + " state") or th.Result("")).states or [{}])[-1]
     BACK = "long wait:300 long wait:300 long wait:300 tab:main wait:200"        # (a note's waveform there is never still)
@@ -1933,6 +1934,11 @@ def compressor_phase(sim):
     beat = heard("gate:1=on wait:700", 3000)
     load(3)
     kick = heard("gate:1=on wait:100 gate:1=off wait:300 gate:1=on wait:60", 400)
+    load(4)
+    vst = state().get("compressor") or {}
+    v_loud = mid(heard("gate:1=on wait:1000", 500))
+    v_low = mid(heard(f"tab:play idle press idle press bwd:90 press idle {BACK} wait:1200", 500))
+    v_page = state(f"gate:1=off tab:play idle fwd:2 press idle fwd:3 press idle fwd:5 press bwd:100 press fwd:3 press bwd:20 press idle shot:{OUT}/64-voices.png").get("compressor") or {}
     r.finish()
     c = page.get("compressor") or {}
     check([old.get(k) for k in ("active", "amount", "mix", "duck", "duck_by")] == [False, 40, 100, 0, 0] and abs(plain - 8000) < 100, f"an older preset: off, the sound as it was ({old}, {plain})")
@@ -1940,6 +1946,10 @@ def compressor_phase(sim):
           f"Play > Effects > Compressor: on, Amount 100 %; it shows its reduction ({page.get('menu_name')}, {c}, {by_page})")
     check(off.get("active") is False and abs(again - 8000) < 100, f"off again: the sound as it was ({off}, {again})")
     check(st.get("active") is True and st.get("amount") == 100 and abs(loud - 9450) < 500 and abs(quiet - 5170) < 500, f"from a preset; a sound 20 dB quieter is 5 dB quieter ({st}, {loud}, {quiet})")
+    check([vst.get(k) for k in ("active", "v1_amount", "v1_mix", "v2_amount", "v2_mix")] == [False, 100, 100, 30, 60] and [old.get(k) for k in ("v1_amount", "v1_mix", "v2_amount", "v2_mix")] == [0, 100, 0, 100],
+          f"the voices' own: from a preset, off in an older one ({vst})")
+    check(abs(v_loud - 9450) < 500 and abs(v_low - v_loud / 10) < 60, f"voice 1's: as the main one's; Volume comes after it ({v_loud}, at 10 %: {v_low})")
+    check([v_page.get(k) for k in ("active", "v1_amount", "v1_mix", "v2_amount", "v2_mix")] == [False, 0, 100, 30, 40], f"their rows on the page ({v_page})")
     dips = sum(a >= 4000 > b for a, b in zip(beat, beat[1:]))
     check(dips in (5, 6, 7) and min(beat or [9999]) < 1500 and max(beat or [0]) > 7800, f"Duck by the beat: down and up twice a second at 120 BPM ({dips} in 3 s, {min(beat or [-1])} to {max(beat or [-1])})")
     check(len(kick) > 5 and min(kick) > 7500, f"Duck by voice 1: its own sound stays ({kick})")

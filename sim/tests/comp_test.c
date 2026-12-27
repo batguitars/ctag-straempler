@@ -96,6 +96,60 @@ int main(void)
     }
     check(step < 0.006, "turned at random: never faster than 2 % a sample, and that only to stay below the top", step, 0.006);
 
+    // a voice's: the same gain as the main one for the same sound; by the level after its envelope; no steps
+    {
+        comp_t m, v;
+        comp_init(&m), comp_init(&v);
+        double off = 0;
+        for (int b = 0; b < 3000; b++) {
+            float l[F], r[F];
+            tone(b < 1500 ? 0.05 : 0.9, 220);
+            for (int i = 0; i < F; i++) l[i] = in[2 * i], r[i] = in[2 * i + 1];
+            comp_block(&m, 0.7f, 0.8f, 0, s, NULL, F, false, 0);
+            comp_voice(&v, 0.7f, 0.8f, l, r, F, 1.0f);
+            for (int i = 0; i < F; i++) off = fmax(off, fmax(fabs(l[i] - s[2 * i]), fabs(r[i] - s[2 * i + 1])));
+        }
+        check(off < 1e-4, "a voice's compressor does what the main one does", off, 1e-4);
+        float l[F];
+        comp_init(&v);
+        bool same = true;
+        for (int b = 0; b < 100; b++) {
+            tone(0.9, 300);
+            for (int i = 0; i < F; i++) l[i] = in[2 * i];
+            comp_voice(&v, 0, 1, l, NULL, F, 1.0f);
+            for (int i = 0; i < F; i++) same = same && l[i] == in[2 * i];
+        }
+        check(same, "a voice's at Amount 0: the sound itself, to the bit", 0, 0);
+        double open = 0, half = 0;
+        for (int k = 0; k < 2; k++) {                // the envelope half open: as a sound half as loud
+            comp_init(&v);
+            comp_init(&m);
+            for (int b = 0; b < 2000; b++) {
+                for (int i = 0; i < F; i++) l[i] = k ? 0.25f : 0.5f;
+                comp_voice(&v, 1, 1, l, NULL, F, k ? 1.0f : 0.5f);
+            }
+            *(k ? &half : &open) = l[F - 1] / (k ? 0.25 : 0.5);
+        }
+        check(fabs(open - half) < 1e-3, "the envelope counts: its gain at half open is that of half the sound", open, half);
+        double jump = 0, last = 0;
+        long over = 0;
+        comp_init(&v);
+        float a = 0, x = 1, env = 1;
+        for (int b = 0; b < 40000; b++) {
+            if (b % 60 == 0) a = rand() % 101 * 0.01f, x = rand() % 101 * 0.01f;
+            env = b % 200 < 100 ? 1.0f : 0.0f;      // (notes with silence between them)
+            const int n = b % 200 == 0 ? 11 : F;    // (a block cut by a retrigger)
+            for (int i = 0; i < n; i++) l[i] = 0.25f;
+            comp_voice(&v, a, x, l, NULL, n, env);
+            for (int i = 0; i < n; i++) {
+                if (env > 0 && b % 200 > 1) jump = fmax(jump, fabs(l[i] - last));
+                if (env > 0 && b % 200 > 1 && l[i] > 1.0f) over++;
+                last = l[i];
+            }
+        }
+        check(jump < 0.02 && over == 0, "turned at random, notes and silence: no step in a note, none over the top", jump, over);
+    }
+
     // the main one's duck: voice 1's own sound in the sum stays
     comp_data_t d = {.is_active = true, .amount = 0, .mix = 100, .duck = 80, .duck_by = COMP_DUCK_VOICE1};
     float v1[2 * F], most_down = 1, v1_off = 0, end = 0;

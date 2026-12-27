@@ -2112,6 +2112,7 @@ static voice_mix_t voice_mix[2];
 static float voice_tap[2][BUF_SZ];      // the audio task's: a voice's own signal for the recorder
 static int32_t voice_tap_i[2][BUF_SZ];
 
+static comp_t voice_comp[2] = {{.gain = 1.0f, .open = 1.0f, .x = 1.0f}, {.gain = 1.0f, .open = 1.0f, .x = 1.0f}};
 typedef struct { float *to, gain; } send_t;     // the reverb's, stereo, and the chorus's, mono
 
 static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, const send_t *sends,
@@ -2268,6 +2269,10 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
                 filter_wet[vid] = wet;
             }
         }
+        // the voice's compressor (Effects > Compressor)
+        if (effectData.comp.voice_amount[vid] || voice_comp[vid].gain != 1.0f)
+            comp_voice(&voice_comp[vid], effectData.comp.voice_amount[vid] * 0.01f, effectData.comp.voice_mix[vid] * 0.01f, L, eng->mono ? NULL : R, m,
+                       g0[0] > g0[m - 1] ? g0[0] : g0[m - 1]);
         const float *Rs = eng->mono ? L : R;
         const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start;
