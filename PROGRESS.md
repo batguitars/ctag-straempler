@@ -77,7 +77,7 @@ section.
   - Branch `cpu-0.4`, measured on the module 28 December 10:32 to 10:38 (the user's sound live1227, both gates held, Live heard, tape not played; 3 times 4 s each):
     - Link's sound read by code in IRAM: no gain (v0 render 51.7 us with, 52.7 without; the runs differ by more), **taken out again**; the time goes into the store in PSRAM.
     - Envelope and Volume in fewer passes (`voice_gain`, the usual case without a fade), the mix without ramps while nothing is turned: envelope 22.6 -> 14.5 us, out 47 -> 44.7 us for both voices; **about 10 us a block less**, 681 bytes of IRAM left. Block 416 to 424 us (425 to 432 before). **On the module** since 10:36.
-    - Only net-in-test has run (32 ok): CI phases, ctest and QEMU are still to run, after chorus-sends is merged into `link` (other session).
+    - **Full CI on 14f3db1** (with chorus-sends; 28 December 10:45 to 11:35): all 64 phases, 0 failed; ctest 34/34; QEMU boot ok. (Phases 5 to 12 ran in a second go: the first ran from a copy without the web page's files.) Merged into `link` at the user's word, flashed 11:36.
     - **Live 13 beta, 10:44** (readout build of branch `link-beats-test`, on the module now): its beats go on without a step back for 22 s, 14 ms ahead of the module's; `watch_beat` stays out of it. So the fault is Live 12.4's.
     - Next: Warm (101 us on voice 1), the delay (44), v0 out.
    (branch `gap-test`, not flashed) would tell who has core 0. Next: the user looks for the device, or a cable or 5 GHz for Live's computer; more room for the tape (about 590 us stays the limit).
