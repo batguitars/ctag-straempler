@@ -11,6 +11,7 @@ typedef struct{
     uint32_t bufLen;
     uint32_t pos;
     uint32_t filled;        // frames written since delay_restart, up to bufLen or a little more
+    uint32_t empty;         // frames of nothing written last, up to bufLen or a little more
     float sampleRate, msMaxLength, msLength;
     uint32_t tapOffset;
     float fTapOffset;

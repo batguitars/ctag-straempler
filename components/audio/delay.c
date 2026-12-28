@@ -51,7 +51,7 @@ void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg
     delay->pan = cfg.pan;
     delay->volume = cfg.volume;
     delay->pos = 0;
-    delay->filled = 0;
+    delay->filled = delay->empty = 0;
     delay->mode = cfg.mode;
 
     delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f);
@@ -92,13 +92,23 @@ void delay_set_params(delay_t *delay, delay_cfg_t cfg){
 // 265 KB takes far longer than a block has, so delay_process clears what it is about to read
 // until everything old has been written over.
 void delay_restart(delay_t *delay){
-    delay->filled = 0;
+    delay->filled = delay->empty = 0;
 }
+
+#define RUN 32          // frames: a block
+typedef uint32_t __attribute__((may_alias)) bits_t;
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
     uint32_t *const buf = delay->buf;
     if (buf == NULL) return;
     const uint32_t len = delay->bufLen;
+    if (delay->empty >= len) {                  // nothing in the whole line: it rests until something comes
+        uint32_t any = 0;
+        const bits_t *const in = (const bits_t *)bufIn;
+        for (uint32_t i = 0; i < bufLen; i++) any |= in[i] << 1;     // (-0 is nothing, too)
+        if (any == 0) return;
+        delay->empty = 0;
+    }
     const float fb = delay->feedback, vol = delay->volume;
     const float pan = 2.0f * delay->pan, negPan = 2.0f * (1.0f - delay->pan);
     const bool pingpong = delay->mode == DELAY_PINGPONG;
@@ -114,17 +124,31 @@ IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, 
         }
         delay->filled += bufLen / 2;
     }
-    for(uint32_t i = 0; i < bufLen / 2; i++){
-        const uint32_t frame = buf[rd];
-        const float tempL = unpack(frame & 0xffff), tempR = unpack(frame >> 16);
-        const float in = bufIn[2 * i] + bufIn[2 * i + 1];
-        float l = (pingpong ? tempR : tempL) * fb + in * negPan;
-        float r = (pingpong ? tempL : tempR) * fb + in * pan;
-        buf[wr] = pack(l) | pack(r) << 16;     // (noise below its least is gone)
-        if (++wr == len) wr = 0;
-        if (++rd == len) rd = 0;
-        bufOut[2 * i] += tempL * vol;
-        bufOut[2 * i + 1] += tempR * vol;
+    // in runs: read, reckoned, written (sample by sample the cache went to and fro between two places in PSRAM)
+    uint32_t run[RUN], any = 0;
+    const uint32_t behind = rd < wr ? wr - rd : rd > wr ? wr + len - rd : len;      // (a run reads nothing it writes itself)
+    for (uint32_t left = bufLen / 2; left > 0;) {
+        uint32_t n = left < RUN ? left : RUN;
+        if (n > behind) n = behind;
+        if (n > len - rd) n = len - rd;
+        if (n > len - wr) n = len - wr;
+        memcpy(run, buf + rd, n * sizeof(uint32_t));
+        for (uint32_t i = 0; i < n; i++, bufIn += 2, bufOut += 2) {
+            const uint32_t frame = run[i];
+            const float tempL = unpack(frame & 0xffff), tempR = unpack(frame >> 16);
+            const float in = bufIn[0] + bufIn[1];
+            const float l = (pingpong ? tempR : tempL) * fb + in * negPan;
+            const float r = (pingpong ? tempL : tempR) * fb + in * pan;
+            run[i] = pack(l) | pack(r) << 16;       // (noise below its least is gone)
+            any |= run[i];
+            bufOut[0] += tempL * vol;
+            bufOut[1] += tempR * vol;
+        }
+        memcpy(buf + wr, run, n * sizeof(uint32_t));
+        if ((wr += n) == len) wr = 0;
+        if ((rd += n) == len) rd = 0;
+        left -= n;
     }
+    delay->empty = any ? 0 : delay->empty + bufLen / 2;
     delay->pos = wr;
 }

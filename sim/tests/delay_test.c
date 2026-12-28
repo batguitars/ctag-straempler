@@ -94,6 +94,25 @@ int main(void)
         for (int i = 0; i < N; i++) old = fmaxf(old, fabsf(out[i]));
     }
     CHECK(old == 0, "switched on again: %.6f of the old echoes", old);
+    // its line empty again it rests; the next note's echoes are those of a line that never rested
+    delay_t fresh;
+    delay_cfg_t c2 = {.msLength = 100, .feedback = 0.5f, .volume = 1, .pan = 0.3f};
+    delay_create(&fresh, 44100, LEN, c2);
+    delay_set_params(&d, c2);
+    const uint32_t stands = d.pos;
+    for (int k = 0; k < 100; k++) { float in[N] = {0}, out[N] = {0}; delay_process(&d, in, out, N); }
+    const int rests = d.pos == stands;
+    int other = 0;
+    float heard = 0;
+    for (int k = 0; k < 3000; k++) {
+        float in[N] = {0}, a[N] = {0}, b[N] = {0};
+        for (int i = 0; i < N && k < 20; i++) in[i] = 0.3f * sinf((k * N + i) * 0.07f);
+        delay_process(&d, in, a, N);
+        delay_process(&fresh, in, b, N);
+        for (int i = 0; i < N; i++) other += a[i] != b[i], heard = fmaxf(heard, fabsf(a[i]));
+    }
+    CHECK(rests && other == 0 && heard > 0.1f, "empty it rests (%d), and wakes with the next note: %d samples other than without a rest, %.2f loud", rests, other, heard);
+    delay_free(&fresh);
     delay_free(&d);
     printf("%d failed\n", failed);
     return failed != 0;
