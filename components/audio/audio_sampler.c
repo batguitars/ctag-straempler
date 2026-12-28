@@ -469,9 +469,13 @@ void audioReaderDiag(int vid, audio_reader_diag_t *d)
     d->manip_stage = manip_stage;
     d->file_lock = mutex_holder(file_mutex[vid]);
     d->buffer_lock = mutex_holder(buffer_mutex[vid]);
-    d->buf_index = (int)(voice[vid].voice_buffer - audio_buffers[vid]);
-    d->buf_len = voice[vid].voice_buffer->len;
-    d->buf_rpos = voice[vid].voice_buffer->rpos;
+    const audio_b_t *b = voice[vid].voice_buffer;
+    if (b)              // (none yet in the first half second after a start)
+    {
+        d->buf_index = (int)(b - audio_buffers[vid]);
+        d->buf_len = b->len;
+        d->buf_rpos = b->rpos;
+    }
     _Static_assert(sizeof(d->bufs_len) / sizeof(d->bufs_len[0]) == 1 + READ_BUFS, "audio_reader_diag_t: a length for each buffer");
     for (int i = 0; i <= READ_BUFS; i++) d->bufs_len[i] = audio_buffers[vid][i].len;
     d->b = bufs_begun[vid];
