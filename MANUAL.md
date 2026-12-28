@@ -21,10 +21,6 @@ For firmware 0.4 (Forestcaver). The [readme](readme.md) has the hardware, how to
 
 ## 1. The module
 
-<img src="hardware/antumbra/ANTUMBRA-STRAMPLER.png" width="480" alt="The front panel (Antumbra's version)">
-
-*The front panel of Antumbra's version. Other versions have the same controls in other places.*
-
 Strämpler has **two voices**. Each plays one of four sources:
 
 | Source | What it is |
@@ -46,17 +42,15 @@ Strämpler has **two voices**. Each plays one of four sources:
 **How the sound goes through the module:**
 
 ```
- voice 1, voice 2:
-   Source > Envelope and Volume > Distortion > Filter > its Compressor > Pan --+--> mix
-                                                                              |
-                                                       Delay, Reverb, Chorus Send
-                                                                              |
-   Input (External In) --------------------------------------+--> mix         |
-                                                             +--> sends ------+
-   Tape: Level, Pan -----------------------------------------+--> mix         v
-                                                             +--> sends --> Delay, Reverb, Chorus --> mix
+Voice:   Source > Envelope, Volume > Distortion > Filter > Compressor > Pan
+Input:   Volume, Pan
+Tape:    Level, Pan
 
-   mix > Compressor > OUT
+Each of them goes to the mix, and through its sends to the effects:
+
+   voices, input, tape ----------------------------> mix > Compressor > OUT
+            |                                         ^
+            +-- sends > Delay, Reverb, Chorus --------+
 ```
 
 ---
