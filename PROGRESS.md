@@ -41,7 +41,7 @@ section.
   block: the delay standing 30.5 -> 31.7 (the whole 259.7 -> 261.3), gliding 51 (277.5); with TAPE_01 playing 300 standing, 323 gliding, max 566, tape dry 0, no new underruns. (First versions: 36.6 standing, 66 gliding; each frame is
   unpacked once now.) Tests: ctest `delay` (no step larger than the tone's own, the pitch, a CV's noise), new phase 66;
   phases 32 to 35, 46, 48, 51, 61, 64, 66, ctest 34/34, QEMU boot ok. (phases 32 to 35, 46, 48, 51, 61, 64 with the first version; 34 and 66, ctest `delay` and the bit comparison with the last.) With `early-state` merged in (7dc6feb) the full CI passed: 65 phases, 891 checks,
-  ctest 34/34, QEMU boot. **Open:** the user's ear; the merge into `synth-engines` (the user's yes for the delay; for `early-state` asked).
+  ctest 34/34, QEMU boot. Both merged into `synth-engines` and pushed at the user's word ("yes, merge both and push it to github"). **Open:** the user's ear.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
