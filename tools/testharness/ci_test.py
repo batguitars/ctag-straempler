@@ -219,9 +219,11 @@ LONG_TURN = 8
 class Run:
     """one simulator session on the card image: command lines (do), HTTP requests in between,
     then finish(): log, exit code and sanitizer checks. With lines, it runs them and finishes."""
+    last_one = None
 
     def __init__(self, sim, img, name, lines=None, audio_in=None, loopback=False, no_wifi=False):
         self.name, self.log, self.results, self.ok = name, [], [], True
+        Run.last_one = self
         self.counter = [0]
         self.t = th.open_target(sim_binary=sim, timeout=60, sim_args=[
             "--sd", img, "--http-port", str(HTTP_PORT), "--freesound", FAKE.url]
@@ -3552,7 +3554,7 @@ def buttons_phase(sim):
         ("long idle", "more"),
         ("long idle", "main"),
         ("tab:rec idle", "record"),                     # the harness's tab: from anywhere
-        ("press idle tab:more idle", "more"),
+        ("press wait:500 press idle tab:more idle", "more"),    # (recorded and stopped: while it records the page is never still)
         ("tab:play idle", "play"),
         ("tab:main idle", "main"),
     ]
@@ -5443,7 +5445,20 @@ def main():
     HTTP_PORT = free_port()
     FAKE = FakeFreesound(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
     for p in wanted:
-        PHASES[p](sim)
+        try:
+            PHASES[p](sim)
+        except Exception:                   # (a command without an answer, mostly: what was the simulator doing?)
+            r = Run.last_one
+            if r and r.t.p.poll() is None:
+                r.t.p.kill()
+            if r and not r.t.p.stdout.closed:
+                r.log += r.t.p.stdout.read().splitlines()
+            if r:
+                with open(os.path.join(OUT, r.name + ".log"), "w") as f:
+                    f.write("\n".join(r.log) + "\n")
+                failed = [x.cmd for x in r.results if not x.ok]
+                print(f"broke off in {r.name}, exit code {r.t.p.wait()}, after: {failed}\n  " + "\n  ".join(r.log[-25:]), flush=True)
+            raise
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 
