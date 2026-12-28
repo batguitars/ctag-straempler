@@ -37,8 +37,10 @@ section.
 - **`delay-glide`** (28 December, from `synth-engines` ea3f6d3, local; the user: "start on the smoother delay time"; worktree `~/ctag-straempler-tape4`): the Delay's Time, turned or moved by a CV, a Note or the tempo, glides as a tape does
   instead of jumping (by hand at once: a click; by CV and tempo in steps of whole samples, 1378 a second). `delay_process` reads between frames (cubic) while it moves, 72 ms to the last part of the way, at most twice as fast or half as
   fast (an octave); standing still it is to the bit the old one (793,800 blocks compared). 250 to 500 ms: 1.0 s, back 0.8 s, 2 to 1500 ms 3.5 s. Pan, Feedback and Level always go smoothly too. Nothing sounding, or just switched on:
-  at once. Found by the way and right now: a CV taken off the Delay left it where the CV had put it. IRAM free 865 -> 325 bytes. Tests: ctest `delay` (no step larger than the tone's own, the pitch, a CV's noise), new phase 66;
-  phases 32 to 35, 46, 48, 51, 61, 64, 66, ctest 34/34, QEMU boot ok. **Open:** the full CI, the module, the user's ear.
+  at once. Fixed by the way: a CV taken off the Delay left it where the CV had put it. IRAM free 865 -> 345 bytes. **On the module** since about 19:40 (the user: "flash it once the tests pass and measure"), live1227 held on both voices, us a
+  block: the delay standing 30.5 -> 31.7 (the whole 259.7 -> 261.3), gliding 51 (277.5); with TAPE_01 playing 300 standing, 323 gliding, max 566, tape dry 0, no new underruns. (First versions: 36.6 standing, 66 gliding; each frame is
+  unpacked once now.) Tests: ctest `delay` (no step larger than the tone's own, the pitch, a CV's noise), new phase 66;
+  phases 32 to 35, 46, 48, 51, 61, 64, 66, ctest 34/34, QEMU boot ok. (phases 32 to 35, 46, 48, 51, 61, 64 with the first version; 34 and 66, ctest `delay` and the bit comparison with the last.) **Open:** the user's ear, the full CI, then the merge.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 

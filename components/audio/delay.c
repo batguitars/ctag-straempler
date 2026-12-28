@@ -95,6 +95,23 @@ void delay_restart(delay_t *delay){
     delay->filled = delay->empty = 0;
 }
 
+// n frames read at p, p + by, ... in raw: a cubic through the middle two of four frames (Hermite)
+IRAM_ATTR static __attribute__((noinline)) void between(uint32_t *to, const uint32_t *raw, uint32_t n, uint32_t p, uint32_t by)
+{
+    float l0 = 0, l1 = 0, l2 = 0, l3 = 0, r0 = 0, r1 = 0, r2 = 0, r3 = 0;       // the four, each unpacked once
+    const uint32_t *next = raw + p / ONE - 1;
+    for (; n > 0; n--, p += by) {
+        for (const uint32_t *const end = raw + p / ONE + 3; next < end; next++) {
+            l0 = l1, l1 = l2, l2 = l3, l3 = unpack(*next & 0xffff);
+            r0 = r1, r1 = r2, r2 = r3, r3 = unpack(*next >> 16);
+        }
+        const float t = (p % ONE) * (1.0f / ONE);
+        const float c0 = t * (-0.5f + t * (1.0f - 0.5f * t)), c2 = t * (0.5f + t * (2.0f - 1.5f * t));
+        const float c3 = t * t * (0.5f * t - 0.5f), c1 = 1.0f - c0 - c2 - c3;
+        *to++ = pack(c0 * l0 + c1 * l1 + c2 * l2 + c3 * l3) | pack(c0 * r0 + c1 * r1 + c2 * r2 + c3 * r3) << 16;
+    }
+}
+
 typedef uint32_t __attribute__((may_alias)) bits_t;
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
@@ -145,27 +162,17 @@ IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, 
             age += 2;
             m = age + n + 2 - (at + inc * (int32_t)(n - 1)) / ONE;
         }
-        uint32_t rd = wr >= age ? wr - age : wr + len - age;
+        uint32_t *const from = moves ? raw : run;
+        const uint32_t rd = wr >= age ? wr - age : wr + len - age;
         const uint32_t m1 = m < len - rd ? m : len - rd;
-        memcpy(raw, buf + rd, m1 * sizeof(uint32_t));
-        if (m1 < m) memcpy(raw + m1, buf, (m - m1) * sizeof(uint32_t));
-        for (uint32_t i = 0; i < m && age - i > delay->filled; i++) raw[i] = 0;    // (from before it was switched on)
+        memcpy(from, buf + rd, m1 * sizeof(uint32_t));
+        if (m1 < m) memcpy(from + m1, buf, (m - m1) * sizeof(uint32_t));
+        for (uint32_t i = 0; i < m && age - i > delay->filled; i++) from[i] = 0;    // (from before it was switched on)
+        if (moves) between(run, raw, n, age * ONE - at, ONE - inc);
 
-        for (uint32_t i = 0; i < n; i++, bufIn += 2, bufOut += 2, at += inc) {
-            float tempL, tempR;
-            if (moves) {
-                const uint32_t p = (age + i) * ONE - at;        // in raw
-                const uint32_t *const x = raw + p / ONE - 1;
-                const float t = (p % ONE) * (1.0f / ONE);
-                // a cubic through the four frames' middle two (Hermite)
-                const float c0 = t * (-0.5f + t * (1.0f - 0.5f * t)), c1 = 1.0f + t * t * (-2.5f + 1.5f * t);
-                const float c3 = t * t * (-0.5f + 0.5f * t), c2 = 1.0f - c0 - c1 - c3;
-                tempL = c0 * unpack(x[0] & 0xffff) + c1 * unpack(x[1] & 0xffff) + c2 * unpack(x[2] & 0xffff) + c3 * unpack(x[3] & 0xffff);
-                tempR = c0 * unpack(x[0] >> 16) + c1 * unpack(x[1] >> 16) + c2 * unpack(x[2] >> 16) + c3 * unpack(x[3] >> 16);
-            } else {
-                tempL = unpack(raw[i] & 0xffff);
-                tempR = unpack(raw[i] >> 16);
-            }
+        for (uint32_t i = 0; i < n; i++, bufIn += 2, bufOut += 2) {
+            const uint32_t frame = run[i];
+            const float tempL = unpack(frame & 0xffff), tempR = unpack(frame >> 16);
             const float in = bufIn[0] + bufIn[1];
             const float l = (pingpong ? tempR : tempL) * fb + in * negPan;
             const float r = (pingpong ? tempL : tempR) * fb + in * pan;
