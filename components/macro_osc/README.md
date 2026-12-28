@@ -33,7 +33,7 @@ files are kept as they are.
   Granular's Z oscillator, half of Phase Distortion, Noise, FM and Waveshaping skip it otherwise);
   coefficients worked out only when they move, the modal resonator one mode at a time; Plaits' trigger input driven by the voice's gate (its envelope until release),
   held low for a render at each strike; its low-pass gate off = a constant level patched
-  in. `components/audio/audio.c` wires it in as a voice engine (mono).
+  in. `components/audio/audio_engines.c` wires it in as a voice engine (mono).
 - `macro_osc_bench.cc`: the harness command `macroosc` (test builds), timing each model
   on the module.
 

@@ -4,17 +4,22 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
-## Start here (2026-12-26, 22:15)
+## Start here (2026-12-28, 23:00)
 
-**If the sessions are lost, go on from here.** (The laptop, a virtual machine, was suspended from 22:12 on 26 December to about 09:50 on the 27th; its clock ran on from 22:12, so times of files and commits after that are too early until it is set.) Everything is committed; nothing below is half written.
+**If the sessions are lost, go on from here.** Everything is committed; nothing is half written, no test is running.
 
-- **The module** runs `link` at acfe728 (test build) since 27 December, 14:28 (fa97fdb, which had all the tests, without the distortion's alignment): Link with Delay 1 bar, stereo pairs, the distortion's Mix, the tape's sends, the compressors, the chorus.
-- **`link`** (worktree `~/ctag-straempler-tape4`, not pushed): stereo pairs written and committed (up to 2810bdd). ctest tape and deck-pairs pass; the deck test passed before the menu part.
-  **All tests of it passed** (phases 57, 58, 61, 62: 106 ok; ctest 27/27; QEMU boot test; IRAM 4405 bytes free). No full CI on `link` since 2aaefa5.
-- **`synth-engines` 614e4d2** (the other session's: the live waveform flat after a note, the shorter CI) is pushed, and merged into `link` on 27 December.
-- **`boot-iram`** (27 December, from `link` dc2990d, local, not merged; worktree `~/ctag-straempler-menu`): the display's drawing code stays in IRAM, compiled for size, its unused 24-bit part in flash: IRAM free 1813 -> 2697 bytes.
+- **Released: 0.4.1** (0870138, tag `v0.4.1`, `master`). `synth-engines` is that and notes; what is not pushed is PROGRESS.md and other notes only.
+- **The module** runs the published 0.4.1 since 28 December, 22:37. No test harness in it: flash a test build before measuring.
+- **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
+- **Suggested next, not approved yet:** brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
+- **IRAM is nearly full: 345 bytes free** in the test build. What runs in every block has to be paid for by something else.
+- **Later, at the user's word:** the test branches (below, "Tests") can go; BLE MIDI is on hold.
+
+What was done since 0.3, newest last; branches named here are merged unless it says otherwise:
+
+- **`boot-iram`** (27 December, from `link` dc2990d): the display's drawing code stays in IRAM, compiled for size, its unused 24-bit part in flash: IRAM free 1813 -> 2697 bytes.
   Firmware build, QEMU boot test ok; 261 checks of phases 1, 10, 15, 18, 20 to 24, 43, 48, 49, 51 to 55, 59 to 61, 63 ok (with `matrix-half` on top). **To measure on the module: the screen's time.** Has a commit of the display's
-  submodule (8fa0e04, branch push-color-flash): push that first. (Not in flash as a whole: 40 % slower once, idf5_compat.h.)
+  submodule (8fa0e04, branch push-color-flash; on GitHub). (Not in flash as a whole: 40 % slower once, idf5_compat.h.)
   Looked at and left: the bootloader's check skipped at power-on (the user: no benefit in a faster start); **`matrix-half`** (930f510, on `boot-iram`): the CV Matrix every second block, 2.6 of 44 us in QEMU with 20 connections, for
   0.35 KB of IRAM; the tape's task on either core (ESP-IDF pins a task at its first use of the FPU; core 0 was slower on 24 December). Not tried: blocks of 64 frames (25 to 50 us estimated, 0.7 ms later), the reverb at a lower rate.
 - **`warm-quiet`** (a352ec2, 27 December, from `link` ce56b6c; the user's yes, also to the merge into `link` if it measures well): Warm returns at once in silence (`warm_rests`). On the module, a stereo block: silent 98 -> 4 us
@@ -22,19 +27,18 @@ section.
   86 bytes of IRAM. ctest distortion (new: no step into the rest or out of it) and preset, firmware build, QEMU boot test, phases 1, 25 to 31 (85 ok). The full CI not run.
 - **`chorus-sends`** (28 December, from `link` 45e0c48, merged into it at the user's word): **Chorus Send** below Delay Send and Reverb Send on the Voice pages (13 rows; it was not full) and on External In, the same values as V1, V2 and
   In Send on the Chorus page, which stay. On the Voice page Trigger, Source, Filter, Envelope and Distortion are a row further down (the tests' `fwd:7` to `fwd:11` there one more). Presets and sound code unchanged; no IRAM (1369 bytes free).
-  Firmware build, QEMU boot test, 581 checks of phases 1 to 3, 5 to 36, 38, 44, 48, 50, 55, 62, 64, 65 ok. Not on the module yet.
-  **Next, approved by the user:** the other session's fix for Live's sound (cpu-0.4) onto `link`, then the full CI on `link`; if all passes, merge `link` into `synth-engines`, locally. No push without the user's word.
+  Firmware build, QEMU boot test, 581 checks of phases 1 to 3, 5 to 36, 38, 44, 48, 50, 55, 62, 64, 65 ok.
 - **`loop-compare`** (28 December, from `synth-engines` b0f02b7; the user's yes to the merge into `synth-engines` and `link`): GitHub's run of b0f02b7 failed in ctest deck-parts ("on and back again in one pass"). tape_deck.c compared two
   `loop_t` with memcmp, the 3 bytes between `on` and `in` too, and what is in those is up to the compiler; now field by field (`same_loop`). With other bytes put there by hand: GitHub's failure here too, none with the fix.
   Firmware build, ctest 34/34, phases 1, 51, 57, 58, 61 (88 ok). On the module at worst "part waits" was shown though nothing changes.
-- **`audio-split`** (28 December, from `synth-engines` 7cf4f64, local; worktree `~/ctag-straempler-tape4`): `audio.c` (3364 lines) in five files, the code moved, not changed: `audio.c` (1164: the task, a voice's chain, effects, output),
+- **`audio-split`** (28 December, from `synth-engines` 7cf4f64): `audio.c` (3364 lines) in five files, the code moved, not changed: `audio.c` (1164: the task, a voice's chain, effects, output),
   `audio_sampler.c` (1073), `audio_matrix.c` (503: CVs, tempo, LFOs, CV Matrix), `audio_envelopes.c` (283), `audio_engines.c` (372: Macro Osc, WORM, Link, live waveform), and what they share in `audio_priv.h`.
   New names, because they are seen in the whole firmware now: `mtx_rows` (was `matrix`), `audio_ui_queue` (was `ui_ev_queue`). IRAM free 285 -> 865 bytes; nothing that ran from IRAM is in flash now. ctest 34/34.
   Sound in the simulator, old against new: plain, loop, ping-pong, Macro Osc, WORM, Crush, two chains: no sample differs; the envelope's runs share a result; the reverb's and LFOs' runs differ in the old version too (they run
   freely), so those say nothing. Full CI at 0ed1b8c: 939 checks, ctest 34/34, QEMU boot test ok. **On the module** (17:24 to 17:29, old and new code one after the other, the user's sound held on both voices, us a block of 725):
-  avg 259.1 -> 259.7, max 396 -> 413; with TAPE_01 playing avg 377.0 -> 377.3, max 746 -> 691, tape dry 0, no new underruns. Heap the same. The split version (test build) stays on the module since 17:28.
-  **Next, the user's word (by way of the other session):** it merges `audio-split` and `ci-functions` on a branch of their own, full CI with the new harness, then `synth-engines`, locally; no push.
-- **`delay-glide`** (28 December, from `synth-engines` ea3f6d3, local; the user: "start on the smoother delay time"; worktree `~/ctag-straempler-tape4`): the Delay's Time, turned or moved by a CV, a Note or the tempo, glides as a tape does
+  avg 259.1 -> 259.7, max 396 -> 413; with TAPE_01 playing avg 377.0 -> 377.3, max 746 -> 691, tape dry 0, no new underruns. Heap the same.
+  Merged with `ci-functions` into `synth-engines` and pushed (ea3f6d3); GitHub's tests passed (run 52364546312).
+- **`delay-glide`** (28 December, from `synth-engines` ea3f6d3; the user: "start on the smoother delay time"): the Delay's Time, turned or moved by a CV, a Note or the tempo, glides as a tape does
   instead of jumping (by hand at once: a click; by CV and tempo in steps of whole samples, 1378 a second). `delay_process` reads between frames (cubic) while it moves, 72 ms to the last part of the way, at most twice as fast or half as
   fast (an octave); standing still it is to the bit the old one (793,800 blocks compared). 250 to 500 ms: 1.0 s, back 0.8 s, 2 to 1500 ms 3.5 s. Pan, Feedback and Level always go smoothly too. Nothing sounding, or just switched on:
   at once. Fixed by the way: a CV taken off the Delay left it where the CV had put it. IRAM free 865 -> 345 bytes. **On the module** since about 19:40 (the user: "flash it once the tests pass and measure"), live1227 held on both voices, us a
@@ -42,10 +46,9 @@ section.
   unpacked once now.) Tests: ctest `delay` (no step larger than the tone's own, the pitch, a CV's noise), new phase 66;
   phases 32 to 35, 46, 48, 51, 61, 64, 66, ctest 34/34, QEMU boot ok. (phases 32 to 35, 46, 48, 51, 61, 64 with the first version; 34 and 66, ctest `delay` and the bit comparison with the last.) With `early-state` merged in (7dc6feb) the full CI passed: 65 phases, 891 checks,
   ctest 34/34, QEMU boot. Both merged into `synth-engines` and pushed at the user's word ("yes, merge both and push it to github"); released as 0.4.1. **Open:** the user's ear.
-- **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
-  (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
+- **The laptop has 2 cores: one heavy job at a time** (two Claude sessions work on it: each tells the other before a long run).
 
-**The list, approved by the user, in this order; each is flashed without asking again once its tests pass, and reported with what to listen for:**
+**The list for 0.4, approved by the user (27 December): all done or dropped, all released with 0.4:**
 1. **Stereo pairs: done** (27 December, on the module). On a test tape, both voices WORMs, voice 1 panned left, voice 2 to the right: a take of 22 s, a clip a side, dry 0, blocks avg 221, max 675 us while it was
    recorded. A take of 4.5 s against the live sound at the same place (levels of 50 ms windows, within 6 ms): left off by 0.09, right by 0.11 (log); with the sides swapped 0.9. Level 50 on it: both sides half; mute: silent.
    The test tapes are deleted (harness `tape:delete=NAME`, only the open one). The user's ear: open.
@@ -218,17 +221,16 @@ follow the tempo and show the peers, then measure beside two heavy WORMs. Link 4
 
 ## Branches
 
-(2026-12-26.) Work goes on a branch of its own from `synth-engines`, is tested there, and is merged into `synth-engines` at the user's word. `master` follows only when the user asks and
+(2026-12-28.) Work goes on a branch of its own from `synth-engines`, is tested there, and is merged into `synth-engines` at the user's word. `master` follows only when the user asks and
 GitHub's tests have passed.
 
 **In use**
 
 | Branch | What it is for | On GitHub |
 |---|---|---|
-| `master` | what is released: 0.4 (75fb781). A push to it makes GitHub build a draft release | yes |
-| `synth-engines` | the main line of work; 0.3 is b49f3c1. `link` comes in for 0.4 | yes |
-| `link` | for 0.4: Ableton Link (the tempo from Live, Live's sound as a voice's source), stereo pairs on the tape, then the list under Start here (worktree `~/ctag-straempler-tape4`) | no |
-| `iram-blocks` | the beat, the clock and the codec's calls in IRAM, 2.3 KB: only if room is left after 0.4, and a measurement shows a gain | no |
+| `master` | what is released: 0.4.1 (0870138). A push to it makes GitHub build a draft release | yes |
+| `synth-engines` | the main line of work; 0.3 is b49f3c1, 0.4 75fb781, 0.4.1 0870138 | yes |
+| `iram-blocks` | the beat, the clock and the codec's calls in IRAM, 2.3 KB: no room for it now | no |
 
 **Kept, not merged**
 
@@ -236,6 +238,8 @@ GitHub's tests have passed.
 |---|---|---|
 | `light-core1` | an experiment: the menus, web server and MP3 decoder on core 1 (harness `lightcore:1`). Left off on 2026-12-24: the WORMs were held slower. Kept because Link needs much of core 0 | no |
 | `ble-midi` | a study of Bluetooth MIDI. On hold (the user, 2026-12-24) | no |
+| `matrix-half` | the CV Matrix every second block: too little gained | no |
+| Tests: `gap-test`, `hang-test`, `link-beats-test`, `link-burst-test`, `link-loss-test`, `link-silent-test`, `tape-dist-test`, `warm-try` | read-outs and trials for one question each, answered: can go, at the user's word | no |
 
 **Merged into `synth-engines`, nothing left in them: can go** (at the user's word; those marked * have a worktree)
 
@@ -248,6 +252,8 @@ GitHub's tests have passed.
 - The card and the voices: `card-restart` (a card that stops is started again), `voice-reserve` (a larger first buffer). Slices: `slice-wave`, `slice-whole`.
 - Code reviews: `review-fixes`, `review-fixes-2`, `review-fixes-3`, `review-fixes-4`*.
 - For 0.3: `menu-split` (menu.c in five files, the preset table), `optimise-0.3`* (IRAM, envelopes, delay line, idle LFOs).
+
+- For 0.4: `link` (Ableton Link, stereo pairs) and what went into it: `dist-mix`, `tape-sends`, `boot-iram`, `warm-quiet`, `chorus-sends`, `cpu-0.4`, `loop-compare`, `optimise-0.4`, `link-direct`, `tape-saved-fix`, `warm-merge`. Smaller ones: `scope-flat`, `ci-tidy`. For 0.4.1: `audio-split`, `ci-functions`, `refactor-merge`, `delay-glide`*, `early-state`*.
 
 **Deleted 2026-12-26** (the user's word): `tape-4` (merged but for a commit that `synth-engines` has in other words; 2282dd2), `worm-core1` (the WORM on core 1: up to 42 late blocks in 7 s; 38b4755).
 
@@ -279,10 +285,10 @@ GitHub's tests have passed.
   full CI: 63 of 64 phases, 12 broke off (it recorded until Max length, 5 s only because phase 7 had set that; now it stops its recording itself), then all 64, 878 ok. A phase that breaks off keeps its log now.
   Found and fixed (a638f43, branch `early-state`): the harness's `state` in the first half second after a start crashed in audioReaderDiag (voice_buffer still NULL); test builds only. Asked at 10 moments from 0 to 0.9 s: no crash;
   phase 1 asks from the first moment on. Firmware build, IRAM as before (865), QEMU boot ok.
-- **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
-  1. **Done on branch `ci-functions`** (28 December, below). `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
+- **Two refactorings: both done, 28 December** (planned 2026-12-27, the user's yes; released with 0.4.1).
+  1. **Done** (branch `ci-functions`, below). `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
      twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
-  2. `components/audio/audio.c` (3184 lines, 141 file-level variables) in about four files: the card's reading, triggers and envelopes, CV and tempo, the audio loop. Code only moved, not changed; IRAM
+  2. **Done** (branch `audio-split`, above). `components/audio/audio.c` (3184 lines, 141 file-level variables) in about four files: the card's reading, triggers and envelopes, CV and tempo, the audio loop. Code only moved, not changed; IRAM
      and `blocktime` on the module before and after (`bench.py`'s scenes: two samplers with filter and drive, two WORMs).
   - Left as they are: `menu.c` (split for 0.3), `menutft.c`, `tape_deck.c`, third-party code. New features: in files of their own, not in `audio.c`.
 - **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
@@ -3014,7 +3020,7 @@ Sample or Macro Osc (the user's choice: per voice, no third source).
   Seen in the code meanwhile, not heard and not tested, nothing changed:
   - The delay and reverb sends do not get a retrigger's fade (`process_next_audio_block`: `ds`,
     `rs` without `g0`, `g1`): a note cut off by the next stops there in one sample.
-  - The Delay's Time, turned or moved by a CV, moves the read position by whole samples.
+  - ~~The Delay's Time, turned or moved by a CV, moves the read position by whole samples.~~ It glides since 0.4.1 (`delay-glide`).
 
 ### Third code review, of all the code, 2026-12-24 (branch `review-fixes-3`, merged; **not on the module yet**)
 
