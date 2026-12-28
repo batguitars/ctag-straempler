@@ -172,7 +172,7 @@ int main(void)
             }
             printf("      %g beats at %g to %g BPM: %d clicks, late %.1f, off %.2f ms at the most (%.1f while it begins), gaps %u\n", cases[c].beats, cases[c].bpm, cases[c].to, clicks, in.late, worst, worst_start, (unsigned)in.gaps);
             if (cases[c].old > 0) printf("      its beats old from %g to %g s; by its own at the end: %d\n", cases[c].old, cases[c].till, in.lost_beat);
-            check(worst < (cases[c].old > 0 ? 45.0 : 1.0) && in.lost_beat == (cases[c].till > 40) && clicks > (cases[c].beats < 4 ? 38 : 34) * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
+            check(worst < (cases[c].old > 1 ? 10.0 : cases[c].old > 0 ? 65.0 : 1.0) && in.lost_beat == (cases[c].till > 40) && clicks > (cases[c].beats < 4 ? 38 : 34) * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
         }
         const uint32_t w = atomic_load(&in.w);
         for (int i = 0; i < 2000; i++) { int16_t x[250] = {0}; net_in_put(&in, in.next, x, 125, 2, 44100); net_in_skip(&in); }

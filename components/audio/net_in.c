@@ -154,7 +154,8 @@ static int32_t apart(int32_t a, int32_t b)
 
 // A sender's beats may go back though its sound goes on (Live 12.4, seen 2026-12-28: every 128 of its buffers, to
 // the same ones): no place is so many beats ago then, and the voice stays silent. So from the first time on they
-// are counted here, by the frames, as far behind the module's as they were; until the sender's go on for a while
+// are counted here, by the frames, as far behind the module's as they were (not known: with it, as Live's come);
+// until the sender's go on for a while
 static void watch_beat(net_in_t *n, uint32_t miss, uint32_t frames, uint32_t rate)
 {
     const float a_frame = 1e6f / n->per;
@@ -165,26 +166,28 @@ static void watch_beat(net_in_t *n, uint32_t miss, uint32_t frames, uint32_t rat
         if (!n->lost_beat)
         {
             n->lost_beat = true;
-            if (n->lag <= 0) n->lag = (int32_t)(0.05f * rate * a_frame);
-            n->own = (n->now - n->lag + ROUND) % ROUND;
+            n->own = (n->now - (int32_t)(n->lag * a_frame) + ROUND) % ROUND;
             atomic_store_explicit(&n->marked, 0, memory_order_release);     // (the marks so far may be wrong)
         }
     }
     else if (n->steady < 60 * rate) n->steady += frames;
     n->next_beat = (n->beat + by) % ROUND;
-    const int32_t behind = apart(n->now, n->beat);
+    const float behind = apart(n->now, n->beat) / a_frame;
     if (n->lost_beat && n->steady > 8 * rate) n->lost_beat = false;
     if (n->lost_beat)
     {
         n->own = (n->own + gone) % ROUND;
-        const int32_t off = apart((n->now - n->lag + ROUND) % ROUND, n->own);
+        const int32_t off = apart((n->now - (int32_t)(n->lag * a_frame) + ROUND) % ROUND, n->own);
         n->own += off > 1000000 || off < -1000000 ? off : off / 1024;       // (3 s: packets come in heaps)
         n->own = (n->own + ROUND) % ROUND;
         n->beat = n->own;
         n->own = (n->own + by) % ROUND;
     }
-    else if (n->steady > 4 * rate && behind > 0 && behind < rate * a_frame)
-        n->lag = n->lag > 0 ? n->lag + (behind - n->lag) / 512 : behind;
+    else if (n->steady > 4 * rate && behind > -(float)rate && behind < rate)
+    {
+        n->lag = n->lag_known ? n->lag + (behind - n->lag) * (1.0f / 512.0f) : behind;
+        n->lag_known = true;
+    }
 }
 
 void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, int channels, uint32_t rate)

@@ -40,7 +40,9 @@ typedef struct {
     int32_t next_beat;          // the one that is due after the last packet's, as the sender counts
     uint32_t steady;            // frames since its beats last went back
     bool lost_beat;             // they go back again and again: by the module's own,
-    int32_t own, lag;           // this one, so much behind `now` (0: not known)
+    int32_t own;                // this one,
+    float lag;                  // so many frames behind `now` (less than 0: ahead of it)
+    bool lag_known;
     net_in_mark_t *marks;       // NET_IN_MARKS of them, or NULL: by the time only
     atomic_uint marked;         // so many so far
     atomic_uint lost, dropped;  // packets that did not come; that found no room
