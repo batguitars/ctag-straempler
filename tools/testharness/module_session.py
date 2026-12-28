@@ -460,7 +460,7 @@ def step_voct(s, args):
         else:
             s.do(f"put:/USR/VOCT_TONE.RAW={tone}", timeout=1200)
         # Voice 1 > Source > Sound opens on the kind the voice has: My sounds may be the other one
-        s.do("tab:play idle press idle fwd:8 press idle press bwd:9 press idle fwd:1 press idle")
+        s.do("tab:play idle press idle fwd:9 press idle press bwd:9 press idle fwd:1 press idle")
         ok = False
         for turn in ("", "fwd:1 "):
             r = s.do(f"{turn}press wait:800 state")

@@ -116,6 +116,7 @@ typedef enum{
     SID_SWAP_CV67,
     SID_VOICE_START,        // Settings > Voice Start
     SID_REVERB_SEND,        // a voice's or External In's (in effectData.reverb)
+    SID_CHORUS_SEND,        // the same of effectData.chorus
     SID_DELAY_NOTE,         // Effects > Delay > Note
     SID_TEMPO,              // Play > Tempo > BPM
     SID_LFO_HZ,             // Play > LFOs > Speed

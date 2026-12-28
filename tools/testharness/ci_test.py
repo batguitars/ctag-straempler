@@ -332,7 +332,7 @@ def open_sounds(run, voice, kind):
     "fs"/"user"): the state on it, or {}. The page opens on the kind the voice has, so the
     list first opened may be the other one"""
     want = "slot_filebrowser" if kind == "fs" else "slot_user"
-    run.do(f"tab:play idle {'fwd:1 ' if voice == 2 else ''}press idle fwd:8 press idle press bwd:9 press idle fwd:1 press idle")
+    run.do(f"tab:play idle {'fwd:1 ' if voice == 2 else ''}press idle fwd:9 press idle press bwd:9 press idle fwd:1 press idle")
     for turn in ("", "fwd:1 "):
         res = run.do(f"{turn}press wait:800 state")       # (the lists animate: idle would not end)
         st = res.states[-1] if res and res.states else {}
@@ -484,8 +484,8 @@ def game_mute_phase(sim):
     r = Run(sim, img, "38-game-mute", audio_in=tone)
     r.do("wait:2500 idle")
     # both voices on the Macro Osc (voice 1 in Latch), Reverb on; the voices alone, then External In too
-    r.do("tab:play idle press idle fwd:7 press fwd:1 press fwd:1 press idle press fwd:1 press idle")
-    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle")
+    r.do("tab:play idle press idle fwd:8 press fwd:1 press fwd:1 press idle press fwd:1 press idle")
+    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle")
     r.do("tab:play idle fwd:2 press idle fwd:2 press idle press fwd:1 press idle")
     r.do("tab:main gate:1=on wait:100 gate:1=off gate:2=on wait:300 rec:300 audio state")
     r.do("gate:2=off tab:play idle fwd:2 press idle fwd:1 press idle press fwd:1 press idle")
@@ -627,7 +627,7 @@ def worm_phase(sim):
     voices = lambda cmd: (state(cmd).get("voices") or [{}, {}])
     worm_of = lambda v, cmd: voices(cmd)[v].get("worm") or {}
     quiet_v2 = lambda: r.do("gate:2=off wait:200")          # (a sounding voice's waveform keeps the screen moving)
-    PAGE = "gate:1=off gate:2=off tab:play idle {}press idle fwd:8 press idle"      # Voice > Source
+    PAGE = "gate:1=off gate:2=off tab:play idle {}press idle fwd:9 press idle"      # Voice > Source
     V1, V2, BACK = PAGE.format(""), PAGE.format("fwd:1 "), "long idle long idle long idle"
     ON = "gate:{0}=off wait:60 gate:{0}=on wait:100"
     load = lambda n: (load_now(r, f"gate:1=off gate:2=off tab:preset idle press idle press idle fwd:{n} idle press wait:1200"),
@@ -975,7 +975,7 @@ def direction_phase(sim):
 
     menu = lambda cmd: (lambda s: s[-1] if s else {})((r.do(cmd + " state") or th.Result("")).states).get("menu_name")
     r.do("tab:more idle press idle long idle tab:main idle mv:/CONFIG.JSN=/CONFIG.OLD")
-    got = [menu("tab:play idle press idle fwd:8 press idle press bwd:9 press idle fwd:1 press idle"), menu("long idle"), menu("tab:main idle"),
+    got = [menu("tab:play idle press idle fwd:9 press idle press bwd:9 press idle fwd:1 press idle"), menu("long idle"), menu("tab:main idle"),
            menu("tab:more idle press idle"), menu("fwd:1 bwd:1 long idle"), menu("press idle"), menu("press idle")]
     check(got == ["slot_typeselect", "macro_osc", "main", "settings", "more", "settings", "more"],
           f"CONFIG.JSN gone: Sound and Settings open and close ({got})")
@@ -1144,7 +1144,7 @@ def voice_sound_phase(sim):
         return w[len(w) // 2] if w else 0
     r.do("wait:1500 idle")
     was = note(1)
-    kind, first, chosen = (at("tab:play idle press idle fwd:8 press idle press bwd:9 press idle fwd:1 press idle"), at("press wait:500"), at("fwd:1 press wait:500"))
+    kind, first, chosen = (at("tab:play idle press idle fwd:9 press idle press bwd:9 press idle fwd:1 press idle"), at("press wait:500"), at("fwd:1 press wait:500"))
     now = note(1)
     check(kind[0] == "slot_typeselect" and first[:2] == ("slot_user", "AAA"),
           f"Voice 1 > Sound: Freesound or My sounds, then the list on its sound ({kind[0]}, {first[:2]})")
@@ -1156,7 +1156,7 @@ def voice_sound_phase(sim):
           f"left by a long press: the page again, the sound as it was ({left}, {gone[0]}, {gone[2]})")
 
     # voice 2 on the Macro Osc: a sound chosen on its page is heard
-    r.do("tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press idle long idle")
+    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle long idle")
     osc = at("")[3].get("voices", [{}, {}])[1].get("engine")
     st = at("press idle press bwd:9 press idle fwd:1 press idle press wait:500 fwd:1 press wait:500")
     eng = st[3].get("voices", [{}, {}])[1].get("engine")
@@ -1165,7 +1165,7 @@ def voice_sound_phase(sim):
           f"a Macro Osc voice plays the sound chosen on its page ({osc} -> {eng}, {st[2]}, {hz} Hz)")
 
     # a Freesound sound, decoded first; then Sound opens on Freesound
-    lst = at("tab:play idle press idle fwd:8 press idle press bwd:9 press idle fwd:1 press idle bwd:1 press wait:800")
+    lst = at("tab:play idle press idle fwd:9 press idle press bwd:9 press idle fwd:1 press idle bwd:1 press wait:800")
     r.do("press wait:300")
     back = wait_menu(r, "macro_osc", 30)
     st = at("wait:300")
@@ -1631,20 +1631,20 @@ def envelope_off_phase(sim):
     by_itself = levels("wait:200", 200)
     now = state()
     r.do(START)                                                 # On trigger
-    r.do(f"{PAGE.format('fwd:7')} press fwd:1 press idle {BACK}")       # Trigger: On/off: the next one stops it
+    r.do(f"{PAGE.format('fwd:8')} press fwd:1 press idle {BACK}")       # Trigger: On/off: the next one stops it
     latch = [levels("gate:1=60 wait:200", 300) for _ in range(3)]
-    r.do(f"{PAGE.format('fwd:7')} press bwd:1 press idle {BACK}")
+    r.do(f"{PAGE.format('fwd:8')} press bwd:1 press idle {BACK}")
     load(0)
     load(1)                                                     # (the voice goes on through a preset: stopped by the envelope's)
     silent_first = levels("wait:400", 200)
     begins = levels("gate:1=60 wait:20", 200)                   # at full level at once, not in 3 s
     on = levels("wait:1500", 500)
     again = levels("gate:1=60 wait:100", 500)
-    page = state(f"{PAGE.format('fwd:10')} press wait:300 shot:{OUT}/55-none.png")      # no envelope on it: the list
+    page = state(f"{PAGE.format('fwd:11')} press wait:300 shot:{OUT}/55-none.png")      # no envelope on it: the list
     r.do(BACK)
     given = matrix_set(r, 17, "Voice 1", "V1 Volume", 100)      # Envelope 1 on Volume with no trigger there: ends
     ended = levels("wait:200", 300)
-    mine_page = state(f"{PAGE.format('fwd:10')} shot:{OUT}/55-voice.png press wait:300 shot:{OUT}/55-envelope.png")
+    mine_page = state(f"{PAGE.format('fwd:11')} shot:{OUT}/55-voice.png press wait:300 shot:{OUT}/55-envelope.png")
     r.do(BACK)
     matrix_set(r, 17, "None")
     after = levels("wait:400", 300)                             # taken away: silent until a trigger
@@ -1847,7 +1847,7 @@ def link_phase(sim):
     dark = state("bwd:1 idle press idle press bwd:1 press wait:1500")
     r.do("long wait:300 fwd:1 press bwd:20 press idle long wait:300 long wait:300 tab:main wait:300")
     # Voice > Source > Link: Link comes on by itself, the session's channel, Delay 2 beats; both voices; Sample again: all off
-    SRC = "tab:play idle {}press idle fwd:8 press idle "
+    SRC = "tab:play idle {}press idle fwd:9 press idle "
     chosen = state(SRC.format("fwd:1 ") + f"press fwd:9 press wait:1500 shot:{OUT}/62-source.png")
     beats2 = state(f"fwd:2 press fwd:1 press wait:1500 shot:{OUT}/62-beats.png")
     bar = state(f"press fwd:1 press wait:4500 shot:{OUT}/62-bar.png")
@@ -1983,6 +1983,13 @@ def chorus_phase(sim):
     load(1)
     st = state().get("chorus") or {}
     still = heard("gate:1=on wait:1000", 1000)
+    # the same sends on the Voice pages and External In's: 100 less 10, 20 and 5 more, 30 less 10
+    BACK = "press idle long idle long idle long idle"
+    r.do(f"gate:1=off wait:600 tab:play idle press idle fwd:7 press bwd:10 idle shot:{OUT}/65-voice.png {BACK}")
+    r.do(f"tab:play idle fwd:1 press idle fwd:7 press fwd:5 {BACK}")
+    there = state(f"tab:play idle fwd:2 press idle fwd:1 press idle fwd:5 press bwd:10 idle shot:{OUT}/65-in.png press idle").get("chorus") or {}
+    r.do("long idle long idle long idle")
+    others = [(state().get("reverb") or {}).get(k) for k in ("send_v1", "send_v2", "send_in")]
     load(2)
     swing = heard("gate:1=on wait:1000", 2000)
     load(3)
@@ -1998,6 +2005,9 @@ def chorus_phase(sim):
           f"an older preset: off, nothing sent, the sound as it was ({old}, {plain})")
     check(page.get("menu_name") == "chorus" and c.get("active") is True and c.get("send_v1") == 100, f"Play > Effects > Chorus: on, V1 Send 100 % ({page.get('menu_name')}, {c})")
     check([st.get(k) for k in ("active", "depth", "width", "send_v1", "send_v2", "send_in")] == [True, 0, 0, 100, 20, 30], f"from a preset ({st})")
+    turned = [there.get(k) for k in ("send_v1", "send_v2", "send_in")]
+    check(turned[0] in range(70, 100) and turned[1] in range(21, 60) and turned[2] in range(0, 30) and not any(others),
+          f"Chorus Send on Voice 1, Voice 2 and External In: the same as on the Chorus page, the reverb's left alone ({turned}, {others})")
     print("   levels, for the record:", mid(still), swing[:8], dry, wet)
     spread = max(x[0] for x in still) - min(x[0] for x in still) if still else 9999        # (50 ms are not whole turns of the tone: 1 %)
     check(spread < 0.02 * mid(still) and abs(mid(still) - plain) > 300, f"Depth 0: heard, and still ({mid(still)}, within {spread})")
@@ -3176,7 +3186,7 @@ def main():
             out.append(struct.pack("<hh", v, v))
         f.write(b"".join(out))
     # Play > Voice 1 > Source, its second row, Mode, one step back: Single -> Slice
-    SLICE_MODE = "press idle press idle fwd:8 press idle fwd:2 press bwd:1 press idle long idle long idle long idle"
+    SLICE_MODE = "press idle press idle fwd:9 press idle fwd:2 press bwd:1 press idle long idle long idle long idle"
     r = Run(sim, img, "10-slice-mode", audio_in=steps)
     r.do("wait:2500 idle")
     r.do("fwd:2 press idle press wait:1500 press wait:600")      # Rec: 1.5 s of the steps
@@ -3206,7 +3216,7 @@ def main():
         return {"start": [x for x in range(301) if whole(x, (0, 255, 0))], "end": [x for x in range(301) if whole(x, (252, 0, 0))],
                 "slices": [x for x in range(301) if whole(x, (0, 255, 255))], "lit": [x for x in range(301) if near(px(x, 0), (0, 72, 88))]}
     views = [slices_view(f"{cmd} shot:{OUT}/10-slices-{i}.png") for i, cmd in enumerate((
-        "tab:play idle press idle fwd:8 press", "gate:1=250 wait:300", "gate:1=250 wait:300"))]
+        "tab:play idle press idle fwd:9 press", "gate:1=250 wait:300", "gate:1=250 wait:300"))]
     view_state = (r.do("state").states or [{}])[-1]
     r.do("long idle long idle long idle")
     check(matrix_set(r, 3, "Voice 1", "V1 Slice", 100), "CV 3 set to V1 Slice")
@@ -3371,7 +3381,7 @@ def main():
         ("long idle", "play"),
         ("long idle", "main"),
         ("press idle press idle", "voice"),
-        ("fwd:8 press idle", "macro_osc"),
+        ("fwd:9 press idle", "macro_osc"),
         ("fwd:1 press idle", "slot_typeselect"),        # Sound
         ("press wait:800", sounds_list),
         ("long idle", "macro_osc"),                     # back, nothing chosen
@@ -3520,7 +3530,7 @@ def main():
     w = (res.states[-1].get("wave") or {}) if res and res.states else {}
     kit = w.get("name") or "?"
     found, where = choose_for_slot(r, 1, "user", kit)
-    r.do("tab:play idle press idle fwd:8 press idle fwd:2 press bwd:1 press idle long idle long idle long idle")   # Source > Mode: Slice
+    r.do("tab:play idle press idle fwd:9 press idle fwd:2 press bwd:1 press idle long idle long idle long idle")   # Source > Mode: Slice
     matrix_set(r, 3, "Voice 1", "V1 Slice", 100)
     picked = []
     for k in (2, 0, 1):
@@ -3698,7 +3708,7 @@ def main():
     found_fw, _ = choose_for_slot(r, 2, "user", "fw_tone")
     # voice 2: Filter Active on, Band-pass, Width 0.1 octave (around 1 kHz: the 2 kHz tone is
     # cut); CV 3: V2 Flt Width, 100 %
-    r.do("tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press idle fwd:1 press fwd:2 press idle "
+    r.do("tab:play idle fwd:1 press idle fwd:10 press idle press fwd:1 press idle fwd:1 press fwd:2 press idle "
          "fwd:3 press bwd:9 press idle long idle long idle long idle")
     matrix_set(r, 3, "Voice 2", "V2 Flt Width", 100)
     r.do("gate:2=on wait:500")
@@ -3761,7 +3771,7 @@ def main():
     # each menu visit releases the gate first: a sounding Macro Osc voice redraws its live
     # waveform on the play screen, so "idle" (the screen still for 300 ms) waits till it stops
     REL = "gate:1=off"
-    MO = REL + " tab:play idle press idle fwd:8 press idle"   # Voice 1 > Source
+    MO = REL + " tab:play idle press idle fwd:9 press idle"   # Voice 1 > Source
     BACK = "long idle long idle long idle"
     VOCT = REL + " tab:play idle press idle fwd:3 press fwd:2 press idle " + BACK     # Pitch CV: V/oct
     PCV_OFF = REL + " tab:play idle press idle fwd:3 press bwd:2 press idle " + BACK
@@ -3887,7 +3897,7 @@ def main():
     struck = macro(0, ON.format(1) + " wait:700")                         # the next trigger takes it: Chiptune
     ends = [macro(0, f"cv:3={cv} {ON.format(1)}")[0].get("model") for cv in (0, 4095, 2048)]
     # voice 1's own (the last destination): voice 0's model stays the menu's
-    r.do(f"gate:1=off tab:play idle fwd:1 press idle fwd:8 press idle press fwd:1 press {BACK}")
+    r.do(f"gate:1=off tab:play idle fwd:1 press idle fwd:9 press idle press fwd:1 press {BACK}")
     matrix_set(r, 3, "Voice 2: Macro Osc", "V2 Model")
     v1 = macro(1, f"cv:3={at(3)} {ON.format(2)}")
     v0 = macro(0, ON.format(1))[0].get("model")
@@ -3925,7 +3935,7 @@ def main():
              menu_after("tab:preset idle press fwd:2 press wait:700")]                  # Presets: New
 
     # on the Voice page's Filter row: a press opens the page, a long press goes back to Play
-    holds = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
+    holds = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (300, 480)]
 
     def held(v):
         """voice v still sounds long after a short trigger: Latch"""
@@ -3936,9 +3946,9 @@ def main():
     for v in (0, 1):
         page = f"tab:play idle fwd:{v} press idle" if v else "tab:play idle press idle"
         latch.append(held(v))                                           # Gate
-        r.do(f"{page} fwd:7 press fwd:1 long idle")                           # to Latch, left by a long press
+        r.do(f"{page} fwd:8 press fwd:1 long idle")                           # to Latch, left by a long press
         latch.append(held(v))
-        r.do(f"{page} fwd:7 press bwd:1 long idle")                           # back to Gate (the next trigger ends it)
+        r.do(f"{page} fwd:8 press bwd:1 long idle")                           # back to Gate (the next trigger ends it)
         r.do(f"gate:{v + 1}=on wait:200 gate:{v + 1}=off wait:3500")
         latch.append(held(v))
 
@@ -3960,7 +3970,7 @@ def main():
 
     def one_second():
         """held 0.7 s and 1.2 s on the Filter row; and a page's list, which need not wait a second"""
-        names = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (700, 1200)]
+        names = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (700, 1200)]
         res = r.do("tab:preset idle press:100 wait:350 shot wait:900 shot")
         lists = [sh[1].rgb[320 * 45 * 3:] for sh in res.shots] if res else []
         return names + [len(lists) == 2 and lists[0] == lists[1] and any(lists[0])]
@@ -3975,10 +3985,10 @@ def main():
     # the shortest, 0.25 s
     r.do("tab:main")
     quarter = set_long("bwd:6")
-    brief = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (150, 350)]
+    brief = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (150, 350)]
     r.do("tab:main")
     back = set_long("fwd:2")
-    again = [menu_after(f"tab:play idle press idle fwd:9 press:{ms} idle") for ms in (300, 480)]
+    again = [menu_after(f"tab:play idle press idle fwd:10 press:{ms} idle") for ms in (300, 480)]
     r.finish()
     stored = json.load(open(find(export(sim, img, "card-21"), "CONFIG.JSN")))["settings"].get("long_press")
     check(first == 400 and turned == 1000 and slow == [["filter", "play", True]] * 2,
@@ -4006,7 +4016,7 @@ def main():
 
     TITLE = (262, 22, 320, 38)                      # the right of the first row
     titles = {}
-    for page, row in (("voice", 0), ("macro_osc", 8), ("filter", 9), ("adsr", 10), ("distortion", 11)):
+    for page, row in (("voice", 0), ("macro_osc", 9), ("filter", 10), ("adsr", 11), ("distortion", 12)):
         for v in (0, 1):
             go = "tab:play idle " + (f"fwd:{v} " if v else "") + "press idle"
             if row:
@@ -4038,7 +4048,7 @@ def main():
     def column(box, x, colour):
         return box is not None and all(box[(y * 301 + x) * 3:(y * 301 + x) * 3 + 3] == bytes(colour) for y in range(76))
     GREEN, RED, WAVE = (0, 255, 0), (252, 0, 0), bytes((90, 150, 210))
-    single = area("tab:play idle press idle fwd:8 press idle", *BOX)
+    single = area("tab:play idle press idle fwd:9 press idle", *BOX)
     loop = area("fwd:2 press fwd:1 press fwd:1 press fwd:80 press fwd:1 idle", *BOX)     # Mode: Loop, Start 10 %
     moved = area(f"press fwd:320 idle shot:{OUT}/22-source-sample.png", *BOX)            # Loop Start 40 %
     back = area("bwd:320 idle", *BOX)
@@ -4293,7 +4303,7 @@ def main():
     r = Run(sim, img, "24-matrix-press")
     r.do("wait:2500 idle")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")        # voice 0: Macro Osc, all 50 %
     MTX_AT = "tab:play idle bwd:1 press idle fwd:2 press fwd:2 press idle"           # CV 3's destination: the groups
     r.do("cv:3=4095")
     matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Harmonics", 100)
@@ -4471,7 +4481,7 @@ def main():
     r = Run(sim, img, "27-wifi")
     r.do("wait:2500 idle")
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")        # voice 1: Macro Osc
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")        # voice 1: Macro Osc
     matrix_set(r, 3, "Voice 1: Macro Osc", "V1 Timbre", -50)
 
     def timbre(cmd):
@@ -4480,7 +4490,7 @@ def main():
     set_to = timbre("")
     r.do(f"gate:1=off {PRE} fwd:1 press idle press idle fwd:1 press idle wait:1200")  # Save over the first
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
-    r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press idle")
+    r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press idle")
     no_cv = timbre("")
     load_now(r, f"gate:1=off {PRE} press idle press idle wait:1200")                        # Load
     loaded = timbre("")
@@ -4543,7 +4553,7 @@ def main():
     web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_dist"})
     web("POST", "/api/slots?slot=1&kind=user&name=ci_dist")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset: as if run alone
-    r.do("tab:play idle press idle fwd:7 press fwd:1 press")          # Trigger: On/off
+    r.do("tab:play idle press idle fwd:8 press fwd:1 press")          # Trigger: On/off
     PAGE = "tab:play idle press idle"
     BACK = "long idle long idle"
 
@@ -4553,7 +4563,7 @@ def main():
         return sum(x[1] for x in rows) / len(rows) / 32768 if rows else 0.0
 
     def set_row(row, turn):
-        return f"{PAGE} fwd:11 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle long idle {BACK}"
+        return f"{PAGE} fwd:12 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle long idle {BACK}"
     def curve(gain):                                            # Soft's loudness, calculated
         ys = []
         for k in range(1000):
@@ -4751,7 +4761,7 @@ def main():
     st = last("tab:play idle fwd:1 press idle")
     macro = (st.get("voices") or [{}, {}])[1].get("engine") == "Macro Osc"
     vdim = count(screen("idle"), DIM) > 0
-    page = screen("fwd:8 press idle")
+    page = screen("fwd:9 press idle")
     mdim = count(page, DIM) > 0
     sixth, ninth = (count(page, (192, 192, 192), 8, y, 150, y + 14) > 0 for y in (104, 152))
     r.do("long idle long idle long idle")
@@ -4896,7 +4906,7 @@ def main():
 
     # voice 1 plays the Macro Osc (its low-pass gate: each strike pings it)
     if ((last("").get("voices") or [{}])[0]).get("engine") != "Macro Osc":
-        r.do("tab:play idle press idle fwd:8 press idle press fwd:1 press long idle long idle long idle")
+        r.do("tab:play idle press idle fwd:9 press idle press fwd:1 press long idle long idle long idle")
     eng = ((last("").get("voices") or [{}])[0]).get("engine")
     # its volume up (the preset loaded by now may have it at 0)
     vol = ((last("tab:play idle press idle press ffwd:40 press long idle long idle long idle")
@@ -4948,7 +4958,7 @@ def main():
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")    # Reset
 
     def dist_row(row, turn):
-        return (f"tab:play idle press idle fwd:11 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle "
+        return (f"tab:play idle press idle fwd:12 press idle {f'fwd:{row} ' if row else ''}press {turn} press idle "
                 "long idle long idle long idle")
     # Crush; Drive step 191: 4.00, so Snap holds every value 4 samples (11.025 kHz); Bits 4 (the
     # tone's peak, 0.24, in steps of 1/8: five values)
@@ -5069,7 +5079,7 @@ def main():
     web("POST", "/api/slots?slot=1&kind=user&name=ci_flt")
     RESET = "tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle"
     r.do(RESET)
-    FILT = "tab:play idle press idle fwd:9 press idle"         # Voice 1 > Filter, row 0
+    FILT = "tab:play idle press idle fwd:10 press idle"         # Voice 1 > Filter, row 0
     BACK = "long idle long idle long idle"
 
     def level():

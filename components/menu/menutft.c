@@ -357,7 +357,7 @@ void menuTFTPrintAbout(int page, bool full){
 
 // The Voice page: its values, then (from row VOICE_FIRST_SUB) the pages it opens, below a
 // line in a gap of VOICE_SUB_GAP pixels (a whole row until the Macro Osc row, 2026-12)
-#define VOICE_FIRST_SUB 8
+#define VOICE_FIRST_SUB 9
 #define VOICE_SUB_GAP 6
 
 // the top of row i: a pixel closer than on the other pages, so that the 14 rows fit
@@ -944,7 +944,7 @@ static void send_text(char *buf, size_t n, int send, const char *effect, bool on
 // the Voice page's values, in the order of voice_menus: one (r: its SID), or PRINT_ALL
 void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_data_t *fx, int r){
     static const uint8_t items[VOICE_FIRST_SUB] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED,
-                                                   SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
+                                                   SID_DELAY_SEND, SID_REVERB_SEND, SID_CHORUS_SEND, SID_TRIG_TYPE};
     char tmp[24];
     for(int i = 0; i < VOICE_FIRST_SUB; i++){
         if(r != PRINT_ALL && r != items[i]) continue;
@@ -958,6 +958,7 @@ void menuTFTPrintVoiceValues(const param_data_t* data, int vid, const effect_dat
             case SID_PBSPEED: speed_text(tmp, sizeof(tmp), data->playback_speed); break;
             case SID_DELAY_SEND: send_text(tmp, sizeof(tmp), data->delay_send, "Delay", fx->delay.is_active); break;
             case SID_REVERB_SEND: send_text(tmp, sizeof(tmp), fx->reverb.send[vid], "Reverb", fx->reverb.is_active); break;
+            case SID_CHORUS_SEND: send_text(tmp, sizeof(tmp), fx->chorus.send[vid], "Chorus", fx->chorus.is_active); break;
             default: snprintf(tmp, sizeof(tmp), "%s", trig_items[data->trig_mode_latch ? 1 : 0]);
         }
         value_at(i, 3 + voice_row_y(i), tmp);
@@ -1493,7 +1494,8 @@ void menuTFTPrintExtInValues(const effect_data_t *fx, int r){
             case 1: snprintf(tmp, sizeof(tmp), "%d %%", data->volume); break;
             case 2: pan_text(tmp, sizeof(tmp), data->pan); break;
             case 3: send_text(tmp, sizeof(tmp), data->delay_send, "Delay", fx->delay.is_active); break;
-            default: send_text(tmp, sizeof(tmp), fx->reverb.in_send, "Reverb", fx->reverb.is_active);
+            case 4: send_text(tmp, sizeof(tmp), fx->reverb.in_send, "Reverb", fx->reverb.is_active); break;
+            default: send_text(tmp, sizeof(tmp), fx->chorus.in_send, "Chorus", fx->chorus.is_active);
         }
         value_row(i, tmp);
     }

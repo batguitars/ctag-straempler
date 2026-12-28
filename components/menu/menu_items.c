@@ -24,10 +24,10 @@ const int n_play_menus = sizeof(play_menus) / sizeof(play_menus[0]);
 const char *const effect_menus[] = {"Delay", "External In", "Reverb", "Compressor", "Chorus"};
 const int n_effect_menus = sizeof(effect_menus) / sizeof(effect_menus[0]);
 
-const char *const voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Trigger", "Source", "Filter", "Envelope", "Distortion"};
+const char *const voice_menus[] = {"Volume", "Pan", "Pitch", "Pitch CV", "Speed", "Delay Send", "Reverb Send", "Chorus Send", "Trigger", "Source", "Filter", "Envelope", "Distortion"};
 const int n_voice_menus = sizeof(voice_menus) / sizeof(voice_menus[0]);
 
-const char *const externel_in_menus[] = {"External In", "Volume", "Pan", "Delay Send", "Reverb Send"};
+const char *const externel_in_menus[] = {"External In", "Volume", "Pan", "Delay Send", "Reverb Send", "Chorus Send"};
 const int n_externel_in_menus = sizeof(externel_in_menus) / sizeof(externel_in_menus[0]);
 const char *const reverb_menus[] = {"Reverb", "Level", "Time", "Damping", "Diffusion", "V1 Send", "V2 Send", "In Send"};
 const int n_reverb_menus = sizeof(reverb_menus) / sizeof(reverb_menus[0]);
