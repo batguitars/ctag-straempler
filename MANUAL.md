@@ -324,7 +324,7 @@ Play > Effects has five pages. The delay, reverb and chorus are **send effects**
 |---|---|---|---|
 | **Delay** | Off, On | Off | |
 | **Mode** | Stereo, Ping Pong | Stereo | *Ping Pong*: the echoes go from side to side |
-| **Time** | up to 1500 ms | 250 ms | used when Note is Off |
+| **Time** | up to 1500 ms | 250 ms | used when Note is Off. Turned while echoes sound, it goes to the new time as a tape does: the echoes rise in pitch on the way to a shorter time and fall on the way to a longer one, by an octave at the most. A CV on Delay Time and a change of tempo do the same |
 | **Note** | Off, 1/32 to 1/2 ([list](#note-values)) | Off | the time in note values of the tempo. A note that would last longer than 1.5 s is halved until it fits |
 | **Pan** | left to right | C | |
 | **Feedback** | 0 to 100 % | 32 % | how many echoes. At 100 % they do not end |

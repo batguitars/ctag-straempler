@@ -34,6 +34,11 @@ section.
   freely), so those say nothing. Full CI at 0ed1b8c: 939 checks, ctest 34/34, QEMU boot test ok. **On the module** (17:24 to 17:29, old and new code one after the other, the user's sound held on both voices, us a block of 725):
   avg 259.1 -> 259.7, max 396 -> 413; with TAPE_01 playing avg 377.0 -> 377.3, max 746 -> 691, tape dry 0, no new underruns. Heap the same. The split version (test build) stays on the module since 17:28.
   **Next, the user's word (by way of the other session):** it merges `audio-split` and `ci-functions` on a branch of their own, full CI with the new harness, then `synth-engines`, locally; no push.
+- **`delay-glide`** (28 December, from `synth-engines` ea3f6d3, local; the user: "start on the smoother delay time"; worktree `~/ctag-straempler-tape4`): the Delay's Time, turned or moved by a CV, a Note or the tempo, glides as a tape does
+  instead of jumping (by hand at once: a click; by CV and tempo in steps of whole samples, 1378 a second). `delay_process` reads between frames (cubic) while it moves, 72 ms to the last part of the way, at most twice as fast or half as
+  fast (an octave); standing still it is to the bit the old one (793,800 blocks compared). 250 to 500 ms: 1.0 s, back 0.8 s, 2 to 1500 ms 3.5 s. Pan, Feedback and Level always go smoothly too. Nothing sounding, or just switched on:
+  at once. Found by the way and right now: a CV taken off the Delay left it where the CV had put it. IRAM free 865 -> 325 bytes. Tests: ctest `delay` (no step larger than the tone's own, the pitch, a CV's noise), new phase 66;
+  phases 32 to 35, 46, 48, 51, 61, 64, 66, ctest 34/34, QEMU boot ok. **Open:** the full CI, the module, the user's ear.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 

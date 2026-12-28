@@ -177,18 +177,14 @@ IRAM_ATTR static void modulateFilterParameter(int vid)
     vfilter_set(&vfilter[vid], &p, jump);
 }
 
-// follow: cfg may have changed since the last block (the tempo's), gone to smoothly as with a CV
-IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg, bool follow)
+// each block: the menu's settings (Time: of the tempo, with a Note) and the CVs'; the delay goes there smoothly
+IRAM_ATTR static void modulateDlyParameters(delay_t *delay, delay_cfg_t cfg)
 {
-    const bool isModulated = follow || (mod_n[MTX_DELAY_TIME] | mod_n[MTX_DELAY_PAN] | mod_n[MTX_DELAY_FB] | mod_n[MTX_DELAY_VOL]);
     if (mod_n[MTX_DELAY_TIME]) cfg.msLength = clampf(cfg.msLength + mod_add[MTX_DELAY_TIME] * DELAY_MAX_LENGTH_MS, 2.0f, DELAY_MAX_LENGTH_MS);
     if (mod_n[MTX_DELAY_PAN]) cfg.pan = clampf(cfg.pan + mod_add[MTX_DELAY_PAN], 0.0f, 1.0f);
     if (mod_n[MTX_DELAY_FB]) cfg.feedback = clampf(cfg.feedback + mod_add[MTX_DELAY_FB], 0.0f, 1.1f);
     if (mod_n[MTX_DELAY_VOL]) cfg.volume = clampf(cfg.volume + mod_add[MTX_DELAY_VOL], 0.0f, 1.1f);
-    if (isModulated)
-    {
-        delay_set_params_smooth(delay, cfg);
-    }
+    delay_set(delay, &cfg);
 }
 
 static __attribute__((noinline)) float delay_note_ms(int note)
@@ -1009,14 +1005,12 @@ static IRAM_ATTR void audio_task(void *pvParams)
             // delay
             //ESP_LOGE("DELAY", "time %.2f, feedback %.2f, pan %.2f, vol %.2f, mode %d", delayCfg.msLength, delayCfg.feedback, delayCfg.pan, delayCfg.volume, delayCfg.mode);
             tempo_use(effectData.tempo_bpm);
-            const bool in_notes = delay_was_on && delay_note && effectData.delay.note;  // goes there smoothly, below
             delay_note = effectData.delay.note;
-            delayCfg.msLength = delay_note ? delay_note_ms(delay_note) : (float)effectData.delay.time;
+            delayCfg.msLength = effectData.delay.time;
             delayCfg.feedback = effectData.delay.feedback * 0.01f;
             delayCfg.pan = FixedToFloat_7(effectData.delay.pan);
             delayCfg.volume = effectData.delay.volume * 0.01f;
             delayCfg.mode = effectData.delay.mode;
-            if (!in_notes) delay_set_params(&delay, delayCfg);
             if (effectData.delay.is_active && !delay_was_on) delay_restart(&delay);   // no old echoes
             delay_was_on = effectData.delay.is_active;
             // external in
@@ -1039,7 +1033,7 @@ static IRAM_ATTR void audio_task(void *pvParams)
         // process delay modulation from matrix
         th_p0 = TH_PART_T();
         if (delay_note) delayCfg.msLength = delay_note_ms(delay_note);
-        modulateDlyParameters(&delay, delayCfg, delay_note != 0);
+        modulateDlyParameters(&delay, delayCfg);
 
         // process delay
         if (effectData.delay.is_active)

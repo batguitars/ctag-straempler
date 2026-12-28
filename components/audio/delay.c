@@ -9,10 +9,11 @@
 #include "esp_attr.h"
 
 
-// The delay line: one buffer of L/R frames (PSRAM), 16 bits a side (until 2026-12-26 floats, 529 KB). The read tap is tapOffset frames
-// ahead of the write position (so the delay is bufLen - tapOffset frames). Per frame one read and
-// one write of the buffer, no division (2026-12: it was three '%' per frame, two buffers each
-// written twice, and double-precision compares: the noise threshold was a double).
+// The delay line: one buffer of L/R frames (PSRAM), 16 bits a side. It is read `at` frames behind where it is written.
+//
+// Another time (by hand, a CV, the tempo) is gone to as a tape would: the reading moves there, faster than the sound (its
+// pitch up by an octave at the most) or slower (down by an octave), and rests on whole frames once it is there: then
+// the echoes are what they were, to the bit. (Until 2026-12-28 the reading jumped: by hand at once, else in steps a block.)
 
 // A small float: sign, 4 bits of exponent, 11 of mantissa: 2^-13 (0.00012, about the noise threshold;
 // what is less is 0) to 8. Its error follows the sound's level, 75 dB or so below it, where 16 bit
@@ -36,27 +37,47 @@ static inline float unpack(uint32_t c)
     return v.f;
 }
 
-static uint32_t tap_offset(const delay_t *delay, float f)
+#define RUN 32          // frames: a block
+#define ONE (1u << 15)  // a frame, in `at` and `target`
+#define EDGE 8          // frames the line has more than the longest time: for reading between frames
+#define LEAST 40        // frames: nothing is read that the same run writes
+#define NEAR 0.01f      // of the way that is left, a run: 72 ms
+#define UP -1.0f        // frames a frame: the time grows shorter, the pitch up to an octave higher
+#define DOWN 0.5f       // and longer, up to an octave lower
+
+static inline float toward(float is, float to)
 {
-    if (!(f > 0.0f)) return 0;
-    uint32_t t = (uint32_t)f;
-    return t > delay->bufLen ? delay->bufLen : t;
+    const float d = to - is;
+    return fabsf(d) < 0.0005f ? to : is + 0.2f * d;
+}
+
+IRAM_ATTR void delay_set(delay_t *delay, const delay_cfg_t *cfg)
+{
+    float f = delay->sampleRate * 0.001f * cfg->msLength + 0.5f;
+    const float most = delay->bufLen - EDGE;
+    if (!(f > LEAST)) f = LEAST;
+    if (f > most) f = most;
+    delay->target = (uint32_t)f * ONE;
+    delay->cfg = *cfg;
+}
+
+// there at once: nothing is sounding
+IRAM_ATTR static void delay_jump(delay_t *delay)
+{
+    delay->at = delay->target;
+    delay->step = 0.0f;
+    delay->feedback = delay->cfg.feedback;
+    delay->pan = delay->cfg.pan;
+    delay->volume = delay->cfg.volume;
 }
 
 void delay_create(delay_t *delay, float sampleRate, float msMaxLength, delay_cfg_t cfg){
-    delay->msMaxLength = msMaxLength;
-    delay->msLength = cfg.msLength;
     delay->sampleRate = sampleRate;
-    delay->feedback = cfg.feedback;
-    delay->pan = cfg.pan;
-    delay->volume = cfg.volume;
     delay->pos = 0;
     delay->filled = delay->empty = 0;
-    delay->mode = cfg.mode;
-
-    delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f);
-    delay->fTapOffset = sampleRate * (msMaxLength - cfg.msLength) / 1000.0f;
-    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
+    delay->bufLen = ceilf(sampleRate * msMaxLength / 1000.0f) + EDGE;
+    delay_set(delay, &cfg);
+    delay_jump(delay);
     delay->buf = heap_caps_calloc(delay->bufLen, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     if(delay->buf == NULL){
         ESP_LOGE("DELAY", "Could not allocate memory --> delay buffer!");
@@ -68,74 +89,83 @@ void delay_free(delay_t *delay){
     delay->buf = NULL;
 }
 
-IRAM_ATTR void delay_set_params_smooth(delay_t *delay, delay_cfg_t cfg){
-    delay->msLength = cfg.msLength;
-    delay->fTapOffset = 0.995f * delay->fTapOffset + 0.005f * (delay->msMaxLength - delay->msLength) * delay->sampleRate * 0.001f;
-    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
-    delay->feedback = 0.8f * delay->feedback + 0.2f * cfg.feedback;
-    delay->pan = 0.8f * delay->pan + 0.2f * cfg.pan;
-    delay->volume = 0.8f * delay->volume + 0.2f * cfg.volume;
-    delay->mode = cfg.mode;
-}
-
-void delay_set_params(delay_t *delay, delay_cfg_t cfg){
-    delay->msLength = cfg.msLength;
-    delay->fTapOffset = (delay->msMaxLength - delay->msLength) * delay->sampleRate * 0.001f;
-    delay->tapOffset = tap_offset(delay, delay->fTapOffset);
-    delay->feedback = cfg.feedback;
-    delay->pan = cfg.pan;
-    delay->volume = cfg.volume;
-    delay->mode = cfg.mode;
-}
-
 // The line empty again, for the delay switched on: what is in it counts as old. Clearing its
-// 265 KB takes far longer than a block has, so delay_process clears what it is about to read
-// until everything old has been written over.
+// 265 KB takes far longer than a block has, so delay_process takes what is older than that for silence.
 void delay_restart(delay_t *delay){
     delay->filled = delay->empty = 0;
 }
 
-#define RUN 32          // frames: a block
 typedef uint32_t __attribute__((may_alias)) bits_t;
 
 IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, uint32_t bufLen){
     uint32_t *const buf = delay->buf;
     if (buf == NULL) return;
     const uint32_t len = delay->bufLen;
+    if (delay->filled == 0) delay_jump(delay);
     if (delay->empty >= len) {                  // nothing in the whole line: it rests until something comes
         uint32_t any = 0;
         const bits_t *const in = (const bits_t *)bufIn;
+        delay_jump(delay);
         for (uint32_t i = 0; i < bufLen; i++) any |= in[i] << 1;     // (-0 is nothing, too)
         if (any == 0) return;
         delay->empty = 0;
     }
-    const float fb = delay->feedback, vol = delay->volume;
-    const float pan = 2.0f * delay->pan, negPan = 2.0f * (1.0f - delay->pan);
-    const bool pingpong = delay->mode == DELAY_PINGPONG;
-    uint32_t wr = delay->pos;
-    uint32_t rd = wr + delay->tapOffset;        // (tapOffset <= len, wr < len)
-    if (rd >= len) rd -= len;
-    if (delay->filled < len) {
-        // the frames to be read were written dist frames ago (0: a whole line ago)
-        const uint32_t dist = delay->tapOffset < len ? len - delay->tapOffset : len;
-        for (uint32_t i = 0; i < bufLen / 2 && delay->filled + i < dist; i++) {
-            const uint32_t k = rd + i < len ? rd + i : rd + i - len;
-            buf[k] = 0;
-        }
-        delay->filled += bufLen / 2;
-    }
+    const bool pingpong = delay->cfg.mode == DELAY_PINGPONG;
+    uint32_t wr = delay->pos, any = 0;
     // in runs: read, reckoned, written (sample by sample the cache went to and fro between two places in PSRAM)
-    uint32_t run[RUN], any = 0;
-    const uint32_t behind = rd < wr ? wr - rd : rd > wr ? wr + len - rd : len;      // (a run reads nothing it writes itself)
     for (uint32_t left = bufLen / 2; left > 0;) {
         uint32_t n = left < RUN ? left : RUN;
-        if (n > behind) n = behind;
-        if (n > len - rd) n = len - rd;
         if (n > len - wr) n = len - wr;
-        memcpy(run, buf + rd, n * sizeof(uint32_t));
-        for (uint32_t i = 0; i < n; i++, bufIn += 2, bufOut += 2) {
-            const uint32_t frame = run[i];
-            const float tempL = unpack(frame & 0xffff), tempR = unpack(frame >> 16);
+        const float fb = delay->feedback = toward(delay->feedback, delay->cfg.feedback);
+        const float vol = delay->volume = toward(delay->volume, delay->cfg.volume);
+        delay->pan = toward(delay->pan, delay->cfg.pan);
+        const float pan = 2.0f * delay->pan, negPan = 2.0f * (1.0f - delay->pan);
+
+        // where it reads: frame i at i - at, `at` changing by inc a frame
+        const bool moves = delay->at != delay->target;
+        uint32_t at = delay->at;
+        int32_t inc = 0;
+        if (moves) {
+            const float way = ((float)delay->target - (float)delay->at) * (1.0f / ONE);
+            float v = way * (NEAR / RUN);
+            v = v < UP ? UP : v > DOWN ? DOWN : v;
+            v = delay->step += (v - delay->step) * 0.1f;        // (it gathers speed, as a tape)
+            if (fabsf(way) < 0.3f && fabsf(v) < 0.01f) {        // the rest of the way in this run
+                inc = (int32_t)(delay->target - delay->at) / (int32_t)n;
+                delay->at = delay->target;
+                delay->step = 0.0f;
+            } else {
+                inc = (int32_t)(v * ONE);
+                delay->at += inc * (int32_t)n;
+            }
+        }
+        // the frames it needs, the oldest `age` frames ago; between frames one before and two after as well
+        uint32_t raw[2 * RUN + 6], run[RUN], age = at / ONE, m = n;
+        if (moves) {
+            age += 2;
+            m = age + n + 2 - (at + inc * (int32_t)(n - 1)) / ONE;
+        }
+        uint32_t rd = wr >= age ? wr - age : wr + len - age;
+        const uint32_t m1 = m < len - rd ? m : len - rd;
+        memcpy(raw, buf + rd, m1 * sizeof(uint32_t));
+        if (m1 < m) memcpy(raw + m1, buf, (m - m1) * sizeof(uint32_t));
+        for (uint32_t i = 0; i < m && age - i > delay->filled; i++) raw[i] = 0;    // (from before it was switched on)
+
+        for (uint32_t i = 0; i < n; i++, bufIn += 2, bufOut += 2, at += inc) {
+            float tempL, tempR;
+            if (moves) {
+                const uint32_t p = (age + i) * ONE - at;        // in raw
+                const uint32_t *const x = raw + p / ONE - 1;
+                const float t = (p % ONE) * (1.0f / ONE);
+                // a cubic through the four frames' middle two (Hermite)
+                const float c0 = t * (-0.5f + t * (1.0f - 0.5f * t)), c1 = 1.0f + t * t * (-2.5f + 1.5f * t);
+                const float c3 = t * t * (-0.5f + 0.5f * t), c2 = 1.0f - c0 - c1 - c3;
+                tempL = c0 * unpack(x[0] & 0xffff) + c1 * unpack(x[1] & 0xffff) + c2 * unpack(x[2] & 0xffff) + c3 * unpack(x[3] & 0xffff);
+                tempR = c0 * unpack(x[0] >> 16) + c1 * unpack(x[1] >> 16) + c2 * unpack(x[2] >> 16) + c3 * unpack(x[3] >> 16);
+            } else {
+                tempL = unpack(raw[i] & 0xffff);
+                tempR = unpack(raw[i] >> 16);
+            }
             const float in = bufIn[0] + bufIn[1];
             const float l = (pingpong ? tempR : tempL) * fb + in * negPan;
             const float r = (pingpong ? tempL : tempR) * fb + in * pan;
@@ -146,7 +176,7 @@ IRAM_ATTR void delay_process(delay_t *delay, const float* bufIn, float* bufOut, 
         }
         memcpy(buf + wr, run, n * sizeof(uint32_t));
         if ((wr += n) == len) wr = 0;
-        if ((rd += n) == len) rd = 0;
+        if (delay->filled < len) delay->filled += n;
         left -= n;
     }
     delay->empty = any ? 0 : delay->empty + bufLen / 2;

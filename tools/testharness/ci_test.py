@@ -42,6 +42,7 @@ and checks:
     loop, and Start moved (also by a CV): nothing of the file's beginning is heard
   - a CV on Speed: at 0 % it changes nothing, turning a sound round it plays whole notes; the
     Delay switched on starts empty; 600 sounds in the lists; Sound and Settings without CONFIG.JSN
+  - the Delay's Time by hand and by a CV: the echoes go there an octave up or down, and are then as before
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
 Each phase is a function (@phase) with a card of its own and takes nothing from another: any of them
@@ -5299,6 +5300,50 @@ def reverb_phase(sim):
     check(0.45 < share[0] < 0.55 and 0.2 < share[1] < 0.3 and share[2] < 0.02,
           f"Delay Send 50 %: an echo half as loud; a CV on it at a half: a quarter, at 0: none ({share})")
     check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
+
+
+@phase("66")
+def delay_glide_phase(sim):
+    print("== 66: the Delay's Time turned or moved by a CV: the echoes go there as on a tape, an octave up or down on the way")
+    img = card_image(sim, "66")
+    r = Run(sim, img, "66-delay-glide")
+    r.do("wait:2500 idle")
+    web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": "ci_dly"})
+    web("POST", "/api/slots?slot=1&kind=user&name=ci_dly")
+    r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle wait:800 long idle long idle")     # Reset
+    r.do("tab:play idle press idle fwd:5 press fwd:100 press idle long idle long idle long idle")   # V1's Delay Send 100 %
+
+    def echo(meanwhile="wait:500"):
+        """a note of 0.3 s; 0.5 s after its end, meanwhile: when its first echo starts (ms), how long it is, its Hz"""
+        res = r.do(f"rec:2600 gate:1=300 wait:500 {meanwhile} audio")
+        rows = res.audio[0][2] if res and res.audio else []
+        on = [k for k, x in enumerate(rows) if k >= 9 and x[1] > 500]
+        end = next((k for k in on if k + 1 not in on), 0) if on else 0
+        part = rows[on[0]:end + 1] if on else []
+        return (on[0] * 50, len(part) * 50, pitch(part[1:-1])) if on else (0, 0, 0)
+    r.do("tab:play idle fwd:2 press idle press idle press fwd:1 press idle fwd:2 press fwd:500 idle")   # on; Time 1250, still held
+    still = echo()
+    up = echo("bwd:250")                                        # to 750 ms
+    there = echo()
+    r.do("press idle long idle long idle long idle")
+    matrix_set(r, 4, "Delay", "Delay Time", 50)
+    r.do("cv:4=2048 wait:1500")                                 # (0 V: a jack for +-5 V)
+    down = echo("cv:4=4095")                                    # to 1500 ms
+    r.do("wait:2500")
+    far = echo()
+    matrix_set(r, 4, "None")
+    r.do("cv:4=off wait:2500")
+    back = echo()
+    r.finish()
+    near = lambda e, ms, long, hz: abs(e[0] - ms) <= 60 and abs(e[1] - long) <= 60 and abs(e[2] - hz) <= 0.06 * hz
+    check(near(still, 1250, 300, 440), f"Time 1250 ms: the echo then, as long and as high as the note ({still})")
+    check(700 <= up[0] <= 1100 and up[1] <= 220 and abs(up[2] - 880) <= 60,
+          f"turned to 750 ms before it came: it comes sooner, half as long, an octave higher ({up})")
+    check(near(there, 750, 300, 440), f"there: as the note again, after 750 ms ({there})")
+    check(abs(down[0] - 750) <= 60 and 480 <= down[1] <= 620 and abs(down[2] - 220) <= 25,
+          f"a CV to 1500 ms, the echo's first 50 ms over: the rest twice as long, an octave lower ({down})")
+    check(near(far, 1500, 300, 440), f"there: after 1500 ms ({far})")
+    check(near(back, 750, 300, 440), f"the CV taken off: back at the page's Time ({back})")
 
 
 @phase("36")

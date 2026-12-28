@@ -1,5 +1,6 @@
 // The delay's line in 16 bits a side against one of floats (as it was until 2026-12-26): how far apart the
-// echoes are, loud and in the quiet tail; that nothing is left over; switched on again: no old echoes.
+// echoes are, loud and in the quiet tail; that nothing is left over; switched on again: no old echoes; another time
+// gone to as a tape does: without a click, the pitch an octave off at the most, and then the echoes as ever.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,16 +12,16 @@
 static int failed;
 #define CHECK(ok, ...) do { printf("%s", (ok) ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); if (!(ok)) failed++; } while (0)
 
-static float ref_buf[2 * 66150 + 2];
+static float ref_buf[2 * 66200];
 static uint32_t ref_pos;
 static void ref_process(const delay_t *d, const float *in, float *out)
 {
     const uint32_t len = d->bufLen;
     const float pan = 2 * d->pan, neg = 2 * (1 - d->pan);
     for (int i = 0; i < N / 2; i++) {
-        const uint32_t rd = (ref_pos + d->tapOffset) % len;
+        const uint32_t rd = (ref_pos + len - (d->at >> 15)) % len;
         const float l = ref_buf[2 * rd], r = ref_buf[2 * rd + 1], x = in[2 * i] + in[2 * i + 1];
-        float a = (d->mode ? r : l) * d->feedback + x * neg, b = (d->mode ? l : r) * d->feedback + x * pan;
+        float a = (d->cfg.mode ? r : l) * d->feedback + x * neg, b = (d->cfg.mode ? l : r) * d->feedback + x * pan;
         if (fabsf(a) < 0.0001f) a = 0;
         if (fabsf(b) < 0.0001f) b = 0;
         ref_buf[2 * ref_pos] = a;
@@ -62,13 +63,60 @@ static void echoes(float feedback, int mode, float level, float ms)
             s = e = k = 0;
         }
     }
-    CHECK(worst > 55 && quiet < 0.0001f && end <= ref_end + 0.0005f, "feedback %3.0f %%, %s, level %.2f, %.0f ms: error %.0f dB below a loud echo (1000: none was), %.0f dB of full scale beside a quiet one; after 20 s %.6f (floats %.6f)",
+    // (3 ms is 132 frames, 55 dB; it was 133, 59 dB, when the time was rounded up)
+    CHECK(worst > 54 && quiet < 0.0001f && end <= ref_end + 0.0005f, "feedback %3.0f %%, %s, level %.2f, %.0f ms: error %.0f dB below a loud echo (1000: none was), %.0f dB of full scale beside a quiet one; after 20 s %.6f (floats %.6f)",
           feedback * 100, mode ? "ping-pong" : "stereo", level, ms, worst, 20 * log10(quiet + 1e-9), end, ref_end);
+    delay_free(&d);
+}
+
+// a steady tone in the line (nothing fed back), the time changed: the output's largest step from sample to sample against
+// the steady tone's, the times between its zero crossings (its pitch), and how long until the time stands
+static void glide(float from, float to, double wobble)
+{
+    delay_t d;
+    delay_cfg_t c = {.msLength = from, .feedback = 0, .volume = 1, .pan = 0.5f};
+    delay_create(&d, 44100, LEN, c);
+    const double w = 2 * M_PI * 441 / 44100;        // 100 samples a period
+    float last = 0, step = 0;
+    double cross = 0, shortest = 1e9, longest = 0, err = 0;
+    long there = -1, n = 0;
+    const long start = 2 * 44100, end = 8 * 44100;
+    unsigned rnd = 1;
+    for (; n < end; n += N / 2) {
+        float in[N], out[N] = {0};
+        for (int i = 0; i < N / 2; i++) in[2 * i] = in[2 * i + 1] = 0.25f * sin(w * (n + i));
+        if (n >= start) {
+            rnd = rnd * 1103515245 + 12345;
+            c.msLength = to + wobble * ((int)(rnd >> 16 & 255) - 128) / 128;     // (a CV's noise)
+        }
+        delay_set(&d, &c);
+        delay_process(&d, in, out, N);
+        if (n >= start && there < 0 && d.at == d.target) there = n - start;
+        for (int i = 0; i < N / 2; i++) {
+            const float y = out[2 * i];
+            if (n > start - 4410) {
+                step = fmaxf(step, fabsf(y - last));
+                if (last < 0 && y >= 0) {
+                    const double at = n + i - y / (y - last);
+                    if (cross) shortest = fmin(shortest, at - cross), longest = fmax(longest, at - cross);
+                    cross = at;
+                }
+                if (n > end - 4410 && wobble == 0) err = fmax(err, fabs(y - 0.5 * sin(w * (n + i - (d.at >> 15)))));
+            }
+            last = y;
+        }
+    }
+    if (wobble) CHECK(longest < 100.4 && shortest > 99.6, "%4.0f ms with a CV's noise of %.1f ms: a period of 100 samples %.2f to %.2f", from, wobble, shortest, longest);
+    else CHECK(step < 2.05 * 0.5 * w && shortest > 49 && longest < 202 && there > 0 && there < 4 * 44100 && err < 0.001,
+          "%4.0f to %4.0f ms: largest step %.2f of the tone's own, a period of 100 samples %.1f to %.1f, there after %.2f s, then off by %.5f",
+          from, to, step / (0.5 * w), shortest, longest, there / 44100.0, err);
     delay_free(&d);
 }
 
 int main(void)
 {
+    glide(250, 500, 0), glide(500, 250, 0), glide(1500, 2, 0), glide(2, 1500, 0), glide(250, 252, 0), glide(300, 299, 0);
+    glide(700, 700, 0.4);
     static const float fb[] = {0.32f, 0.7f, 0.9f, 0.99f, 1.0f};
     for (int k = 0; k < 5; k++) echoes(fb[k], k & 1, 1.0f, 250), echoes(fb[k], !(k & 1), 0.05f, 333);
     echoes(0.95f, 0, 1.0f, 3);
@@ -98,7 +146,7 @@ int main(void)
     delay_t fresh;
     delay_cfg_t c2 = {.msLength = 100, .feedback = 0.5f, .volume = 1, .pan = 0.3f};
     delay_create(&fresh, 44100, LEN, c2);
-    delay_set_params(&d, c2);
+    delay_set(&d, &c2);
     const uint32_t stands = d.pos;
     for (int k = 0; k < 100; k++) { float in[N] = {0}, out[N] = {0}; delay_process(&d, in, out, N); }
     const int rests = d.pos == stands;
