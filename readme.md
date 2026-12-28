@@ -8,6 +8,8 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 
 
 
+**[The manual](MANUAL.md)**: the workflows and every option, with pictures of the screens.
+
 ## What it is:
 - Half streamer, half sampler, therefore called Strämpler (close to German word of Strampler meaning romper suit).
 - Allows streaming of large audio files from SD card (limit 2GB file size due to FAT32 used).
@@ -80,7 +82,7 @@ This repository contains the firmware and the hardwaredesigns (CTAG and [Antumbr
 - The [Espressif ESP32](https://en.wikipedia.org/wiki/ESP32) platform used for CTAG Strämpler is, with regard to its computational power and I/O capabilities, hard at its limit. We're squeezing the platform here and are already surprised, what one can get out of $5 chip in the year 2019. Surely, other DSPs / microcontrollers could do a better job, but do they allow for internet of things as easily?
 
 ## How to get started / user manual:
-See the [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki) of this project.
+For this firmware see **[the manual](MANUAL.md)**. The original project has [Wiki pages](https://github.com/ctag-fh-kiel/ctag-straempler/wiki).
 
 ## Using the encoder
 Turn to move, press to open or select, hold (0.4 s; More > Settings > Long Press: 0.25 to 1 s) to go back one step. A selected value changes as you turn: one step a click when you turn slowly, bigger steps when you turn fast, bigger still if you keep turning fast (switches, lists and the Pitch in semitones always move one step a click).
