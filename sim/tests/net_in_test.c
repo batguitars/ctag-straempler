@@ -113,9 +113,13 @@ int main(void)
     check(in.dropped > 100 && atomic_load(&in.w) - atomic_load(&in.r) <= SIZE, "nobody takes it: the store does not run over", in.dropped, atomic_load(&in.w));
     {   // by the beats: a click on each beat of the sender, heard on the module's beats, `late` of them later.
         // Its sound card 150 ppm off, packets up to 60 ms late; the tempo goes from 120 to 90 at half the time
-        static const struct { float beats, bpm, to; int late; } cases[] = {{1, 120, 120, 1}, {2, 120, 120, 2}, {1, 120, 90, 1}, {1, 30, 30, 0}, {1, 300, 300, 1}, {1, 174, 174, 1},
-                     {4, 120, 120, 4}, {4, 90, 90, 4}, {4, 41, 41, 4}, {4, 174, 120, 2}, {4, 125, 122, 4}};
-        for (int c = 0; c < 11; c++) {
+        static const struct { float beats, bpm, to; int late; float old, till; } cases[] = {{1, 120, 120, 1, 0, 0}, {2, 120, 120, 2, 0, 0}, {1, 120, 90, 1, 0, 0}, {1, 30, 30, 0, 0, 0}, {1, 300, 300, 1, 0, 0}, {1, 174, 174, 1, 0, 0},
+                     {4, 120, 120, 4, 0, 0}, {4, 90, 90, 4, 0, 0}, {4, 41, 41, 4, 0, 0}, {4, 174, 120, 2, 0, 0}, {4, 125, 122, 4, 0, 0},
+                     // from old to till (s) the packets have the beats of the 512 before, again and again (net_in.c, watch_beat)
+                     {4, 90, 90, 4, 0.001f, 99}, {4, 90, 90, 4, 15, 99}, {4, 90, 90, 4, 12, 22}, {1, 120, 120, 1, 15, 99}, {4, 90, 60, 2, 10, 99}};
+        for (int c = 0; c < 16; c++) {
+            static double ring[512];
+            for (int i = 0; i < 512; i++) ring[i] = 187.3 - (512 - i) * 125 * cases[c].bpm / 60 / 44100;
             static net_in_mark_t marks[NET_IN_MARKS];
             const double rate = 44100 * 1.00015;
             double at = 0, sent = 187.3, heard = 187.3;     // (round at 192: the beats go over it)
@@ -133,7 +137,8 @@ int main(void)
                 while (at <= t) {           // the sender: 125 frames, sent when they were played
                     line[k % 64].due = at + 0.005 + (rand() % 1000) * 55e-6;
                     if (k && line[k % 64].due < line[(k - 1) % 64].due) line[k % 64].due = line[(k - 1) % 64].due;
-                    line[k % 64].beat = sent;
+                    if (!(cases[c].old > 0 && t >= cases[c].old - 0.01f && t < cases[c].till)) ring[k % 512] = sent;
+                    line[k % 64].beat = ring[k % 512];
                     line[k % 64].k = k;
                     line[k % 64].per = rate * 60 / bpm;
                     for (int i = 0; i < 125; i++) {
@@ -166,7 +171,8 @@ int main(void)
                 heard += N * bpm / 60 / 44100;
             }
             printf("      %g beats at %g to %g BPM: %d clicks, late %.1f, off %.2f ms at the most (%.1f while it begins), gaps %u\n", cases[c].beats, cases[c].bpm, cases[c].to, clicks, in.late, worst, worst_start, (unsigned)in.gaps);
-            check(worst < 1.0 && clicks > (cases[c].beats < 4 ? 38 : 34) * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
+            if (cases[c].old > 0) printf("      its beats old from %g to %g s; by its own at the end: %d\n", cases[c].old, cases[c].till, in.lost_beat);
+            check(worst < (cases[c].old > 0 ? 45.0 : 1.0) && in.lost_beat == (cases[c].till > 40) && clicks > (cases[c].beats < 4 ? 38 : 34) * cases[c].to / 60 - 3 && in.gaps == 0 && in.late == (cases[c].late ? cases[c].late : 0.5f), "clicks on the beats, by the beats", worst, clicks);
         }
         const uint32_t w = atomic_load(&in.w);
         for (int i = 0; i < 2000; i++) { int16_t x[250] = {0}; net_in_put(&in, in.next, x, 125, 2, 44100); net_in_skip(&in); }

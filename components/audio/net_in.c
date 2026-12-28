@@ -19,7 +19,7 @@
 
 void net_in_init(net_in_t *n, int16_t *const *piece, int pieces, uint32_t target)
 {
-    *n = (net_in_t){.pieces = pieces, .size = pieces * NET_IN_PIECE, .every = pieces * NET_IN_PIECE / (NET_IN_MARKS - 16), .target = target};
+    *n = (net_in_t){.pieces = pieces, .size = pieces * NET_IN_PIECE, .every = pieces * NET_IN_PIECE / (NET_IN_MARKS - 16), .target = target, .next_beat = -1};
     for (int i = 0; i < pieces; i++) n->piece[i] = piece[i];
 }
 
@@ -144,14 +144,58 @@ static void bridge(net_in_t *n, uint32_t w, uint32_t total, const int16_t *x, ui
     }
 }
 
+static int32_t apart(int32_t a, int32_t b)
+{
+    int32_t d = (a - b) % ROUND;
+    if (d > ROUND / 2) d -= ROUND;
+    if (d < -ROUND / 2) d += ROUND;
+    return d;
+}
+
+// A sender's beats may go back though its sound goes on (Live 12.4, seen 2026-12-28: every 128 of its buffers, to
+// the same ones): no place is so many beats ago then, and the voice stays silent. So from the first time on they
+// are counted here, by the frames, as far behind the module's as they were; until the sender's go on for a while
+static void watch_beat(net_in_t *n, uint32_t miss, uint32_t frames, uint32_t rate)
+{
+    const float a_frame = 1e6f / n->per;
+    const int32_t by = (int32_t)(frames * a_frame), gone = (int32_t)(miss * by);
+    if (n->next_beat >= 0 && apart(n->beat, (n->next_beat + gone) % ROUND) < -100000)
+    {
+        n->steady = 0;
+        if (!n->lost_beat)
+        {
+            n->lost_beat = true;
+            if (n->lag <= 0) n->lag = (int32_t)(0.05f * rate * a_frame);
+            n->own = (n->now - n->lag + ROUND) % ROUND;
+            atomic_store_explicit(&n->marked, 0, memory_order_release);     // (the marks so far may be wrong)
+        }
+    }
+    else if (n->steady < 60 * rate) n->steady += frames;
+    n->next_beat = (n->beat + by) % ROUND;
+    const int32_t behind = apart(n->now, n->beat);
+    if (n->lost_beat && n->steady > 8 * rate) n->lost_beat = false;
+    if (n->lost_beat)
+    {
+        n->own = (n->own + gone) % ROUND;
+        const int32_t off = apart((n->now - n->lag + ROUND) % ROUND, n->own);
+        n->own += off > 1000000 || off < -1000000 ? off : off / 1024;       // (3 s: packets come in heaps)
+        n->own = (n->own + ROUND) % ROUND;
+        n->beat = n->own;
+        n->own = (n->own + by) % ROUND;
+    }
+    else if (n->steady > 4 * rate && behind > 0 && behind < rate * a_frame)
+        n->lag = n->lag > 0 ? n->lag + (behind - n->lag) / 512 : behind;
+}
+
 void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, int channels, uint32_t rate)
 {
     uint32_t w = atomic_load_explicit(&n->w, memory_order_relaxed);
     if (channels < 1 || frames == 0 || rate < 8000 || rate > 192000) return;
     if (n->begun && count < n->next && n->next - count < 1000) return;      // (twice, or too late for its place)
+    uint32_t miss = 0;
     if (n->begun && count > n->next && count - n->next < 1000)
     {
-        const uint32_t miss = (uint32_t)(count - n->next);
+        miss = (uint32_t)(count - n->next);
         atomic_fetch_add(&n->lost, miss);
         uint32_t total = 0;
         while (total < miss * frames && room(n, w, total + frames)) total += frames;
@@ -161,6 +205,7 @@ void net_in_put(net_in_t *n, uint64_t count, const int16_t *x, uint32_t frames, 
     n->next = count + 1;
     n->begun = true;
     atomic_store(&n->rate, rate);
+    if (n->marks && n->has_beat) watch_beat(n, miss, frames, rate);
     if (!room(n, w, frames)) atomic_fetch_add(&n->dropped, 1);
     else
     {
