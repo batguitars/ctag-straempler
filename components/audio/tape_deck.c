@@ -67,6 +67,8 @@ static const char *TAG = "DECK";
 // ---- which place on the tape a v has
 
 typedef struct { bool on; uint32_t in, out, fade; } loop_t;        // fade: samples, a multiple of FRAMES; 0 with the loop off
+// (not memcmp: what is in the bytes between on and in is up to the compiler)
+static inline bool same_loop(const loop_t *a, const loop_t *b) { return a->on == b->on && a->in == b->in && a->out == b->out && a->fade == b->fade; }
 // now holds from v == from on. jump: the place goes to its start then (the tape's next part: from is the end of was's pass)
 typedef struct { loop_t was, now; uint32_t from; bool jump; } loops_t;
 typedef struct { uint32_t v, place; } cursor_t;
@@ -1777,7 +1779,7 @@ static bool request_ready(const request_t *r)
         // (a part that waits is replaced)
         if (pass_ends(2 * REFILL)) return false;
         if (part_waits()) return true;
-        return past(atomic_load(&now_v), loops()->from + DELAY_MAX) || !memcmp(&loops()->was, &loops()->now, sizeof(loop_t));
+        return past(atomic_load(&now_v), loops()->from + DELAY_MAX) || same_loop(&loops()->was, &loops()->now);
     }
     return true;
 }
@@ -1815,7 +1817,7 @@ static void deck_task(void *arg)
         }
         const cursor_t at = here();
         const loops_t *l = loops();
-        if (memcmp(&l->was, &l->now, sizeof(loop_t)) && past(at.v, l->from + DELAY_MAX)) set_loops((loops_t){l->now, l->now, l->from});
+        if (!same_loop(&l->was, &l->now) && past(at.v, l->from + DELAY_MAX)) set_loops((loops_t){l->now, l->now, l->from});
         l = loops();
         if (!asked && !part_waits() && l->now.on && l->now.fade != (uint32_t)atomic_load(&fade_want))      // the setting has changed
         {
@@ -2106,7 +2108,7 @@ void deck_status(deck_status_t *st)
     st->for_trigger = atomic_load(&want_rec) == 2;
     st->pos = atomic_load(&now_place);
     const loop_t l = loops()->now;
-    st->part_waits = part_waits() && memcmp(&loops()->was, &l, sizeof(l));
+    st->part_waits = part_waits() && !same_loop(&loops()->was, &l);
     st->loop = l.on;
     st->loop_in = l.in;
     st->loop_out = l.out;
