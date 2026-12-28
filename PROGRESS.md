@@ -257,8 +257,11 @@ GitHub's tests have passed.
   `deck-saving`. Firmware build, QEMU boot test, `deck` once beside others and 8 times under load, `deck-parts`, `deck-saving`: all passed. Not on the module yet (comes with `link`).
 - **The compressed page and the shorter start, measured on the module** (2026-12-27, the other session, with `link`): "Multicore app" to main_task 0.158 s, 0.60 to 0.63 s in the logs of older versions; the page 11326 bytes
   in 0.14 s. The bootloader takes 0.95 s to there, 0.47 to 0.56 s in mid-December: probably the larger firmware.
+- **`ci-functions`** (28 December, from `synth-engines` 7cf4f64; the user's yes, also to the merge with `audio-split` into `synth-engines` if all tests pass): each of ci_test.py's 64 phases is a function (`@phase("N")`) with a card of
+  its own (`card_image`, `lfo_card`) and takes nothing from another; the steps and checks are the same. `ci_par.py --phases 57` runs just that one, output in `phase-57.txt` and `phase-57/`; its list of groups is gone, the images of passed
+  phases are deleted. Found on the way, phases that lived on what another had left: 3 and 31 (578526 decoded), 5a (settings stored once), 8, 9, 11 (7's recordings, 10's slices), 30 (27's password of one letter). Each phase passed alone.
 - **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
-  1. `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
+  1. **Done on branch `ci-functions`** (28 December, below). `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
      twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
   2. `components/audio/audio.c` (3184 lines, 141 file-level variables) in about four files: the card's reading, triggers and envelopes, CV and tempo, the audio loop. Code only moved, not changed; IRAM
      and `blocktime` on the module before and after (`bench.py`'s scenes: two samplers with filter and drive, two WORMs).

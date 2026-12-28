@@ -180,7 +180,8 @@ pull request and runs, with the sanitizers on:
   artifact.
 
 Locally: `cmake --build sim/build && ctest --test-dir sim/build && tools/testharness/ci_par.py`
-(`ci_test.py` in groups of phases, two at a time; `--phases 29,36` runs only those)
+(`ci_test.py`'s phases, each a process with a card of its own, two at a time; `--phases 29,36` runs only those, and
+each runs alone; a new phase is a function with `@phase("N")` that makes its card with `card_image` or `lfo_card`)
 (all of it takes about 25 minutes; output in `ci-out/`). Run the boot test below too before a push:
 `ci_par.py` does not include it.
 

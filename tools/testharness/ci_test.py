@@ -44,7 +44,10 @@ and checks:
     Delay switched on starts empty; 600 sounds in the lists; Sound and Settings without CONFIG.JSN
   - no AddressSanitizer, LeakSanitizer or UndefinedBehaviorSanitizer report
 
-  ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out]
+Each phase is a function (@phase) with a card of its own and takes nothing from another: any of them
+runs alone (--phases 29,36). ci_par.py runs all of them, two at a time.
+
+  ci_test.py [--sim-binary sim/build/straempler-sim] [--out ci-out] [--phases 29,36]
 """
 import gzip
 import argparse
@@ -76,6 +79,8 @@ LEAVE = "long idle long idle long idle"                                 # from a
 failures = []
 HTTP_PORT = 0     # the simulator's web server (a free port, set in main)
 FAKE = None       # the fake freesound (FakeFreesound)
+OUT = "ci-out"    # logs and card images (--out)
+BASE = None       # the image every phase's card is copied from (base_card)
 API_KEY = "myapikey"   # ci-card/CONFIG.JSN's placeholder
 
 
@@ -263,6 +268,24 @@ class Run:
     def states(self):
         return [s for r in self.results for s in r.states]
 
+    def last(self, cmd):
+        """the state after cmd, or {}"""
+        res = self.do(cmd + " state")
+        return res.states[-1] if res and res.states else {}
+
+    def area(self, cmd, x0, y0, x1, y1):
+        """the screen's pixels there after cmd"""
+        res = self.do(f"{cmd} shot")
+        if not res or not res.shots:
+            return None
+        rgb = res.shots[-1][1].rgb
+        return b"".join(rgb[(y * 320 + x0) * 3:(y * 320 + x1) * 3] for y in range(y0, y1))
+
+    def loud(self, cmd):
+        """the levels of 50 ms each from the strike after cmd"""
+        res = self.do(cmd + " gate:1=off wait:100 rec:400 gate:1=on audio")    # from the strike
+        return [x[1] for x in res.audio[0][2]] if res and res.audio else []
+
 
 def walk(run, steps):
     """runs (command, expected menu_name, expected browser name or None) steps, each with a
@@ -431,10 +454,24 @@ def raw_rate(d, sid):
 GAME_ENTER = "press wait:120 press wait:120 press wait:120 press wait:120 press"
 
 
-def game_phase(sim, img):
+PHASES = {}       # number: function, in the order of the file (numbers are names: they say nothing about the order)
+
+
+def phase(nr):
+    """one phase of the CI: a function that gets the simulator's binary and makes its own card"""
+    def add(f):
+        assert nr not in PHASES, nr
+        PHASES[nr] = f
+        return f
+    return add
+
+
+@phase("37")
+def game_phase(sim):
     """The easter egg (components/game): in and out, its controls, the screen given back.
     Its rules have a unit test (sim/tests/asteroids_test.c)."""
     print("== 37: the easter egg: 5 presses on About; turn, thrust, fire, hyperspace; hold to leave")
+    img = card_image(sim, "37")
     r = Run(sim, img, "37-game")
     enter = GAME_ENTER + " wait:300 state"
     r.do("wait:2500 tab:more idle fwd:2 idle press idle press press press press state")     # four presses
@@ -469,6 +506,7 @@ def game_phase(sim, img):
     check(names[14] == "about" and not g[14], f"not while recording ({names[14]})")
 
 
+@phase("38")
 def game_mute_phase(sim):
     """During the game only its own sounds are heard (none on its title), and its buttons play no voice (audioGame)."""
     print("== 38: the easter egg's sound: the voices, External In and reverb silent during it, back after it")
@@ -516,6 +554,7 @@ def game_mute_phase(sim):
     check(on[7] == [True, True] and peak[6] > 500, f"and the one in Gate ({on[7]})")
 
 
+@phase("39")
 def late_click_phase(sim):
     """Fast turning is judged by when the encoder clicked, not by when the menus got to it."""
     print("== 39: clicks and presses that waited for a busy screen: one step each, each press counts")
@@ -539,6 +578,7 @@ def tone_raw(hz, secs, amp=8000):
                     (int(amp * math.sin(2 * math.pi * hz * i / 44100)) for i in range(int(44100 * secs))))
 
 
+@phase("42")
 def game_best_phase(sim):
     """The game's best score on the card, and who may send the module a POST (its own cards)."""
     print("== 42: the easter egg's best score is kept on the card; POST requests from other web pages")
@@ -594,6 +634,7 @@ def game_best_phase(sim):
         check(best(r)[-1:] == [want], f"{name[3:]}: {want} ({best(r)[-1:]})")
 
 
+@phase("44")
 def worm_phase(sim):
     """The WORM as a voice's source (its own card, presets written for it)."""
     print("== 44: the WORM: its page and modes; on both voices; the CV matrix, Pitch and Speed; presets")
@@ -771,6 +812,7 @@ def worm_phase(sim):
     check(cv_modes == [29, 29, 15], f"a CV on Mode is taken at each trigger ({cv_modes})")
 
 
+@phase("43")
 def note_phase(sim):
     """How a sampler note begins and ends, sample by sample from the module's own recorder (its own card)."""
     print("== 43: notes begin with their attack, a short trigger ends its note, a CV's Start goes with its route")
@@ -864,6 +906,7 @@ def note_phase(sim):
     r.finish()
 
 
+@phase("48")
 def direction_phase(sim):
     """what the code review of 2026-12-23 found (its own cards)"""
     print("== 48: a CV on Speed, at 0 % and turning a sound round; the Delay starts empty; slices only when needed; "
@@ -1037,6 +1080,7 @@ def scatter_file(img, folder, name, ext):
         return len(old)
 
 
+@phase("49")
 def refused_save_phase(sim):
     """saves the card refuses, names given up, and a sound in very many pieces (its own card)"""
     print("== 49: what the card does not take is said; New given up; a sound in 300 pieces")
@@ -1110,6 +1154,7 @@ def refused_save_phase(sim):
     r.finish()
 
 
+@phase("50")
 def voice_sound_phase(sim):
     """a voice's sound chosen on its own page (its own card)"""
     print("== 50: Voice > Sound: the lists opened from the voice's page and back to it")
@@ -1177,6 +1222,7 @@ def voice_sound_phase(sim):
     r.finish()
 
 
+@phase("51")
 def tempo_phase(sim):
     """the tempo: BPM, tapped, from a clock at a CV jack; the Delay in notes (its own card)"""
     print("== 51: Play > Tempo: BPM, Tap, a clock at CV 4; the Delay's Time in notes; presets")
@@ -1302,6 +1348,7 @@ def lfo_card(sim, n, bank, voices=(), tone=0):
     return img
 
 
+@phase("52")
 def lfo_phase(sim):
     """the LFOs: their pages, the CV Matrix, what they do to a constant sound (its own card)"""
     print("== 52: Play > LFOs: shapes, ranges, Hz and the clock, a trigger's restart, the CV Matrix; presets")
@@ -1394,6 +1441,7 @@ def lfo_phase(sim):
 
 
 
+@phase("53")
 def lfo_trigger_phase(sim):
     """the matrix's V1 and V2 Trigger, by LFOs and by a CV (its own card)"""
     print("== 53: LFOs and a CV that trigger a voice: Width, Probability, two that restart one another")
@@ -1439,6 +1487,7 @@ def lfo_trigger_phase(sim):
     check(by_lfo, f"V2 Trigger is offered to LFO 1 ({(page.get('lfos') or [{}])[0]})")
 
 
+@phase("54")
 def lfo_worm_phase(sim):
     """two LFOs that strike two WORMs many times a second (its own card)"""
     print("== 54: LFOs on V1 and V2 Trigger with a WORM on each voice: quick strikes, Loop and Once")
@@ -1465,6 +1514,7 @@ def lfo_worm_phase(sim):
     check(all(n > 0.7 * of > 15 for _, n, of in got), f"struck 7 and 11 times a second they go on sounding, with Once too (50 ms windows with sound: {[g[1:] for g in got]})")
 
 
+@phase("63")
 def scope_flat_phase(sim):
     """the play screen's live waveform after a note (its own card)"""
     print("== 63: the play screen: a Macro Osc's and a WORM's waveform is a flat line after the note")
@@ -1489,6 +1539,7 @@ def scope_flat_phase(sim):
     check(short == [False, False], f"and after a row of short notes ({short})")
 
 
+@phase("59")
 def matrix_more_phase(sim):
     """the CV Matrix: a source on several destinations, several sources on one (its own card)"""
     print("== 59: the CV Matrix: one source moves several things, one thing has several sources; presets")
@@ -1602,6 +1653,7 @@ def matrix_more_phase(sim):
     check(strikes in (7, 8, 9), f"two LFOs on V1 Trigger, the second while the first holds it: both strike ({strikes} in 4 s)")
 
 
+@phase("55")
 def envelope_off_phase(sim):
     """a voice without an envelope (an old preset's, off) sounds on; the envelopes and Settings > Voice Start (its own card)"""
     print("== 55: a voice without an envelope: sounds by itself or from a trigger, what stops it, an LFO shapes it; presets")
@@ -1689,6 +1741,7 @@ def saved_adsr(sim, img, name, preset):
             return [[v.get(f"adsr_{k}") for k in ("active", "attack", "sustain", "release")] for v in p["paramData"]["voiceParameters"]]
 
 
+@phase("60")
 def envelopes_phase(sim):
     """Play > Envelopes: on a volume, at less than 100 %, turned round, by another trigger, on other destinations (its own card)"""
     print("== 60: Play > Envelopes: the pages, levels, amounts, triggers, their settings moved; presets")
@@ -1770,6 +1823,7 @@ def envelopes_phase(sim):
     check(about(two[0], 0) and about(two[1], 8000) and about(two[2], 0), f"two on a Volume: only with both open ({two})")
 
 
+@phase("61")
 def tape_matrix_phase(sim):
     """the tape by the CV Matrix: Play, Rec, the parts, a track's level (its own card); a tape copied"""
     print("== 61: the tape by the CV Matrix: Play, Rec, Next, Previous, a track's level; a tape copied")
@@ -1827,6 +1881,7 @@ def tape_matrix_phase(sim):
           and find(d, "TAPE/SONG_2/POOL.RAW") is not None, f"Tapes > Copy makes SONG_2; a press opens it ({(copied.get('tape') or {}).get('name')}, {opened.get('name')}, {opened.get('clips')})")
 
 
+@phase("62")
 def link_phase(sim):
     """Ableton Link: its tempo and beats are the module's (its own card; the simulator has a session of its own)"""
     print("== 62: Ableton Link: the tempo from its session, an LFO by it; off again")
@@ -1903,6 +1958,7 @@ def link_phase(sim):
     check(n > slow >= 1 and abs(n / slow - 1.5) < 0.35, f"an LFO by the clock goes by it ({n} times in 4 s at 180, {slow} at 120)")
 
 
+@phase("64")
 def compressor_phase(sim):
     """Effects > Compressor: its page, a preset's, what it does to a constant sound, the duck by the beat and by voice 1 (its own card)"""
     print("== 64: Effects > Compressor: off at first; loud and quiet closer; Duck by the beat, by voice 1's trigger; the page")
@@ -1962,6 +2018,7 @@ def compressor_phase(sim):
     check(turned == [1, 0, 2], f"Duck by on the page: V2's trigger, the beat, V1's trigger, round again ({turned})")
 
 
+@phase("65")
 def chorus_phase(sim):
     """Effects > Chorus: its page, a preset's, the sends of voice, tape and page (its own card)"""
     print("== 65: Effects > Chorus: nothing at first; the voice's send, the tape's; its page and the Mixer's row")
@@ -2032,6 +2089,7 @@ def mixed_places(d):
     return [round(b / 2 / 44.1) if b >= 0 else -1 for b in found]
 
 
+@phase("57")
 def tape_phase(sim):
     """the tape in the whole firmware, by the harness (it has no page yet); its own card"""
     print("== 57: the tape: a voice recorded and played back in its place, a second track, undo, kept on the card")
@@ -2114,6 +2172,7 @@ def tape_phase(sim):
           f"redone, closed, and there after a restart ({kept})")
 
 
+@phase("58")
 def tape_page_phase(sim):
     """the Tape pages driven as a person would, loops, Add and the buttons; its own card"""
     print("== 58: the Tape pages: New, Play, Rec, Track, Loop, Edit, Undo, Setup, Mix down into a voice and onto a track, the buttons, Delete")
@@ -2309,6 +2368,7 @@ def tape_page_phase(sim):
           f"deleted ({gone})")
 
 
+@phase("40")
 def broken_card_phase(sim):
     """what a power cut, a broken-off upload or a damaged bank leaves on the card (its own cards)"""
     print("== 40: interrupted saves and uploads, damaged banks, a loop shorter than one buffer")
@@ -2502,6 +2562,7 @@ def broken_card_phase(sim):
         check(abs(pitch(rows) - 441) < 12, f"{label}, 23 ms: at its pitch ({pitch(rows)} Hz, 441 expected)")
 
 
+@phase("41")
 def mp3_phase(sim):
     """MP3s with a tag, damaged, empty or with nothing in them, set in a slot from the web page"""
     print("== 41: MP3s with a tag or damage play to their end; one without sound fails and leaves no RAW")
@@ -2570,35 +2631,113 @@ def mp3_phase(sim):
     check(all(stored), f"slots set while the page keeps asking for them: each one stored ({sum(stored)} of {len(stored)})")
 
 
-def main():
-    global OUT, HTTP_PORT, FAKE
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sim-binary", default=os.path.join(HERE, "..", "..", "sim", "build", "straempler-sim"))
-    ap.add_argument("--out", default="ci-out", help="output directory: logs, card images (default ci-out)")
-    a = ap.parse_args()
-    OUT, sim = a.out, os.path.abspath(a.sim_binary)
-    os.makedirs(OUT, exist_ok=True)
-    HTTP_PORT = free_port()
-    FAKE = FakeFreesound(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
+AMP = 8192                       # the test tone's peak
 
-    # the card: ci-card/, plus a RAW of 578526 as decoded before conversion existed: 48 kHz
-    # data (a 1 kHz sine at 48 kHz, which plays at 918.75 Hz), its JSN without "raw_rate".
-    # 610124 has no RAW: its slot must play silence.
-    card = os.path.join(OUT, "card")
-    shutil.rmtree(card, ignore_errors=True)
-    shutil.copytree(os.path.join(HERE, "ci-card"), card, ignore=shutil.ignore_patterns("README.md"))
-    os.makedirs(os.path.join(card, "RAW"))
-    n_old = mp3_frames(os.path.join(card, "POOL", "578526.MP3"))[0] * 1152
-    with open(os.path.join(card, "RAW", "578526.RAW"), "wb") as f:
-        f.write(b"".join(struct.pack("<hh", v, v) for v in
-                         (int(8000 * math.sin(2 * math.pi * 1000 * i / 48000)) for i in range(n_old))))
-    img = os.path.join(OUT, "card.img")
-    compare.make_card(sim, card, img)
-    want48 = expected_raw_frames(os.path.join(card, "POOL", "578526.MP3"))
-    want44 = expected_raw_frames(os.path.join(card, "POOL", "610124.MP3"))
-    print(f"expected RAW frames: 578526 {want48} (from {n_old} at 48 kHz), 610124 {want44}")
 
+def input_frames(n):
+    """n frames of the test tone: 440 Hz left, 1000 Hz right"""
+    return b"".join(struct.pack("<hh", int(AMP * math.sin(2 * math.pi * 440 * i / 44100)),
+                                int(AMP * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n))
+
+
+def input_tone():
+    """a WAV file for the audio input: the test tone, 1 s"""
+    tone = os.path.join(OUT, "input-tone.wav")
+    with open(tone, "wb") as f:
+        n = 44100
+        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
+        f.write(input_frames(n))
+    return tone
+
+
+def level(rec):
+    """median RMS and pitch of the left and right channel"""
+    rows = rec[1:-1] or rec     # without the edge windows
+    med = lambda v: sorted(v)[len(v) // 2]
+    return (med([w[1] for w in rows]), med([w[2] for w in rows]),
+            med([w[4] for w in rows]), med([w[5] for w in rows]))
+
+
+def near(v, want, tol=0.03):
+    return abs(v - want) <= tol * want
+
+
+def near_hz(v, want):
+    # pitches are counted zero crossings per 50 ms window: a window holds one fewer by
+    # where it starts (22 or 21 of 440 Hz: 440 or 420 Hz; 50 or 49 of 1000 Hz), so a
+    # pitch is near within one crossing a window (20 Hz) or 3 %
+    return abs(v - want) <= max(0.03 * want, 20.5)
+
+
+def read_raw(path):
+    data = open(path, "rb").read()
+    v = struct.unpack("<%dh" % (len(data) // 2), data)
+    return v[0::2], v[1::2]
+
+
+def zc_hz(x):
+    return round(sum(1 for i in range(1, len(x)) if x[i - 1] < 0 <= x[i]) * OUT_RATE / max(len(x), 1))
+
+
+def rms_of(x):
+    return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
+
+
+def peaks_of_raw(path, block=512):
+    L, R = read_raw(path)
+    out = []
+    for b in range(0, len(L), block):
+        lo = min(min(L[b:b + block]), min(R[b:b + block]))
+        hi = max(max(L[b:b + block]), max(R[b:b + block]))
+        out.append((lo, hi))
+    return len(L), out
+
+
+def read_pks(path):
+    data = open(path, "rb").read()
+    if data[:4] != b"PKS1":
+        return None
+    frames, block, n = struct.unpack("<III", data[4:16])
+    v = struct.unpack("<%dh" % (2 * n), data[16:16 + 4 * n])
+    return frames, list(zip(v[0::2], v[1::2]))
+
+
+REC_ROWS = {"source": 1, "start": 2, "max_s": 5, "then_slot": 6}
+
+
+def rec_set(r, key, want):
+    """turns a Rec row until the setting is want (from the Rec page's top), then releases it"""
+    row = REC_ROWS[key]
+    st = r.last(f"tab:rec idle fwd:{row} press idle")
+    for _ in range(12):
+        if (st.get("recorder") or {}).get(key) == want:
+            break
+        st = r.last("fwd:1 idle" if key != "max_s" else "bwd:1 idle")
+    r.do("press idle")
+    return (st.get("recorder") or {}).get(key) == want
+
+
+def record(r, cmd):
+    """Record pressed, cmd, then waits until it is saved: (the recorder's state, the slots)"""
+    st = r.last(f"tab:rec idle press {cmd}")
+    for _ in range(40):
+        if (st.get("recorder") or {}).get("state") in ("done", "error", "idle"):
+            break
+        st = r.last("wait:250")
+    return st.get("recorder") or {}, [x.get("name") for x in st.get("slots") or []]
+
+
+def audio_of(d, rs):
+    """a take's left and right samples; d: the card's contents, rs: the recorder's state"""
+    f = find(d, f"USR/{rs.get('name')}.RAW") if rs.get("name") else None
+    return read_raw(f) if f else ([], [])
+
+
+@phase("1")
+def boot_phase(sim):
     print("== 1: boot with an old RAW and a missing RAW")
+    img = card_image(sim, "1")
     r = Run(sim, img, "1-boot", ["wait:2500 idle state",
                                  "rec:800 gate:1=400 audio", "rec:800 gate:2=400 audio"])
     check(r.logged("Voice 1 cannot play /RAW/610124.RAW"), "missing RAW: logged, voice 1 plays silence")
@@ -2609,7 +2748,12 @@ def main():
           f"old RAW plays slow: 1 kHz at 48 kHz sounds at {pitch(rec[0]) if rec else '?'} Hz (918.75 expected)")
     check(len(rec) == 2 and not sounds(rec[1]), "missing RAW: slot 2 is silent")
 
+
+@phase("2")
+def redecode_phase(sim):
     print("== 2: choose 578526 for slot 1 again: decoded again, converted")
+    img = card_image(sim, "2")
+    want48 = expected_raw_frames(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
     r = Run(sim, img, "2-redecode")
     r.do("wait:2500 idle")
     chosen = choose_for_slot(r, 1, "fs", "578526")
@@ -2624,7 +2768,18 @@ def main():
     check(raw_frames(d, "578526") == want48, f"578526.RAW has {raw_frames(d, '578526')} frames ({want48} expected)")
     check(raw_rate(d, "578526") == OUT_RATE, "578526.JSN is marked raw_rate 44100")
 
+
+@phase("3")
+def decoded_phase(sim):
     print("== 3: choose it again: not decoded again; slot 2: 610124 (44.1 kHz mono, RAW missing)")
+    img = card_image(sim, "3")
+    want48 = expected_raw_frames(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
+    want44 = expected_raw_frames(os.path.join(HERE, "ci-card", "POOL", "610124.MP3"))
+    r = Run(sim, img, "3-first")
+    r.do("wait:2500 idle")
+    first = choose_for_slot(r, 1, "fs", "578526")
+    r.finish()
+    check(first[0] and r.logged("Decode MP3"), f"578526 is decoded the first time ({first[1] or 'as expected'})")
     r = Run(sim, img, "3a-again")
     r.do("wait:2500 idle")
     chosen = choose_for_slot(r, 1, "fs", "578526")
@@ -2647,7 +2802,12 @@ def main():
     check(raw_frames(d, "610124") == want44, f"610124.RAW has {raw_frames(d, '610124')} frames ({want44} expected)")
     check(raw_frames(d, "578526") == want48, "578526.RAW unchanged")
 
+
+@phase("5")
+def network_phase(sim):
     print("== 5: web page, REST API, freesound search and download (a fake freesound), upload")
+    img = card_image(sim, "5")
+    want48 = expected_raw_frames(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
     r = Run(sim, img, "5-network")
     r.do("wait:2500 idle")
     code, body = web("GET", "/")
@@ -2711,7 +2871,11 @@ def main():
     check(usr is not None and open(usr, "rb").read() == upload, "the upload is on the card as USR/ci_upload.RAW, intact")
     check(find(d, "USR/ci_upload.JSN") is not None, "with its description USR/ci_upload.JSN")
 
+
+@phase("5a")
+def api_key_phase(sim):
     print("== 5a: the Freesound API key sent from the web page, also while menus hold CONFIG.JSN")
+    img = card_image(sim, "5a")
 
     def config():
         with open(find(export(sim, img, "card-key"), "CONFIG.JSN")) as f:
@@ -2723,6 +2887,8 @@ def main():
 
     def search():
         return web("GET", "/api/freesound/search?q=snare")[0]
+    # (Settings opened and left once: a new card's CONFIG.JSN has no preset's name yet)
+    Run(sim, img, "5a-before", ["wait:2500 idle", "tab:more idle press idle", "long idle"])
     before = config()
     r = Run(sim, img, "5a-key")
     r.do("wait:2500 idle")
@@ -2763,7 +2929,11 @@ def main():
     r.finish()
     check(menu2 == "macro_osc" and config()["settings"]["apikey"] == API_KEY, f"is kept when a sound is chosen ({menu2})")
 
+
+@phase("5b")
+def logo_phase(sim):
     print("== 5b: the boot logo over the web page (PUT, GET, DELETE /api/bootlogo), shown at boot")
+    img = card_image(sim, "5b")
 
     def bmp(w, h, bpp=24, header=40, size_field=None):
         """a BMP as the page makes it (bottom-up, BGR): a colour pattern"""
@@ -2828,33 +2998,13 @@ def main():
     d = export(sim, img, "card-5b")
     check(find(d, "bootlogo.bmp") is None and find(d, "bootlogo.tmp") is None, "no logo or temporary file left")
 
+
+@phase("6")
+def input_phase(sim):
     print("== 6: the audio input (External In), fed a WAV file: 440 Hz left, 1000 Hz right")
-    tone = os.path.join(OUT, "input-tone.wav")
-    amp = 8192
-    with open(tone, "wb") as f:
-        n = 44100
-        f.write(b"RIFF" + struct.pack("<I", 36 + 4 * n) + b"WAVEfmt " +
-                struct.pack("<IHHIIHH", 16, 1, 2, 44100, 44100 * 4, 4, 16) + b"data" + struct.pack("<I", 4 * n))
-        f.write(b"".join(struct.pack("<hh", int(amp * math.sin(2 * math.pi * 440 * i / 44100)),
-                                     int(amp * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))
-    rms = amp / math.sqrt(2)
-
-    def level(rec):
-        """median RMS and pitch of the left and right channel"""
-        rows = rec[1:-1] or rec     # without the edge windows
-        med = lambda v: sorted(v)[len(v) // 2]
-        return (med([w[1] for w in rows]), med([w[2] for w in rows]),
-                med([w[4] for w in rows]), med([w[5] for w in rows]))
-
-    def near(v, want, tol=0.03):
-        return abs(v - want) <= tol * want
-
-    def near_hz(v, want):
-        # pitches are counted zero crossings per 50 ms window: a window holds one fewer by
-        # where it starts (22 or 21 of 440 Hz: 440 or 420 Hz; 50 or 49 of 1000 Hz), so a
-        # pitch is near within one crossing a window (20 Hz) or 3 %
-        return abs(v - want) <= max(0.03 * want, 20.5)
-
+    img = card_image(sim, "6")
+    tone = input_tone()
+    rms = AMP / math.sqrt(2)
     # Main (on Play) -> long: Play -> Effects -> External In; "EXTIN Active" selected and on
     EXTIN_ON = "press fwd:2 press fwd:1 press press fwd:1 press"
     r = Run(sim, img, "6-input", audio_in=tone)
@@ -2881,19 +3031,14 @@ def main():
         check(near(pan[0], rms / 2) and near(pan[1], rms / 4),
               f"pan half left: right at half (RMS {pan[0]}, {pan[1]}; {rms / 2:.0f}, {rms / 4:.0f} expected)")
 
+
+@phase("7")
+def record_phase(sim):
     print("== 7: recording (Rec menu) from the input: press, gate and threshold starts, mono, "
           "maximum length, playback")
-
-    def read_raw(path):
-        data = open(path, "rb").read()
-        v = struct.unpack("<%dh" % (len(data) // 2), data)
-        return v[0::2], v[1::2]
-
-    def zc_hz(x):
-        return round(sum(1 for i in range(1, len(x)) if x[i - 1] < 0 <= x[i]) * OUT_RATE / max(len(x), 1))
-
-    def rms_of(x):
-        return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
+    img = card_image(sim, "7")
+    tone = input_tone()
+    rms = AMP / math.sqrt(2)
 
     # Rec menu rows: 0 Record, 1 Source, 2 Start, 3 Threshold, 4 Format, 5 Max length, 6 Edit; a
     # press on Record starts/stops, on the others it edits (encoder) and a press ends that
@@ -2956,8 +3101,8 @@ def main():
               f"{zc_hz(L)} Hz, {zc_hz(R)} Hz (440, 1000)")
     if lengths[4]:
         L, R = read_raw(find(d, "USR/REC_0004.RAW"))
-        check(L == R and near(rms_of(L), amp / 2),
-              f"REC_0004 is mono: both channels the same, the mix (RMS {rms_of(L):.0f}; {amp / 2:.0f})")
+        check(L == R and near(rms_of(L), AMP / 2),
+              f"REC_0004 is mono: both channels the same, the mix (RMS {rms_of(L):.0f}; {AMP / 2:.0f})")
     jsn = find(d, "USR/REC_0004.JSN")
     j = json.load(open(jsn)) if jsn else {}
     check(j.get("id") == "REC_0004" and j.get("frames") == 5 * OUT_RATE and j.get("mono") is True
@@ -2969,27 +3114,18 @@ def main():
                      "monitor": False, "then_slot": 0},
           f"the Rec settings are kept in CONFIG.JSN ({rec_cfg})")
 
+
+@phase("8")
+def edit_phase(sim):
     print("== 8: Rec > Edit: the file list, the waveform view, peak files, copies of sounds")
-
-    def peaks_of_raw(path, block=512):
-        L, R = read_raw(path)
-        out = []
-        for b in range(0, len(L), block):
-            lo = min(min(L[b:b + block]), min(R[b:b + block]))
-            hi = max(max(L[b:b + block]), max(R[b:b + block]))
-            out.append((lo, hi))
-        return len(L), out
-
-    def read_pks(path):
-        data = open(path, "rb").read()
-        if data[:4] != b"PKS1":
-            return None
-        frames, block, n = struct.unpack("<III", data[4:16])
-        v = struct.unpack("<%dh" % (2 * n), data[16:16 + 4 * n])
-        return frames, list(zip(v[0::2], v[1::2]))
+    rec = input_frames(44100)
+    img = card_image(sim, "8", dict({f"REC_000{k}": (rec, None) for k in (1, 2, 3, 4)},
+                                    ci_upload=(struct.pack("<hh", 1000, -1000) * 4410, None)))
+    tone = input_tone()
 
     r = Run(sim, img, "8-edit", audio_in=tone)
     r.do("wait:2500 idle")
+    choose_for_slot(r, 1, "fs", "578526")                       # (decoded: its copy is compared with it)
     r.do("fwd:2 press idle press wait:1000 press wait:600")      # Rec: a new recording, REC_0005
     r.do("bwd:1 press idle state")                              # Edit (the last row): the list
     st_list = r.states()[-1] if r.states() else {}
@@ -3051,7 +3187,13 @@ def main():
           "the copy of REC_0001 is REC_0001_2, identical, with a JSN")
     check(not [n for n in os.listdir(os.path.dirname(f1)) if n.upper().endswith(".TMP")], "no .TMP files left")
 
+
+@phase("9")
+def slices_phase(sim):
     print("== 9: Rec > Edit: markers, grid, start and end, playing a slice, trimming, auto slices")
+    img = card_image(sim, "9", {"REC_0001": (input_frames(66150), None)})
+    tone = input_tone()
+    rms = AMP / math.sqrt(2)
     # the action list opens on "Play the slice"; entries: 0 Back, 1 Turning, 2 Play, 3 Add,
     # 4 Delete, 5 Start, 6 End, 7-9 Grid 4/8/16, 10-12 Auto few/more/many, 13 Clear,
     # 14 Reset, 15 Trim; it reopens on the last one used
@@ -3171,7 +3313,11 @@ def main():
     else:
         check(False, f"the clicks recording and its waveform ({name}, {w})")
 
+
+@phase("10")
+def slice_mode_phase(sim):
     print("== 10: Slice play mode: each trigger plays the next slice; a CV picks one (matrix V1 Slice)")
+    img = card_image(sim, "10")
     # the input: 330, 550, 770, 990 Hz, each 0.2 s and 0.05 s of silence, in a loop
     steps = os.path.join(OUT, "input-steps.wav")
     tones = (330, 550, 770, 990)
@@ -3272,7 +3418,12 @@ def main():
     else:
         check(False, f"the recordings of the slices ({len(a)} of {n_sl + 5}) and the RAW ({raw})")
 
+
+@phase("11")
+def manage_phase(sim):
     print("== 11: managing recordings: delete (asks first), rename (a slot follows), WAV download")
+    rec = input_frames(22050)
+    img = card_image(sim, "11", {"REC_0001": (rec, None), "REC_0002": (rec, None), "STEPS": (rec, [5000, 11000, 16000])}, "STEPS")
     r = Run(sim, img, "11-manage")
     r.do("wait:2500 idle state")
     code, lst = web_json("GET", "/api/sounds")
@@ -3353,7 +3504,11 @@ def main():
     check(j.get("id") == slot_name + "X" and (j.get("edit") or {}).get("slices"),
           f"its JSN has the new id and keeps its markers (id {j.get('id')}, {len((j.get('edit') or {}).get('slices', []))} slices)")
 
+
+@phase("12")
+def buttons_phase(sim):
     print("== 12: the buttons: a short press opens or selects, a long press steps back one level")
+    img = card_image(sim, "12")
     r = Run(sim, img, "12-buttons")
     r.do("wait:2500 idle")
     # Voice > Sound opens the list of the kind the voice has now
@@ -3417,7 +3572,13 @@ def main():
     check(slots_after == [{k: v for k, v in sl.items() if k in ("name", "file")} for sl in cfg.get("slots", [])],
           "leaving the sounds list with a long press leaves the slot unchanged")
 
+
+@phase("13")
+def monitor_phase(sim):
     print("== 13: Rec > Monitor: the input in the output while the Rec screen is open (Source Input)")
+    img = card_image(sim, "13")
+    tone = input_tone()
+    rms = AMP / math.sqrt(2)
     r = Run(sim, img, "13-monitor", audio_in=tone)
     r.do("wait:2500 idle")
     r.do("fwd:2 press idle")                                     # main -> Rec (on Record)
@@ -3507,7 +3668,11 @@ def main():
     check(code_wp == 200 and ok_p and b"cue " not in ch_p and ch_p.get(b"data") == sliced[:400],
           "a sound without markers downloads without a cue chunk")
 
+
+@phase("14")
+def kit_phase(sim):
     print("== 14: kits: sounds joined into one file, a slice each (one with start and end markers)")
+    img = card_image(sim, "14")
     parts = {"kit_a": tone_raw(330, 0.3), "kit_b": tone_raw(550, 0.5), "kit_c": tone_raw(770, 0.3)}
     # kit_b's start and end markers: 0.1-0.4 s (the kit takes that part)
     jsn_b = os.path.join(OUT, "kit_b.JSN")
@@ -3561,7 +3726,11 @@ def main():
     else:
         check(False, f"three recordings ({len(a)})")
 
+
+@phase("15")
+def voct_phase(sim):
     print("== 15: V/oct: Pitch CV and More > Calibrate CV on a module whose CV 1 reads 2 % high with 0 V shifted")
+    img = card_image(sim, "15")
     Z1, K1 = 850, 600           # this module's CV 1: 0 V reads 850, 600 counts/V (the default: 836, 588)
     r = Run(sim, img, "15-voct")
     r.do("wait:2500 idle")
@@ -3672,7 +3841,11 @@ def main():
     check(all(abs(c) < 1 for c in octs),
           f"calibrated: each volt an octave to a cent (0/1/2/3 V: {', '.join(f'{c:+.2f}' for c in octs)} cents)")
 
+
+@phase("16")
+def no_wifi_phase(sim):
     print("== 16: without WiFi, the Sample tab says so and goes back")
+    img = card_image(sim, "16")
     r = Run(sim, img, "16-nowifi", no_wifi=True)
     r.do("wait:3000 idle")
     shown = r.do("tab:sample wait:300 state")
@@ -3683,7 +3856,11 @@ def main():
     check(menus == ["browse", "main", "main"],
           f"Sample without WiFi: its message, then the main menu after 2.5 s or at a press ({menus})")
 
+
+@phase("17")
+def read_error_phase(sim):
     print("== 17: a card read error: the voice reopens its file and plays on")
+    img = card_image(sim, "17")
     r = Run(sim, img, "17-readfail")
     r.do("wait:2500 idle")
     code_rf = web("PUT", "/drop_sample", tone_raw(110, 12), {"Name": "rf_tone"})[0]
@@ -3701,7 +3878,11 @@ def main():
           f"three card read errors: reopened each time, the tone plays on ({rd.get('read_errors')} errors, "
           f"{rd.get('reopens')} reopens, last result {rd.get('last_fr')}; {fq[0].split(' from_ms')[0] if fq else 'no freq'})")
 
+
+@phase("18")
+def width_cv_phase(sim):
     print("== 18: voice 2's filter width follows its own matrix destination (V2 Flt Width)")
+    img = card_image(sim, "18")
     r = Run(sim, img, "18-v1-width")
     r.do("wait:2500 idle")
     code_fw = web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "fw_tone"})[0]
@@ -3763,7 +3944,11 @@ def main():
     check(swapped == ["CV 6", "CV 7", "CV 7", "CV 6"] and stored is False,
           f"Settings > Swap CV 6/7: off, on, on after a restart, off again ({swapped}, stored {stored})")
 
+
+@phase("19")
+def macro_osc_phase(sim):
     print("== 19: Macro Osc: a voice plays a Plaits model instead of its sample")
+    img = card_image(sim, "19")
     r = Run(sim, img, "19-macro-osc")
     r.do("wait:2500 idle")
     code_mo = web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "mo_tone"})[0]
@@ -3860,7 +4045,15 @@ def main():
     check(code_mo == 200 and found_mo and eng_back == "Sampler" and abs(cents(tone, 440.0)) < 10,
           f"Source Sample again: the voice plays its sample ({eng_back}, {tone:.2f} Hz, 440 expected)")
 
+
+@phase("20")
+def macro_cv_phase(sim):
     print("== 20: the CV matrix on the Macro Osc: Harmonics, Timbre, Morph, Decay, and the model per trigger")
+    img = card_image(sim, "20")
+    loud = lambda cmd: r.loud(cmd)
+    REL = "gate:1=off"
+    MO = REL + " tab:play idle press idle fwd:9 press idle"   # Voice 1 > Source
+    BACK = "long idle long idle long idle"
     r = Run(sim, img, "20-macro-cv")
     r.do("wait:2500 idle")
     ON = "gate:{0}=off wait:100 gate:{0}=on wait:300"
@@ -3869,10 +4062,6 @@ def main():
         res = r.do(cmd + " state")
         vo = (res.states[-1].get("voices") or [{}, {}])[v] if res and res.states else {}
         return vo.get("macro") or {}, vo.get("panel_macro")
-
-    def loud(cmd):
-        res = r.do(cmd + " gate:1=off wait:100 rec:400 gate:1=on audio")    # from the strike
-        return [x[1] for x in res.audio[0][2]] if res and res.audio else []
 
     PRESET = "gate:1=off tab:preset idle press idle"
     r.do(f"{PRESET} fwd:4 idle press idle fwd:1 press idle")      # Reset
@@ -3920,7 +4109,11 @@ def main():
     check(ends == [0, 23, 8], f"its ends and middle: the first, the last and the menu's model ({ends})")
     check(v1[0].get("model") == 11 and v0 == 8, f"V2 Model moves voice 2 only ({v1[0].get('model')}, voice 1 {v0})")
 
+
+@phase("21")
+def menus_phase(sim):
     print("== 21: the menus: a quick second press in Presets and Banks; Trigger left by a long press")
+    img = card_image(sim, "21")
     r = Run(sim, img, "21-menus")
     r.do("wait:2500 idle")
 
@@ -3964,9 +4157,7 @@ def main():
         r.do("long idle long idle")
         return ms
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def one_second():
         """held 0.7 s and 1.2 s on the Filter row; and a page's list, which need not wait a second"""
@@ -4002,17 +4193,14 @@ def main():
           f"a press before the list is read: no crash, the page goes on ({quick})")
     check(latch == [False, True, False] * 2, f"Trigger applies as it is turned, on both voices ({latch})")
 
+
+@phase("22")
+def titles_phase(sim):
     print("== 22: which voice a page sets; the sounds' names on the play screen")
+    img = card_image(sim, "22")
+    area = lambda cmd, *box: r.area(cmd, *box)
     r = Run(sim, img, "22-titles")
     r.do("wait:2500 idle")
-
-    def area(cmd, x0, y0, x1, y1):
-        """the screen's pixels there after cmd"""
-        res = r.do(f"{cmd} shot")
-        if not res or not res.shots:
-            return None
-        rgb = res.shots[-1][1].rgb
-        return b"".join(rgb[(y * 320 + x0) * 3:(y * 320 + x1) * 3] for y in range(y0, y1))
 
     TITLE = (262, 22, 320, 38)                      # the right of the first row
     titles = {}
@@ -4066,7 +4254,11 @@ def main():
     check(f1 and f2 and names == ["Snare_211201_5", long_name[:63]],
           f"the play screen names the sounds: a Freesound title, a file's name ({names})")
 
+
+@phase("23")
+def confirm_phase(sim):
     print("== 23: Preset and Banks ask before Delete, Save over a preset, and Reset")
+    img = card_image(sim, "23")
     r = Run(sim, img, "23-confirm")
     r.do("wait:2500 idle")
     PRE, BNK = "tab:preset idle press idle", "tab:preset idle fwd:1 press idle"
@@ -4128,16 +4320,18 @@ def main():
     check(banks == [("Delete bank 1?", 0), 1, ("Delete bank 1?", 0), 0] and not bank_left,
           f"a bank's Delete asks: No keeps it, Yes deletes it ({banks}, {bank_left})")
 
+
+@phase("46")
+def preset_sounds_phase(sim):
     print("== 46: presets hold the voices' sounds; Load asks about changes that are not saved; the sends on the Voice page")
+    img = card_image(sim, "46")
     r = Run(sim, img, "46-preset-sounds")
     r.do("wait:2500 idle")
     PRE = "tab:preset idle press idle"
     for n, f in (("ps_one", 440), ("ps_two", 880), ("ps_new", 660)):
         web("PUT", "/drop_sample", tone_raw(f, 1), {"Name": n})
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def slots(st):
         return [x.get("name") for x in st.get("slots") or []]
@@ -4212,16 +4406,18 @@ def main():
     check(rev.get("send_v2") == 4 and dly == "3", f"the sends on the Voice and Delay pages ({rev}, {dly})")
     check(attack == "2", f"after a Reset the attack is fast ({attack} ms)")
 
+
+@phase("47")
+def live_phase(sim):
     print("== 47: the main screen held: the Live page: values, choosing and loading presets")
+    img = card_image(sim, "47")
     r = Run(sim, img, "47-live")
     r.do("wait:2500 idle")
     PRE = "tab:preset idle press idle"
     for n, f in (("lv_one", 440), ("lv_two", 880)):
         web("PUT", "/drop_sample", tone_raw(f, 1), {"Name": n})
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def shown(st):
         b = st.get("browser") or {}
@@ -4299,7 +4495,12 @@ def main():
     check(ok and meter[2][0] > meter[1][0] and meter[2][1], f"Volume at 200 %: over full scale, CLIP ({meter[2]})")
     check(ok and not meter[3][1] and meter[3][2] < 0.05, f"silent again: CLIP goes out ({meter[3]})")
 
+
+@phase("24")
+def matrix_press_phase(sim):
     print("== 24: CV Matrix: a destination applies on the press, not while turning; a long press puts the old one back")
+    img = card_image(sim, "24")
+    area = lambda cmd, *box: r.area(cmd, *box)
     r = Run(sim, img, "24-matrix-press")
     r.do("wait:2500 idle")
     r.do("tab:preset idle press idle fwd:4 idle press idle fwd:1 press idle")      # Reset
@@ -4341,7 +4542,12 @@ def main():
     check(None not in bar and bar[0] == bar[1] != bar[2], "CV Matrix shows the live CV")
     check(none == N, f"None applied by the press ends it ({none})")
 
+
+@phase("25")
+def unsaved_phase(sim):
     print("== 25: the * at the preset's name: settings changed since it was loaded or saved")
+    img = card_image(sim, "25")
+    area = lambda cmd, *box: r.area(cmd, *box)
     r = Run(sim, img, "25-unsaved")
     r.do("wait:2500 idle")
 
@@ -4398,17 +4604,22 @@ def main():
           f"New and Save make the preset the one in use; a refused name does not ({new}, {twice}, {other})")
     check(boot == (name, False), f"after a restart: the same preset, nothing unsaved ({boot})")
 
+
+@phase("26")
+def messages_phase(sim):
     print("== 26: messages when something is refused, the sound list of Slot, slots set from the web page")
+    img = card_image(sim, "26")
+    area = lambda cmd, *box: r.area(cmd, *box)
+    PRE = "tab:preset idle press idle"
     r = Run(sim, img, "26-slots")
     r.do("wait:2500 idle")
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def shown(cmd):
         return (last(cmd).get("browser") or {}).get("name")
     load_now(r, f"{PRE} press idle press idle wait:1200")                                  # Load the first
+    name = last("").get("preset_now")
     inuse = shown(f"{PRE} fwd:3 press idle press idle")                               # Delete it
     back = shown("fwd:1 idle")
     still = last("long idle long idle")
@@ -4477,7 +4688,13 @@ def main():
     check(empty.get("menu_name") == "slot_user" and (empty.get("browser") or {}).get("count") == 0 and empty_back == "macro_osc",
           f"User without sounds says so ({empty.get('menu_name')}, {empty.get('browser')}, {empty_back})")
 
+
+@phase("27")
+def wifi_phase(sim):
     print("== 27: a negative amount in a preset; Settings > SSID: the networks found")
+    img = card_image(sim, "27")
+    last = lambda cmd: r.last(cmd)
+    PRE = "tab:preset idle press idle"
     r = Run(sim, img, "27-wifi")
     r.do("wait:2500 idle")
     r.do(f"{PRE} fwd:4 idle press idle fwd:1 press idle")                          # Reset
@@ -4514,7 +4731,12 @@ def main():
           cfg["ssid"] == "Cafe (guests)" and cfg["passwd"] == "",
           f"an open one is taken as it is and saved on leaving ({opened.get('menu_name')}, {back}, {cfg['ssid']!r})")
 
+
+@phase("28")
+def sound_edit_phase(sim):
     print("== 28: sounds renamed and deleted from the web page")
+    img = card_image(sim, "28")
+    last = lambda cmd: r.last(cmd)
     r = Run(sim, img, "28-sound-edit")
     r.do("wait:2500 idle")
     for n in ("ci_one", "ci_two"):
@@ -4547,7 +4769,12 @@ def main():
           f"a deleted sound is gone, from the module's open list too ({gone}, {listed}, {listed2}, {names})")
     check(in_editor == "wave" and busy == 409, f"not while the module's editor is open ({in_editor}, {busy})")
 
+
+@phase("29")
+def distortion_phase(sim):
     print("== 29: the distortion: types, drive, keep level, its CV, presets")
+    img = card_image(sim, "29")
+    loud = lambda cmd: r.loud(cmd)
     r = Run(sim, img, "29-distortion")
     r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_dist"})
@@ -4634,13 +4861,16 @@ def main():
           f"a CV raises the Drive, a negative amount lowers it ({[round(x, 3) for x in up + down]})")
     matrix_set(r, 3, "None")
     r.finish()
+
+
+@phase("30")
+def input_speed_phase(sim):
     print("== 30: turned fast, values take bigger steps; the text entry (groups, Save/Delete/Cancel, wrapping)")
+    img = card_image(sim, "30")
     r = Run(sim, img, "30-input")
     r.do("wait:2500 idle")
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def v1(cmd, key):
         return (last(cmd).get("voice_settings") or [{}])[0].get(key)
@@ -4669,7 +4899,8 @@ def main():
     saved = last("key:save idle wait:500")
     # Settings > Password: capitals, digits and symbols are groups of their own; Save, then
     # leaving Settings stores it
-    pw = te("tab:more idle press idle fwd:1 press idle key:delete type:Pa$s%20w0rd! idle").get("text")
+    old = " ".join(["key:delete"] * len("mypasswd"))              # (ci-card's)
+    pw = te(f"tab:more idle press idle fwd:1 press idle {old} type:Pa$s%20w0rd! idle").get("text")
     r.do("key:save idle long idle long idle wait:500")
     # Cancel leaves the setting as it was
     cancelled = last("tab:more idle press idle fwd:1 press idle type:x key:cancel idle")
@@ -4691,14 +4922,21 @@ def main():
     check(bank == "abcdefgh" and (more.get("text_entry") or {}).get("text") == "abcdefgh",
           f"a bank name stops at 8 characters ({bank!r}, {(more.get('text_entry') or {}).get('text')!r})")
 
+
+@phase("31")
+def ui_phase(sim):
     print("== 31: the About page's QR code, rows without effect dimmed, the place kept, the WiFi mark, "
           "Settings > Preview")
+    img = card_image(sim, "31")
+    r = Run(sim, img, "31-first")
+    r.do("wait:2500 idle")
+    first = choose_for_slot(r, 1, "fs", "578526")               # (decoded: Preview plays only what is)
+    r.finish()
+    check(first[0], f"578526 is decoded ({first[1] or 'each screen as expected'})")
     r = Run(sim, img, "31-ui")
     r.do("wait:2500 idle")
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def screen(cmd):
         res = r.do(cmd + " shot")
@@ -4830,13 +5068,15 @@ def main():
     check(cfg.get("preview") is False and any(f for _, f in played),
           f"Settings > Preview is stored in CONFIG.JSN (on, then off again: {cfg.get('preview')!r})")
 
+
+@phase("32")
+def why_phase(sim):
     print("== 32: Preset and Banks say why: a full bank before typing, an empty or damaged bank")
+    img = card_image(sim, "32")
     r = Run(sim, img, "32-why")
     r.do("wait:2500 idle")
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
+    last = lambda cmd: r.last(cmd)
 
     def said(cmd):
         return (last(cmd).get("browser") or {}).get("name")
@@ -4874,35 +5114,16 @@ def main():
     check(full == "The bank is full (30 presets)" and page == "preset_p",
           f"Preset > New in a full bank says so before the keyboard ({full!r}, {page})")
 
+
+@phase("33")
+def resample_phase(sim):
     print("== 33: resampling: a voice alone, raw, a note played into a sample (Start: Play), "
           "the recording put into a slot (Then)")
+    img = card_image(sim, "33")
     r = Run(sim, img, "33-resample")
     r.do("wait:2500 idle")
 
-    def last(cmd):
-        res = r.do(cmd + " state")
-        return res.states[-1] if res and res.states else {}
-    ROWS = {"source": 1, "start": 2, "max_s": 5, "then_slot": 6}
-
-    def rec_set(key, want):
-        """turns a Rec row until the setting is want (from the Rec page's top), then releases it"""
-        row = ROWS[key]
-        st = last(f"tab:rec idle fwd:{row} press idle")
-        for _ in range(12):
-            if (st.get("recorder") or {}).get(key) == want:
-                break
-            st = last("fwd:1 idle" if key != "max_s" else "bwd:1 idle")
-        r.do("press idle")
-        return (st.get("recorder") or {}).get(key) == want
-
-    def record(cmd):
-        """Record pressed, cmd, then waits until it is saved: (the recorder's state, the slots)"""
-        st = last(f"tab:rec idle press {cmd}")
-        for _ in range(40):
-            if (st.get("recorder") or {}).get("state") in ("done", "error", "idle"):
-                break
-            st = last("wait:250")
-        return st.get("recorder") or {}, [x.get("name") for x in st.get("slots") or []]
+    last = lambda cmd: r.last(cmd)
 
     # voice 1 plays the Macro Osc (its low-pass gate: each strike pings it)
     if ((last("").get("voices") or [{}])[0]).get("engine") != "Macro Osc":
@@ -4912,36 +5133,33 @@ def main():
     vol = ((last("tab:play idle press idle press ffwd:40 press long idle long idle long idle")
             .get("voice_settings") or [{}])[0]).get("volume")
     STRIKES = " ".join(["gate:1=on wait:150 gate:1=off wait:100"] * 6)
-    ok_set = [rec_set("then_slot", 0), rec_set("start", "press"), rec_set("max_s", 5)]
+    ok_set = [rec_set(r, "then_slot", 0), rec_set(r, "start", "press"), rec_set(r, "max_s", 5)]
 
     # a voice alone: voice 2 is silent while only voice 1 plays; voice 1 is heard
-    ok_set.append(rec_set("source", "voice 2 raw"))
-    v2, _ = record(STRIKES + " press")
-    ok_set.append(rec_set("source", "voice 1"))
-    v1, _ = record(STRIKES + " press")
+    ok_set.append(rec_set(r, "source", "voice 2 raw"))
+    v2, _ = record(r, STRIKES + " press")
+    ok_set.append(rec_set(r, "source", "voice 1"))
+    v1, _ = record(r, STRIKES + " press")
     # Start: Play, voice 1 raw: the note from the first block, for Max length (5 s)
-    ok_set += [rec_set("source", "voice 1 raw"), rec_set("start", "play")]
-    play, _ = record("wait:5500")
+    ok_set += [rec_set(r, "source", "voice 1 raw"), rec_set(r, "start", "play")]
+    play, _ = record(r, "wait:5500")
     # Then: Slot 2: the recording goes into slot 2
-    ok_set += [rec_set("source", "output"), rec_set("start", "press"), rec_set("then_slot", 2)]
-    then, slots = record(STRIKES + " press wait:1500")
+    ok_set += [rec_set(r, "source", "output"), rec_set(r, "start", "press"), rec_set(r, "then_slot", 2)]
+    then, slots = record(r, STRIKES + " press wait:1500")
     slots_later = [x.get("name") for x in last("wait:1200").get("slots") or []]
-    ok_set += [rec_set("then_slot", 0), rec_set("source", "input")]
+    ok_set += [rec_set(r, "then_slot", 0), rec_set(r, "source", "input")]
     r.do("long idle long idle")
     r.finish()
     d = export(sim, img, "card-33")
 
-    def audio_of(rs):
-        f = find(d, f"USR/{rs.get('name')}.RAW") if rs.get("name") else None
-        return read_raw(f) if f else ([], [])
     check(eng == "Macro Osc" and (vol or 0) > 50 and all(ok_set),
           f"voice 1 on the Macro Osc, volume {vol}, the Rec settings set ({eng}, {ok_set})")
-    L2, _ = audio_of(v2)
-    L1, _ = audio_of(v1)
+    L2, _ = audio_of(d, v2)
+    L1, _ = audio_of(d, v1)
     check(v2.get("state") == "done" and len(L2) > 0 and rms_of(L2) < 30,
           f"Source Voice 2 raw: silent while only voice 1 plays (RMS {rms_of(L2):.0f})")
     check(v1.get("state") == "done" and rms_of(L1) > 300, f"Source Voice 1: voice 1 is heard (RMS {rms_of(L1):.0f})")
-    Lp, Rp = audio_of(play)
+    Lp, Rp = audio_of(d, play)
     jsn = find(d, f"USR/{play.get('name')}.JSN") if play.get("name") else None
     src = json.load(open(jsn)).get("source") if jsn else None
     check(play.get("state") == "done" and len(Lp) == 5 * OUT_RATE and rms_of(Lp[:441]) > 300 and src == "voice 1 raw",
@@ -4950,7 +5168,12 @@ def main():
     check(then.get("state") == "done" and len(slots_later) > 1 and slots_later[1] == then.get("name"),
           f"Then Slot 2: {then.get('name')} is in slot 2 ({slots_later})")
 
+
+@phase("34")
+def crush_phase(sim):
     print("== 34: Crush: Bits, Snap (whole samples held hard), its steps smoothed without Snap; presets")
+    img = card_image(sim, "34")
+    last = lambda cmd: r.last(cmd)
     r = Run(sim, img, "34-crush")
     r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 20), {"Name": "ci_crush"})      # 440 Hz, 0.24 of full scale
@@ -4965,17 +5188,17 @@ def main():
     # (for Crush clockwise is cleaner: a higher rate, more bits; so both are turned back here)
     r.do(dist_row(0, "fwd:4") + " " + dist_row(1, "bwd:191") + " " + dist_row(4, "bwd:13") + " " + dist_row(5, "fwd:1"))
     vs = (last("").get("voice_settings") or [{}])[0]
-    ok_set = [rec_set("source", "voice 1"), rec_set("start", "play"), rec_set("then_slot", 0), rec_set("max_s", 5)]
-    snap, _ = record("wait:5500")
+    ok_set = [rec_set(r, "source", "voice 1"), rec_set(r, "start", "play"), rec_set(r, "then_slot", 0), rec_set(r, "max_s", 5)]
+    snap, _ = record(r, "wait:5500")
     r.do(dist_row(5, "fwd:1"))                                  # Snap off
-    smooth, _ = record("wait:5500")
+    smooth, _ = record(r, "wait:5500")
     # Mix: a new sound is all distorted (100 %); at 0 the clean tone
     r.do(dist_row(2, "bwd:100"))
     mix_vs = (last("").get("voice_settings") or [{}])[0]
-    clean, _ = record("wait:5500")
+    clean, _ = record(r, "wait:5500")
     r.do(dist_row(2, "fwd:100"))
     r.do(dist_row(0, "bwd:9"))                                  # Off again
-    ok_set.append(rec_set("source", "input"))
+    ok_set.append(rec_set(r, "source", "input"))
     r.do("long idle long idle")
     r.finish()
     d = export(sim, img, "card-34")                             # (audio_of's)
@@ -4989,8 +5212,8 @@ def main():
                 out.append(n)
                 n = 1
         return out
-    Ls, _ = audio_of(snap)
-    Lm, _ = audio_of(smooth)
+    Ls, _ = audio_of(d, snap)
+    Lm, _ = audio_of(d, smooth)
     mid_s, mid_m = Ls[44100:88200], Lm[44100:88200]
     rs = runs(mid_s)[1:-1]
     check(vs.get("dist_type") == 4 and vs.get("dist_bits") == 4 and vs.get("dist_snap") is True and vs.get("drive") == 191
@@ -5001,13 +5224,17 @@ def main():
           f"Snap: each value held a whole 4 samples ({sum(1 for n in rs if n % 4 == 0)} of {len(rs)} runs)")
     check(len(mid_m) > 0 and len(set(mid_m)) > 20 and rms_of(mid_m) > 1000,
           f"without Snap the steps are smoothed (values between the five: {len(set(mid_m))} different)")
-    Lc, _ = audio_of(clean)
+    Lc, _ = audio_of(d, clean)
     mid_c = Lc[44100:88200]
     steps = max([abs(a - 2 * b + c) for a, b, c in zip(mid_c, mid_c[1:], mid_c[2:])] or [9999])     # (a 440 Hz sine of 7864: 31)
     check(vs.get("dist_mix") == 100 and mix_vs.get("dist_mix") == 0 and mix_vs.get("dist_type") == 4 and rms_of(mid_c) > 1000 and steps < 60,
           f"Mix: 100 % to begin with; at 0 % the clean tone ({vs.get('dist_mix')}, {mix_vs.get('dist_mix')}, RMS {rms_of(mid_c):.0f}, its bends up to {steps})")
 
+
+@phase("35")
+def reverb_phase(sim):
     print("== 35: Effects > Reverb (Clouds' reverb): a tail after the note, a send per voice; presets; the Delay's echoes")
+    img = card_image(sim, "35")
     r = Run(sim, img, "35-reverb")
     r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(440, 0.3), {"Name": "ci_rev"})       # a 0.3 s note
@@ -5071,8 +5298,12 @@ def main():
           f"Delay Send 50 %: an echo half as loud; a CV on it at a half: a quarter, at 0: none ({share})")
     check(rv_reset.get("active") is False and rv_reset.get("send_v1") == 0, f"Reset turns it off ({rv_reset})")
 
+
+@phase("36")
+def filter_phase(sim):
     print("== 36: the filter: Low-pass, High-pass (12/24 dB), Band-pass, Notch, Morph; Track, V/oct, "
           "Resonance up to singing; presets")
+    img = card_image(sim, "36")
     r = Run(sim, img, "36-filter")
     r.do("wait:2500 idle")
     web("PUT", "/drop_sample", tone_raw(2000, 12), {"Name": "ci_flt"})
@@ -5143,32 +5374,76 @@ def main():
     check(sing > 1000 and abs(sing_zc - live3) < 0.1 * live3,
           f"Resonance at its top (from CV 5) sings at the cutoff ({sing_zc} crossings/s at {live3} Hz, level {sing})")
 
-    game_phase(sim, img)
-    game_mute_phase(sim)
-    late_click_phase(sim)
-    broken_card_phase(sim)
-    mp3_phase(sim)
-    game_best_phase(sim)
-    note_phase(sim)
-    worm_phase(sim)
-    direction_phase(sim)
-    refused_save_phase(sim)
-    voice_sound_phase(sim)
-    tempo_phase(sim)
-    lfo_phase(sim)
-    lfo_trigger_phase(sim)
-    lfo_worm_phase(sim)
-    envelope_off_phase(sim)
-    envelopes_phase(sim)
-    tape_matrix_phase(sim)
-    link_phase(sim)
-    compressor_phase(sim)
-    chorus_phase(sim)
-    matrix_more_phase(sim)
-    tape_phase(sim)
-    tape_page_phase(sim)
-    scope_flat_phase(sim)
 
+def card_folder(d):
+    """what every phase's card has: ci-card/, plus a RAW of 578526 as decoded before conversion
+    existed: 48 kHz data (a 1 kHz sine at 48 kHz, which plays at 918.75 Hz), its JSN without
+    "raw_rate". 610124 has no RAW: its slot must play silence."""
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(HERE, "ci-card"), d, ignore=shutil.ignore_patterns("README.md"))
+    os.makedirs(os.path.join(d, "RAW"))
+    n_old = mp3_frames(os.path.join(d, "POOL", "578526.MP3"))[0] * 1152
+    with open(os.path.join(d, "RAW", "578526.RAW"), "wb") as f:
+        f.write(b"".join(struct.pack("<hh", v, v) for v in
+                         (int(8000 * math.sin(2 * math.pi * 1000 * i / 48000)) for i in range(n_old))))
+    return d
+
+
+def base_card(sim):
+    """the image every phase's card is a copy of, made once"""
+    img = os.path.join(OUT, "base.img")
+    compare.make_card(sim, card_folder(os.path.join(OUT, "card")), img)
+    return img
+
+
+def card_image(sim, nr, sounds=None, slot1=None):
+    """phase nr's own card. sounds: {name: (its RAW's bytes, its slices or None)}, in USR as if recorded;
+    slot1: the one of them in slot 1"""
+    global BASE
+    img = os.path.join(OUT, f"{nr}.img")
+    if not sounds:
+        BASE = BASE or base_card(sim)
+        subprocess.run(["cp", "--sparse=always", BASE, img], check=True)
+        return img
+    d = card_folder(os.path.join(OUT, f"card-{nr}-in"))
+    os.makedirs(os.path.join(d, "USR"))
+    for name, (raw, slices) in sounds.items():
+        with open(os.path.join(d, "USR", name + ".RAW"), "wb") as f:
+            f.write(raw)
+        jsn = {"name": name, "id": name, "description": "from ci_test.py", "tags_s": "recording",
+               "username": "myself", "url": "recorded", "license": "own license", "frames": len(raw) // 4}
+        if slices:
+            jsn["edit"] = {"start": 0, "end": len(raw) // 4, "slices": slices}
+        with open(os.path.join(d, "USR", name + ".JSN"), "w") as f:
+            json.dump(jsn, f)
+    if slot1:
+        path = os.path.join(d, "CONFIG.JSN")
+        cfg = json.load(open(path))
+        cfg["slots"][0] = {"name": slot1, "file": f"/USR/{slot1}.RAW"}
+        with open(path, "w") as f:
+            json.dump(cfg, f)
+    compare.make_card(sim, d, img)
+    return img
+
+
+def main():
+    global OUT, HTTP_PORT, FAKE, BASE
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sim-binary", default=os.path.join(HERE, "..", "..", "sim", "build", "straempler-sim"))
+    ap.add_argument("--out", default="ci-out", help="output directory: logs, card images (default ci-out)")
+    ap.add_argument("--phases", help="only these, e.g. 29,36 (default: all, in the order of the file)")
+    ap.add_argument("--base", help="the base card's image, if it is there already (ci_par.py)")
+    a = ap.parse_args()
+    wanted = a.phases.split(",") if a.phases else list(PHASES)
+    unknown = [p for p in wanted if p not in PHASES]
+    if unknown:
+        sys.exit(f"no phase {', '.join(unknown)}; there are {', '.join(PHASES)}")
+    OUT, sim, BASE = a.out, os.path.abspath(a.sim_binary), a.base
+    os.makedirs(OUT, exist_ok=True)
+    HTTP_PORT = free_port()
+    FAKE = FakeFreesound(os.path.join(HERE, "ci-card", "POOL", "578526.MP3"))
+    for p in wanted:
+        PHASES[p](sim)
     print(f"\n{len(failures)} check(s) failed" if failures else "\nall checks passed")
     sys.exit(1 if failures else 0)
 
