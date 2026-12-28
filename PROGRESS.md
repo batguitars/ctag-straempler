@@ -27,6 +27,11 @@ section.
 - **`loop-compare`** (28 December, from `synth-engines` b0f02b7; the user's yes to the merge into `synth-engines` and `link`): GitHub's run of b0f02b7 failed in ctest deck-parts ("on and back again in one pass"). tape_deck.c compared two
   `loop_t` with memcmp, the 3 bytes between `on` and `in` too, and what is in those is up to the compiler; now field by field (`same_loop`). With other bytes put there by hand: GitHub's failure here too, none with the fix.
   Firmware build, ctest 34/34, phases 1, 51, 57, 58, 61 (88 ok). On the module at worst "part waits" was shown though nothing changes.
+- **`audio-split`** (28 December, from `synth-engines` 7cf4f64, local; worktree `~/ctag-straempler-tape4`): `audio.c` (3364 lines) in five files, the code moved, not changed: `audio.c` (1164: the task, a voice's chain, effects, output),
+  `audio_sampler.c` (1073), `audio_matrix.c` (503: CVs, tempo, LFOs, CV Matrix), `audio_envelopes.c` (283), `audio_engines.c` (372: Macro Osc, WORM, Link, live waveform), and what they share in `audio_priv.h`.
+  New names, because they are seen in the whole firmware now: `mtx_rows` (was `matrix`), `audio_ui_queue` (was `ui_ev_queue`). IRAM free 285 -> 865 bytes; nothing that ran from IRAM is in flash now. ctest 34/34.
+  Sound in the simulator, old against new: plain, loop, ping-pong, Macro Osc, WORM, Crush, two chains: no sample differs; the envelope's runs share a result; the reverb's and LFOs' runs differ in the old version too (they run
+  freely), so those say nothing. **Open:** the full CI, block times on the module, then the merge at the user's word.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
