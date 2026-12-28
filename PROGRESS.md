@@ -20,6 +20,10 @@ section.
 - **`warm-quiet`** (a352ec2, 27 December, from `link` ce56b6c; the user's yes, also to the merge into `link` if it measures well): Warm returns at once in silence (`warm_rests`). On the module, a stereo block: silent 98 -> 4 us
   (the whole block 350 -> 263), Live's Main as before (99). Left out again: soft() in passes of its own (98.9 -> 98.0; Soft 51.9 -> 55.5, one run) and one reciprocal for two values (nothing by the instruction count).
   86 bytes of IRAM. ctest distortion (new: no step into the rest or out of it) and preset, firmware build, QEMU boot test, phases 1, 25 to 31 (85 ok). The full CI not run.
+- **`chorus-sends`** (28 December, from `link` 45e0c48, merged into it at the user's word): **Chorus Send** below Delay Send and Reverb Send on the Voice pages (13 rows; it was not full) and on External In, the same values as V1, V2 and
+  In Send on the Chorus page, which stay. On the Voice page Trigger, Source, Filter, Envelope and Distortion are a row further down (the tests' `fwd:7` to `fwd:11` there one more). Presets and sound code unchanged; no IRAM (1369 bytes free).
+  Firmware build, QEMU boot test, 581 checks of phases 1 to 3, 5 to 36, 38, 44, 48, 50, 55, 62, 64, 65 ok. Not on the module yet.
+  **Next, approved by the user:** the other session's fix for Live's sound (cpu-0.4) onto `link`, then the full CI on `link`; if all passes, merge `link` into `synth-engines`, locally. No push without the user's word.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
@@ -50,7 +54,7 @@ section.
    bytes free: before the chorus free some (_TFT_pushColorRep 1842 bytes, esp_flash_write_encrypted 659). The user's ear: open.
    **Link Audio lost packets that day from about 11:58** (2 to 20 %, bridged, no gap; the router's answers 17 to 57 ms, up to 435): the 11:28 firmware, flashed again to compare, lost as many, so it is the network, not the firmware. Before it, savings in the heaviest case. The same rule. From here on say after each flash how much processor time is left.
 5. **Chorus send**: **on the module since 27 December, 13:16** (4bfda16; phases 32 to 35, 51, 57, 58, 61, 62, 64, 65, ctest 34/34, QEMU boot ok), merged into `link`. components/audio/chorus.c (a mono line of 23 ms read at two places, in whole numbers),
-   menu_chorus.c (Rate, Depth, Width, V1, V2 and In Send; the Voice page is full), Chorus Send in the tape's Mixer; "chorus_*" in effectsParameters, "chorus_send" in the tape's list. The user's ear: open.
+   menu_chorus.c (Rate, Depth, Width, V1, V2 and In Send; the Voice pages have them too since 28 December), Chorus Send in the tape's Mixer; "chorus_*" in effectsParameters, "chorus_send" in the tape's list. The user's ear: open.
    **The heaviest case** (Link on voice 1 Warm, WORM on voice 2, 4 tracks, twelve sends): off avg 529, max 784 us; on 548, 835; with the compressor 560, 855; tape dry 0.
    **The tape runs dry from about 590 us on average** (its task has what the audio task leaves of core 1), long before the voices drop out: that is the limit, not 725. The first version (606 and 623 us) made it run dry.
    **What it took:** what runs in every block belongs in IRAM. The chorus build was 50 us slower with the chorus off, same settings, only because code lay elsewhere in flash (three measurements of the old one: 524, 534, 526; two builds

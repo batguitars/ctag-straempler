@@ -1525,7 +1525,7 @@ static int voiceEnvelopeOpen(int vid);
 
 static int voice_def_handler(int it_id, int event, void* event_data){
     const int menu_states[] = {M_MACRO_OSC, M_FILTER, M_ADSR, M_DISTORTION};
-    const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_TRIG_TYPE};
+    const int menu_items[] = {SID_VOLUME, SID_PAN, SID_PITCH, SID_PITCH_CV_ACTIVE, SID_PBSPEED, SID_DELAY_SEND, SID_REVERB_SEND, SID_CHORUS_SEND, SID_TRIG_TYPE};
     const int items = sizeof(menu_items)/sizeof(int);
     const int states = sizeof(menu_states)/sizeof(int);
     const int all_items = items + states;
@@ -1552,8 +1552,8 @@ static int voice_def_handler(int it_id, int event, void* event_data){
                 break;
             }
             const int sid = menu_items[menu_pos], steps = encoderSteps(sid);
-            if(sid == SID_REVERB_SEND){         // (the reverb's, not the voice's: Effects > Reverb shows it too)
-                turn_percent(&effectData.reverb.send[vid], event == EV_FWD ? steps : -steps);
+            if(sid == SID_REVERB_SEND || sid == SID_CHORUS_SEND){       // (the effect's, not the voice's: its page shows it too)
+                turn_percent(sid == SID_REVERB_SEND ? &effectData.reverb.send[vid] : &effectData.chorus.send[vid], event == EV_FWD ? steps : -steps);
                 menuTFTPrintVoiceValues(&data[vid], vid, &effectData, sid);
                 xQueueOverwrite(eff_queue, &effectData);
                 break;
@@ -2177,7 +2177,7 @@ static void effectDim(const char *const *items, bool on){
 }
 
 static int extin_def_handler(int it_id, int event, void* event_data){
-    const int menu_items[] = {SID_EXTIN_ACTIVE, SID_EXTIN_VOLUME, SID_EXTIN_PAN, SID_EXTIN_DELAY_SEND, SID_REVERB_SEND};
+    const int menu_items[] = {SID_EXTIN_ACTIVE, SID_EXTIN_VOLUME, SID_EXTIN_PAN, SID_EXTIN_DELAY_SEND, SID_REVERB_SEND, SID_CHORUS_SEND};
     ext_in_data_t* extin = &effectData.extInData;
     static int menu_pos = 0;
     static int selected = 0;
@@ -2200,6 +2200,7 @@ static int extin_def_handler(int it_id, int event, void* event_data){
             }
             const int steps = encoderSteps(menu_items[menu_pos]);
             if(menu_items[menu_pos] == SID_REVERB_SEND) turn_percent(&effectData.reverb.in_send, event == EV_FWD ? steps : -steps);
+            else if(menu_items[menu_pos] == SID_CHORUS_SEND) turn_percent(&effectData.chorus.in_send, event == EV_FWD ? steps : -steps);
             else for(int k = steps; k > 0; k--) (event == EV_FWD ? incExtInValue : decExtInValue)(extin, menu_items[menu_pos]);
             if(menu_pos == 0){       // on or off: the other rows' colour
                 effectDim(externel_in_menus, extin->is_active);
