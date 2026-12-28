@@ -2750,6 +2750,9 @@ def boot_phase(sim):
     check(len(rec) == 2 and sounds(rec[0]) and abs(pitch(rec[0]) - 919) < 40,
           f"old RAW plays slow: 1 kHz at 48 kHz sounds at {pitch(rec[0]) if rec else '?'} Hz (918.75 expected)")
     check(len(rec) == 2 and not sounds(rec[1]), "missing RAW: slot 2 is silent")
+    r = Run(sim, img, "1-early", ["state", "wait:100 state", "wait:200 state", "wait:2500 idle state"])
+    s = r.states()
+    check(len(s) == 4 and s[3].get("menu_name") == "main", f"the state can be asked for from the first moment on ({len(s)} of 4)")
 
 
 @phase("2")

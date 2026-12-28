@@ -276,7 +276,8 @@ GitHub's tests have passed.
   phases are deleted. Found on the way, phases that lived on what another had left: 3 and 31 (578526 decoded), 5a (settings stored once), 8, 9, 11 (7's recordings, 10's slices), 30 (27's password of one letter). Each phase passed alone.
 - **Both refactorings are in `synth-engines`** (28 December; the user's yes to merge and push): `ci-functions` and `audio-split` merged without conflict. On the merged code: firmware build (IRAM 865 bytes free), QEMU boot, ctest 34/34; the
   full CI: 63 of 64 phases, 12 broke off (it recorded until Max length, 5 s only because phase 7 had set that; now it stops its recording itself), then all 64, 878 ok. A phase that breaks off keeps its log now.
-  Old and open: the harness's `state` about 0.5 s after the start crashes in audioReaderDiag (voice_buffer still NULL); test builds only.
+  Found and fixed (a638f43, branch `early-state`): the harness's `state` in the first half second after a start crashed in audioReaderDiag (voice_buffer still NULL); test builds only. Asked at 10 moments from 0 to 0.9 s: no crash;
+  phase 1 asks from the first moment on. Firmware build, IRAM as before (865), QEMU boot ok.
 - **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
   1. **Done on branch `ci-functions`** (28 December, below). `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
      twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
