@@ -1,13 +1,8 @@
 // net_in.c: see net_in.h
 #include "net_in.h"
 
-// ---- what runs in every block lies in IRAM: out of the flash's cache, which PSRAM's data goes through as well, it took 45 us a block
-#ifdef ESP_PLATFORM
-#include "esp_attr.h"
-#define HOT IRAM_ATTR __attribute__((noinline))
-#else
+// ---- what runs in every block is not in IRAM: measured, it is no faster there (52 us a block; the waits are for the store in PSRAM)
 #define HOT __attribute__((noinline))
-#endif
 #define COLD __attribute__((noinline))
 
 #define OUT_RATE 44100.0f

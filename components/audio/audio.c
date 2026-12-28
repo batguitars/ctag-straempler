@@ -2077,6 +2077,19 @@ static IRAM_ATTR __attribute__((noinline)) void envs_block(const env_data_t *set
 // a voice's level but for Volume, for n frames from frame start of the block on: whether it sounds, times its envelopes
 static IRAM_ATTR __attribute__((noinline, optimize("Os"))) void voice_gain(int vid, float *eg, int start, int n)
 {
+    if (vca[vid].xf <= 0)           // (no fade from one gain to another: the usual case)
+    {
+        float last = 1.0f;
+        adsr_block(&voice[vid].adsr, eg, n);
+        for (int c = 0; c < vca[vid].n; c++)
+        {
+            const float *e = env_buf[vca[vid].on[c].env] + start, least = vca[vid].on[c].least, by = vca[vid].on[c].by;
+            for (int i = 0; i < n; i++) eg[i] *= least + by * e[i];
+            last *= least + by * e[n - 1];
+        }
+        vca[vid].last = last;
+        return;
+    }
     float g[BUF_SZ / 2];
     for (int i = 0; i < n; i++) g[i] = 1.0f;
     for (int c = 0; c < vca[vid].n; c++)
@@ -2106,6 +2119,7 @@ static IRAM_ATTR __attribute__((noinline, optimize("Os"))) void voice_gain(int v
 // tap: the voice's own signal for the recorder (NULL: not wanted), as it goes into the mix or,
 // raw, as its engine renders it
 // a voice's volume, pan and Delay Send at its last block's end; on: it sounded then
+static inline bool no_fade(const fade_t *f) { return f->state != R && f->state != OFF; }       // (fade_block: all 1)
 typedef struct { float vol, l, r, send; bool on; } voice_mix_t;
 static voice_mix_t voice_mix[2];
 
@@ -2177,15 +2191,15 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
             else voice_gain(vid, eg, start, n);
             if (note_release[vid] >= 0 && !note_waits(vid) && (note_release[vid] -= n) < 0)
                 voice_up(vid);
-            const float v0 = mix->vol + vol_by * (start + 1);
-            for (int i = 0; i < n; i++) eg[i] *= v0 + vol_by * i;
+            float v = mix->vol + vol_by * (start + 1);
             if (eng->mono)
-                for (int i = 0; i < n; i++) L[i] *= eg[i];
+                for (int i = 0; i < n; i++, v += vol_by) L[i] *= eg[i] * v;
             else
-                for (int i = 0; i < n; i++)
+                for (int i = 0; i < n; i++, v += vol_by)
                 {
-                    L[i] *= eg[i];
-                    R[i] *= eg[i];
+                    const float by = eg[i] * v;
+                    L[i] *= by;
+                    R[i] *= by;
                 }
         }
         TH_PART(TH_P_CH_ENV, th_c0);
@@ -2224,6 +2238,7 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
         // filters, pan, delay and reverb sends, fade, the mix: up to the sample at which the
         // fade ends (then the engine starts again and the passes go on from the next sample)
         float g0[BUF_SZ / 2], g1[BUF_SZ / 2];
+        const bool still = no_fade(&voice[vid].fade[0]) && no_fade(&voice[vid].fade[1]) && l_by == 0.0f && r_by == 0.0f && send_by == 0.0f;
         const int m = fade_block(&voice[vid].fade[0], g0, n);
         fade_block(&voice[vid].fade[1], g1, m);
         {
@@ -2279,7 +2294,24 @@ static IRAM_ATTR void process_next_audio_block(float *buffer, float *dly_send, c
         const float *Rs = eng->mono ? L : R;
         const float pl = mix->l + l_by * (start + 1), pr = mix->r + r_by * (start + 1), sd = mix->send + send_by * (start + 1);
         float *const out = buffer + 2 * start, *const ds = dly_send + 2 * start;
-        for (int i = 0; i < m; i++)
+        if (still)                          // (no fade, nothing turned: the usual case)
+        {
+            for (int i = 0; i < m; i++)
+            {
+                const float l = L[i] * pl, r = Rs[i] * pr;
+                L[i] = l;
+                R[i] = r;
+                out[2 * i] += l;
+                out[2 * i + 1] += r;
+            }
+            if (sd != 0.0f)
+                for (int i = 0; i < m; i++)
+                {
+                    ds[2 * i] += L[i] * sd;
+                    ds[2 * i + 1] += R[i] * sd;
+                }
+        }
+        else for (int i = 0; i < m; i++)
         {
             const float l = L[i] * (pl + l_by * i) * g0[i], r = Rs[i] * (pr + r_by * i) * g1[i], d = sd + send_by * i;
             L[i] = l;               // (for the other sends and the tape)
