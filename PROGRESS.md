@@ -31,7 +31,9 @@ section.
   `audio_sampler.c` (1073), `audio_matrix.c` (503: CVs, tempo, LFOs, CV Matrix), `audio_envelopes.c` (283), `audio_engines.c` (372: Macro Osc, WORM, Link, live waveform), and what they share in `audio_priv.h`.
   New names, because they are seen in the whole firmware now: `mtx_rows` (was `matrix`), `audio_ui_queue` (was `ui_ev_queue`). IRAM free 285 -> 865 bytes; nothing that ran from IRAM is in flash now. ctest 34/34.
   Sound in the simulator, old against new: plain, loop, ping-pong, Macro Osc, WORM, Crush, two chains: no sample differs; the envelope's runs share a result; the reverb's and LFOs' runs differ in the old version too (they run
-  freely), so those say nothing. **Open:** the full CI, block times on the module, then the merge at the user's word.
+  freely), so those say nothing. Full CI at 0ed1b8c: 939 checks, ctest 34/34, QEMU boot test ok. **On the module** (17:24 to 17:29, old and new code one after the other, the user's sound held on both voices, us a block of 725):
+  avg 259.1 -> 259.7, max 396 -> 413; with TAPE_01 playing avg 377.0 -> 377.3, max 746 -> 691, tape dry 0, no new underruns. Heap the same. The split version (test build) stays on the module since 17:28.
+  **Next, the user's word (by way of the other session):** it merges `audio-split` and `ci-functions` on a branch of their own, full CI with the new harness, then `synth-engines`, locally; no push.
 - **The laptop has 2 cores: one heavy job at a time.** Agreed: that merge and push first, then the stereo pairs' tests (wait for its message, or check that no ci_par.py runs), then its builds of `optimise-0.4`
   (gzipped page, no PSRAM test at start; its IRAM commit 55dd442, 2.5 KB, only if `link` can spare it) and a try of GCC 15.3.
 
