@@ -1762,7 +1762,7 @@ static void live_start(int vid) { (void)vid; if (live_ready) net_in_note(live_in
 SMALL_HOT static void live_block(int vid) { voice_pitch_oct[vid] = 0.0f; }
 
 // each block, the voice silent or not: which beat it is; what nobody listened to goes
-static __attribute__((noinline)) void live_beat(void)
+SMALL_HOT static __attribute__((noinline)) void live_beat(void)
 {
     live_got = false;
     live_at[0] = live_at[1] = 0;

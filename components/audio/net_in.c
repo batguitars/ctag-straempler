@@ -1,6 +1,15 @@
 // net_in.c: see net_in.h
 #include "net_in.h"
 
+// ---- what runs in every block lies in IRAM: out of the flash's cache, which PSRAM's data goes through as well, it took 45 us a block
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define HOT IRAM_ATTR __attribute__((noinline))
+#else
+#define HOT __attribute__((noinline))
+#endif
+#define COLD __attribute__((noinline))
+
 #define OUT_RATE 44100.0f
 #define PULL_S 10.0f            // off the target: back in about this time
 #define PULL_MAX 0.002f
@@ -58,12 +67,12 @@ void net_in_beat(net_in_t *n, int64_t beat, float per)
     n->has_beat = true;
 }
 
-void net_in_now(net_in_t *n, int beat, float part)
+HOT void net_in_now(net_in_t *n, int beat, float part)
 {
     n->now = beat * 1000000 + (int32_t)(part * 1e6f);
 }
 
-void net_in_skip(net_in_t *n)
+HOT void net_in_skip(net_in_t *n)
 {
     const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire), most = n->size - RESERVE;
     if (w - atomic_load_explicit(&n->r, memory_order_relaxed) > most) atomic_store_explicit(&n->r, w - most, memory_order_release);
@@ -186,82 +195,100 @@ void net_in_note(net_in_t *n)
     else if (atomic_load_explicit(&n->w, memory_order_acquire) - r > 2 * n->target) n->plays = false;    // (net_in_get begins target frames back)
 }
 
-bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
+// n_frames from frame r (and f of one) on, step apart; gain goes up by fade each. The frame after them; *f: the part of it
+static HOT uint32_t play(const net_in_t *n, uint32_t r, float *frac, float step, float gain, float fade, float *left, float *right, int n_frames)
+{
+    const uint32_t i = r % n->size;
+    uint32_t in = i / NET_IN_PIECE, have = NET_IN_PIECE - i % NET_IN_PIECE;     // (so many to the piece's end)
+    const int16_t *a = n->piece[in] + 2 * (i % NET_IN_PIECE);
+    float f = *frac;
+    gain *= 1.0f / 32768.0f;
+    fade *= 1.0f / 32768.0f;
+    for (int k = 0; k < n_frames; k++)
+    {
+        left[k] = gain * cubic(a[0], a[2], a[4], a[6], f);
+        right[k] = gain * cubic(a[1], a[3], a[5], a[7], f);
+        gain += fade;
+        f += step;
+        const uint32_t on = (uint32_t)f;
+        r += on;
+        a += 2 * on;
+        f -= on;
+        if (on >= have)
+        {
+            if (++in == n->pieces) in = 0;
+            a = n->piece[in] + 2 * (on - have);
+            have += NET_IN_PIECE;
+        }
+        have -= on;
+    }
+    *frac = f;
+    return r;
+}
+
+// it begins: from where; false: not yet
+static COLD bool begins(net_in_t *n, uint32_t w, uint32_t *r)
+{
+    if (n->beats > 0.0f ? !seek(n, w, r) : w - *r < n->target) return false;
+    if (n->beats <= 0.0f) *r = w - n->target;       // (the newest: what came before them is late already)
+    n->avg = n->target;
+    n->off = 0.0f;
+    n->far = n->turn = 0;
+    n->frac = 0.0f;
+    return n->plays = true;
+}
+
+// (each 6 ms) how far it is from its beat; true: too far, for too long
+static COLD bool astray(net_in_t *n, uint32_t r)
+{
+    uint32_t at;
+    if (!place(n, n->late, &at)) return false;
+    const float by = (int32_t)(at - r) - n->frac;
+    const bool jump = by > 1300.0f || by < -1300.0f;        // 30 ms: another tempo, or the sender's place was moved
+    n->turn = 0;
+    n->far = jump ? n->far + 1 : 0;
+    if (!jump) n->off += (by - n->off) * 0.1f;
+    return n->far > 16;
+}
+
+HOT bool net_in_get(net_in_t *n, float *left, float *right, int n_frames)
 {
     const uint32_t w = atomic_load_explicit(&n->w, memory_order_acquire);
     uint32_t r = atomic_load_explicit(&n->r, memory_order_relaxed);
-    const uint32_t have = w - r;
+    const float by_frame = 1.0f / n_frames;
     float gain = 1.0f, fade = 0.0f;
     if (!n->plays)
     {
-        if (n->beats > 0.0f ? !seek(n, w, &r) : have < n->target)
+        if (!begins(n, w, &r))
         {
             for (int i = 0; i < n_frames; i++) left[i] = right[i] = 0.0f;
             return false;
         }
-        if (n->beats <= 0.0f) r = w - n->target;        // (the newest: what came before them is late already)
-        n->avg = n->target;
-        n->off = 0.0f;
-        n->far = n->turn = 0;
-        n->frac = 0.0f;
-        n->plays = true;
         gain = 0.0f;
-        fade = 1.0f / n_frames;
+        fade = by_frame;
     }
     float pull;
     bool away = false;
     if (n->beats > 0.0f)
     {
-        uint32_t at;
-        if (++n->turn >= 8 && place(n, n->late, &at))   // (each 6 ms)
-        {
-            const float by = (int32_t)(at - r) - n->frac;
-            const bool jump = by > 1300.0f || by < -1300.0f;        // 30 ms: another tempo, or the sender's place was moved
-            n->turn = 0;
-            n->far = jump ? n->far + 1 : 0;
-            away = n->far > 16;
-            if (!jump) n->off += (by - n->off) * 0.1f;
-        }
-        pull = n->off / (2.0f * OUT_RATE);
+        if (++n->turn >= 8) away = astray(n, r);
+        pull = n->off * (1.0f / (2.0f * OUT_RATE));
     }
     else
     {
-        n->avg += (w - r - n->avg) * MEAN;
-        pull = (n->avg - n->target) / (PULL_S * OUT_RATE);
+        n->avg += ((float)(w - r) - n->avg) * MEAN;
+        pull = (n->avg - n->target) * (1.0f / (PULL_S * OUT_RATE));
     }
     pull = pull > PULL_MAX ? PULL_MAX : pull < -PULL_MAX ? -PULL_MAX : pull;
-    const float step = atomic_load_explicit(&n->rate, memory_order_relaxed) / OUT_RATE * (1.0f + pull);
+    const float step = atomic_load_explicit(&n->rate, memory_order_relaxed) * (1.0f / OUT_RATE) * (1.0f + pull);
     const bool dry = w - r < 2 * step * n_frames + 8;
     if (dry || away)            // the last block there is, or the last at this place: faded out, then it begins anew
     {
         gain = 1.0f;
-        fade = -1.0f / n_frames;
+        fade = -by_frame;
         n->plays = false;
         if (dry) atomic_fetch_add(&n->gaps, 1);
     }
-    float f = n->frac;
-    uint32_t in = r % n->size / NET_IN_PIECE;
-    const int16_t *a = frame(n, r % n->size), *end = n->piece[in] + 2 * NET_IN_PIECE;
-    for (int i = 0; i < n_frames; i++)
-    {
-        const float g = gain * (1.0f / 32768.0f);
-        left[i] = g * cubic(a[0], a[2], a[4], a[6], f);
-        right[i] = g * cubic(a[1], a[3], a[5], a[7], f);
-        gain += fade;
-        f += step;
-        const int on = (int)f;
-        r += on;
-        a += 2 * on;
-        f -= on;
-        if (a >= end)
-        {
-            const uint32_t over = (a - end) / 2;
-            if (++in == n->pieces) in = 0;
-            a = n->piece[in] + 2 * over;
-            end = n->piece[in] + 2 * NET_IN_PIECE;
-        }
-    }
-    n->frac = f;
-    atomic_store_explicit(&n->r, r, memory_order_release);
+    atomic_store_explicit(&n->r, play(n, r, &n->frac, step, gain, fade, left, right, n_frames), memory_order_release);
     return true;
 }
