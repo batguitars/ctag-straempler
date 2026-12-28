@@ -267,12 +267,15 @@ GitHub's tests have passed.
 - **`ci-functions`** (28 December, from `synth-engines` 7cf4f64; the user's yes, also to the merge with `audio-split` into `synth-engines` if all tests pass): each of ci_test.py's 64 phases is a function (`@phase("N")`) with a card of
   its own (`card_image`, `lfo_card`) and takes nothing from another; the steps and checks are the same. `ci_par.py --phases 57` runs just that one, output in `phase-57.txt` and `phase-57/`; its list of groups is gone, the images of passed
   phases are deleted. Found on the way, phases that lived on what another had left: 3 and 31 (578526 decoded), 5a (settings stored once), 8, 9, 11 (7's recordings, 10's slices), 30 (27's password of one letter). Each phase passed alone.
+- **Both refactorings are in `synth-engines`** (28 December; the user's yes to merge and push): `ci-functions` and `audio-split` merged without conflict. On the merged code: firmware build (IRAM 865 bytes free), QEMU boot, ctest 34/34; the
+  full CI: 63 of 64 phases, 12 broke off (it recorded until Max length, 5 s only because phase 7 had set that; now it stops its recording itself), then all 64, 878 ok. A phase that breaks off keeps its log now.
+  Old and open: the harness's `state` about 0.5 s after the start crashes in audioReaderDiag (voice_buffer still NULL); test builds only.
 - **Plan: two refactorings, after `link` is merged into `synth-engines`** (2026-12-27, the user's yes to the plan; each on a branch of its own). Not before: `link` changes both files.
   1. **Done on branch `ci-functions`** (28 December, below). `tools/testharness/ci_test.py` (4931 lines, `main()` alone 2590): each phase a function of its own, with its own card and no variables from another phase. On 2026-12-26 one removed line broke later checks,
      twice (phases 52 and 34). `ci_par.py` then needs no list of what a phase takes from another.
   2. `components/audio/audio.c` (3184 lines, 141 file-level variables) in about four files: the card's reading, triggers and envelopes, CV and tempo, the audio loop. Code only moved, not changed; IRAM
      and `blocktime` on the module before and after (`bench.py`'s scenes: two samplers with filter and drive, two WORMs).
-  - Left as they are: `menu.c` (split for 0.3), `menutft.c`, `tape_deck.c`, third-party code. Until then: new features in files of their own, not in `audio.c`.
+  - Left as they are: `menu.c` (split for 0.3), `menutft.c`, `tape_deck.c`, third-party code. New features: in files of their own, not in `audio.c`.
 - **The review for savings of 2026-12-26** found only those three. Nothing to gain: no double maths in the sound path; -ffast-math; the display's 26.7 MHz is its limit; the card runs at 40 MHz, 1 bit;
   the PSRAM workaround must stay (chip revision 1.0). Reserve if internal RAM gets short: fewer WiFi receive buffers, 1.6 KB each.
 - **GitHub's run of `master` (b49f3c1) failed one check of 968:** phase 53's Probability 30 (2 of 40 cycles), chance: about once in 10000 runs; the same commit passed twice. Limits widened (ea3a508).
