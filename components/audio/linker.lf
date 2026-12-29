@@ -13,7 +13,7 @@ entries:
 
 # Room in IRAM for what runs in every audio block. FreeRTOS' timer task runs as any other task; the slow clock is measured
 # at the start and for sleep (which this module never does). Neither runs while the flash cache is off.
-# (Not so rtc_clk: esp_restart uses it with the cache off)
+# (Not so rtc_time's rtc_clk_wait_for_slow_cycle and the part of rtc_clk that sets the CPU's clock: esp_restart uses them with the cache off)
 [mapping:straempler_timers]
 archive: libfreertos.a
 entries:
@@ -31,5 +31,4 @@ entries:
     rtc_time:rtc_clk_cal_ratio (default)
     rtc_time:rtc_time_us_to_slowclk (default)
     rtc_time:rtc_time_slowclk_to_us (default)
-    rtc_time:rtc_clk_wait_for_slow_cycle (default)
     rtc_time:rtc_clk_freq_cal (default)
