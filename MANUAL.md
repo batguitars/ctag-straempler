@@ -136,6 +136,16 @@ No sounds on the card yet? Set up the WiFi (More > Settings > **WiFi name**), th
 5. Play > Voice 1 > Source > **Mode**: *Slice*. Each trigger now plays the next slice.
 6. To pick the slices by CV: CV Matrix > a CV > Destination > Voice 1 > **V1 Slice**.
 
+### Play a sound backwards
+
+1. Play > Voice 1 > Source: *Sample*, and choose the **Sound**.
+2. On the Voice 1 page, turn **Speed** to **-100 %**: the normal speed, backwards. At -50 % it is half as fast and an octave lower.
+3. Trigger the voice. It starts at the end of the sound. For a sound that goes on, set **Mode** to *Loop*.
+
+A CV on **V1 Speed** in the CV Matrix can turn it round too: below its middle the sound plays backwards.
+
+To have it on the tape: **Tape** > Set > **Source** *Voice 1*, choose the track in **Trk**, press **Rec** and trigger the voice. With Set > **Start** *Rec: on a trigger* the recording begins exactly with the note.
+
 ### Turn the Macro Osc or an effect chain into a sample
 
 - **A single note:** Rec > Source *Voice 1*, Start *Play*, and Max length as long as the note should be. Press Record: the module plays the note itself and records it from its first sample.
@@ -177,6 +187,19 @@ To push down only one voice: give it a second envelope. CV Matrix > Envelope 3 >
 8. **Set > Mix down** makes a stereo sound of it, in My sounds.
 
 **Undo** takes back the last eight takes and edits, so try things out.
+
+### Cut a sample out of the tape
+
+1. **Tape** > **Loop** > *set start and end*, around the part you want. *start at the sound* takes away the silence before it, *trim by 10 ms* is for the fine work, and *in here* and *out here* set the ends by ear while the tape plays.
+2. Mix down takes all tracks you can hear. For one track alone, mute the others in **Trk** or in Set > Mixer.
+3. **Set** > **Mix down to**: *Voice 1* or *Voice 2*. That voice's Source page must be on *Sample*.
+4. **Set** > **Mix down**. The new sound, `TAPE_0001` and so on, is in that voice at the next trigger, and in My sounds.
+
+The sound is in stereo, with the mixer's levels and pans, without the delay, reverb and chorus. The tape stays as it is.
+
+**Several samples from one part:** mix the whole part down, open it in Rec > **Edit**, and choose *Grid: 4, 8, 16 slices* or *Auto slices*. With the voice's **Mode** on *Slice*, each trigger plays one. For a piece as a sound of its own: *Set the start here*, *Set the end here*, *Trim to a new file*.
+
+**Turn a part of the tape round:** mix it down to a voice, set that voice's **Speed** to -100 %, and record it onto a track again, with Set > **Source** on that voice.
 
 ### Play together with Ableton Live
 

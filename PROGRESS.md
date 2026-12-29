@@ -9,11 +9,17 @@ section.
 **If the sessions are lost, go on from here.** Everything is committed; nothing is half written, no test is running.
 
 - **Released: 0.4.2** (842375d, tag `v0.4.2`, `master`; 29 December, 12:31; the user: "push synth-engines to GitHub; if it passes release it as 0.4.2", "and merge to master"): `iram-0.5` and the restart fix. GitHub's tests on that
-  very commit (run 52514486464): 891 ok, 0 failed, 65 phases, ctest 34/34, QEMU boot. binaries.zip from GitHub's build: version v0.4.2, partition table as in 0.4.1. `synth-engines` is that and notes (PROGRESS.md), not pushed.
+  very commit (run 52514486464): 891 ok, 0 failed, 65 phases, ctest 34/34, QEMU boot. binaries.zip from GitHub's build: version v0.4.2, partition table as in 0.4.1. `synth-engines` is that and notes (PROGRESS.md, MANUAL.md).
 - **The module** runs the published 0.4.2 since 29 December, about 12:40 (the app alone, at the user's word; hash verified, starts as v0.4.2). No test harness in it: flash a test build before measuring. (On a reset by the serial line it
   started at the second attempt, the first ended by the RTC watchdog before the app: not looked into.)
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
-- **Suggested next, not approved yet:** brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
+  Also not yet judged by ear: stereo pairs, distortion Mix, tape sends, compressors, chorus.
+- **Suggested next, not approved yet,** in this order: **1.** the user listens to what is new since 0.4. **2.** A plan for *Edit > Reverse* on the tape (a part of a track turned round after recording), before any code: the menu, what it asks
+  of the card, the IRAM it takes. Until then: mix down to a voice, Speed -100 %, record again (in the manual). **3.** Brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
+  **4.** Measure the slow start seen once: 10 to 20 resets by the serial line.
+- **MANUAL.md, 29 December** (the user: "record all of this in .md files"): new workflows *Play a sound backwards* and *Cut a sample out of the tape*. Checked in the code: a mix down to a voice loads the sound but leaves the voice's Source as it is.
+- **The laptop's disk, 29 December** (the user's yes): 4.2 -> 20 GB free. Deleted: the test cards and simulator copies of 20 old CI runs (their logs are kept), the builds in the worktrees `-asteroids`, `-core1`, `-lfo8`, `-merge`, `-tape`
+  and `-worm` (a new build there starts from nothing), temporary files. No code, branch or note.
 - **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on `synth-engines`** (branch `iram-0.5`, 29 December; in 0.4.2). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
   task or queue is made or deleted (the audio PLL's sums and the clocks' choice in rtc_clk, wdt_hal_init, 30 functions of FreeRTOS, all on ESP-IDF's own list for flash). No sound code moved. Firmware build, release build, QEMU boot ok;
   every call from IRAM into flash compared before and after. **On the module**, 0.4.1's test build and then this one, live1227 (Link and
