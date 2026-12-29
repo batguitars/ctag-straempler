@@ -12,12 +12,12 @@ section.
 - **The module** has the test build of `iram-0.5` (967ec6b) since 29 December, about 09:50 (the user: "flash it and run the test").
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
 - **Suggested next, not approved yet:** brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
-- **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on branch `iram-0.5`** (29 December, from 5c390cf; local, not merged). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
+- **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on `synth-engines`** (branch `iram-0.5`, 29 December; merged at the user's word, not pushed, the full CI not run). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
   task or queue is made or deleted (the audio PLL's sums and the clocks' choice in rtc_clk, wdt_hal_init, 30 functions of FreeRTOS, all on ESP-IDF's own list for flash). No sound code moved. Firmware build, release build, QEMU boot ok;
   every call from IRAM into flash compared before and after. **On the module**, 0.4.1's test build and then this one, live1227 (Link and
   WORM) held on both voices, us a block of 725: idle 100.1 -> 100.1; held avg 260.0 -> 259.7, max 407 -> 410; with TAPE_01 playing avg 307.3 -> 303.4, max 568 -> 581; no new underruns, tape dry 0. Left where they are: periph_ctrl (hidden setting), the PSRAM's start (changes the flash's timing), libphy's
   9 KB (closed; may be called with the cache off). Ruled out: ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM, +40 KB of IRAM out of the internal heap, which was down to 17.7 KB.
-- **Fault in 0.4 and 0.4.1, fixed on `iram-0.5`:** esp_restart (after a crash, or the harness's reset) called rtc_clk_wait_for_slow_cycle in flash with the cache off (there since 4bfda16). Measured on the
+- **Fault in 0.4 and 0.4.1, fixed on `synth-engines`:** esp_restart (after a crash, or the harness's reset) called rtc_clk_wait_for_slow_cycle in flash with the cache off (there since 4bfda16). Measured on the
   module, three restarts each: before, it hung 1.0 s until the RTC watchdog reset it (RTCWDT_RTC_RESET), two of the three needed two or three attempts, ready after 4.6 to 5.4 s; now SW_CPU_RESET after 0.1 s, one attempt, ready after
   3.7 s. QEMU cannot show it.
 - **Later, at the user's word:** the test branches (below, "Tests") can go; BLE MIDI is on hold.
