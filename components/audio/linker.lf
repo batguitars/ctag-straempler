@@ -32,3 +32,61 @@ entries:
     rtc_time:rtc_time_us_to_slowclk (default)
     rtc_time:rtc_time_slowclk_to_us (default)
     rtc_time:rtc_clk_freq_cal (default)
+
+# Start-up only (or never): the audio PLL's sums, the choice of slow and fast clock, the 32 kHz crystal, the RTC watchdog's
+# set-up (esp_restart calls it before it turns the cache off). What esp_restart uses of rtc_clk after that stays in IRAM.
+[mapping:straempler_rtc_clk]
+archive: libesp_hw_support.a
+entries:
+    rtc_clk:rtc_clk_apll_coeff_calc (default)
+    rtc_clk:rtc_clk_apll_coeff_set (default)
+    rtc_clk:rtc_clk_apll_enable (default)
+    rtc_clk:rtc_clk_32k_enable_common (default)
+    rtc_clk:rtc_clk_32k_enable (default)
+    rtc_clk:rtc_clk_8m_enable (default)
+    rtc_clk:rtc_clk_slow_src_set (default)
+    rtc_clk:rtc_clk_fast_src_set (default)
+    rtc_clk:rtc_clk_cpu_freq_mhz_to_config (default)
+    rtc_clk:rtc_clk_cpu_freq_get_config (default)
+
+[mapping:straempler_wdt_hal]
+archive: libhal.a
+entries:
+    wdt_hal_iram:wdt_hal_init (default)
+
+# Making, deleting and listing tasks, queues and event groups: never from an interrupt (all of them are in ESP-IDF's own list for
+# CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH, which would take the sending, taking and waiting of every block as well)
+[mapping:straempler_freertos]
+archive: libfreertos.a
+entries:
+    tasks:vTaskDelete (default)
+    tasks:vTaskSuspend (default)
+    tasks:xTaskCreateStaticPinnedToCore (default)
+    tasks:xTaskCreatePinnedToCore (default)
+    tasks:prvTaskCreateDynamicPinnedToCoreWithCaps (default)
+    tasks:prvInitialiseNewTask (default)
+    tasks:prvAddNewTaskToReadyList (default)
+    tasks:prvDeleteTCB (default)
+    tasks:vTaskStartScheduler (default)
+    tasks:xTaskGetStaticBuffers (default)
+    tasks:uxTaskGetStackHighWaterMark (default)
+    if FREERTOS_USE_TRACE_FACILITY = y:
+        tasks:uxTaskGetSystemState (default)
+        tasks:vTaskGetInfo (default)
+        tasks:prvListTasksWithinSingleList (default)
+    queue:xQueueGenericReset (default)
+    queue:xQueueGenericCreateStatic (default)
+    queue:xQueueGenericCreate (default)
+    queue:xQueueCreateMutexStatic (default)
+    queue:xQueueCreateMutex (default)
+    queue:xQueueCreateCountingSemaphoreStatic (default)
+    queue:xQueueCreateCountingSemaphore (default)
+    queue:xQueueGenericGetStaticBuffers (default)
+    queue:vQueueDelete (default)
+    event_groups:xEventGroupCreate (default)
+    event_groups:vEventGroupDelete (default)
+    list:vListInitialise (default)
+    port_common:vApplicationGetTimerTaskMemory (default)
+    port_common:vApplicationGetIdleTaskMemory (default)
+    port:pxPortInitialiseStack (default)
+    port:vPortTCBPreDeleteHook (default)

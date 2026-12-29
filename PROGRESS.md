@@ -12,7 +12,12 @@ section.
 - **The module** runs the published 0.4.1 since 28 December, 22:37. No test harness in it: flash a test build before measuring.
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
 - **Suggested next, not approved yet:** brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
-- **IRAM is nearly full: 345 bytes free** in the test build. What runs in every block has to be paid for by something else.
+- **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on branch `iram-0.5`** (29 December, from 5c390cf; local, not merged, not on the module). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
+  task or queue is made or deleted (the audio PLL's sums and the clocks' choice in rtc_clk, wdt_hal_init, 30 functions of FreeRTOS, all on ESP-IDF's own list for flash). No sound code moved. Firmware build, release build, QEMU boot ok;
+  every call from IRAM into flash compared before and after. **To test on the module:** block time and underruns, a restart. Left where they are: periph_ctrl (hidden setting), the PSRAM's start (changes the flash's timing), libphy's
+  9 KB (closed; may be called with the cache off). Ruled out: ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM, +40 KB of IRAM out of the internal heap, which was down to 17.7 KB.
+- **Fault in 0.4 and 0.4.1, fixed on `iram-0.5`:** esp_restart (after a crash, or the harness's reset) called rtc_clk_wait_for_slow_cycle in flash with the cache off (there since 4bfda16). The RTC watchdog (1 s) should restart it all the
+  same. Found by reading, not seen on the module; QEMU cannot show it.
 - **Later, at the user's word:** the test branches (below, "Tests") can go; BLE MIDI is on hold.
 
 What was done since 0.3, newest last; branches named here are merged unless it says otherwise:
