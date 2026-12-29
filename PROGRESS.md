@@ -8,16 +8,18 @@ section.
 
 **If the sessions are lost, go on from here.** Everything is committed; nothing is half written, no test is running.
 
-- **Released: 0.4.1** (0870138, tag `v0.4.1`, `master`). `synth-engines` is that and notes; what is not pushed is PROGRESS.md and other notes only.
-- **The module** has the test build of `iram-0.5` (967ec6b) since 29 December, about 09:50 (the user: "flash it and run the test").
+- **Released: 0.4.2** (842375d, tag `v0.4.2`, `master`; 29 December, 12:31; the user: "push synth-engines to GitHub; if it passes release it as 0.4.2", "and merge to master"): `iram-0.5` and the restart fix. GitHub's tests on that
+  very commit (run 52514486464): 891 ok, 0 failed, 65 phases, ctest 34/34, QEMU boot. binaries.zip from GitHub's build: version v0.4.2, partition table as in 0.4.1. `synth-engines` is that and notes (PROGRESS.md), not pushed.
+- **The module** runs the published 0.4.2 since 29 December, about 12:40 (the app alone, at the user's word; hash verified, starts as v0.4.2). No test harness in it: flash a test build before measuring. (On a reset by the serial line it
+  started at the second attempt, the first ended by the RTC watchdog before the app: not looked into.)
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
 - **Suggested next, not approved yet:** brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
-- **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on `synth-engines`** (branch `iram-0.5`, 29 December; merged at the user's word, not pushed, the full CI not run). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
+- **IRAM: 345 bytes free** in the test build of 0.4.1; **6813 on `synth-engines`** (branch `iram-0.5`, 29 December; in 0.4.2). Only components/audio/linker.lf changed: to flash went what runs at the start or when a
   task or queue is made or deleted (the audio PLL's sums and the clocks' choice in rtc_clk, wdt_hal_init, 30 functions of FreeRTOS, all on ESP-IDF's own list for flash). No sound code moved. Firmware build, release build, QEMU boot ok;
   every call from IRAM into flash compared before and after. **On the module**, 0.4.1's test build and then this one, live1227 (Link and
   WORM) held on both voices, us a block of 725: idle 100.1 -> 100.1; held avg 260.0 -> 259.7, max 407 -> 410; with TAPE_01 playing avg 307.3 -> 303.4, max 568 -> 581; no new underruns, tape dry 0. Left where they are: periph_ctrl (hidden setting), the PSRAM's start (changes the flash's timing), libphy's
   9 KB (closed; may be called with the cache off). Ruled out: ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM, +40 KB of IRAM out of the internal heap, which was down to 17.7 KB.
-- **Fault in 0.4 and 0.4.1, fixed on `synth-engines`:** esp_restart (after a crash, or the harness's reset) called rtc_clk_wait_for_slow_cycle in flash with the cache off (there since 4bfda16). Measured on the
+- **Fault in 0.4 and 0.4.1, fixed in 0.4.2:** esp_restart (after a crash, or the harness's reset) called rtc_clk_wait_for_slow_cycle in flash with the cache off (there since 4bfda16). Measured on the
   module, three restarts each: before, it hung 1.0 s until the RTC watchdog reset it (RTCWDT_RTC_RESET), two of the three needed two or three attempts, ready after 4.6 to 5.4 s; now SW_CPU_RESET after 0.1 s, one attempt, ready after
   3.7 s. QEMU cannot show it.
 - **Later, at the user's word:** the test branches (below, "Tests") can go; BLE MIDI is on hold.
@@ -235,8 +237,8 @@ GitHub's tests have passed.
 
 | Branch | What it is for | On GitHub |
 |---|---|---|
-| `master` | what is released: 0.4.1 (0870138). A push to it makes GitHub build a draft release | yes |
-| `synth-engines` | the main line of work; 0.3 is b49f3c1, 0.4 75fb781, 0.4.1 0870138 | yes |
+| `master` | what is released: 0.4.2 (842375d). A push to it makes GitHub build a draft release | yes |
+| `synth-engines` | the main line of work; 0.3 is b49f3c1, 0.4 75fb781, 0.4.1 0870138, 0.4.2 842375d | yes |
 | `iram-blocks` | the beat, the clock and the codec's calls in IRAM, 2.3 KB: no room for it now | no |
 
 **Kept, not merged**
