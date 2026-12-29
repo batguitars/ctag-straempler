@@ -1,6 +1,6 @@
 # Strämpler: the manual
 
-For firmware 0.4.1 (Forestcaver). The [readme](readme.md) has the hardware, how to flash and how to build.
+For firmware 0.4.2 (Forestcaver). The [readme](readme.md) has the hardware, how to flash and how to build.
 
 **Contents**
 
