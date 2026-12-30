@@ -14,6 +14,10 @@ section.
   started at the second attempt, the first ended by the RTC watchdog before the app: not looked into.)
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
   Also not yet judged by ear: stereo pairs, distortion Mix, tape sends, compressors, chorus.
+- **Two reports, 30 December.** **1. The web page's buttons off the screen on an Android phone:** reproduced (360 px wide: the page was 1160 px), fixed in index.html, not committed, not on the module. Below 48rem a sound's
+  buttons wrap under its name. Firefox, stub API, 320 to 1000 px: nothing past the edge. Not tried on a phone. **2. About: "3.7 GB free" on a 2 GB card:** not reproduced, no code changed. The firmware's sums with ESP-IDF's
+  FatFs on 1.98 GB images (FAT16 32/64 KB clusters, FAT32 4 KB): right. A 3.97 GB file system on a 1.98 GB card shows 3.96 GB: the size comes from the file system, not the card. Or the card is a 4 GB one. The card's format is not
+  known; to ask for: the whole line ("x of y free") and what a computer says of the card.
 - **Suggested next, not approved yet,** in this order: **1.** the user listens to what is new since 0.4. **2.** A plan for *Edit > Reverse* on the tape (a part of a track turned round after recording), before any code: the menu, what it asks
   of the card, the IRAM it takes. Until then: mix down to a voice, Speed -100 %, record again (in the manual). **3.** Brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
   **4.** Measure the slow start seen once: 10 to 20 resets by the serial line.

@@ -42,7 +42,23 @@
         #up_box { background: var(--box); border-radius: 6px; padding: 0.5rem 0.75rem; margin-top: 0.5rem; }
         #up_box p { margin: 0.3rem 0; }
         .fields td:first-child { width: 11rem; }
-        @media (max-width: 34rem) { .fields td { display: block; width: auto; border: 0; } }
+        /* nothing wider than the page: long names break, fields shrink */
+        body { overflow-wrap: break-word; }
+        input, textarea, select, img { max-width: 100%; box-sizing: border-box; }
+        .list td:nth-child(2) { overflow-wrap: anywhere; min-width: 8rem; }
+        @media (max-width: 34rem) {
+            .fields, .fields tbody, .fields tr, .fields td { display: block; width: auto; border: 0; }
+        }
+        /* a narrow screen: a sound's cells wrap below its name instead of leaving the screen on the right */
+        @media (max-width: 48rem) {
+            .list:not([hidden]), .list tbody { display: block; }
+            .list thead { display: none; }
+            .list tr { display: flex; flex-wrap: wrap; align-items: center; padding: 0.4rem 0;
+                       border-bottom: 1px solid var(--row); }
+            .list td { border: 0; box-sizing: border-box; }
+            .list td.play { flex: none; }
+            .list td:nth-child(2) { flex: 1 1 calc(100% - 3.2rem); max-width: calc(100% - 3.2rem); min-width: 0; }
+        }
     </style>
 </head>
 <body>
@@ -58,7 +74,7 @@
         <p id="slots_now"></p>
         <p id="slot_status"></p>
         <p><button type="button" id="sounds_btn">Refresh</button> <span id="sounds_status"></span></p>
-        <table id="sounds" hidden>
+        <table id="sounds" class="list" hidden>
             <thead><tr><th></th><th>Name</th><th class="num">Length</th><th class="num">Size</th><th></th><th></th></tr></thead>
             <tbody></tbody>
         </table>
@@ -116,7 +132,7 @@
            that follow give one to a voice (on the module: Sound &rarr; Freesound).</p>
         <p id="key_hint"></p>
         <p id="search_status"></p>
-        <table id="results" hidden>
+        <table id="results" class="list" hidden>
             <thead><tr><th></th><th>Name</th><th>By</th><th class="num">Length</th><th></th></tr></thead>
             <tbody></tbody>
         </table>
