@@ -1,8 +1,14 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "list.h"
 #include "cJSON.h"
+#include "ff.h"
+
+// the card's true size in bytes if its file system goes past its end (a larger card's image copied onto it, or
+// a false card): writing fails once the room that is there is used up. 0: it fits, or the size is not known
+uint64_t cardTooSmall(const FATFS *fs);
 
 /**
  * @brief Get the Files In Dir object

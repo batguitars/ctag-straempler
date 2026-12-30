@@ -203,7 +203,9 @@
                 var parts = ["Firmware " + d.version];
                 if (d.card_size) {
                     var gb = function (b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : mb(b); };
-                    parts.push("Card: " + gb(d.card_free) + " of " + gb(d.card_size) + " free");
+                    parts.push(d.card_real ? "Card: " + gb(d.card_real) + ", but set up as " + gb(d.card_size) +
+                                             ": saving fails when it is full. Copy its files, then format it"
+                                           : "Card: " + gb(d.card_free) + " of " + gb(d.card_size) + " free");
                 } else if (d.card_counting) setTimeout(loadInfo, 3000);     // (a large card, the first time)
                 else parts.push("Card: not readable");
                 if (d.ip) parts.push("WiFi: " + (d.ssid ? d.ssid + ", " : "") + d.ip +

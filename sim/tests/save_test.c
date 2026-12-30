@@ -88,6 +88,8 @@ static int t_fsync(int fd)
 #define remove t_remove
 #define rename t_rename
 #include "../../components/util/fileio.c"
+
+DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buf) { return RES_NOTRDY; }     // (cardTooSmall: not tested here)
 #undef fopen
 #undef fwrite
 #undef fclose

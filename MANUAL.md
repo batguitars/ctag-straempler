@@ -676,6 +676,7 @@ Three pages; turn to change them: the module and its firmware, the system, and a
 | **Live's sound drops out** | Choose a longer Delay on the Link page, and connect Live's computer to the router by cable |
 | **Link says there is no memory** | Close the tape (Set > Tapes), or choose a shorter Delay |
 | **The sound stutters with everything on** | The processor is full. Turn the reverb off, use *Soft* instead of *Warm*, or a lighter WORM mode |
+| **About says "Card: 2.0 GB, set up as 4.0 GB!"** | The card is smaller than its file system says, as after copying a larger card's image onto it. Saving fails when the real room is used up. Copy its files to a computer, format the card (FAT32), copy them back |
 | **The tape says the card was too slow** | Use a faster SD card. What was recorded until then is kept |
 | **Something went wrong with a take** | Tape > **Undo** |
 

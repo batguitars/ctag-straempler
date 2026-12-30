@@ -5476,6 +5476,23 @@ def card_image(sim, nr, sounds=None, slot1=None):
     return img
 
 
+@phase("67")
+def small_card_phase(sim):
+    """A card smaller than its file system (a larger one's image copied onto it): the page's status line says so."""
+    print("== 67: a card smaller than its file system")
+    img = card_image(sim, "67")
+    whole = os.path.getsize(img)
+    for cut in (0, 64 << 20):
+        os.truncate(img, whole - cut)
+        r = Run(sim, img, f"67-card-{'small' if cut else 'whole'}")
+        r.do("wait:2500 idle")
+        code, j = web_json("GET", "/api/info")
+        want = whole - cut if cut else None
+        check(code == 200 and j and j.get("card_size", 0) > 0 and j.get("card_real") == want,
+              f"/api/info, {cut >> 20} MB missing: card_real {want} ({code} {j})")
+        r.finish()
+
+
 def main():
     global OUT, HTTP_PORT, FAKE, BASE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

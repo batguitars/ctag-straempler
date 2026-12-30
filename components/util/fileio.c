@@ -12,6 +12,15 @@
 #include "errno.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
+#include "diskio.h"
+
+uint64_t cardTooSmall(const FATFS *fs)
+{
+    LBA_t sectors = 0;      // (of 512 bytes, as the driver counts them for every card)
+    if (disk_ioctl(fs->pdrv, GET_SECTOR_COUNT, &sectors) != RES_OK || sectors == 0) return 0;
+    const uint64_t end = fs->database + (uint64_t)(fs->n_fatent - 2) * fs->csize;
+    return end > sectors ? (uint64_t)sectors * 512 : 0;
+}
 
 /*
 static int print_list_elements(list_item_t* it){

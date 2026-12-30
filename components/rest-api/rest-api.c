@@ -443,7 +443,7 @@ static bool card_counted(void){
 }
 
 // GET /api/info -> {"version", "card_free", "card_size" (bytes; absent when the card cannot be
-// read, or while it is being counted: "card_counting"), "ip", "ssid", "rssi" (absent while not connected)}: the page's status line
+// read, or while it is being counted: "card_counting"), "card_real" (bytes; only when the card is smaller than its file system), "ip", "ssid", "rssi" (absent while not connected)}: the page's status line
 static esp_err_t info_handler(httpd_req_t *req){
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "version", STRAMPLER_FW_VERSION);
@@ -457,6 +457,8 @@ static esp_err_t info_handler(httpd_req_t *req){
 #endif
         cJSON_AddNumberToObject(o, "card_free", free_cl * cl);
         cJSON_AddNumberToObject(o, "card_size", (fs->n_fatent - 2) * cl);
+        const uint64_t real = cardTooSmall(fs);
+        if(real) cJSON_AddNumberToObject(o, "card_real", real);
     }else if(card_count == CARD_COUNTING) cJSON_AddBoolToObject(o, "card_counting", true);
     cJSON_AddBoolToObject(o, "playing", audioSamplePlaying());      // (no uploads or WAV downloads now)
     char ip[16], ssid[33];

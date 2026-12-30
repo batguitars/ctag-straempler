@@ -18,6 +18,7 @@
 #include "textfit.h"
 #include "freesound.h"
 #include "rest-api.h"
+#include "fileio.h"
 #include "menu_items.h"
 #include "fixed.h"
 #include "audio_luts.h"
@@ -218,7 +219,11 @@ static void card_scan_task(void *arg)
         char a[16], b[16];
         fmt_bytes(a, sizeof(a), free_cl * cl);
         fmt_bytes(b, sizeof(b), (uint64_t)(fs->n_fatent - 2) * cl);
-        snprintf(ci.card, sizeof(ci.card), "Card: %s of %s free", a, b);
+        const uint64_t real = cardTooSmall(fs);
+        if (real) {
+            fmt_bytes(a, sizeof(a), real);
+            snprintf(ci.card, sizeof(ci.card), "Card: %s, set up as %s!", a, b);
+        } else snprintf(ci.card, sizeof(ci.card), "Card: %s of %s free", a, b);
     } else {
         snprintf(ci.card, sizeof(ci.card), "Card: not readable");
     }
