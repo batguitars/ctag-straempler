@@ -19,8 +19,8 @@ section.
   FatFs on 1.98 GB images (FAT16 32/64 KB clusters, FAT32 4 KB): right. A 3.97 GB file system on a 1.98 GB card shows 3.96 GB: the size comes from the file system, not the card. Or the card is a 4 GB one. The card's format is not
   known; to ask for: the whole line ("x of y free") and what a computer says of the card.
   **New, at the user's yes:** About and the web page say when a card is smaller than its file system ("Card: 2.0 GB, set up as 4.0 GB!"; `cardTooSmall` in fileio.c, `card_real` in /api/info, CI phase 67). ctest 34/34, phases 5, 37
-  and 67 ok, the release build fits; not all of the CI was run, not on the module. (The web page counts in GB of 2^30, About in 10^9: a 4 GB card is 3.7 there and 4.0 here.) **The `sdkconfig` in the main folder is out of date** (no
-  C++ exceptions, other WiFi buffers, more in IRAM than sdkconfig.defaults has): a release build with it does not link, IRAM is 228 bytes over. A build with a new one made from the defaults (`-D SDKCONFIG=...`) does.
+  and 67 ok, the release build fits; not all of the CI was run, not on the module. (The web page counts in GB of 2^30, About in 10^9: a 4 GB card is 3.7 there and 4.0 here.) **The `sdkconfig` in the main folder was out of date** (no
+  C++ exceptions, other WiFi buffers, more in IRAM): a release build with it was 228 bytes over in IRAM. Made anew from sdkconfig.defaults the same day (the user's yes): `idf.py build` links. The old one: `sdkconfig.old-2026-12-30`.
 - **Suggested next, not approved yet,** in this order: **1.** the user listens to what is new since 0.4. **2.** A plan for *Edit > Reverse* on the tape (a part of a track turned round after recording), before any code: the menu, what it asks
   of the card, the IRAM it takes. Until then: mix down to a voice, Speed -100 %, record again (in the manual). **3.** Brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
   **4.** Measure the slow start seen once: 10 to 20 resets by the serial line.
