@@ -17,7 +17,7 @@ section.
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
   Also not yet judged by ear: stereo pairs, distortion Mix, tape sends, compressors, chorus.
 - **Two reports, 30 December.** **1. The web page's buttons off the screen on an Android phone:** reproduced (360 px wide: the page was 1160 px), fixed in index.html (0d088fe), in 0.4.3. Below 48rem a sound's
-  buttons wrap under its name. Firefox, stub API, 320 to 1000 px: nothing past the edge. Not tried on a phone. **2. About: "3.7 GB free" on a 2 GB card:** not reproduced. The firmware's sums with ESP-IDF's
+  buttons wrap under its name. Firefox, stub API, 320 to 1000 px: nothing past the edge. On an Android phone: works (the user, 31 December, with 0.4.3). **2. About: "3.7 GB free" on a 2 GB card:** not reproduced. The firmware's sums with ESP-IDF's
   FatFs on 1.98 GB images (FAT16 32/64 KB clusters, FAT32 4 KB): right. A 3.97 GB file system on a 1.98 GB card shows 3.96 GB: the size comes from the file system, not the card. Or the card is a 4 GB one. The card's format is not
   known; to ask for: the whole line ("x of y free") and what a computer says of the card.
   **New, at the user's yes:** About and the web page say when a card is smaller than its file system ("Card: 2.0 GB, set up as 4.0 GB!"; `cardTooSmall` in fileio.c, `card_real` in /api/info, CI phase 67). ctest 34/34, phases 5, 37
