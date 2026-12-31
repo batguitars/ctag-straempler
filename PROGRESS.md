@@ -4,22 +4,24 @@ Work on the CTAG Strämpler firmware: the ESP-IDF v5 port, fixes and features, a
 simulator and a test harness. Updated as work goes on; newest state first within each
 section.
 
-## Start here (2026-12-28, 23:00)
+## Start here (2026-12-31, 12:20)
 
 **If the sessions are lost, go on from here.** Everything is committed; nothing is half written, no test is running.
 
-- **Released: 0.4.2** (842375d, tag `v0.4.2`, `master`; 29 December, 12:31; the user: "push synth-engines to GitHub; if it passes release it as 0.4.2", "and merge to master"): `iram-0.5` and the restart fix. GitHub's tests on that
+- **Released: 0.4.3** (e15b433, tag `v0.4.3`, `master`; 31 December, 12:15; the user: "make a release with the webpage bug fix", and yes to moving master): the web page on a phone, the warning for a card smaller than its file
+  system. GitHub's tests on that very commit (run 52957955151): 899 ok, 0 failed, 66 phases, QEMU boot. binaries.zip from GitHub's build: version v0.4.3, partition table as in 0.4.2.
+- **The module** runs the published 0.4.3 since 31 December, about 12:18 (the app alone, at the user's word; hash verified; it answers as v0.4.3 and serves the fixed page). No test harness in it: flash a test build before measuring.
+- **Before that: 0.4.2** (842375d, tag `v0.4.2`, `master`; 29 December, 12:31; the user: "push synth-engines to GitHub; if it passes release it as 0.4.2", "and merge to master"): `iram-0.5` and the restart fix. GitHub's tests on that
   very commit (run 52514486464): 891 ok, 0 failed, 65 phases, ctest 34/34, QEMU boot. binaries.zip from GitHub's build: version v0.4.2, partition table as in 0.4.1. `synth-engines` is that and notes (PROGRESS.md, MANUAL.md).
-- **The module** runs the published 0.4.2 since 29 December, about 12:40 (the app alone, at the user's word; hash verified, starts as v0.4.2). No test harness in it: flash a test build before measuring. (On a reset by the serial line it
-  started at the second attempt, the first ended by the RTC watchdog before the app: not looked into.)
+- With 0.4.2, on a reset by the serial line, the module started at the second attempt, the first ended by the RTC watchdog before the app: not looked into.
 - **Open, for the user's ear:** the delay's glide: its speed, how far the pitch bends, an LFO on Delay Time. Its constants: `NEAR`, `UP`, `DOWN` in delay.c.
   Also not yet judged by ear: stereo pairs, distortion Mix, tape sends, compressors, chorus.
-- **Two reports, 30 December.** **1. The web page's buttons off the screen on an Android phone:** reproduced (360 px wide: the page was 1160 px), fixed in index.html (0d088fe), not on the module. Below 48rem a sound's
+- **Two reports, 30 December.** **1. The web page's buttons off the screen on an Android phone:** reproduced (360 px wide: the page was 1160 px), fixed in index.html (0d088fe), in 0.4.3. Below 48rem a sound's
   buttons wrap under its name. Firefox, stub API, 320 to 1000 px: nothing past the edge. Not tried on a phone. **2. About: "3.7 GB free" on a 2 GB card:** not reproduced. The firmware's sums with ESP-IDF's
   FatFs on 1.98 GB images (FAT16 32/64 KB clusters, FAT32 4 KB): right. A 3.97 GB file system on a 1.98 GB card shows 3.96 GB: the size comes from the file system, not the card. Or the card is a 4 GB one. The card's format is not
   known; to ask for: the whole line ("x of y free") and what a computer says of the card.
   **New, at the user's yes:** About and the web page say when a card is smaller than its file system ("Card: 2.0 GB, set up as 4.0 GB!"; `cardTooSmall` in fileio.c, `card_real` in /api/info, CI phase 67). ctest 34/34, phases 5, 37
-  and 67 ok, the release build fits; not all of the CI was run, not on the module. (The web page counts in GB of 2^30, About in 10^9: a 4 GB card is 3.7 there and 4.0 here.) **The `sdkconfig` in the main folder was out of date** (no
+  and 67 ok, the release build fits; then all of the CI on GitHub; in 0.4.3. (The web page counts in GB of 2^30, About in 10^9: a 4 GB card is 3.7 there and 4.0 here.) **The `sdkconfig` in the main folder was out of date** (no
   C++ exceptions, other WiFi buffers, more in IRAM): a release build with it was 228 bytes over in IRAM. Made anew from sdkconfig.defaults the same day (the user's yes): `idf.py build` links. The old one: `sdkconfig.old-2026-12-30`.
 - **Suggested next, not approved yet,** in this order: **1.** the user listens to what is new since 0.4. **2.** A plan for *Edit > Reverse* on the tape (a part of a track turned round after recording), before any code: the menu, what it asks
   of the card, the IRAM it takes. Until then: mix down to a voice, Speed -100 %, record again (in the manual). **3.** Brake and stutter for the tape by CV (destinations of the CV Matrix; the tape has 1.9 s in memory).
